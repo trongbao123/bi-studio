@@ -1,3 +1,4 @@
+import { WriteProgressPanel } from "@/components/write-progress-panel";
 import { OwnerFeedback } from "@/components/owner-feedback";
 import { ensurePromptPack } from "@/lib/prompts/store";
 import { CHAPTER_REWRITE_MESSAGES, CHAPTER_LEGACY_REWRITE_MESSAGE } from "@/lib/story/constants/chapter-rewrite.constant";
@@ -85,6 +86,7 @@ async function ChapterDetail({ params }: { params: Promise<{ id: string }> }) {
           <StatusBadge status={c.status} /> <span className="tabular">{words.toLocaleString("vi-VN")}</span> từ
         </p>
       </header>
+      <WriteProgressPanel chapterId={c.id} />
 
       {video?.rewriteHeld && (
         <section aria-label="Đang chờ viết lại" className="space-y-3 rounded-2xl border border-amber-400/35 bg-amber-400/[.06] p-4">

@@ -7,6 +7,7 @@ import { withoutRunningLegacyEdit } from "@/lib/crew/manual-edit-lease";
 import { db } from "@/db";
 import { chapters, series, videos, type OpeningGateState, type Series } from "@/db/schema";
 import { LIFE_GENRE } from "@/lib/story/life";
+import { setWriteProgressCommand } from "@/lib/story/write-progress";
 import { QuotaExhaustedError, textProvider } from "@/lib/ai";
 import { VoiceGiveUpError, VoiceUnavailableError } from "./voice-engines-policy";
 import { exitWhenUsageSettled } from "@/lib/ai/job-usage";
@@ -469,6 +470,7 @@ export async function writeFreshLifeStories(count: number): Promise<void> {
 
 /** Run scheduled maintenance, and production when the current pause allows new work. */
 export async function runDaily(maintenanceOnly = false) {
+  setWriteProgressCommand("daily");
   await loadSecrets(true);
   await loadPromptPack();
   // Lượt crew bị ngắt (job huỷ/hết giờ) không tự đóng → đóng ở đây, không thì sơ đồ Đoàn phim báo "đang làm" mãi.

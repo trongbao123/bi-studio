@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { WriteProgressPanel } from "@/components/write-progress-panel";
 import { PageHeader } from "@/components/ui/page-header";
 import { parseStudioTaskId } from "@/lib/studio/task-state";
 import { describeJobChain, loadJobOverrides } from "@/lib/ai/job-routing";
@@ -29,8 +30,10 @@ async function CrewWorkspace({ searchParams }: Pick<PageProps<"/studio/crew">, "
   const video = parseStudioTaskId(params.video);
   if (video !== undefined) redirect(`/videos/${video}`);
   if (params.view === "flow") redirect("/videos");
+
   return <section className="page-wrap space-y-4">
     <PageHeader title="Đoàn phim AI" backHref="/studio" />
+    <WriteProgressPanel />
     <p className="text-base text-muted">Mỗi phòng nhận khâu nào, ai đang làm, ai đang kẹt — bấm một vai để xem hồ sơ và lượt chạy.</p>
     <Suspense fallback={<p role="status" className="text-base text-muted">Đang tải danh sách vai…</p>}><OrgView /></Suspense>
   </section>;

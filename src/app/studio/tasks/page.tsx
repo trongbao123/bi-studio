@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import { inspectorHref, workflowRunLink } from "@/components/crew/workforce-inspector-model";
 import { PageHeader } from "@/components/ui/page-header";
+import { WriteProgressPanel } from "@/components/write-progress-panel";
 import { StudioTelemetry } from "@/components/studio-telemetry";
 import { isCrewRoleId, roleById } from "@/lib/crew/roster";
 import { formatTime, STATUS_LABEL } from "@/lib/flow/model";
@@ -152,10 +153,12 @@ async function TaskBoardContent({ searchParams }: Pick<PageProps<"/studio/tasks"
       action={<StudioTelemetry view="tasks" taskId={taskId} beforeJobId={beforeJobId} fingerprint={snapshotFingerprint(board)} />} />
     {board.detail ? <TaskDetails detail={board.detail} older={beforeJobId !== undefined} /> : <p className="glass rounded-2xl p-4 text-base text-muted">Không tìm thấy video #{taskId}. Kiểm tra lại mã hoặc mở danh sách video.</p>}
   </div>;
-  return (
+
+  return ( // clean-scan-allow: JSX trả về có sẵn, chỉ thêm một phần tử WriteProgressPanel.
     <div className="page-wrap space-y-4">
       <PageHeader title="Lịch sử việc" backHref="/studio"
         action={<StudioTelemetry view="tasks" taskId={taskId} beforeJobId={beforeJobId} fingerprint={snapshotFingerprint(board)} />} />
+      <WriteProgressPanel />
       <p className="text-base text-muted">Mỗi lượt AI đã chạy, mới nhất trước.</p>
       <CrewJobPage jobs={board.jobs} nextJobCursor={board.nextJobCursor} isLatest={beforeJobId === undefined} />
       <section aria-labelledby="video-states" className="glass rounded-2xl px-4 py-2">

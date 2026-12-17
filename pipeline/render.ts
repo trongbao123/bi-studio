@@ -15,6 +15,7 @@ import { renderRadioVideo } from "./radio-compositor";
 import { AUDIO_CHAIN_VERSION, exportPeakGuard } from "./audio-limits";
 import { parseRemasterArg } from "./remaster-arg";
 import { parseLifeNewCount } from "./life-new-arg";
+import { setWriteProgressCommand } from "@/lib/story/write-progress";
 import { parseDoctorFixArg } from "./doctor-score-arg";
 import { parseLifeThumbsArg } from "./life-rethumb-arg";
 import { z } from "zod";
@@ -2627,6 +2628,7 @@ async function runStoryRewriteCommand(arg: string) {
 // |  "compile:<seriesId>" = gộp các chương đã render thành video dài 1–2 giờ  |  "trends" = quét xu hướng YouTube (vidIQ + AI)  |  "requc:<id>[+<id>…]" = chạy lại QC AI bản đã xuất  |  "shorts" = bù Short cho tập thiếu  |  "clips[:N]" = làm N Short cắt cảnh từ chương (mặc định 2).
 if (process.argv[1]?.endsWith("render.ts")) {
   const arg = process.argv[2] ?? "";
+  setWriteProgressCommand(arg || null);
   const runJob = async () => {
     if (/^radio(?:edit|suggest):\d+$/u.test(arg)) {
       return runRadioEditorCommand(arg);

@@ -1,5 +1,5 @@
 import { ownerChapterDraft, ownerRewriteInstruction, ownerLearningForSeries } from "./owner-feedback";
-import { CHAPTER_SUMMARY_AI_JOB, CHAPTER_SUMMARY_AI_TIER, CHAPTER_FINISH_WRITE_MODE } from "./constants/chapter-writing.constant";
+import { CHAPTER_FINISH_WRITE_MODE } from "./constants/chapter-writing.constant";
 import { and, asc, desc, eq, lt, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { chapters, series, type Chapter, type OpeningGateState, type Series } from "@/db/schema";
@@ -25,7 +25,11 @@ import { selectPlannedDrafts } from "./story-plan";
 import { lifeElderProfileSchema, plannedLifeElderProfile } from "./life-elder";
 import { assertLifeElderSourceWritable, saveWritableChapter } from "./life-elder-hold";
 import { currentLifeBible, lifeBibleNeeded } from "./life-bible";
-import { QuotaExhaustedError } from "@/lib/ai/gemini";
+import { previewOf, reportWriteProgress, settleWriteProgress, startWriterProgress } from "./write-progress";
+import { WriteProgressStatus } from "./enums/WriteProgressStatus.enum";
+import { WRITE_PROGRESS_REASON_CHARS } from "./constants/write-progress.constant";
+import { saveFinishedChapter } from "./chapter-finish";
+import { WriteProgressStep } from "./enums/WriteProgressStep.enum";
 import { historyCriticSettings, lifeDoctorSettings, runScriptCriticRounds } from "./script-critic";
 import { loadLifeAudience } from "./life-audience-data";
 import { LIFE_AVOID_STORIES, LIFE_CLOSING_TAIL_CHARS, LIFE_CLOSING_WINDOW, lifeAvoidFromStories, lifeOpeningLint, type LifeAvoid } from "./life-anti-template";
@@ -46,7 +50,7 @@ import {
   historyContinuePrompt,
   dropRepeatedParagraphs,
   isLongChapter,
-  summaryPrompt,
+  maxContinues,
   wordCount,
 } from "./prompts";
 
@@ -178,6 +182,7 @@ type GradeOpeningInput = {
  * chấm hay trượt luật đều không còn im lặng cho qua).
  */
 async function gradeOpening(o: GradeOpeningInput): Promise<{ content: string; gate: OpeningGateState | null }> {
+  await reportWriteProgress(o.chapter.id, { step: WriteProgressStep.Opening });
   const history = isHistoryStory(o.s);
   const lifeAvoid = o.lifeAvoid ?? (isLifeStory(o.s) ? await loadLifeAvoid(o.s.id, o.chapter.number) : undefined);
   const base = o.base ?? chapterPrompt(o.s, await previousChapters(o.chapter), o.chapter, { partial: isLongChapter(o.s.targetWords), lifeAvoid });
@@ -268,6 +273,8 @@ async function applyCriticGate(o: CriticGateInput): Promise<CriticGateOutcome> {
   // Chấm CẢ kịch bản → chuyện đời dùng luật cả truyện (không chỉ luật 450 từ đầu), lịch sử dùng luật mở đầu + hồ sơ tư liệu.
   const settings = o.history ? historyCriticSettings({ rules: openingCheckFor(o.s, o.history, Boolean(o.chapter.elderProfile)).rules, dossierText: dossierText(o.chapter.dossier!) }) : lifeDoctorSettings(currentLifeBible(o.chapter), await loadLifeClosings(o.s.id, o.chapter.number), o.chapter.elderProfile ?? undefined);
   const channel = o.history ? "lich-su" : "chuyen-doi";
+
+  if (!o.history) await reportWriteProgress(o.chapter.id, { step: WriteProgressStep.Doctor });
   const runRounds = async (text: string) => {
     const rounds = await runScriptCriticRounds({ ai: o.ai, recorder: o.recorder, ctx: o.ctx, channel, content: text, ...settings });
 
@@ -321,6 +328,22 @@ async function finishChapterGate(o: FinishGateInput): Promise<CriticGateOutcome>
  * sau hết lượt sửa hoặc biên tập viên AI lỗi — nơi gọi (`pipeline/daily.ts`) không được tự duyệt/dựng khi `blocked`.
  */
 export async function writeChapterStep(chapterId: number, mode: WriteMode, recorder: CrewRecorder = new CrewRecorder()) {
+  try {
+    const outcome = await runChapterStep(chapterId, mode, recorder);
+    if (mode === CHAPTER_FINISH_WRITE_MODE) {
+      await settleWriteProgress(chapterId, WriteProgressStatus.Done, outcome.warning);
+    }
+
+    return outcome;
+  } catch (error) {
+    const reason = (error instanceof Error ? error.message : String(error)).slice(0, WRITE_PROGRESS_REASON_CHARS);
+    await settleWriteProgress(chapterId, WriteProgressStatus.Failed, reason);
+    throw error;
+  }
+}
+
+/** Thân `writeChapterStep` — tách ra để lượt viết luôn được đóng tiến độ (xong/lỗi) ở một chỗ. */
+async function runChapterStep(chapterId: number, mode: WriteMode, recorder: CrewRecorder) {
   let chapter = await getWritableChapter(chapterId);
   if (chapter.status === "approved") throw new Error("Chương đã duyệt — bỏ duyệt trước khi viết lại.");
   const series0 = await getSeries(chapter.seriesId);
@@ -360,6 +383,8 @@ export async function writeChapterStep(chapterId: number, mode: WriteMode, recor
 
     const lessons = await lessonsFor({ role: "writer", channel: s.channel });
     const writerSystem = `${withCrewLessons({ text: request.system, lessons })}${ownerSection ? `\n\n${ownerSection}` : ""}`;
+
+    await startWriterProgress(chapterId, maxContinues(s.targetWords) + 1);
     const part = await ai.generateText({
       ...request,
       system: writerSystem,
@@ -372,6 +397,7 @@ export async function writeChapterStep(chapterId: number, mode: WriteMode, recor
     const save = async (text: string, gate: OpeningGateState | null) => {
       const draft = { content: text, summary: "", status: "outline" as const, openingGate: gate, openingStyle, updatedAt: new Date() };
       writerSource = await saveWritableChapter({ source: writerSource, changes: draft });
+      await reportWriteProgress(chapterId, { words: wordCount(text), preview: previewOf(text) });
     };
     // Lưu ngay bản vừa viết: bước chấm phía sau lỗi/bị cắt cũng không mất lượt viết 16k token. Lượt "start" ghi
     // "pending" NGAY (TRƯỚC khi chấm) — review round 1 #3: hết quota/crash giữa `gradeOpening` (ném ra ngay) mà
@@ -413,51 +439,6 @@ export async function writeChapterStep(chapterId: number, mode: WriteMode, recor
     return { words, enough: ended, warning, blocked, openingGate };
   }
   return { words, enough: words >= s.targetWords * ENOUGH_WORDS_RATIO, warning, blocked, openingGate };
-}
-
-/** Final draft persistence and optional summary generation share one advancing source version. */
-interface FinishedChapterSave {
-  /** Persisted source before final grading. */
-  source: Chapter;
-  /** Chapter used to build the summary prompt. */
-  chapter: Chapter;
-  /** Story configuration deciding summary behavior. */
-  story: Series;
-  /** Graded story content. */
-  content: string;
-  /** Final script gate. */
-  openingGate: OpeningGateState | null;
-  /** Graded opening style, when provided by the story gate. */
-  openingStyle: Chapter["openingStyle"] | undefined;
-}
-
-/** Save a life draft before its optional summary so quota exhaustion retains the completed story. */
-async function saveFinishedChapter(finished: FinishedChapterSave): Promise<void> {
-  const { source, chapter, story, content, openingGate } = finished;
-  const ai = textProvider();
-  const summaryRequest = { ...summaryPrompt(chapter, content), temperature: 0.3, tier: CHAPTER_SUMMARY_AI_TIER, job: CHAPTER_SUMMARY_AI_JOB };
-  if (!isLifeStory(story)) {
-    const summary = await ai.generateText(summaryRequest);
-    const changes = { content, summary, status: "draft" as const, openingGate, updatedAt: new Date() };
-    await saveWritableChapter({ source, changes });
-    return;
-  }
-
-  const changes = { content, summary: "", status: "draft" as const, openingGate, openingStyle: finished.openingStyle, updatedAt: new Date() };
-  const saved = await saveWritableChapter({ source, changes });
-
-  if (openingGate) {
-    return;
-  }
-
-  try {
-    const summary = await ai.generateText(summaryRequest);
-    await saveWritableChapter({ source: saved, changes: { summary, updatedAt: new Date() } });
-  } catch (error) {
-    if (ownerRewriteInstruction.getStore()?.draft || !(error instanceof QuotaExhaustedError)) {
-      throw error;
-    }
-  }
 }
 
 /**
