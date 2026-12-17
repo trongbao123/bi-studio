@@ -3,10 +3,13 @@ import { z } from "zod";
 import { db } from "@/db";
 import { appSettings } from "@/db/schema";
 import { withReservedTransaction } from "@/db/transaction";
+import { RIVAL_COMMENTS_KEY } from "./constants/life-rival-comment.constant";
 import { RIVAL_CHANNELS_KEY, RIVAL_MEASURE_KEY, RIVAL_SAMPLES_DB_KEY, RIVAL_SAMPLES_HISTORY_KEY } from "./constants/life-rival.constant";
 import { OpeningStyle } from "./enums/OpeningStyle.enum";
+import { RivalCommentReaction } from "./enums/RivalCommentReaction.enum";
 import { RivalNarration } from "./enums/RivalNarration.enum";
 import type { RivalChannel } from "./life-rival-candidates";
+import type { RivalCommentsDoc } from "./life-rival-comments";
 import { popSampleHistory, pushSampleHistory, type RivalSampleHistoryEntry } from "./life-rival-samples";
 
 /** Một kênh đối thủ đã lưu. */
@@ -22,6 +25,14 @@ const videoSchema = z.object({
 
 /** Một lượt gom đã lưu. */
 const measureDocSchema = z.object({ gatheredAt: z.string(), videos: z.array(videoSchema) });
+
+/** Bình luận khán giả đã gom: thống kê chung, cụm lặp và bình luận nhiều lượt thích. */
+const commentsDocSchema = z.object({
+  gatheredAt: z.string(), videoCount: z.number(), total: z.number(),
+  reactions: z.record(z.enum(RivalCommentReaction), z.number()),
+  phrases: z.array(z.object({ phrase: z.string(), count: z.number() })),
+  top: z.array(z.object({ videoId: z.string(), title: z.string(), text: z.string(), likes: z.number() })),
+});
 
 /** Lịch sử mẫu để hoàn tác. */
 const historySchema = z.array(z.object({ savedAt: z.string(), list: z.array(z.string()) }));
@@ -43,6 +54,8 @@ export interface RivalOverview {
   samples: string[] | null;
   /** Số bản mẫu cũ có thể hoàn tác. */
   undoCount: number;
+  /** Bình luận khán giả lần gom gần nhất; null khi chưa gom. */
+  comments: RivalCommentsDoc | null;
 }
 
 /** Ghi một lượt gom: mẫu mới và số đo. */
@@ -106,16 +119,22 @@ export async function readRivalSamples(): Promise<string[] | null> {
 /** Dữ liệu cho trang Đối thủ; dữ liệu hỏng coi như chưa có. */
 export async function readRivalOverview(): Promise<RivalOverview> {
   const rows = await db().select({ key: appSettings.key, value: appSettings.value }).from(appSettings)
-    .where(inArray(appSettings.key, [RIVAL_MEASURE_KEY, RIVAL_SAMPLES_DB_KEY, RIVAL_SAMPLES_HISTORY_KEY]));
+    .where(inArray(appSettings.key, [RIVAL_MEASURE_KEY, RIVAL_SAMPLES_DB_KEY, RIVAL_SAMPLES_HISTORY_KEY, RIVAL_COMMENTS_KEY]));
   const entries = rows.map((row): [string, unknown] => [row.key, row.value]);
   const byKey = new Map(entries);
   const measure = measureDocSchema.safeParse(byKey.get(RIVAL_MEASURE_KEY));
   const samples = parseSamples(byKey.get(RIVAL_SAMPLES_DB_KEY));
   const history = parseHistory(byKey.get(RIVAL_SAMPLES_HISTORY_KEY));
+  const comments = commentsDocSchema.safeParse(byKey.get(RIVAL_COMMENTS_KEY));
 
-  const overview: RivalOverview = { measure: measure.success ? measure.data : null, samples, undoCount: history.length };
+  const overview: RivalOverview = { measure: measure.success ? measure.data : null, samples, undoCount: history.length, comments: comments.success ? comments.data : null };
 
   return overview;
+}
+
+/** Ghi bình luận khán giả của lượt gom gần nhất (thay bản cũ). */
+export async function saveRivalComments(doc: RivalCommentsDoc): Promise<void> {
+  await writeValue(db(), RIVAL_COMMENTS_KEY, doc);
 }
 
 /** Ghi mẫu mới và số đo trong một giao dịch; mẫu đang nạp được đẩy vào lịch sử để hoàn tác. */

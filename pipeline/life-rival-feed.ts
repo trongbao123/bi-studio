@@ -4,12 +4,15 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
 import { RIVAL_CHANNEL_LISTING_COUNT, RIVAL_MIN_MEASURED, RIVAL_SAMPLE_LABELS, RIVAL_SAMPLES_DB_KEY, RIVAL_SEARCH_COUNT, RIVAL_SECONDS_PER_MINUTE, RIVAL_SEED_FILE_DEFAULT, RIVAL_SEED_FILE_ENV, RIVAL_SHORTLIST_COUNT, RIVAL_TOP_COUNT } from "@/lib/story/constants/life-rival.constant";
+import { RIVAL_COMMENT_EXTRACTOR_ARGS, RIVAL_COMMENT_PRINT_TEMPLATE, RIVAL_COMMENT_REACTION_LABELS, RIVAL_COMMENTS_KEY } from "@/lib/story/constants/life-rival-comment.constant";
+import { RivalCommentReaction } from "@/lib/story/enums/RivalCommentReaction.enum";
 import { parseTimedVtt, type TimedReferenceCue } from "@/lib/story/life-reference";
 import { parseRivalSeedChannels, parseRivalSeedVideos, rankRivalVideos, rivalChannelListingUrl, selectRivalShortlist, type RivalCandidate, type RivalChannel } from "@/lib/story/life-rival-candidates";
+import { buildRivalCommentsDoc, parseRivalComments, type RivalCommentsDoc, type RivalTitledComments } from "@/lib/story/life-rival-comments";
 import { countWords, measureRivalTranscript, type RivalMeasure } from "@/lib/story/life-rival-measure";
 import { RIVAL_SAMPLE_ORDER } from "@/lib/story/life-rival-opening";
 import { buildRivalSampleList, type RivalSampleSource } from "@/lib/story/life-rival-samples";
-import { readRivalChannels, readRivalSamples, saveRivalChannels, saveRivalFeed, undoRivalSamples, type RivalMeasureDoc, type RivalVideoRecord } from "@/lib/story/life-rival-store";
+import { readRivalChannels, readRivalSamples, saveRivalChannels, saveRivalComments, saveRivalFeed, undoRivalSamples, type RivalMeasureDoc, type RivalVideoRecord } from "@/lib/story/life-rival-store";
 import { detailSchema, DETAIL_TEMPLATE, errorMessage, MAX_DOWNLOAD_DELAY_MS, MIN_DOWNLOAD_DELAY_MS, ReferenceTranscriptReader, SEARCH_KEYWORDS, YoutubeBotCheckError } from "./life-reference";
 
 /** Tuỳ chọn một lượt gom. */
@@ -187,6 +190,48 @@ async function fetchShortlist(reader: ReferenceTranscriptReader, shortlist: read
   return fetched;
 }
 
+/** Bình luận nổi bật của một video (không tải video, không tải trả lời); video tắt bình luận trả mảng rỗng. */
+async function fetchComments(reader: ReferenceTranscriptReader, record: RivalVideoRecord): Promise<RivalTitledComments> {
+  const cookies = process.env.YTDLP_COOKIES_FILE;
+  const cookieArgs = cookies ? ["--cookies", cookies] : [];
+  const url = `https://www.youtube.com/watch?v=${record.id}`;
+  const stdout = await reader.run([...cookieArgs, "--skip-download", "--write-comments", "--extractor-args", RIVAL_COMMENT_EXTRACTOR_ARGS,
+    "--print", RIVAL_COMMENT_PRINT_TEMPLATE, "--no-playlist", "--socket-timeout", "30", "--retries", "0", url]);
+
+  return { videoId: record.id, title: record.title, comments: parseRivalComments(stdout) };
+}
+
+/** Tải bình luận lần lượt cho các video đã đo, có chờ giữa các lần gọi; lỗi từng video bị bỏ qua, bot-check dừng phần còn lại nhưng giữ phần đã có. */
+async function gatherComments(reader: ReferenceTranscriptReader, records: readonly RivalVideoRecord[]): Promise<RivalTitledComments[]> {
+  const gathered: RivalTitledComments[] = [];
+  for (const [index, record] of records.entries()) {
+    if (index > 0) {
+      await pause();
+    }
+    try {
+      gathered.push(await fetchComments(reader, record));
+    } catch (error) {
+      console.warn(`Pha rivals bỏ qua bình luận video thứ ${index + 1}/${records.length}: ${errorMessage(error)}.`);
+      if (error instanceof YoutubeBotCheckError) {
+        break;
+      }
+    }
+  }
+
+  return gathered;
+}
+
+/** Các dòng tóm tắt thống kê bình luận (không in nội dung bình luận). */
+function describeComments(doc: RivalCommentsDoc): string[] {
+  const reactions = Object.values(RivalCommentReaction).map(reaction => `  ${RIVAL_COMMENT_REACTION_LABELS[reaction]}: ${doc.reactions[reaction]}/${doc.total}`);
+  const phrases = doc.phrases.slice(0, 5).map(item => `${item.phrase} (${item.count})`).join("; ");
+
+  const summary = `Bình luận: ${doc.total} từ ${doc.videoCount} video; cụm lặp nhiều: ${phrases || "chưa có"}`;
+  const lines = [summary, ...reactions];
+
+  return lines;
+}
+
 /** Đổi ngày yt-dlp YYYYMMDD sang YYYY-MM-DD. */
 function uploadedOn(compact: string): string {
   return compact.replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3");
@@ -278,6 +323,8 @@ export async function runRivalFeed({ dryRun }: RivalFeedOptions): Promise<void> 
 
   console.log(`Pha rivals đo ${records.length} video; khoá ${RIVAL_SAMPLES_DB_KEY}:`);
   console.log(describeDiff(list, previous).join("\n"));
+  const commentsDoc = buildRivalCommentsDoc(await gatherComments(reader, records), measure.gatheredAt);
+  console.log(describeComments(commentsDoc).join("\n"));
   if (dryRun) {
     console.log("--dry-run: không ghi DB.");
     return;
@@ -285,6 +332,10 @@ export async function runRivalFeed({ dryRun }: RivalFeedOptions): Promise<void> 
 
   await saveRivalFeed({ measure, samples: list });
   console.log("Pha rivals đã ghi mẫu mới và số đo (bản cũ lưu để hoàn tác).");
+  if (commentsDoc.total > 0) {
+    await saveRivalComments(commentsDoc);
+    console.log(`Pha rivals đã ghi ${commentsDoc.total} bình luận khoá ${RIVAL_COMMENTS_KEY}.`);
+  }
 }
 
 /** Hoàn tác mẫu về bản trước trong lịch sử. */

@@ -78,14 +78,14 @@ describe("LIFE-NARRATION lọc ngách tuổi già khi gom đối thủ", () => {
 
   it("đọc video seed: id, kênh, view, thời lượng, tiêu đề; dòng hỏng bị bỏ", () => {
     const text = [
-      "seedVidAAA1|Kênh Mẫu Một|https://www.youtube.com/channel/UCfake00000000000000000B|533000|1:27:00|20260601|Bà Về Quê Mấy Hôm, Con Dâu Thay Khoá Cửa",
-      "seedVidBBB2|Kênh Mẫu Hai|https://www.youtube.com/channel/UCfake00000000000000000C|919000|1:59:00|20260701|Mẹ Già Giả Ốm Thử Lòng Con",
+      "seedvidaaaa|Kênh Mẫu Một|https://www.youtube.com/channel/UCfake00000000000000000B|533000|1:27:00|20260601|Bà Về Quê Mấy Hôm, Con Dâu Thay Khoá Cửa",
+      "seedvidbbbb|Kênh Mẫu Hai|https://www.youtube.com/channel/UCfake00000000000000000C|919000|1:59:00|20260701|Mẹ Già Giả Ốm Thử Lòng Con",
       "dòng hỏng",
     ].join("\n");
 
     expect(parseRivalSeedVideos(text)).toEqual([
-      { id: "seedVidAAA1", channelId: "UCfake00000000000000000B", views: 533000, durationSeconds: 5220, title: "Bà Về Quê Mấy Hôm, Con Dâu Thay Khoá Cửa" },
-      { id: "seedVidBBB2", channelId: "UCfake00000000000000000C", views: 919000, durationSeconds: 7140, title: "Mẹ Già Giả Ốm Thử Lòng Con" },
+      { id: "seedvidaaaa", channelId: "UCfake00000000000000000B", views: 533000, durationSeconds: 5220, title: "Bà Về Quê Mấy Hôm, Con Dâu Thay Khoá Cửa" },
+      { id: "seedvidbbbb", channelId: "UCfake00000000000000000C", views: 919000, durationSeconds: 7140, title: "Mẹ Già Giả Ốm Thử Lòng Con" },
     ]);
   });
 
