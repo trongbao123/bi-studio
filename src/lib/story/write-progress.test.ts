@@ -73,3 +73,11 @@ it("previewOf lấy tối đa 120 từ cuối", () => {
   expect(words[0]).toBe("t180");
   expect(previewOf("  ")).toBe("");
 });
+
+it("DOCTOR-PER-ACT D: ghi chi tiết hồi Doctor đang sửa và xoá khi settle", async () => {
+  const r = reporter();
+  await r.report(7, { step: WriteProgressStep.Doctor, detail: "Doctor vòng 1 – sửa hồi 3" });
+  expect(saved[0]).toMatchObject({ detail: "Doctor vòng 1 – sửa hồi 3" });
+  await r.settle(7, WriteProgressStatus.Done);
+  expect(saved.at(-1)?.detail).toBeNull();
+});

@@ -138,6 +138,20 @@ describe("withCodexAccountAuth — cổng trong tiến trình theo tài khoản"
     expect(seen[1]).toContain("plus-mới");
   });
 
+  it("DOCTOR-PER-ACT A: lỗi của fn (vd schema) không bị log thành lỗi làm mới token", async () => {
+    process.env.CODEX_TEXT_AUTH_JSON = staleAuth;
+    dbState.insertError = new Error("không có DB");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { withCodexAccountAuth } = await import("./codex-lease");
+    const { CODEX_ACCOUNTS } = await import("@/lib/constants/codex-account.constant");
+    const { CodexAccountId } = await import("./enums/CodexAccountId.enum");
+    const plus = CODEX_ACCOUNTS[CodexAccountId.Plus];
+    await expect(withCodexAccountAuth(plus, async () => { throw new Error("invalid_json_schema: integer minimum"); })).rejects.toThrow("invalid_json_schema");
+    await withCodexAccountAuth(plus, async () => undefined);
+    expect(warn.mock.calls.map((call) => String(call[0])).join("\n")).not.toContain("làm mới token");
+    warn.mockRestore();
+  });
+
   it("làm mới token Plus đang chạy không chặn acc Pro", async () => {
     process.env.CODEX_TEXT_AUTH_JSON = staleAuth;
     process.env.CODEX_AUTH_JSON = freshAuth();
