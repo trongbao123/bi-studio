@@ -38,3 +38,17 @@ describe("parsePastedStory", () => {
     expect(() => parsePastedStory("   \n ")).toThrow("trống");
   });
 });
+
+describe("parsePastedStory copied from a rendered web page", () => {
+  it("AC-2 JSON embedded after a code-block label is still read", () => {
+    const parsed = parsePastedStory("json\nCopy code\n{\"title\": \"Tên\", \"content\": \"Truyện\"}\nHết.");
+
+    expect(parsed).toEqual({ title: "Tên", content: "Truyện" });
+  });
+
+  it("AC-2 plain prose containing braces stays plain text", () => {
+    const parsed = parsePastedStory("Bà nói {nhỏ} rồi đi.");
+
+    expect(parsed).toEqual({ content: "Bà nói {nhỏ} rồi đi." });
+  });
+});
