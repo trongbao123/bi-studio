@@ -13,6 +13,7 @@
     "lifereference:rivals": "tsx --env-file-if-exists=.env.local scripts/life-reference.ts rivals",
     "lifereference:rivals-undo": "tsx --env-file-if-exists=.env.local scripts/life-reference.ts rivals-undo",
     "lifereference:analyze": "tsx --env-file-if-exists=.env.local scripts/life-reference.ts analyze",
+    "web-bridge": "tsx --env-file-if-exists=.env.local pipeline/web-bridge/main.ts",
     "prompts:seed": "tsx --env-file-if-exists=.env.local scripts/prompts-seed.ts",
     "prompts:check": "tsx --env-file-if-exists=.env.local scripts/prompts-check.ts",
     "prompts:export": "tsx --env-file-if-exists=.env.local scripts/prompts-export.ts",
