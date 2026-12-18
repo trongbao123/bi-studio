@@ -173,6 +173,8 @@ export type VideoMeta = {
   voiceFailStreak?: number;
   /** Hash of the chapter version explicitly accepted for CTA and age warnings. */
   editorialApproval?: string;
+  /** Source revision queued by the held-script editor, even without an override. */
+  heldRevision?: string;
   title: string;
   description: string;
   tags: string[];

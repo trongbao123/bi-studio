@@ -16,6 +16,7 @@ import { renderVideo } from "./render";
 import { VIENEU_VOICE_FEMALE, VIENEU_VOICE_MALE } from "./tts-vieneu";
 
 const fixture = vi.hoisted(() => ({
+  heldEdit: {} as Record<string, string>,
   elderRewriteHeld: false, videoId: -process.pid, assetId: 517, episodeChapters: 0, format: null as VisualFormat | null,
   voice: { gender: "female", age: 63 }, text: "Tôi trở về ngôi nhà cũ.",
   cues: [
@@ -30,7 +31,7 @@ const fixture = vi.hoisted(() => ({
 vi.mock("@/db", () => ({
   db: () => ({
     select: () => ({ from: (table: unknown) => ({ where: async () => {
-      if (table === videos) return [{ id: fixture.videoId, chapterId: 2, createdAt: new Date(), visualFormat: fixture.format, radioClipIds: [71, 71], meta: { title: "Bản cũ", elderRewriteState: "approved" }, youtubeVideoId: "uploaded" }];
+      if (table === videos) return [{ id: fixture.videoId, chapterId: 2, createdAt: new Date(), visualFormat: fixture.format, radioClipIds: [71, 71], meta: { title: "Bản cũ", elderRewriteState: "approved", ...fixture.heldEdit }, youtubeVideoId: "uploaded" }];
       if (table === chapters) return [{ elderRewriteHeld: fixture.elderRewriteHeld, id: 2, seriesId: 3, number: 1, title: "Người Cha Nghèo Đến Dự Đám Cưới Con Gái", outline: "Tôi trở về", content: assembleLifeTeaser(fixture.cues[0].text, fixture.cues[1].text, fixture.text) }];
       if (table === series) return [{ id: 3, channel: "chuyen-doi", genre: "Chuyện đời", title: "Bộ truyện", episodeChapters: fixture.episodeChapters, ttsVoice: "male" }];
       return [];
@@ -96,6 +97,7 @@ vi.mock("./release", async (original) => ({
 
 let work: string;
 beforeEach(async () => {
+  fixture.heldEdit = {};
   fixture.elderRewriteHeld = false;
   vi.clearAllMocks();
   fixture.episodeChapters = 0;
@@ -200,4 +202,15 @@ it("AC-8 defers a sibling video while the chapter is held for elder rewrite", as
 
   await expect(renderVideo(fixture.videoId)).resolves.toBe("deferred");
   expect(fixture.compositor).not.toHaveBeenCalled();
+});
+
+it("keeps the original held revision and consent after publication metadata is rebuilt", async () => {
+  fixture.format = VisualFormat.RADIO;
+  fixture.heldEdit = { heldRevision: "original", editorialApproval: "original" };
+
+  await renderVideo(fixture.videoId);
+
+  expect(fixture.persist).toHaveBeenCalledWith(expect.objectContaining({
+    status: "published", meta: expect.objectContaining(fixture.heldEdit),
+  }));
 });

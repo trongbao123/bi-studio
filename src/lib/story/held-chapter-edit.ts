@@ -59,11 +59,12 @@ export async function queueHeldChapterEdit(edit: HeldChapterEdit): Promise<void>
       content: edit.content, updatedAt: new Date(),
       ...resetOpening,
     }).where(eq(chapters.id, edit.chapterId)).returning();
-    const acceptedVersion = edit.acceptEditorialWarnings ? heldChapterVersion(saved, edit.videoId) : undefined;
+    const heldRevision = heldChapterVersion(saved, edit.videoId);
+    const acceptedVersion = edit.acceptEditorialWarnings ? heldRevision : undefined;
     const blockers = renderBlockingIssues(saved, edit.videoId, acceptedVersion);
     if (blockers.length) throw new Error(blockers.join(" "));
 
-    const patch = JSON.stringify({ voiceFailStreak: 0, editorialApproval: acceptedVersion });
+    const patch = JSON.stringify({ voiceFailStreak: 0, heldRevision, editorialApproval: acceptedVersion });
     const meta = sql`(coalesce(${videos.meta}, '{}'::jsonb) - 'qcReturn' - 'editorialApproval') || ${patch}::jsonb`;
     await connection.update(videos).set({
       status: LIFE_ELDER_UNCLAIMED_STATUS, meta, error: null, qc: null, updatedAt: new Date(),
