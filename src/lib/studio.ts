@@ -5,6 +5,8 @@ import { visibleChannelFilter } from "@/lib/channel-filter";
 import type { QcIssue } from "@/lib/crew/qc-types";
 import { TITLES, type NodeId } from "@/lib/flow/model";
 import type { VideoProgress } from "@/lib/flow/progress";
+import { lifeElderIssues } from "./story/life-elder";
+import { editableHeldChapter } from "./story/held-chapter-edit";
 import { isLifeStory } from "@/lib/story/life";
 import { splitTodoVideos } from "@/lib/video-review";
 
@@ -171,6 +173,8 @@ export async function videoPanel(id: number) {
       progress: sql<VideoProgress | null>`case when ${videos.status} = 'rendering' then ${videos.progress} else null end`,
       chapterNo: chapters.number, chapterTitle: chapters.title, seriesTitle: series.title, episodeChapters: series.episodeChapters, channel: series.channel,
       seriesId: series.id, chapterId: chapters.id, genre: series.genre,
+      heldContent: sql<string | null>`case when ${editableHeldChapter} then ${chapters.content} end`,
+      elderProfile: chapters.elderProfile,
       elderOpeningWarning: sql<string | null>`${videos.meta}->>'elderOpeningWarning'`,
       slimRewriting: sql<boolean>`coalesce(${videos.meta}->>'slimRewriting', '') = 'true'`,
       qcScore: sql<number | null>`case when jsonb_typeof(${videos.qc}->'score') = 'number' then (${videos.qc}->>'score')::double precision end`,
@@ -191,11 +195,14 @@ export async function videoPanel(id: number) {
     .limit(1);
   if (!row) return null;
 
-  const { elderOpeningWarning, ...panelRow } = row;
+  const { heldContent, elderProfile, elderOpeningWarning, ...panelRow } = row;
+  const editableChapter = heldContent !== null && elderProfile !== null;
+  const scriptIssues = editableChapter ? lifeElderIssues({ profile: elderProfile, content: heldContent }) : [];
   const { seriesId, chapterId, genre, slimRewriting, qcScore, qcEngine, cpuBudgetExhausted, qcAiUnavailable, qcIssues, uploadError, updatedAt, shorts, ...card } = panelRow;
 
   return {
     card: toVideoCard(card),
+    editableChapter, scriptIssues,
     elderOpeningWarning,
     seriesId, chapterId, life: isLifeStory({ genre }), slimRewriting, qcScore, qcEngine, qcAiUnavailable, cpuBudgetExhausted, qcIssues: qcIssues ?? [], aiQcGap: cpuBudgetExhausted || qcAiUnavailable === "cpu" || qcAiUnavailable === "quota" || qcAiUnavailable === "kaggle" || qcAiUnavailable === "disabled", uploadError, updatedAt: updatedAt.toISOString(), shorts,
     longAssetId: card.assets["long.mp4"] ?? null,

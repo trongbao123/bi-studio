@@ -22,6 +22,14 @@ const LIFE_BODY_CTA_WINDOW = { start: 0.5, end: 0.7 } as const;
 
 /** Có lời mời tương tác kênh nằm ngoài khoảng giữa truyện (đầu hoặc cuối truyện) không. */
 export function hasMisplacedChannelCta(body: string): boolean {
+  return misplacedChannelCta(body) !== undefined;
+}
+
+/** First misplaced invitation, relative to the story body.
+ * @param body - Story without teaser
+ * @returns Misplaced call to action if present
+ */
+export function misplacedChannelCta(body: string) {
   const pattern = new RegExp(LIFE_BODY_CHANNEL_CTA.source, "giu");
   const length = Math.max(body.length, 1);
   const isMisplaced = (match: RegExpMatchArray) => {
@@ -30,7 +38,7 @@ export function hasMisplacedChannelCta(body: string): boolean {
     return position < LIFE_BODY_CTA_WINDOW.start || position > LIFE_BODY_CTA_WINDOW.end;
   };
 
-  return [...body.matchAll(pattern)].some(isMisplaced);
+  return [...body.matchAll(pattern)].find(isMisplaced);
 }
 
 /** Cụm bị cấm trong mọi truyện (AI đã chép nguyên văn từ ví dụ prompt). */

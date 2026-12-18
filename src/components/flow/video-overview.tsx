@@ -189,7 +189,7 @@ export function VideoOverviewBottom({ data }: { data: FlowData }) {
   const { video, series } = data;
   const life = series.life;
   const slimRewriting = Boolean(video.meta?.slimRewriting);
-  const tools = availableVideoTools({ status: video.status, uploadStatus: video.uploadStatus, youtubeVideoId: video.youtubeVideoId, slimRewriting, life });
+  const tools = availableVideoTools({ hasExport: Boolean(video.files["long.mp4"]), status: video.status, uploadStatus: video.uploadStatus, youtubeVideoId: video.youtubeVideoId, slimRewriting, life });
 
   return (
     <div className="space-y-4 px-4 pb-28 max-lg:order-1 lg:hidden">

@@ -6,7 +6,8 @@ import { QcPromptKey } from "@/lib/prompts/enums/QcPromptKey.enum";
 import { DESCRIPTION_BYTE_LIMIT, LIFE_STORY_CHANNEL } from "@/lib/story/constants/visual-format.constant";
 import { LIFE_ELDER_REWRITE_HOLD_STATUS, LIFE_ELDER_UNCLAIMED_STATUS } from "@/lib/story/constants/life-elder-rewrite.constant";
 import { LifeElderRewriteState } from "@/lib/story/enums/LifeElderRewriteState.enum";
-import { lifeElderIssues, lifeElderNarrator } from "@/lib/story/life-elder";
+import { renderBlockingIssues } from "@/lib/story/held-chapter";
+import { lifeElderNarrator } from "@/lib/story/life-elder";
 import { ELDER_NARRATORS } from "@/lib/tts/vieneu-voices";
 import { ELDER_NARRATION_TEMPO } from "@/lib/story/constants/visual-format.constant";
 import { radioNarratorVoice, usesRadioFormat } from "@/lib/story/visual-format";
@@ -1938,7 +1939,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
 
   const [s] = await db().select().from(series).where(eq(series.id, c.seriesId));
   if (isLifeStory(s) && c.elderProfile) {
-    const evidenceIssues = lifeElderIssues({ profile: c.elderProfile, content: c.content });
+    const evidenceIssues = renderBlockingIssues(c, videoId, v.meta?.editorialApproval);
     if (evidenceIssues.length) {
       const reason = evidenceIssues.join(" ");
       await db().update(videos).set({ status: LIFE_ELDER_REWRITE_HOLD_STATUS, error: reason }).where(and(eq(videos.id, videoId), eq(videos.status, LIFE_ELDER_UNCLAIMED_STATUS)));

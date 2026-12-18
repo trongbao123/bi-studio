@@ -31,9 +31,9 @@ export async function VideoPanel({ id }: { id: number }) {
   const title = videoTitle(video);
   const poster = video.ytThumb ?? (video.hasThumb ? assetUrl(video.id, video.thumbFile, video.thumbVersion) : undefined);
   const published = Boolean(video.youtubeVideoId);
-  const canApprove = canOwnerApprove(video);
+  const canApprove = Boolean(longAssetId) && canOwnerApprove(video);
   const hold = canApprove ? describeQcHold({ score: qcScore, passScore: (await loadQcThresholds()).pass, aiUnavailable: qcAiUnavailable, cpuBudgetExhausted, issues: qcIssues }) : null;
-  const tools = availableVideoTools({ status: video.status, uploadStatus: video.uploadStatus, youtubeVideoId: video.youtubeVideoId, slimRewriting, life });
+  const tools = availableVideoTools({ hasExport: Boolean(longAssetId), status: video.status, uploadStatus: video.uploadStatus, youtubeVideoId: video.youtubeVideoId, slimRewriting, life });
   const error = video.error || (video.uploadStatus === "failed" ? uploadError : null);
   const facts: [string, string][] = [
     ["Truyện", video.seriesTitle],
@@ -48,9 +48,9 @@ export async function VideoPanel({ id }: { id: number }) {
 
   return (
     <article className="overflow-hidden border-border bg-surface-1 lg:rounded-lg lg:border">
-      <div className="aspect-video bg-black">
+      {longAssetId && <div className="aspect-video bg-black">
         <Media videoId={video.id} assetId={longAssetId} poster={poster} />
-      </div>
+      </div>}
       <div className="space-y-4 p-4 max-lg:space-y-5 max-lg:pb-36">
         <header className="space-y-1.5">
           <div className="flex items-center gap-2 text-sm lg:text-xs">
@@ -74,11 +74,21 @@ export async function VideoPanel({ id }: { id: number }) {
 
         {hold && <QcHoldNotice hold={hold} canJump={Boolean(longAssetId)} />}
 
-        {error && !(hold && classifyVideoError(error).id === "qc-review") && <ErrorNotice message={error} />}
+        {panel.editableChapter && (
+          <section className="space-y-3 rounded-xl border border-amber-400/30 bg-amber-400/[.07] p-4">
+            <h3 className="font-semibold text-amber-100">Chưa dựng được video</h3>
+            <p className="text-sm leading-relaxed">{panel.scriptIssues?.join(" ") || error || "Kiểm tra nội dung chương trước khi dựng lại."}</p>
+            <Link href={`/chapters/${panel.chapterId}#edit-held`} className="btn-primary flex min-h-11 items-center justify-center">
+              Sửa chương và dựng lại
+            </Link>
+          </section>
+        )}
+
+        {!panel.editableChapter && error && !(hold && classifyVideoError(error).id === "qc-review") && <ErrorNotice message={error} />}
 
         <div className="flex gap-3">
-          <ScoreTile label="Điểm QC" value={scores?.qc ?? null} />
-          <ScoreTile label="Điểm kịch bản" value={scores?.doctor ?? null} />
+          {longAssetId && <ScoreTile label="Điểm QC" value={scores?.qc ?? null} />}
+          <ScoreTile label="Lần chấm kịch bản gần nhất" value={scores?.doctor ?? null} />
         </div>
 
         {/* Key riêng từng khối: hai con anh em cùng key={video.id} làm router.refresh nhân bản cụm nút (RCA PANEL-DUP-KEY). */}
@@ -87,14 +97,14 @@ export async function VideoPanel({ id }: { id: number }) {
           videoId={video.id}
           assetId={longAssetId}
           canApprove={canApprove}
-          canRerender={tools.includes("rerender")}
+          canRerender={!panel.editableChapter && tools.includes("rerender")}
           canRepublish={!published && video.status === "ready" && video.uploadStatus === "failed"}
           canRequc={tools.includes("requc")}
         />
 
-        <PanelTools key={`tools-${video.id}`} videoId={video.id} tools={tools} />
+        {!panel.editableChapter && <PanelTools key={`tools-${video.id}`} videoId={video.id} tools={tools} />}
 
-        {!video.compilation && REVIEW_STATUSES.includes(video.status) && <OwnerFeedback chapterId={panel.chapterId} />}
+        {!panel.editableChapter && !video.compilation && REVIEW_STATUSES.includes(video.status) && <OwnerFeedback chapterId={panel.chapterId} />}
 
         <PanelShorts shorts={shorts} legacyShortId={video.youtubeShortId} />
 
