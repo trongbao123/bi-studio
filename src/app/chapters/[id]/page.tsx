@@ -15,6 +15,7 @@ import { connection } from "next/server";
 import { ChevronDown, ChevronLeft, ChevronRight, Hourglass } from "lucide-react";
 import { Suspense } from "react";
 import { saveChapterAction, setApprovedAction } from "@/app/actions";
+import { ChapterDraftField } from "@/lib/story/enums/ChapterDraftField.enum";
 import { ActionForm } from "@/components/action-form";
 import { ChapterToolForm } from "@/components/chapter-tool-form";
 import { CopyButton } from "@/components/copy-button";
@@ -32,7 +33,7 @@ import { parseId } from "@/lib/params";
 import { isLifeStory } from "@/lib/story/life";
 import { chapterMainVideo } from "@/lib/story/series-view";
 import { reviewScoreTone } from "@/lib/studio/script-review";
-import { architectDryAction, rescoreChapterAction } from "./actions";
+import { architectDryAction, pasteStoryAction, rescoreChapterAction } from "./actions";
 
 export const maxDuration = 300;
 
@@ -42,6 +43,8 @@ const OUTLINE_ROWS = 6;
 /** Convert relative text offsets to percentages. */
 const PERCENT_SCALE = 100;
 const CONTENT_ROWS = 24;
+/** Chiều cao ô dán truyện từ web AI, tính theo dòng. */
+const PASTE_ROWS = 10;
 
 export default function ChapterPage({ params }: PageProps<"/chapters/[id]">) {
   return (
@@ -110,12 +113,7 @@ async function ChapterDetail({ params }: { params: Promise<{ id: string }> }) {
 
       {doctor && <DoctorPanel doctor={doctor} />}
 
-      {!approved && (
-        <div className="grid gap-3 sm:grid-cols-2 [&_button]:min-h-12 [&_button]:w-full [&_button]:!text-base">
-          <WriteButton chapterId={c.id} label={c.content ? "AI viết lại" : "AI viết chương"} />
-          <CopyButton text={prompt ?? ""} label="Copy prompt (dán vào ChatGPT)" />
-        </div>
-      )}
+      {!approved && <WebWritePanel chapterId={c.id} prompt={prompt ?? ""} hasContent={Boolean(c.content)} />}
 
       {isHistoryStory(s) && <HistoryDossier chapterId={c.id} dossier={c.dossier} issues={c.factIssues} approved={approved} />}
 
@@ -265,4 +263,33 @@ function ScriptRecovery({ chapter, videoId }: { chapter: Chapter; videoId: numbe
 
   return <HeldChapterEditor key={version} source={{ chapterId: chapter.id, videoId, version }} content={content}
     issues={issues} invitation={invitation} />;
+}
+
+/**
+ * Khối viết bằng web: copy prompt, dán kết quả từ Gemini/ChatGPT rồi lưu và dựng.
+ * @param props - Chương chưa duyệt, prompt thủ công và việc chương đã có chữ chưa
+ * @returns Khối đầu trang cho chương chưa duyệt
+ */
+function WebWritePanel({ chapterId, prompt, hasContent }: { chapterId: number; prompt: string; hasContent: boolean }) {
+  return (
+    <section aria-label="Viết bằng web" className="glass space-y-4 rounded-2xl p-4">
+      <h2 className="text-lg font-bold">Viết bằng web (Gemini / ChatGPT)</h2>
+      <p className="text-base text-muted">Copy prompt, dán lên web viết, rồi dán kết quả (chữ thường hoặc JSON có &quot;content&quot;) vào ô dưới.</p>
+      <div className="grid gap-3 sm:grid-cols-2 [&_button]:min-h-12 [&_button]:w-full [&_button]:!text-base">
+        <CopyButton text={prompt} label="Copy prompt" />
+        <WriteButton chapterId={chapterId} label={hasContent ? "AI máy viết lại" : "AI máy viết"} />
+      </div>
+      <ActionForm
+        action={pasteStoryAction.bind(null, chapterId)}
+        submitLabel="Lưu và dựng"
+        pendingLabel="Đang lưu…"
+        className="space-y-3"
+        buttonClassName="min-h-12 w-full !text-base sm:w-auto"
+      >
+        <label className="label" htmlFor={ChapterDraftField.Paste}>Dán truyện từ web</label>
+        <textarea id={ChapterDraftField.Paste} name={ChapterDraftField.Paste} rows={PASTE_ROWS} required
+          className="field font-serif !text-[17px] leading-[1.8]" placeholder="Dán nguyên văn truyện hoặc JSON {&quot;title&quot;: …, &quot;content&quot;: …}" />
+      </ActionForm>
+    </section>
+  );
 }
