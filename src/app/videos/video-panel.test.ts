@@ -89,3 +89,10 @@ function containsText(node: ReactNode, text: string): boolean {
   if (Array.isArray(node)) return node.some(child => containsText(child, text));
   return isValidElement<{ children?: ReactNode }>(node) && containsText(node.props.children, text);
 }
+
+it("AC-1 cho sửa chương bị giữ ngay khi chưa có bản xuất", async () => {
+  vi.mocked(videoPanel).mockResolvedValue({ ...HELD_PANEL, chapterId: 10129, longAssetId: null, editableChapter: true } as never);
+  const panel = await VideoPanel({ id: HELD_VIDEO_CARD.id });
+  expect(containsText(panel, "Sửa chương")).toBe(true);
+  expect(findByClass(panel, "aspect-video")).toBeNull();
+});

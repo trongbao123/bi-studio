@@ -23,3 +23,13 @@ describe("AC-2 nguồn lời kể sau câu chào", () => {
     expect(lifeElderIssues({ profile, content })).toEqual([]);
   });
 });
+
+it("AC-9 nhận tuổi hiện tại sau cụm giải thích vai trò của bà Lài", () => {
+  const content = "Bà Lài, người mẹ chồng năm nay 64 tuổi đang gói bánh cho con dâu bán lấy tiền.";
+  const codes = lifeElderIssueCodes({ profile: { ...profile, age: 64 }, content });
+  expect(codes).not.toContain(LifeElderIssue.NarratorAge);
+});
+
+it.each(["Bà Lài, con dâu năm nay 64 tuổi.", "Bà Lài, người mẹ chồng năm nay 65 tuổi."])("AC-10 không lấy tuổi sai từ %s", content => {
+  expect(lifeElderIssueCodes({ profile: { ...profile, age: 64 }, content })).toContain(LifeElderIssue.NarratorAge);
+});
