@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  PASTED_CONTENT_ERROR, PASTED_EMPTY_ERROR, PASTED_JSON_ERROR, PASTED_JSON_FENCE, PASTED_JSON_OPEN, PASTED_LINE_BREAK,
+  PASTED_CONTENT_ERROR, PASTED_EMPTY_ERROR, PASTED_JSON_ERROR, PASTED_JSON_CLOSE, PASTED_JSON_FENCE, PASTED_JSON_OPEN, PASTED_LINE_BREAK, PASTED_STORY_KEY,
 } from "./constants/pasted-story.constant";
 
 /** Truyện chủ kênh dán từ web AI, đã chuẩn hoá. */
@@ -43,9 +43,30 @@ function jsonPartOf(paste: string): string | undefined {
     return fenced;
   }
 
-  const isBareJson = paste.startsWith(PASTED_JSON_OPEN);
+  if (paste.startsWith(PASTED_JSON_OPEN)) {
+    return paste;
+  }
 
-  return isBareJson ? paste : undefined;
+  return embeddedJsonOf(paste);
+}
+
+/**
+ * JSON truyện nằm giữa chữ chép từ trang web (nhãn "json", "Copy code"…): cắt từ `{` đầu tới `}` cuối.
+ * @param paste - chuỗi dán
+ * @returns đoạn JSON nếu chuỗi có khoá content/story, không thì undefined
+ */
+function embeddedJsonOf(paste: string): string | undefined {
+  const start = paste.indexOf(PASTED_JSON_OPEN);
+  const end = paste.lastIndexOf(PASTED_JSON_CLOSE);
+  const hasStoryKey = PASTED_STORY_KEY.test(paste);
+  const isEmbedded = hasStoryKey && start >= 0 && end > start;
+  if (!isEmbedded) {
+    return undefined;
+  }
+
+  const embedded = paste.slice(start, end + 1);
+
+  return embedded;
 }
 
 /**
