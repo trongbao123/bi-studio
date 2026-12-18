@@ -21,3 +21,21 @@ export const WEB_WRITE_PART_JSON_INSTRUCTION = [
   "Viết tiếp ngay sau đoạn cuối bạn vừa viết trong cuộc trò chuyện này, không lặp lại đoạn cũ.",
   "ĐỊNH DẠNG TRẢ VỀ (bắt buộc): chỉ trả MỘT khối JSON: {\"content\": \"<phần truyện mới, các đoạn cách nhau bằng \\n\\n>\"}",
 ].join("\n");
+
+/** Một hồi web trả về ít hơn số từ này coi như bị cắt/lấy nhầm lúc chưa viết xong. */
+export const WEB_PART_MIN_WORDS = 300;
+
+/** Giá trị biến LIFE_WRITER_SOURCE giao việc viết chuyện đời cho web (daily không viết bằng AI máy). */
+export const LIFE_WRITER_SOURCE_WEB = "web";
+
+/** Giá trị bật của WEB_WRITER_AUTO_APPROVE. */
+export const WEB_WRITER_AUTO_APPROVE_ON = "1";
+
+/** Báo lỗi khi câu trả lời web không có JSON. */
+export const WEB_ANSWER_NO_JSON_ERROR = "Web chưa trả JSON (có thể lấy chữ khi web chưa viết xong).";
+
+/** Báo lỗi khi một hồi quá ngắn. */
+export const WEB_ANSWER_SHORT_ERROR = "Hồi web trả về quá ngắn — nghi bị cắt giữa chừng.";
+
+/** Trạng thái chương web viết xong khi chưa bật tự duyệt — chờ chủ kênh đọc. */
+export const WEB_WRITE_DRAFT_STATUS = "draft" as const;

@@ -140,6 +140,7 @@ jobs:
           WHISPER_ALIGN: ${{ vars.WHISPER_ALIGN }}
           AUDIOLDM_SFX: ${{ vars.AUDIOLDM_SFX }}
           AI_MUSIC: ${{ vars.AI_MUSIC }}
+          LIFE_WRITER_SOURCE: ${{ vars.LIFE_WRITER_SOURCE }}
           # Nguồn nhạc AI: trống = Kaggle rồi CPU dự phòng; cpu = bỏ Kaggle, sinh thẳng bằng CPU (ngân sách mặc định 60 phút, MUSIC_CPU_BUDGET_MINUTES đổi được).
           MUSIC_ENGINE: ${{ vars.MUSIC_ENGINE }}
           MUSIC_CPU_BUDGET_MINUTES: ${{ vars.MUSIC_CPU_BUDGET_MINUTES }}

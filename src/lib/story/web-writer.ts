@@ -3,11 +3,13 @@ import { db } from "@/db";
 import { appSettings, chapters, series, type Chapter, type Series } from "@/db/schema";
 import { saveOwnerChapterDraft } from "./chapter-edits";
 import {
-  WEB_WRITE_CHAPTER_STATUS, WEB_WRITE_DRAFT_PREFIX, WEB_WRITE_JSON_INSTRUCTION, WEB_WRITE_LEASE_MS, WEB_WRITE_LEASE_PREFIX,
-  WEB_WRITE_PART_JSON_INSTRUCTION,
+  LIFE_WRITER_SOURCE_WEB, WEB_ANSWER_NO_JSON_ERROR, WEB_ANSWER_SHORT_ERROR, WEB_PART_MIN_WORDS, WEB_WRITE_CHAPTER_STATUS,
+  WEB_WRITE_DRAFT_PREFIX, WEB_WRITE_JSON_INSTRUCTION, WEB_WRITE_LEASE_MS, WEB_WRITE_LEASE_PREFIX, WEB_WRITE_PART_JSON_INSTRUCTION,
+  WEB_WRITER_AUTO_APPROVE_ON, WEB_WRITE_DRAFT_STATUS,
 } from "./constants/web-writer.constant";
+import { PASTED_STORY_KEY } from "./constants/pasted-story.constant";
 import { LIFE_GENRE, lifeContinueTask, lifeTargetWords } from "./life";
-import { parsePastedStory } from "./pasted-story";
+import { parsePastedStory, type PastedStory } from "./pasted-story";
 import { chapterPrompt, dropRepeatedParagraphs, maxContinues, wordCount } from "./prompts";
 import { loadLifeAvoid, previousChapters } from "./service";
 import { queueVideo } from "./videos";
@@ -64,6 +66,45 @@ interface WebWriteDraft {
  */
 export function webWritePrompt(basePrompt: string): string {
   return `${basePrompt}\n\n${WEB_WRITE_JSON_INSTRUCTION}`;
+}
+
+/** Biến môi trường các công tắc viết web đọc. */
+type WebWriterEnv = Record<string, string | undefined>;
+
+/**
+ * Daily có nhường việc viết chuyện đời cho web không (chủ kênh bật LIFE_WRITER_SOURCE=web).
+ * @param env - biến môi trường
+ * @returns true nếu chỉ web được viết chuyện đời
+ */
+export function lifeWritesOnWeb(env: WebWriterEnv = process.env): boolean {
+  return env.LIFE_WRITER_SOURCE === LIFE_WRITER_SOURCE_WEB;
+}
+
+/**
+ * Truyện web viết xong có tự duyệt để dựng không; mặc định giữ ở nháp chờ chủ kênh đọc.
+ * @param env - biến môi trường
+ * @returns true nếu tự duyệt
+ */
+export function webStoryAutoApproves(env: WebWriterEnv = process.env): boolean {
+  return env.WEB_WRITER_AUTO_APPROVE === WEB_WRITER_AUTO_APPROVE_ON;
+}
+
+/**
+ * Đọc một hồi web trả về: bắt buộc có JSON truyện và đủ dài, để không lưu chữ lấy nhầm lúc web chưa viết xong.
+ * @param answer - nguyên văn câu trả lời
+ * @returns truyện của hồi đó
+ */
+export function parseWebAnswer(answer: string): PastedStory {
+  if (!PASTED_STORY_KEY.test(answer)) {
+    throw new Error(WEB_ANSWER_NO_JSON_ERROR);
+  }
+
+  const story = parsePastedStory(answer);
+  if (wordCount(story.content) < WEB_PART_MIN_WORDS) {
+    throw new Error(WEB_ANSWER_SHORT_ERROR);
+  }
+
+  return story;
 }
 
 /**
@@ -183,6 +224,17 @@ async function saveDraft(chapterId: number, draft: WebWriteDraft): Promise<void>
 }
 
 /**
+ * Đưa chương sang nháp chờ chủ kênh đọc và duyệt tay.
+ * @param chapterId - chương
+ * @returns undefined (chưa có video)
+ */
+async function markDraft(chapterId: number): Promise<undefined> {
+  await db().update(chapters).set({ status: WEB_WRITE_DRAFT_STATUS, updatedAt: new Date() }).where(eq(chapters.id, chapterId));
+
+  return undefined;
+}
+
+/**
  * Lưu truyện đã đủ hồi rồi duyệt để dựng; dọn bản nháp và khoá giữ chương.
  * @param chapter - chương
  * @param draft - bản nháp đầy đủ
@@ -191,7 +243,7 @@ async function saveDraft(chapterId: number, draft: WebWriteDraft): Promise<void>
 async function finishWebStory(chapter: Chapter, draft: WebWriteDraft): Promise<number | undefined> {
   const title = draft.title ?? chapter.title;
   await saveOwnerChapterDraft({ chapterId: chapter.id, title, outline: chapter.outline, content: draft.content });
-  const videoId = await queueVideo(chapter.id, { ownerApproval: true });
+  const videoId = webStoryAutoApproves() ? await queueVideo(chapter.id, { ownerApproval: true }) : await markDraft(chapter.id);
 
   await db().delete(appSettings).where(eq(appSettings.key, draftKeyOf(chapter.id)));
   await db().delete(appSettings).where(eq(appSettings.key, leaseKeyOf(chapter.id)));
@@ -210,7 +262,7 @@ export async function submitWebPart(webPart: WebWritePart): Promise<WebPartReply
     throw new Error("Không tìm thấy chương.");
   }
 
-  const story = parsePastedStory(webPart.answer);
+  const story = parseWebAnswer(webPart.answer);
   const previous = await draftBefore(webPart);
   const fresh = dropRepeatedParagraphs(previous.content, story.content);
   const content = [previous.content, fresh].filter(Boolean).join("\n\n");
@@ -229,4 +281,20 @@ export async function submitWebPart(webPart: WebWritePart): Promise<WebPartReply
   const prompt = `${lifeContinueTask(words, target)}\n\n${WEB_WRITE_PART_JSON_INSTRUCTION}`;
 
   return { done: false, prompt, words };
+}
+
+/**
+ * Bộ chuyện đời đang giao cho extension viết trên web: daily vẫn lên dàn ý nhưng không viết bằng AI máy.
+ * @param seriesId - bộ truyện
+ * @returns true nếu daily phải nhường
+ */
+export async function webWritesSeries(seriesId: number): Promise<boolean> {
+  if (!lifeWritesOnWeb()) {
+    return false;
+  }
+
+  const [owner] = await db().select({ genre: series.genre }).from(series).where(eq(series.id, seriesId));
+  const isLife = owner?.genre === LIFE_GENRE;
+
+  return isLife;
 }
