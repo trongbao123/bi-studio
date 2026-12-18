@@ -15,3 +15,9 @@ export const PASTED_JSON_ERROR = "JSON hỏng — kiểm lại dấu ngoặc/d�
 
 /** Báo lỗi khi JSON thiếu nội dung truyện. */
 export const PASTED_CONTENT_ERROR = "JSON thiếu trường \"content\" (hoặc \"story\") chứa nội dung truyện.";
+
+/** Ký tự đóng JSON, dùng để cắt JSON lẫn trong chữ chép từ trang web. */
+export const PASTED_JSON_CLOSE = "}";
+
+/** Dấu hiệu chữ có chứa JSON truyện (khoá content/story) chứ không phải ngoặc nhọn trong văn. */
+export const PASTED_STORY_KEY = /"(?:content|story)"\s*:/;
