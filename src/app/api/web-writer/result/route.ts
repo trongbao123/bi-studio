@@ -1,34 +1,36 @@
 import { z } from "zod";
 import { ensurePromptPack } from "@/lib/prompts/store";
-import { submitWebWrite } from "@/lib/story/web-writer";
+import { submitWebPart } from "@/lib/story/web-writer";
 
 /** Mã HTTP khi câu trả lời của web AI không dùng được. */
 const HTTP_UNPROCESSABLE = 422;
 
-/** Thân request extension gửi về. */
-const resultSchema = z.object({
+/** Thân request extension gửi về sau mỗi hồi. */
+const partSchema = z.object({
   /** Chương đã nhận việc. */
   chapterId: z.number().int().positive(),
+  /** Thứ tự lượt trả lời trong khung chat; thiếu = hồi đầu. */
+  part: z.number().int().positive().default(1),
   /** Nguyên văn câu trả lời. */
   answer: z.string().min(1),
 });
 
 /**
- * Nhận truyện extension lấy từ web AI, lưu và xếp dựng.
- * @param request - JSON `{ chapterId, answer }`
- * @returns id video, hoặc lỗi đọc truyện
+ * Nhận một hồi extension lấy từ web AI; trả prompt hồi kế hoặc báo đã lưu và xếp dựng.
+ * @param request - JSON `{ chapterId, part, answer }`
+ * @returns bước kế tiếp, hoặc lỗi đọc truyện
  */
 export async function POST(request: Request): Promise<Response> {
-  const parsed = resultSchema.safeParse(await request.json());
+  const parsed = partSchema.safeParse(await request.json());
   if (!parsed.success) {
     return Response.json({ error: "Thiếu chapterId hoặc answer." }, { status: HTTP_UNPROCESSABLE });
   }
 
   await ensurePromptPack();
   try {
-    const videoId = await submitWebWrite(parsed.data);
+    const reply = await submitWebPart(parsed.data);
 
-    return Response.json({ videoId });
+    return Response.json(reply);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
 

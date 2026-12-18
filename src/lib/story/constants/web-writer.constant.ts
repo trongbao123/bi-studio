@@ -12,3 +12,12 @@ export const WEB_WRITE_JSON_INSTRUCTION = [
 
 /** Trạng thái chương mới có dàn ý, chưa có truyện — loại chương extension nhận viết. */
 export const WEB_WRITE_CHAPTER_STATUS = "outline" as const;
+
+/** Tiền tố khoá `app_settings` chứa bản nháp gom qua các hồi viết trên web. */
+export const WEB_WRITE_DRAFT_PREFIX = "webWriteDraft:";
+
+/** Dặn web AI trả JSON cho các hồi viết tiếp trong cùng khung chat. */
+export const WEB_WRITE_PART_JSON_INSTRUCTION = [
+  "Viết tiếp ngay sau đoạn cuối bạn vừa viết trong cuộc trò chuyện này, không lặp lại đoạn cũ.",
+  "ĐỊNH DẠNG TRẢ VỀ (bắt buộc): chỉ trả MỘT khối JSON: {\"content\": \"<phần truyện mới, các đoạn cách nhau bằng \\n\\n>\"}",
+].join("\n");
