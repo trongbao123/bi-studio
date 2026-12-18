@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isWebWriteLeaseFresh, webWritePrompt } from "./web-writer";
+import { isWebWriteLeaseFresh, lifeWritesOnWeb, parseWebAnswer, webStoryAutoApproves, webWritePrompt } from "./web-writer";
 import { WEB_WRITE_LEASE_MS } from "./constants/web-writer.constant";
 
 describe("web writer", () => {
@@ -23,5 +23,33 @@ describe("web writer", () => {
     const claimedAt = new Date(now.getTime() - WEB_WRITE_LEASE_MS - 1000);
 
     expect(isWebWriteLeaseFresh(claimedAt, now)).toBe(false);
+  });
+});
+
+describe("web answers are checked before saving", () => {
+  const longContent = Array.from({ length: 400 }, () => "chữ").join(" ");
+
+  it("AC-W5 a web answer without JSON is refused", () => {
+    expect(() => parseWebAnswer("Gemini đã nói")).toThrow("JSON");
+  });
+
+  it("AC-W5 a JSON part that is too short is refused", () => {
+    expect(() => parseWebAnswer(JSON.stringify({ content: "Ông Thịnh năm nay 66 tuổi." }))).toThrow("ngắn");
+  });
+
+  it("AC-W5 a complete JSON part is accepted", () => {
+    const story = parseWebAnswer(`Gemini đã nói\n${JSON.stringify({ title: "Tên", content: longContent })}`);
+
+    expect(story.title).toBe("Tên");
+  });
+
+  it("AC-W6 daily leaves life chapters to the web writer only when the owner switches it on", () => {
+    expect(lifeWritesOnWeb({ LIFE_WRITER_SOURCE: "web" })).toBe(true);
+    expect(lifeWritesOnWeb({})).toBe(false);
+  });
+
+  it("AC-W7 finished web stories wait for the owner unless auto-approve is on", () => {
+    expect(webStoryAutoApproves({ WEB_WRITER_AUTO_APPROVE: "1" })).toBe(true);
+    expect(webStoryAutoApproves({})).toBe(false);
   });
 });
