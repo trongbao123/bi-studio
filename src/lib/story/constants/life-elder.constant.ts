@@ -18,7 +18,7 @@ export const LIFE_ELDER_FIRST_PERSON_NARRATION = /(?:^|[.!?\n]\s*)[Tt]ôi(?!\p{L
 /** Danh xưng nữ (chữ thường) trong lời dẫn ngôi thứ ba. */
 export const THIRD_PERSON_FEMALE_TITLE = "bà";
 /** Ngôi thứ ba: người dẫn nêu "bà/ông <Tên>, năm nay N tuổi" hoặc "Năm nay bà đã N tuổi" ngoài thoại; nhóm 1 là danh xưng, nhóm 2 là tuổi. */
-export const LIFE_ELDER_THIRD_PERSON_IDENTITY_PATTERN = /(?<![\p{L}\p{M}])([Bb]à|[Ôô]ng)\s+\p{Lu}[\p{Ll}\p{M}]*(?:\s+\p{Lu}[\p{Ll}\p{M}]*){0,3}\s*[,;]?\s*(?:(?:năm\s+nay|hiện\s+nay|đã|vừa\s+tròn)\s+)?(\d{2})\s*tuổi/gu;
+export const LIFE_ELDER_THIRD_PERSON_IDENTITY_PATTERN = /(?<![\p{L}\p{M}])([Bb]à|[Ôô]ng)\s+\p{Lu}[\p{Ll}\p{M}]*(?:\s+\p{Lu}[\p{Ll}\p{M}]*){0,3}\s*[,;]?\s*(?:người mẹ chồng\s+)?(?:(?:năm\s+nay|hiện\s+nay|đã|vừa\s+tròn)\s+)?(\d{2})\s*tuổi/gu;
 /** Ngôi thứ ba dùng đại từ: "Năm nay bà đã 68 tuổi"; nhóm 1 là danh xưng, nhóm 2 là tuổi (cùng thứ tự với mẫu có tên). */
 export const LIFE_ELDER_THIRD_PERSON_PRONOUN_PATTERN = /(?:năm|hiện)\s+nay\s+([Bb]à|[Ôô]ng)\s+(?:đã\s+|vừa\s+tròn\s+)?(\d{2})\s*tuổi/giu;
 /** Số ký tự trước mốc tuổi ngôi ba để nhận ra một mốc thời gian quá khứ ("Năm bà Lân 20 tuổi", "Hồi bà 30 tuổi"). */

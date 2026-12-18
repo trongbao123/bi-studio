@@ -6,7 +6,8 @@ import { QcPromptKey } from "@/lib/prompts/enums/QcPromptKey.enum";
 import { DESCRIPTION_BYTE_LIMIT, LIFE_STORY_CHANNEL } from "@/lib/story/constants/visual-format.constant";
 import { LIFE_ELDER_REWRITE_HOLD_STATUS, LIFE_ELDER_UNCLAIMED_STATUS } from "@/lib/story/constants/life-elder-rewrite.constant";
 import { LifeElderRewriteState } from "@/lib/story/enums/LifeElderRewriteState.enum";
-import { lifeElderIssues, lifeElderNarrator } from "@/lib/story/life-elder";
+import { renderBlockingIssues } from "@/lib/story/held-chapter";
+import { lifeElderNarrator } from "@/lib/story/life-elder";
 import { ELDER_NARRATORS } from "@/lib/tts/vieneu-voices";
 import { ELDER_NARRATION_TEMPO } from "@/lib/story/constants/visual-format.constant";
 import { radioNarratorVoice, usesRadioFormat } from "@/lib/story/visual-format";
@@ -63,7 +64,7 @@ import { lifeMusicPlan, scoreLifeHook, renderLifeScore } from "./life-score";
 import { approvedTracksByMood, isAiMusicFile, musicSourcesForFiles } from "./music-tracks";
 import { settleRenderPublications } from "./render-publication";
 import { claimRenderJob, dispatchNextRender } from "./render-dispatch";
-import { metaPatchSql } from "./video-meta";
+import { metaPatchSql, sameHeldRevision } from "./video-meta";
 import { generatedSfxTrack } from "./sfx-release";
 import { episodeMuxArgs, SFX_GAIN, STILL_FPS, stillFrames, stillSegmentArgs, voiceGainDb } from "./still";
 import { cleanupParallax, prepareParallax } from "./parallax";
@@ -1732,13 +1733,18 @@ async function resetStaleScenes(dir: string, plan: string) {
   await writeFile(marker, plan);
 }
 
-/** Preserve the owner's approval when render regenerates publication metadata. */
+/**
+ * Preserve approval evidence when the renderer replaces publication metadata.
+ * @param meta - Metadata read before the render attempt.
+ * @returns Existing evidence without extending it to a new revision.
+ */
 function approvedRewriteMarker(meta: VideoMeta | null) {
+  const heldEdit = { heldRevision: meta?.heldRevision, editorialApproval: meta?.editorialApproval };
   if (meta?.elderRewriteState === LifeElderRewriteState.Approved) {
-    return { elderRewriteState: LifeElderRewriteState.Approved, elderReviewCopy: meta.elderReviewCopy };
+    return { ...heldEdit, elderRewriteState: LifeElderRewriteState.Approved, elderReviewCopy: meta.elderReviewCopy };
   }
 
-  return {};
+  return heldEdit;
 }
 
 /** Văn bản và giọng đọc nguyên liệu tập dựa trên nguồn của chương. */
@@ -1938,10 +1944,10 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
 
   const [s] = await db().select().from(series).where(eq(series.id, c.seriesId));
   if (isLifeStory(s) && c.elderProfile) {
-    const evidenceIssues = lifeElderIssues({ profile: c.elderProfile, content: c.content });
+    const evidenceIssues = renderBlockingIssues(c, videoId, v.meta?.editorialApproval);
     if (evidenceIssues.length) {
       const reason = evidenceIssues.join(" ");
-      await db().update(videos).set({ status: LIFE_ELDER_REWRITE_HOLD_STATUS, error: reason }).where(and(eq(videos.id, videoId), eq(videos.status, LIFE_ELDER_UNCLAIMED_STATUS)));
+      await db().update(videos).set({ status: LIFE_ELDER_REWRITE_HOLD_STATUS, error: reason }).where(and(eq(videos.id, videoId), eq(videos.status, LIFE_ELDER_UNCLAIMED_STATUS), sameHeldRevision(v.meta?.heldRevision)));
       console.warn(reason);
 
       return LIFE_CLAIM_DEFERRED;
@@ -1962,7 +1968,8 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     return LIFE_CLAIM_DEFERRED;
   }
   const runUrl = crewRunUrl() ?? null;
-  const claimed = await claimRenderJob({ videoId, seriesId: s.id, channel: s.channel, episodeChapters: s.episodeChapters, runUrl });
+  const heldRevision = v.meta?.heldRevision;
+  const claimed = await claimRenderJob({ heldRevision, videoId, seriesId: s.id, channel: s.channel, episodeChapters: s.episodeChapters, runUrl });
   if (claimed.state === "full") {
     console.log(`⏸ Video #${videoId}: đã đủ số job đang dựng — giữ hàng đợi.`);
     return LIFE_CLAIM_DEFERRED;

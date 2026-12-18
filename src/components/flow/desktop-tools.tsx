@@ -20,9 +20,11 @@ function ScoreChip({ label, value, verdict }: { label: string; value: number | n
 /** Thanh trên desktop: hai điểm + menu "Công cụ" (chấm QC lại, dựng lại nếu chưa có nút Render lại, thumbnail, tiêu đề). */
 export function DesktopTools({ data, scores, rerenderButtonShown }: { data: FlowData; scores: VideoScores; rerenderButtonShown: boolean }) {
   const { video, series } = data;
+  const slimRewriting = Boolean(video.meta?.slimRewriting);
   const allTools = availableVideoTools({
+    hasExport: Boolean(video.files["long.mp4"]),
     status: video.status, uploadStatus: video.uploadStatus, youtubeVideoId: video.youtubeVideoId,
-    slimRewriting: Boolean(video.meta?.slimRewriting), life: series.narratorKind === "life",
+    slimRewriting, life: series.narratorKind === "life",
   });
   const tools = allTools.filter((tool) => !(rerenderButtonShown && tool === "rerender"));
   return (

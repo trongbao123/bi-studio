@@ -171,6 +171,10 @@ export type VideoMeta = {
   manualEditLease?: ManualEditLease;
   /** Số lượt dựng liên tiếp không có giọng đọc (VieNeu hỏng); về 0 khi đọc được. */
   voiceFailStreak?: number;
+  /** Hash of the chapter version explicitly accepted for CTA and age warnings. */
+  editorialApproval?: string;
+  /** Source revision queued by the held-script editor, even without an override. */
+  heldRevision?: string;
   title: string;
   description: string;
   tags: string[];

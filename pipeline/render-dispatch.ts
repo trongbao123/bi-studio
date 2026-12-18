@@ -8,7 +8,7 @@ import { withoutRunningLegacyEdit } from "@/lib/crew/manual-edit-lease";
 import { readChannelCalendar } from "./schedule";
 import { pickSpacedSlot } from "./episode-plan";
 import { channelRenderLimit } from "./render-limits";
-import { metaPatchSql, metaWithoutKeysSql } from "./video-meta";
+import { metaPatchSql, metaWithoutKeysSql, sameHeldRevision } from "./video-meta";
 import { studioAiPaused } from "@/lib/ai/studio-pause";
 import { HISTORY_GENRE, isHistoryStory } from "@/lib/story/history";
 
@@ -264,10 +264,28 @@ async function scheduleParallelRenders(tx: RenderTransaction, queue: Publishable
   return slots;
 }
 
-type RenderClaim = { videoId: number; seriesId: number; channel: string; episodeChapters: number; runUrl: string | null };
+/** The queue record observed before preparing a render. */
+type RenderClaim = {
+  /** Revision before the worker read the chapter. */
+  heldRevision?: string;
+  /** Video to claim. */
+  videoId: number;
+  /** Series used to reserve a publication slot. */
+  seriesId: number;
+  /** Channel whose render capacity applies. */
+  channel: string;
+  /** Number of chapters grouped into an episode. */
+  episodeChapters: number;
+  /** Workflow run tracking the render. */
+  runUrl: string | null;
+};
 
-/** Chỉ chủ claim được nhận mới có quyền khởi tạo lại tiến độ của video. */
-export async function claimRenderJob({ videoId, seriesId, channel, episodeChapters, runUrl }: RenderClaim) {
+/**
+ * Chỉ chủ claim được nhận mới có quyền khởi tạo lại tiến độ của video.
+ * @param claim - Queue snapshot and worker identity.
+ * @returns Claim status and publication reservation if acquired.
+ */
+export async function claimRenderJob({ heldRevision, videoId, seriesId, channel, episodeChapters, runUrl }: RenderClaim) {
   return withReservedTransaction(async tx => {
     await lockRenderCapacity(tx);
     const now = new Date();
@@ -283,7 +301,7 @@ export async function claimRenderJob({ videoId, seriesId, channel, episodeChapte
       meta: metaWithoutKeysSql(["renderPauseKind", "renderDispatchedAt"]),
       uploadStatus: sql`case when ${videos.youtubeVideoId} is null then 'none' else ${videos.uploadStatus} end`,
       uploadError: sql`case when ${videos.youtubeVideoId} is not null then ${videos.uploadError} end`,
-    }).where(and(eq(videos.id, videoId), sql`${videos.meta}->'manualEditLease' is null`, withoutRunningLegacyEdit(),
+    }).where(and(eq(videos.id, videoId), sameHeldRevision(heldRevision), sql`${videos.meta}->'manualEditLease' is null`, withoutRunningLegacyEdit(),
       or(eq(videos.status, "queued"), eq(videos.status, "failed"), and(eq(videos.status, "rendering"), lt(videos.updatedAt, staleBefore)))))
       .returning({ publishAt: videos.publishAt, youtubeId: videos.youtubeVideoId, reservedSlot: sql<string | null>`${videos.meta}->>'renderQueuePublishAt'` });
     if (!row) return { state: "unavailable" } as const;

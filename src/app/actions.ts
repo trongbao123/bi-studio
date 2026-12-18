@@ -18,6 +18,7 @@ import { manualRequeueValues } from "@/../pipeline/voice-fail-streak";
 import { isChannelKey, saveYoutubeAuth, updateYoutubeSnippet } from "@/lib/youtube";
 import { HIDDEN_CHANNELS } from "@/lib/channel-filter";
 import { syncFromYoutube } from "@/lib/youtube-stats";
+import { queueHeldChapterEdit, type HeldChapterEdit } from "@/lib/story/held-chapter-edit";
 import { isLifeStory } from "@/lib/story/life";
 import { refreshLifeMetadata } from "@/../pipeline/prompts";
 import { scoreMeta, totalScore } from "@/lib/flow/seo";
@@ -152,6 +153,36 @@ export async function setApprovedAction(chapterId: number, approved: boolean): P
     if (approved && row?.openingGate?.status === "pending") return "Đã duyệt — NHƯNG mở đầu/kịch bản CHƯA được chấm (viết trên web, bỏ qua vì giới hạn 300s). Đang render video — chủ kênh nên tự nghe lại mở đầu.";
     return approved ? "Đã duyệt — đang render video." : "Đã bỏ duyệt.";
   });
+}
+
+/** Queue the same unproduced video without opening a second render job.
+ * @param source - Approved revision
+ * @param _ - Prior submission
+ * @param form - Edited text and consent
+ * @returns Failure or redirect to progress
+ */
+export async function retryHeldChapterAction(source: Pick<HeldChapterEdit, "videoId" | "chapterId" | "version">, _: ActionState, form: FormData): Promise<ActionState> {
+  if (!(await isStudioAuthorized())) return { error: "Cần đăng nhập." };
+
+  const retryState = await attempt(async () => {
+    if (await studioAiPaused()) throw new Error(PAUSED_AI_MESSAGE);
+
+    const content = form.get("content");
+    if (typeof content !== "string") throw new Error("Thiếu nội dung chương.");
+
+    const normalized = content.replace(/\r\n?/g, "\n");
+    const acceptEditorialWarnings = form.get("acceptWarnings") === "on";
+
+    await queueHeldChapterEdit({ ...source, content: normalized, acceptEditorialWarnings });
+    updateTag(SERIES_TAG);
+    revalidatePath("/", "layout");
+    await dispatchRender(source.videoId).catch(error => console.warn("Video đã xếp hàng, chưa gọi được worker", error));
+
+    return "Đã lưu và xếp hàng dựng lại.";
+  });
+  if (retryState.ok) redirect(`/videos/${source.videoId}`);
+
+  return retryState;
 }
 
 export async function rerenderAction(videoId: number): Promise<ActionState> {

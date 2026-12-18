@@ -18,13 +18,14 @@ export type VideoToolResult = ActionState & { runsUrl?: string };
 
 async function loadToolInput(videoId: number) {
   const [row] = await db()
-    .select({ chapterId: videos.chapterId, status: videos.status, uploadStatus: videos.uploadStatus, youtubeVideoId: videos.youtubeVideoId, meta: videos.meta, genre: series.genre })
+    .select({ assets: videos.assets, chapterId: videos.chapterId, status: videos.status, uploadStatus: videos.uploadStatus, youtubeVideoId: videos.youtubeVideoId, meta: videos.meta, genre: series.genre })
     .from(videos)
     .innerJoin(chapters, eq(chapters.id, videos.chapterId))
     .innerJoin(series, eq(series.id, chapters.seriesId))
     .where(eq(videos.id, videoId));
   if (!row) return null;
-  return { chapterId: row.chapterId, status: row.status, uploadStatus: row.uploadStatus, youtubeVideoId: row.youtubeVideoId, slimRewriting: Boolean(row.meta?.slimRewriting), life: isLifeStory({ genre: row.genre }) };
+
+  return { hasExport: Boolean(row.assets?.["long.mp4"]), chapterId: row.chapterId, status: row.status, uploadStatus: row.uploadStatus, youtubeVideoId: row.youtubeVideoId, slimRewriting: Boolean(row.meta?.slimRewriting), life: isLifeStory({ genre: row.genre }) };
 }
 
 async function dispatchTool(tool: VideoToolId, videoId: number, chapterId: number): Promise<string> {

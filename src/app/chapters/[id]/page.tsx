@@ -1,3 +1,8 @@
+import { HeldChapterEditor } from "./held-editor";
+import { heldChapterVersion } from "@/lib/story/held-chapter";
+import { lifeElderIssues } from "@/lib/story/life-elder";
+import { misplacedChannelCta } from "@/lib/story/life-anti-template";
+import { splitLifeTeaser } from "@/lib/story/life-teaser";
 import { WriteProgressPanel } from "@/components/write-progress-panel";
 import { OwnerFeedback } from "@/components/owner-feedback";
 import { ensurePromptPack } from "@/lib/prompts/store";
@@ -20,7 +25,7 @@ import { isHistoryStory } from "@/lib/story/history";
 import { WriteButton } from "@/components/write-button";
 import { manualPromptOf, previousChapters } from "@/lib/story/service";
 import { db } from "@/db";
-import { chapters, series } from "@/db/schema";
+import { chapters, series, type Chapter } from "@/db/schema";
 import { doctorVerdict, loadChapterDoctor, shortAxisLabel, type ChapterDoctor } from "@/lib/chapter-doctor";
 import { actionsRunsUrl } from "@/lib/flow/video-tools";
 import { parseId } from "@/lib/params";
@@ -34,6 +39,8 @@ export const maxDuration = 300;
 const ICON_SIZE = 20;
 const NAV_ICON_SIZE = 22;
 const OUTLINE_ROWS = 6;
+/** Convert relative text offsets to percentages. */
+const PERCENT_SCALE = 100;
 const CONTENT_ROWS = 24;
 
 export default function ChapterPage({ params }: PageProps<"/chapters/[id]">) {
@@ -86,6 +93,7 @@ async function ChapterDetail({ params }: { params: Promise<{ id: string }> }) {
           <StatusBadge status={c.status} /> <span className="tabular">{words.toLocaleString("vi-VN")}</span> từ
         </p>
       </header>
+      {approved && video?.editableChapter && <ScriptRecovery chapter={c} videoId={video.id} />}
       <WriteProgressPanel chapterId={c.id} />
 
       {video?.rewriteHeld && (
@@ -214,7 +222,7 @@ function DoctorPanel({ doctor }: { doctor: ChapterDoctor }) {
         <p className={`text-4xl font-extrabold tabular-nums ${reviewScoreTone(doctor.score)}`}>{Math.round(doctor.score)}<span className="text-lg font-semibold text-muted">/100</span></p>
         <div className="min-w-0">
           <StatusChip view={verdict} />
-          <p className="mt-0.5 text-sm text-muted">Script Doctor chấm</p>
+          <p className="mt-0.5 text-sm text-muted">Lần chấm gần nhất · Có thể thuộc bản trước</p>
         </div>
       </div>
       {doctor.axes.length > 0 && (
@@ -234,4 +242,27 @@ function DoctorPanel({ doctor }: { doctor: ChapterDoctor }) {
       )}
     </section>
   );
+}
+
+/**
+ * Locate warnings in the original script before opening the editor.
+ * @param props - Held video and approved source.
+ * @returns Editor for a chapter with a narrator profile.
+ */
+function ScriptRecovery({ chapter, videoId }: { chapter: Chapter; videoId: number }) {
+  if (!chapter.elderProfile) return null;
+
+  const version = heldChapterVersion(chapter, videoId);
+  const content = chapter.content.replace(/\r\n?/g, "\n");
+  const body = splitLifeTeaser(content).body;
+  const match = misplacedChannelCta(body);
+  const relativePosition = match ? match.index / body.length : 0;
+  const percent = relativePosition * PERCENT_SCALE;
+  const invitation = match && {
+    text: match[0], position: Math.round(percent), offset: content.lastIndexOf(body) + match.index,
+  };
+  const issues = lifeElderIssues({ profile: chapter.elderProfile, content });
+
+  return <HeldChapterEditor key={version} source={{ chapterId: chapter.id, videoId, version }} content={content}
+    issues={issues} invitation={invitation} />;
 }

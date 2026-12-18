@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { actionsRunsUrl, availableVideoTools, canQuickRerender, passVerdictView, scoreVerdict, videoToolCommand, type VideoToolInput } from "./video-tools";
 
-const base: VideoToolInput = { status: "awaiting_approval", uploadStatus: "none", youtubeVideoId: null, slimRewriting: false, life: true };
+const base: VideoToolInput = { hasExport: true, status: "awaiting_approval", uploadStatus: "none", youtubeVideoId: null, slimRewriting: false, life: true };
 
 describe("availableVideoTools", () => {
   it("video chờ duyệt chuyện đời: đủ chấm QC lại, dựng lại, thumbnail, tiêu đề", () => {
@@ -103,4 +103,8 @@ describe("video đang bị khoá viết lại chỉ đọc ở mọi công cụ"
   it.each(["queued", "ready", "failed", "held", "awaiting_approval"] as const)("%s + khoá → không có công cụ nào, kể cả dựng lại", (status) => {
     expect(availableVideoTools({ ...base, status, slimRewriting: true })).toEqual([]);
   });
+});
+
+it.each(["held", "awaiting_approval"] as const)("AC-7 không chấm lại %s khi chưa có bản xuất", status => {
+  expect(availableVideoTools({ ...base, status, hasExport: false })).not.toContain("requc");
 });

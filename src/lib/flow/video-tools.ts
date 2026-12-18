@@ -12,6 +12,8 @@ export type VideoToolInput = {
   slimRewriting: boolean;
   /** Truyện thuộc kênh chuyện đời (chỉ kênh này có lệnh làm lại thumbnail/tiêu đề). */
   life: boolean;
+  /** Có bản dài để chấm QC. */
+  hasExport: boolean;
 };
 
 const QC_RERUN_STATUSES: readonly Video["status"][] = ["awaiting_approval", "held"];
@@ -25,8 +27,12 @@ const COMMAND_BUILDERS: Record<Exclude<VideoToolId, "rerender">, (ids: { videoId
   doctorscore: ({ chapterId }) => `doctorscore:${chapterId}`,
 };
 
-function canRerunQc({ status, youtubeVideoId }: VideoToolInput): boolean {
-  return !youtubeVideoId && QC_RERUN_STATUSES.includes(status);
+/**
+ * @param video - Render state and available export.
+ * @returns Whether the long video is available for review.
+ */
+function canRerunQc({ status, youtubeVideoId, hasExport }: VideoToolInput): boolean {
+  return hasExport && !youtubeVideoId && QC_RERUN_STATUSES.includes(status);
 }
 
 function canRerender({ status, uploadStatus, youtubeVideoId }: VideoToolInput): boolean {

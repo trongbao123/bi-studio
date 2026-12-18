@@ -11,3 +11,14 @@ export function metaPatchSql(patch: Record<string, unknown>) {
 export function metaWithoutKeysSql(keys: readonly string[]) {
   return keys.reduce((meta, key) => sql`${meta} - ${key}::text`, sql`coalesce(${videos.meta}, '{}'::jsonb)`);
 }
+
+/**
+ * Check the original queue revision in the same UPDATE that claims or holds a render.
+ * @param revision - Revision observed before reading the script.
+ * @returns A null-safe predicate for both legacy and edited videos.
+ */
+export function sameHeldRevision(revision?: string) {
+  const expected = revision ?? null;
+
+  return sql`${videos.meta}->>'heldRevision' is not distinct from ${expected}::text`;
+}
