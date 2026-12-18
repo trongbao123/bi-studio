@@ -49,7 +49,7 @@ export async function unapproveChapter(chapterId: number): Promise<void> {
     await connection.execute(sql`select pg_advisory_xact_lock(${LIFE_ELDER_REWRITE_QUEUE_LOCK})`);
     await connection.execute(sql`select id from chapters where id=${chapterId} for update`);
     await connection.execute(sql`select pg_advisory_xact_lock(${LIFE_ELDER_ASSET_LOCK_NAMESPACE},${chapterId}::integer)`);
-    await connection.execute(sql`update chapters set status=case when content<>'' then 'draft' else 'outline' end,updated_at=clock_timestamp() where id=${chapterId}`);
+    await connection.execute(sql`update chapters set status=(case when content<>'' then 'draft' else 'outline' end)::chapter_status,updated_at=clock_timestamp() where id=${chapterId}`);
     await connection.execute(sql`update life_elder_rewrites set source_version=source_version||jsonb_build_object('revokedReplacementVideoIds',
       coalesce(source_version->'revokedReplacementVideoIds','[]'::jsonb)||jsonb_build_array(source_version->'replacementVideoId'))
       where chapter_id=${chapterId} and source_version ? 'replacementVideoId'
