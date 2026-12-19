@@ -6,7 +6,7 @@ vi.mock("./job-usage", async (original) => ({ ...(await original<typeof import("
 import { QuotaExhaustedError } from "./gemini";
 import { recordProviderCall } from "./provider-call-usage";
 
-const COLORIST = { job: "colorist", provider: "gemini-cli", model: "gemini-4-carbon-medium" } as const;
+const COLORIST = { job: "colorist", provider: "gemini-cli", model: "gemini-helium-medium" } as const;
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -15,7 +15,7 @@ describe("recordProviderCall (việc gọi provider trực tiếp, không qua ro
     const result = await recordProviderCall(COLORIST, async () => "xong");
     expect(result).toBe("xong");
     expect(mocks.recordJobUsage).toHaveBeenCalledTimes(1);
-    expect(mocks.recordJobUsage.mock.calls[0][0]).toMatchObject({ job: "colorist", provider: "gemini-cli", model: "gemini-4-carbon-medium", calls: 1, failures: 0, quotaHits: 0 });
+    expect(mocks.recordJobUsage.mock.calls[0][0]).toMatchObject({ job: "colorist", provider: "gemini-cli", model: "gemini-helium-medium", calls: 1, failures: 0, quotaHits: 0 });
   });
 
   it("lượt lỗi ghi failures=1 và ném lại đúng lỗi gốc", async () => {

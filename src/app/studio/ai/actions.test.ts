@@ -30,7 +30,7 @@ vi.mock("@/db", () => ({
 afterEach(() => vi.resetAllMocks());
 
 const CODEX = { provider: "codex-cli", model: "" };
-const GEMINI = { provider: "gemini-cli", model: "gemini-4-carbon-medium" };
+const GEMINI = { provider: "gemini-cli", model: "gemini-helium-medium" };
 
 describe("saveJobRoutesAction", () => {
   it("chưa đăng nhập → lỗi, không chạm DB", async () => {

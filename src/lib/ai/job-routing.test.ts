@@ -6,7 +6,7 @@ import { isMeteredProvider, type Route } from "./routing";
 const OPUS: Route = { provider: "claude-cli", model: "opus" };
 const SONNET: Route = { provider: "claude-cli", model: "sonnet" };
 const CODEX: Route = { provider: "codex-cli", model: "" };
-const GEMINI: Route = { provider: "gemini-cli", model: "gemini-4-carbon-medium" };
+const GEMINI: Route = { provider: "gemini-cli", model: "gemini-helium-medium" };
 
 describe("resolveJobChain", () => {
   it("không ghi đè thì trả chuỗi mặc định của bảng", () => {
@@ -139,7 +139,7 @@ describe("normalizeJobOverrides", () => {
 describe("describeJobChain", () => {
   it("nối nhãn ngắn bằng mũi tên", () => {
     expect(describeJobChain("director", {})).toBe("Opus → Astra");
-    expect(describeJobChain("seo", { seo: [GEMINI, CODEX] })).toBe("Gemini carbon-medium → Codex");
+    expect(describeJobChain("seo", { seo: [GEMINI, CODEX] })).toBe("Gemini helium-medium → Codex");
   });
 
   it("việc local hiện engine", () => {

@@ -5,7 +5,7 @@ import { db } from "@/db";
 import { appSettings } from "@/db/schema";
 import { isAiJobId, jobById, type AiJobId } from "./jobs";
 import { findRouteViolation, routeText } from "./job-policy";
-import { accountGeminiRoutes, normalizeRouteList, type Route } from "./routing";
+import { accountGeminiRoutes, normalizeRouteList, type ProviderId, type Route } from "./routing";
 
 export const JOB_ROUTES_KEY = "ai_job_routes";
 
@@ -81,11 +81,37 @@ function labelCodexModel(model: string): string {
   return `Codex ${model}`;
 }
 
-/** Nhãn ngắn một route cho web: "Opus", "Astra", "Gemini carbon-medium", "Codex". */
+/** Nhà cung cấp Gemini qua CLI gói (Antigravity). */
+// clean-scan-allow: ProviderId là union type (routing.ts:4), không có enum — đây là hằng có tên duy nhất cho thành viên này
+const GEMINI_CLI_PROVIDER: ProviderId = "gemini-cli";
+
+/** Tiền tố tên model Gemini bỏ khỏi nhãn: "gemini-" và số phiên bản nếu có ("gemini-4-", "gemini-2.5-"). */
+const GEMINI_MODEL_PREFIX = /^gemini-(\d+(\.\d+)?-)?/;
+
+/**
+ * Nhãn ngắn của route Gemini: "Gemini helium-medium"; không ghi model thì "Gemini".
+ * @param model - tên model trong route
+ * @returns nhãn ngắn
+ */
+function geminiRouteLabel(model: string): string {
+  if (!model) {
+    return "Gemini";
+  }
+
+  const shortName = model.replace(GEMINI_MODEL_PREFIX, "");
+
+  return `Gemini ${shortName}`;
+}
+
+/**
+ * Nhãn ngắn một route cho web: "Opus", "Astra", "Gemini helium-medium", "Codex".
+ * @param route - nhà cung cấp và model
+ * @returns nhãn ngắn
+ */
 export function describeJobRoute({ provider, model }: Route): string {
   if (provider === "claude-cli") return CLAUDE_LABEL(model);
   if (provider === "codex-cli") return labelCodexModel(model);
-  if (provider === "gemini-cli") return model ? `Gemini ${model.replace(/^gemini-\d+(\.\d+)?-/, "")}` : "Gemini";
+  if (provider === GEMINI_CLI_PROVIDER) return geminiRouteLabel(model);
   return model ? `${provider} ${model}` : provider;
 }
 
