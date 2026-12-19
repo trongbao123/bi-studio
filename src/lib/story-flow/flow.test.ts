@@ -25,13 +25,13 @@ function video(patch: Partial<NonNullable<StoryFlowInput["video"]>>): NonNullabl
 }
 
 describe("story flow — chương chưa có video", () => {
-  it("AC-F1 chương mới có dàn ý chờ viết, nút Bắt đầu viết", () => {
+  it("AC-F1 chương mới có dàn ý chờ máy viết — không tính là việc của chủ kênh, vẫn có nút Viết ngay", () => {
     const flow = describeStoryFlow(chapter({}));
 
     expect(flow.stage).toBe(StoryStage.Write);
     expect(flow.state).toBe(StageState.Todo);
-    expect(flow.action?.label).toBe("Bắt đầu viết");
-    expect(flow.urgency).toBe(Urgency.Yours);
+    expect(flow.action?.label).toBe("Viết ngay");
+    expect(flow.urgency).toBe(Urgency.Machine);
   });
 
   it("AC-F2 chương còn trạng thái dàn ý nhưng đã có truyện thì chờ duyệt, không bảo viết lại", () => {
