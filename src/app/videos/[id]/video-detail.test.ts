@@ -253,6 +253,42 @@ describe("hộp Việc của bạn — chương bị giữ vì nội dung", () =
   });
 });
 
+describe("hộp Việc của bạn — chưa có video để xem", () => {
+  it("AC-1 chương trả về duyệt truyện: tiêu đề nói đọc truyện, không nói xem xong", () => {
+    const flow = describeStoryFlow({ chapterId: 38, chapterStatus: "draft", hasContent: true, isWebWriting: false, now: NOW,
+      video: { id: 10129, status: "held", uploadStatus: "none", error: "QC: held", uploadError: null, youtubeVideoId: null, publishAt: null, hasExport: true } });
+    const box = describeOwnerBox(boxInput({ flow }));
+
+    expect(box.heading).toBe("Đọc truyện rồi duyệt");
+  });
+
+  it("AC-1 video giữ chưa dựng, chương cần sửa: tiêu đề nói sửa chương", () => {
+    const box = describeOwnerBox(boxInput({ flow: flowOf({ hasExport: false }), hasExport: false, canApprove: false, canRerender: false, editChapterHref: "/chapters/38#edit-held" }));
+
+    expect(box.heading).toBe("Sửa chương rồi dựng lại");
+  });
+
+  it("AC-2 video giữ chưa dựng, chương sửa được: không có nút phụ Dựng lại bị khoá", () => {
+    const box = describeOwnerBox(boxInput({ flow: flowOf({ hasExport: false }), hasExport: false, canApprove: false, canRerender: false, editChapterHref: "/chapters/38#edit-held" }));
+
+    expect(box.primary).toMatchObject({ kind: OwnerActionKind.Link, label: "Sửa chương và dựng lại" });
+    expect(box.secondary).toBeNull();
+  });
+
+  it("AC-3 video chờ duyệt có bản xuất vẫn giữ tiêu đề Xem xong thì quyết định và nút phụ Dựng lại", () => {
+    const box = describeOwnerBox(boxInput({}));
+
+    expect(box.heading).toBe("Xem xong thì quyết định");
+    expect(box.secondary).toMatchObject({ kind: OwnerActionKind.Rerender, lockedReason: null });
+  });
+
+  it("AC-3 bước dựng mà dựng lại được (không có chương cần sửa): vẫn có nút phụ Dựng lại", () => {
+    const box = describeOwnerBox(boxInput({ flow: flowOf({ hasExport: false }), hasExport: false, canApprove: false, canRerender: true }));
+
+    expect(box.secondary).toMatchObject({ kind: OwnerActionKind.Rerender, lockedReason: null });
+  });
+});
+
 describe("hộp Việc của bạn — giờ hẹn đã qua", () => {
   it("AC-V2 giờ hẹn đã qua thì nút là Duyệt và đăng ngay, không ghi giờ đã trôi", () => {
     const pastSlot = new Date("2026-12-17T12:00:00Z");
