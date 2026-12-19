@@ -2,7 +2,7 @@ import { StageState } from "@/lib/story-flow/enums/StageState.enum";
 
 /** Nút chính màu đặc của bảng Truyện. */
 export const PRIMARY_BUTTON_CLASS =
-  "inline-flex min-h-11 items-center justify-center rounded-[10px] bg-[var(--btn,#6a45f5)] px-4 text-[14px] font-bold text-white hover:bg-[var(--btn-hover,#7a58f7)]";
+  "inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-[10px] bg-[var(--btn,#6a45f5)] px-4 text-[14px] font-bold text-white hover:bg-[var(--btn-hover,#7a58f7)]";
 
 /** Nút phụ có viền. */
 export const SECONDARY_BUTTON_CLASS =
@@ -18,4 +18,4 @@ export const STATE_TILE_CLASS: Record<StageState, string> = {
 };
 
 /** Cột lưới của bảng: tên chương, sáu bước, nút chính. */
-export const BOARD_GRID_CLASS = "grid grid-cols-[minmax(260px,1.7fr)_repeat(6,minmax(84px,1fr))_190px] items-center gap-x-2";
+export const BOARD_GRID_CLASS = "grid grid-cols-[minmax(260px,1.7fr)_repeat(6,minmax(84px,1fr))_210px] items-center gap-x-2";

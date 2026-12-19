@@ -142,6 +142,7 @@ export default async function StoriesPage(props: PageProps<"/stories">) {
   return (
     <div className="page-wrap space-y-5 pb-10">
       <PageTop title={title} />
+      {query.paused && <PausedToggle query={query} pausedCount={pausedCount} />}
       <FilterBar query={query} needsByChannel={needsByChannel} />
       <div className="overflow-x-auto rounded-2xl border border-border bg-[var(--panel,#12141f)]">
         <div className="min-w-[1180px]">
@@ -151,7 +152,7 @@ export default async function StoriesPage(props: PageProps<"/stories">) {
           {GROUP_ORDER.map((group) => <GroupSection key={group} group={group} rows={grouped[group]} query={query} />)}
         </div>
       </div>
-      <PausedToggle query={query} pausedCount={pausedCount} />
+      {!query.paused && <PausedToggle query={query} pausedCount={pausedCount} />}
     </div>
   );
 }
