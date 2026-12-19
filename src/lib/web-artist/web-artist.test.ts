@@ -31,6 +31,9 @@ describe("isValidImageBytes (AC-4)", () => {
     expect(isValidImageBytes(fakeImage(png, 10_001))).toBe(true);
     expect(isValidImageBytes(fakeImage([0x57, 0x45, 0x42, 0x50], 10_001, 8))).toBe(true);
   });
+  it("từ chối file lớn đủ nhưng chữ ký lạ", () => {
+    expect(isValidImageBytes(fakeImage([0x47, 0x49, 0x46], 20_000))).toBe(false);
+  });
   it("từ chối đúng 10_000 byte, HTML và buffer rỗng", () => {
     expect(isValidImageBytes(fakeImage(jpeg, 10_000))).toBe(false);
     expect(isValidImageBytes(Buffer.from("<html>".padEnd(20_000, " ")))).toBe(false);
