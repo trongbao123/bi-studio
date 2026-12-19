@@ -282,6 +282,12 @@ describe("hộp Việc của bạn — chưa có video để xem", () => {
     expect(box.secondary).toMatchObject({ kind: OwnerActionKind.Rerender, lockedReason: null });
   });
 
+  it("AC-1 máy đang dựng (bước Dựng video, không chờ chủ kênh): tiêu đề vẫn là Máy đang làm", () => {
+    const box = describeOwnerBox(boxInput({ flow: flowOf({ status: "rendering" }), phase: VideoPhase.Rendering, canApprove: false, canRerender: false }));
+
+    expect(box.heading).toBe("Máy đang làm");
+  });
+
   it("AC-3 bước dựng mà dựng lại được (không có chương cần sửa): vẫn có nút phụ Dựng lại", () => {
     const box = describeOwnerBox(boxInput({ flow: flowOf({ hasExport: false }), hasExport: false, canApprove: false, canRerender: true }));
 
