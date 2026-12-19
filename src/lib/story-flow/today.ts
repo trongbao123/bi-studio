@@ -154,6 +154,28 @@ function percentOfGoal(current: number | null, goal: number): number {
 }
 
 /**
+ * Nhận xét khi chỉ một trong hai số có: nói đúng phần có số, phần chưa có thì nói chưa có (không coi là 0).
+ * @param figures - giờ xem, đăng ký và hai mốc; đúng một trong hai số là null
+ * @returns một câu
+ */
+function describePartialProgress(figures: ChannelProgressInput): string {
+  const { hours, goalHours, subs, goalSubs } = figures;
+  const isHoursKnown = hours !== null;
+  const known = isHoursKnown ? hours : subs;
+  const goal = isHoursKnown ? goalHours : goalSubs;
+  const knownLabel = isHoursKnown ? "giờ xem" : "người đăng ký";
+  const unknownLabel = isHoursKnown ? "người đăng ký" : "giờ xem";
+  const missing = Math.max(0, goal - (known ?? 0));
+  if (missing === 0) {
+    return `Đã đủ mốc ${knownLabel}; chưa có số ${unknownLabel}.`;
+  }
+
+  const missingText = Math.round(missing).toLocaleString(LOCALE);
+
+  return `Còn thiếu ${missingText} ${knownLabel} tới mốc kiếm tiền; chưa có số ${unknownLabel}.`;
+}
+
+/**
  * Nhận xét một câu về tiến độ kiếm tiền của kênh.
  * @param figures - giờ xem, đăng ký và hai mốc
  * @returns câu nhận xét và phần trăm hai thanh
@@ -166,8 +188,14 @@ export function describeChannelProgress(figures: ChannelProgressInput): ChannelP
     return { sentence: "Chưa có số liệu giờ xem và người đăng ký.", hoursPercent, subsPercent };
   }
 
-  const missingHours = Math.max(0, goalHours - (hours ?? 0));
-  const missingSubs = Math.max(0, goalSubs - (subs ?? 0));
+  if (hours === null || subs === null) {
+    const sentence = describePartialProgress(figures);
+
+    return { sentence, hoursPercent, subsPercent };
+  }
+
+  const missingHours = Math.max(0, goalHours - hours);
+  const missingSubs = Math.max(0, goalSubs - subs);
   if (missingHours === 0 && missingSubs === 0) {
     return { sentence: "Đã đủ cả hai mốc bật kiếm tiền.", hoursPercent, subsPercent };
   }

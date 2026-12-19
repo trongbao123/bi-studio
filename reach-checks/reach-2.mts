@@ -12,8 +12,8 @@ const model = await loadChannelPage();
 /** Thẻ kênh của trang; rỗng khi loader lỗi. */
 const cards = model?.cards ?? [];
 
-/** Số thẻ có số giờ xem hoặc người đăng ký từ snapshot. */
-const withSnapshot = cards.filter((card) => card.hours !== null || card.subs !== null).length;
+/** Số thẻ hiện đủ hai thanh: không ở nhánh mất kết nối (`reconnectHref` thay hai thanh bằng hộp kết nối lại) và cả hai số đều có. */
+const withSnapshot = cards.filter((card) => card.reconnectHref === null && card.hours !== null && card.subs !== null).length;
 
 /** Mã thoát theo kết quả đếm. */
 const exitCode = withSnapshot > 0 ? EXIT_REACHED : EXIT_EMPTY;
