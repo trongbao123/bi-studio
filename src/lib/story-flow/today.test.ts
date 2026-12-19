@@ -118,4 +118,28 @@ describe("describeChannelProgress", () => {
     expect(progress.hoursPercent).toBe(0);
     expect(progress.subsPercent).toBe(0);
   });
+
+  it("AC-11: giờ xem chưa có số mà đăng ký có số → không coi giờ xem là 0, nói rõ phần chưa có", () => {
+    const progress = describeChannelProgress({ hours: null, goalHours: 4000, subs: 19, goalSubs: 1000 });
+
+    expect(progress.sentence).toBe("Còn thiếu 981 người đăng ký tới mốc kiếm tiền; chưa có số giờ xem.");
+    expect(progress.sentence).not.toContain("4.000");
+    expect(progress.hoursPercent).toBe(0);
+    expect(progress.subsPercent).toBe(2);
+  });
+
+  it("AC-11: đăng ký chưa có số mà giờ xem có số → không coi đăng ký là 0", () => {
+    const progress = describeChannelProgress({ hours: 550, goalHours: 4000, subs: null, goalSubs: 1000 });
+
+    expect(progress.sentence).toBe("Còn thiếu 3.450 giờ xem tới mốc kiếm tiền; chưa có số người đăng ký.");
+    expect(progress.sentence).not.toContain("1.000");
+  });
+
+  it("AC-11: phần có số đã đủ mốc, phần kia chưa có số → không báo thiếu", () => {
+    const hoursOnly = describeChannelProgress({ hours: 4100, goalHours: 4000, subs: null, goalSubs: 1000 });
+    const subsOnly = describeChannelProgress({ hours: null, goalHours: 4000, subs: 1200, goalSubs: 1000 });
+
+    expect(hoursOnly.sentence).toBe("Đã đủ mốc giờ xem; chưa có số người đăng ký.");
+    expect(subsOnly.sentence).toBe("Đã đủ mốc người đăng ký; chưa có số giờ xem.");
+  });
 });

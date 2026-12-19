@@ -74,6 +74,14 @@ describe("buildChannelCard", () => {
     expect(card.hoursPercent).toBe(0);
   });
 
+  it("AC-11: sau kết nối lại giờ xem còn null mà đăng ký có số → câu không coi giờ xem là 0", () => {
+    const card = buildChannelCard(cardInput({ hours: null, subs: 19 }));
+
+    expect(card.sentence).toBe("Còn thiếu 981 người đăng ký tới mốc kiếm tiền; chưa có số giờ xem.");
+    expect(card.sentence).not.toContain("4.000");
+    expect(card.hours).toBeNull();
+  });
+
   it("AC-4: chưa đọc được giờ xem vì lỗi đồng bộ → câu giải thích của snapshot, không ô trống", () => {
     const card = buildChannelCard(cardInput({ hours: null, snapshotError: "Chưa đọc được giờ xem — thử lại ở lượt đồng bộ sau." }));
 
