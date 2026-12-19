@@ -21,7 +21,7 @@ function chapter(patch: Partial<StoryFlowInput>): StoryFlowInput {
  * @returns video
  */
 function video(patch: Partial<NonNullable<StoryFlowInput["video"]>>): NonNullable<StoryFlowInput["video"]> {
-  return { id: 10129, status: "queued", uploadStatus: "none", error: null, uploadError: null, youtubeVideoId: null, publishAt: null, ...patch };
+  return { id: 10129, status: "queued", uploadStatus: "none", error: null, uploadError: null, youtubeVideoId: null, publishAt: null, hasExport: true, ...patch };
 }
 
 describe("story flow — chương chưa có video", () => {
@@ -148,5 +148,41 @@ describe("story flow — có video", () => {
     const flow = describeStoryFlow(chapter({ ...approved, video: video({ status: "held" }) }));
 
     expect(flow.doneStages).toEqual([StoryStage.Outline, StoryStage.Write, StoryStage.ReviewStory, StoryStage.Render]);
+  });
+
+  it("AC-F9 video bị giữ riêng tư (failed, còn mã YouTube) không tính là đã đăng", () => {
+    const flow = describeStoryFlow(chapter({ ...approved, video: video({ status: "failed", youtubeVideoId: "abc", error: "ffmpeg lỗi: exit 1" }) }));
+
+    expect(flow.state).not.toBe(StageState.Done);
+    expect(flow.stage).toBe(StoryStage.Render);
+  });
+
+  it("AC-F9 chương bị trả về nháp thì bước duyệt truyện thắng video cũ chưa đăng", () => {
+    const flow = describeStoryFlow(chapter({ chapterStatus: "draft", hasContent: true, video: video({ status: "failed", youtubeVideoId: "abc" }) }));
+
+    expect(flow.stage).toBe(StoryStage.ReviewStory);
+    expect(flow.action?.label).toBe("Đọc và duyệt");
+  });
+
+  it("AC-F10 video bị giữ mà chưa có bản dựng thì phải sửa chương rồi dựng lại, không bảo xem và duyệt", () => {
+    const flow = describeStoryFlow(chapter({ ...approved, video: video({ status: "held", hasExport: false }) }));
+
+    expect(flow.stage).toBe(StoryStage.Render);
+    expect(flow.action).toEqual({ label: "Sửa chương và dựng lại", href: "/chapters/40#edit-held" });
+    expect(flow.reason).not.toContain("dựng xong");
+  });
+
+  it("AC-F11 video failed vì QC chờ duyệt vẫn là chờ chủ kênh duyệt", () => {
+    const flow = describeStoryFlow(chapter({ ...approved, video: video({ status: "failed", error: "QC: approval needed" }) }));
+
+    expect(flow.stage).toBe(StoryStage.ReviewVideo);
+    expect(flow.state).toBe(StageState.Waiting);
+  });
+
+  it("AC-F12 đã đăng mà không có mã YouTube thì không có nút mở YouTube rỗng", () => {
+    const flow = describeStoryFlow(chapter({ ...approved, video: video({ status: "published", youtubeVideoId: null }) }));
+
+    expect(flow.state).toBe(StageState.Done);
+    expect(flow.action).toBeNull();
   });
 });
