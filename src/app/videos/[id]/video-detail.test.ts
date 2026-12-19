@@ -1,0 +1,220 @@
+import { describe, expect, it } from "vitest";
+import type { QcCriterion, QcIssue } from "@/lib/crew/qc-types";
+import { describeStoryFlow, type StoryFlowInput } from "@/lib/story-flow/flow";
+import { StoryStage } from "@/lib/story-flow/enums/StoryStage.enum";
+import { VideoPhase } from "@/lib/story-flow/enums/VideoPhase.enum";
+import { OwnerActionKind } from "./enums/OwnerActionKind.enum";
+import { OwnerTone } from "./enums/OwnerTone.enum";
+import { QcVerdict } from "./enums/QcVerdict.enum";
+import { StepStatus } from "./enums/StepStatus.enum";
+import { describeOwnerBox, describeQcRows, describeStageStrip, formatPublishSlot, formatScore, qcMarkers, type OwnerBoxInput } from "./video-detail";
+
+const NOW = new Date("2026-12-19T05:00:00Z");
+const SLOT_19H = new Date("2026-12-19T12:00:00Z");
+
+/** Điểm mẫu: ảnh khớp thấp, còn lại cao. */
+const SCORES: Record<QcCriterion, number | null> = {
+  visualMatch: 91.7333, pacing: 96, characterConsistency: null, voice: 97.2, musicSfx: 94, retentionRisk: 95, subtitles: 99, technical: 100,
+};
+
+/**
+ * Lỗi QC mẫu.
+ * @param patch - trường cần đổi
+ * @returns lỗi
+ */
+function issue(patch: Partial<QcIssue>): QcIssue {
+  return { at: 100, until: 110, criterion: "visualMatch", severity: "major", note: "Ảnh sai", suggestion: "Vẽ lại", ...patch };
+}
+
+/**
+ * Luồng của video mẫu.
+ * @param video - phần ghi đè của video
+ * @returns vòng đời
+ */
+function flowOf(video: Partial<NonNullable<StoryFlowInput["video"]>>) {
+  const base = { id: 10129, status: "held" as const, uploadStatus: "none" as const, error: null, uploadError: null, youtubeVideoId: null, publishAt: SLOT_19H };
+  return describeStoryFlow({ chapterId: 38, chapterStatus: "approved", hasContent: true, video: { ...base, ...video }, isWebWriting: false, now: NOW });
+}
+
+/**
+ * Đầu vào hộp việc mẫu (video chờ duyệt, duyệt được).
+ * @param patch - trường cần đổi
+ * @returns đầu vào
+ */
+function boxInput(patch: Partial<OwnerBoxInput>): OwnerBoxInput {
+  return {
+    flow: flowOf({ error: "QC: held — điểm 91.7" }), phase: VideoPhase.Review, videoId: 10129, chapterId: 38,
+    hasExport: true, canApprove: true, canRerender: true, canRepublish: false, isLoginExpired: false, qcRows: [], now: NOW, ...patch,
+  };
+}
+
+describe("định dạng", () => {
+  it("AC-V5 điểm làm tròn 1 chữ số, dấu phẩy tiếng Việt", () => {
+    expect(formatScore(91.7333333)).toBe("91,7");
+    expect(formatScore(96)).toBe("96,0");
+  });
+
+  it("AC-V1 giờ hẹn cùng ngày chỉ hiện giờ, khác ngày kèm ngày/tháng", () => {
+    expect(formatPublishSlot(SLOT_19H, NOW)).toBe("19:00");
+    expect(formatPublishSlot(new Date("2026-12-20T12:00:00Z"), NOW)).toBe("19:00 20/12");
+  });
+});
+
+describe("QC bằng lời", () => {
+  it("AC-V2 tiêu chí có ngưỡng: Chưa đạt kèm thiếu bao nhiêu điểm và các mốc lỗi", () => {
+    const rows = describeQcRows({ byCriterion: SCORES, passScore: 95, issues: [issue({ at: 723 }), issue({ at: 2460 })] });
+    const visual = rows.find((row) => row.criterion === "visualMatch");
+
+    expect(visual?.verdict).toBe(QcVerdict.Fail);
+    expect(visual?.scoreText).toBe("91,7");
+    expect(visual?.thresholdText).toBe("cần 95");
+    expect(visual?.why).toContain("Thiếu 3,3 điểm");
+    expect(visual?.why).toContain("12:03");
+    expect(visual?.why).toContain("41:00");
+  });
+
+  it("AC-V2 điểm bằng ngưỡng là Đạt", () => {
+    const rows = describeQcRows({ byCriterion: SCORES, passScore: 95, issues: [] });
+
+    expect(rows.find((row) => row.criterion === "retentionRisk")?.verdict).toBe(QcVerdict.Pass);
+    expect(rows.find((row) => row.criterion === "pacing")?.verdict).toBe(QcVerdict.Pass);
+  });
+
+  it("AC-V2 tiêu chí không có ngưỡng riêng trong QC thì chỉ hiện điểm, không bịa Đạt", () => {
+    const rows = describeQcRows({ byCriterion: SCORES, passScore: 95, issues: [] });
+    const voice = rows.find((row) => row.criterion === "voice");
+
+    expect(voice?.verdict).toBe(QcVerdict.Unrated);
+    expect(voice?.thresholdText).toBeNull();
+    expect(voice?.scoreText).toBe("97,2");
+  });
+
+  it("AC-V2 tiêu chí không áp dụng (điểm null) bị bỏ", () => {
+    const rows = describeQcRows({ byCriterion: SCORES, passScore: 95, issues: [] });
+
+    expect(rows.some((row) => row.criterion === "characterConsistency")).toBe(false);
+  });
+
+  it("AC-V2 chưa có dữ liệu QC thì không có dòng nào", () => {
+    expect(describeQcRows({ byCriterion: null, passScore: 95, issues: [] })).toEqual([]);
+  });
+});
+
+describe("vạch đỏ trên thanh phát", () => {
+  it("AC-V2 mỗi lỗi thành một vạch theo tỉ lệ thời lượng, trùng mốc chỉ một vạch", () => {
+    const markers = qcMarkers({ issues: [issue({ at: 100 }), issue({ at: 100, criterion: "pacing" }), issue({ at: 500 })], durationSec: 1000 });
+
+    expect(markers.map((marker) => marker.at)).toEqual([100, 500]);
+    expect(markers.map((marker) => marker.percent)).toEqual([10, 50]);
+  });
+
+  it("AC-V2 không biết thời lượng thì không có vạch", () => {
+    expect(qcMarkers({ issues: [issue({ at: 100 })], durationSec: null })).toEqual([]);
+  });
+
+  it("AC-V2 mốc vượt thời lượng bị bỏ", () => {
+    expect(qcMarkers({ issues: [issue({ at: 2000 })], durationSec: 1000 })).toEqual([]);
+  });
+});
+
+describe("dải 6 bước", () => {
+  it("AC-V1 bước trước dấu tích, bước dừng nổi bật kèm lý do ngắn, bước sau chưa tới", () => {
+    const steps = describeStageStrip(flowOf({}));
+
+    expect(steps).toHaveLength(6);
+    expect(steps.slice(0, 4).every((step) => step.status === StepStatus.Done)).toBe(true);
+    expect(steps[4]).toMatchObject({ stage: StoryStage.ReviewVideo, status: StepStatus.Current, label: "5. Duyệt video — đến lượt bạn" });
+    expect(steps[5]).toMatchObject({ status: StepStatus.Upcoming, label: "6. Đăng YouTube" });
+  });
+
+  it("AC-V1 video bị lỗi dựng: bước Dựng video là 'bị dừng'", () => {
+    const flow = flowOf({ status: "failed", error: "codex (gói) đăng nhập hết hạn" });
+    const steps = describeStageStrip(flow);
+
+    expect(steps[3].label).toBe("4. Dựng video — bị dừng");
+  });
+
+  it("AC-V1 đã đăng thì cả 6 bước đã xong", () => {
+    const steps = describeStageStrip(flowOf({ status: "published", youtubeVideoId: "abc" }));
+
+    expect(steps.every((step) => step.status === StepStatus.Done)).toBe(true);
+  });
+});
+
+describe("hộp Việc của bạn", () => {
+  it("AC-V2 chờ duyệt: nút chính duyệt kèm giờ hẹn, nút phụ dựng lại, có lối trả về", () => {
+    const box = describeOwnerBox(boxInput({}));
+
+    expect(box.tone).toBe(OwnerTone.Waiting);
+    expect(box.primary).toMatchObject({ kind: OwnerActionKind.Approve, label: "Duyệt và đăng lúc 19:00", lockedReason: null });
+    expect(box.secondary).toMatchObject({ kind: OwnerActionKind.Rerender, label: "Dựng lại video", lockedReason: null });
+    expect(box.canReturn).toBe(true);
+  });
+
+  it("AC-V2 chưa hẹn giờ thì nút là Duyệt và đăng", () => {
+    const box = describeOwnerBox(boxInput({ flow: flowOf({ publishAt: null, error: null }) }));
+
+    expect(box.primary?.label).toBe("Duyệt và đăng");
+  });
+
+  it("AC-V2 QC giữ lại vì tiêu chí chưa đạt thì lời giải thích nêu tiêu chí đó", () => {
+    const qcRows = describeQcRows({ byCriterion: SCORES, passScore: 95, issues: [] });
+    const box = describeOwnerBox(boxInput({ qcRows }));
+
+    expect(box.body).toContain("ảnh khớp với lời kể");
+    expect(box.body).toContain("91,7");
+  });
+
+  it("AC-V3 lỗi đăng nhập: nút chính đăng nhập lại, nút phụ khoá có lý do", () => {
+    const flow = flowOf({ status: "failed", error: "codex (gói) đăng nhập hết hạn" });
+    const box = describeOwnerBox(boxInput({ flow, phase: VideoPhase.Failed, canApprove: false, isLoginExpired: true }));
+
+    expect(box.tone).toBe(OwnerTone.Blocked);
+    expect(box.heading).toBe("Cần đăng nhập lại Codex");
+    expect(box.primary).toMatchObject({ kind: OwnerActionKind.Link, label: "Đăng nhập lại Codex", href: "/settings/ai" });
+    expect(box.secondary?.kind).toBe(OwnerActionKind.Rerender);
+    expect(box.secondary?.lockedReason).toBeTruthy();
+    expect(box.canReturn).toBe(false);
+  });
+
+  it("AC-V3 lỗi khác: nút chính Xem lỗi trỏ sang tab Nâng cao, dựng lại mở được", () => {
+    const flow = flowOf({ status: "failed", error: "ffmpeg lỗi" });
+    const box = describeOwnerBox(boxInput({ flow, phase: VideoPhase.Failed, canApprove: false }));
+
+    expect(box.primary).toMatchObject({ kind: OwnerActionKind.Link, label: "Xem lỗi", href: "/videos/10129?tab=advanced" });
+    expect(box.secondary).toMatchObject({ kind: OwnerActionKind.Rerender, lockedReason: null });
+  });
+
+  it("AC-V5 đã đăng: nút Mở trên YouTube, không có nút phụ, không nút khoá", () => {
+    const flow = flowOf({ status: "published", youtubeVideoId: "abc123" });
+    const box = describeOwnerBox(boxInput({ flow, phase: VideoPhase.Published, canApprove: false, canRerender: false }));
+
+    expect(box.tone).toBe(OwnerTone.Done);
+    expect(box.primary).toMatchObject({ kind: OwnerActionKind.Link, label: "Mở trên YouTube", href: "https://www.youtube.com/watch?v=abc123" });
+    expect(box.secondary).toBeNull();
+    expect(box.canReturn).toBe(false);
+  });
+
+  it("AC-V5 chờ duyệt nhưng chưa có bản xuất: nút duyệt khoá kèm lý do", () => {
+    const box = describeOwnerBox(boxInput({ hasExport: false, canApprove: false }));
+
+    expect(box.primary?.kind).toBe(OwnerActionKind.Approve);
+    expect(box.primary?.lockedReason).toBeTruthy();
+  });
+
+  it("AC-V3 máy đang dựng: không có nút nào", () => {
+    const flow = flowOf({ status: "rendering" });
+    const box = describeOwnerBox(boxInput({ flow, phase: VideoPhase.Rendering, canApprove: false, canRerender: false }));
+
+    expect(box.tone).toBe(OwnerTone.Machine);
+    expect(box.primary).toBeNull();
+    expect(box.secondary).toBeNull();
+  });
+
+  it("AC-V3 đăng YouTube lỗi: nút phụ đăng lại khi đăng lại được", () => {
+    const flow = flowOf({ status: "ready", uploadStatus: "failed", uploadError: "upload youtube lỗi" });
+    const box = describeOwnerBox(boxInput({ flow, phase: VideoPhase.Scheduled, canApprove: false, canRerender: false, canRepublish: true }));
+
+    expect(box.secondary).toMatchObject({ kind: OwnerActionKind.Republish, label: "Đăng lại lên YouTube" });
+  });
+});
