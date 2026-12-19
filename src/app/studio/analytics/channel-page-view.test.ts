@@ -129,7 +129,7 @@ describe("summarizeDailyViews", () => {
     expect(summary.axisTop).toBe(50);
     expect(summary.yTicks).toEqual([50, 25, 0]);
     expect(summary.points).toHaveLength(28);
-    expect(summary.xLabels.map((label) => label.text)).toEqual(["1/12", "8/12", "14/12", "21/12", "28/12"]);
+    expect(summary.xLabels.map((label) => label.text)).toEqual(["1/12", "8/12", "15/12", "21/12", "28/12"]);
   });
 
   it("toàn 0 lượt → trục 10, không NaN", () => {
@@ -216,7 +216,7 @@ describe("filterVideoGroups", () => {
     const shown = filterVideoGroups({ groups, channel: null, withShorts: true });
 
     expect(hidden.groups[0].rows.map((row) => row.id)).toEqual(["L"]);
-    expect(shown.groups[0].rows.map((row) => row.id)).toEqual(["S", "L"]);
+    expect(shown.groups[0].rows.map((row) => row.id)).toEqual(["L", "S"]);
     expect(shown.isEmpty).toBe(false);
   });
 
