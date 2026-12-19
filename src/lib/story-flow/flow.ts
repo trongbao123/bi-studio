@@ -123,7 +123,7 @@ export function chapterHref(chapterId: number): string {
  * @returns phần riêng của trường hợp
  */
 function flowWithoutVideo(chapterFlow: StoryFlowInput): FlowCore {
-  const write = { label: "Bắt đầu viết", href: chapterHref(chapterFlow.chapterId) };
+  const write = { label: "Viết ngay", href: chapterHref(chapterFlow.chapterId) };
 
   if (IS_APPROVED_CHAPTER[chapterFlow.chapterStatus]) {
     return { stage: StoryStage.Render, state: StageState.Running, stateLabel: "Chờ dựng", reason: "Truyện đã duyệt, máy sẽ dựng ở lượt chạy kế tiếp.", action: null, urgency: Urgency.Machine };
@@ -138,7 +138,7 @@ function flowWithoutVideo(chapterFlow: StoryFlowInput): FlowCore {
     return { stage: StoryStage.Write, state: StageState.Running, stateLabel: "Đang viết", reason: "Extension đang viết truyện trên web.", action: null, urgency: Urgency.Machine };
   }
 
-  return { stage: StoryStage.Write, state: StageState.Todo, stateLabel: "Chưa viết", reason: "Dàn ý đã xong, chưa có truyện.", action: write, urgency: Urgency.Yours };
+  return { stage: StoryStage.Write, state: StageState.Todo, stateLabel: "Chờ viết", reason: "Dàn ý đã xong, máy hoặc extension sẽ viết.", action: write, urgency: Urgency.Machine };
 }
 
 /**
