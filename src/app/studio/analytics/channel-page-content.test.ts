@@ -1,0 +1,52 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("@/db", () => ({ db: vi.fn() }));
+
+import { ChannelPageContent } from "./channel-page-content";
+import { buildChannelPageModel, type ChannelPageSources } from "./channel-page-model";
+
+const NOW_MS = Date.parse("2026-12-19T00:00:00Z");
+
+/**
+ * Markup cả trang từ nguồn mẫu.
+ * @param patch - phần nguồn cần đổi
+ * @returns HTML tĩnh
+ */
+function pageMarkup(patch: Partial<ChannelPageSources>): string {
+  const model = buildChannelPageModel({
+    channels: [{ key: "chuyen-doi", name: "Chuyện Đời Lắng Đọng", youtubeId: "UC-doi" }, { key: "lich-su", name: "Sử Ký Kể Chuyện", youtubeId: null }],
+    reconnectKeys: [], goals: { hours: 4000, subs: 1000 }, nowMs: NOW_MS, snapshot: { at: null, channels: {} }, stats: {}, insights: {},
+    episodes: [{ id: 7, title: "Tập 7", channel: "lich-su", long: "v1", url: null, short: null, meta: null, durationSec: 600, publishAt: new Date("2026-12-01T00:00:00Z") }],
+    diagnoses: new Map(), ...patch,
+  });
+
+  return renderToStaticMarkup(createElement(ChannelPageContent, { model, reelPlays: null, selectedReelId: null }));
+}
+
+describe("ChannelPageContent", () => {
+  const markup = pageMarkup({});
+
+  it("AC-14: nút Xem xu hướng thị trường tới /trends nằm đầu trang, trước thẻ kênh", () => {
+    expect(markup).toContain('href="/trends"');
+    expect(markup).toContain("Xem xu hướng thị trường");
+    expect(markup.indexOf("Xem xu hướng thị trường")).toBeLessThan(markup.indexOf("Hai kênh của bạn"));
+  });
+
+  it("AC-14: dải Kênh đã kết nối ở cuối trang, kênh chưa nối có nút kết nối", () => {
+    expect(markup).toContain("Kênh đã kết nối");
+    expect(markup.indexOf("Kênh đã kết nối")).toBeGreaterThan(markup.indexOf("Video đã đăng"));
+    expect(markup).toContain('href="/api/youtube/connect?channel=lich-su"');
+  });
+
+  it("thứ tự trang: thẻ kênh rồi bảng video; Facebook Reels của kênh lịch sử nằm cuối", () => {
+    expect(markup.indexOf("Hai kênh của bạn")).toBeLessThan(markup.indexOf("Video đã đăng"));
+    expect(markup).toContain("Facebook Reels (0)");
+  });
+
+  it("AC-5: không chữ kỹ thuật, không cỡ chữ dưới 14px", () => {
+    expect(markup).not.toMatch(/snapshot|vidiq|retention/i);
+    expect(markup).not.toMatch(/text-xs|text-\[(?:[0-9]|1[0-3])px\]/);
+  });
+});
