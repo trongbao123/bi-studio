@@ -10,6 +10,7 @@ const IMAGE_PROVIDER_MODEL: Record<ImageProviderId, RegExp> = {
   deepinfra: /black-forest-labs\//i,
   gemini: /nano-banana|gemini.*image|imagen/i,
   openai: /^gpt-image-\d/i,
+  web: /^chatgpt-web$/i,
 };
 
 /** Kết quả gộp các nguồn vẽ ảnh đang được cấu hình. */
