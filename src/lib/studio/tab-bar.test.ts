@@ -27,10 +27,15 @@ describe("activeTabKey", () => {
     expect(activeTabKey("/videos/12/edit")).toBe("stories");
   });
 
-  it("AC-8 tab Hệ thống dẫn tới Xưởng phim và Video cũ bằng đúng nhãn", () => {
+  it("AC-8 tab Hệ thống dẫn tới Video cũ; Xưởng phim đã gộp vào Truyện nên không còn thẻ riêng", () => {
     const labels = Object.fromEntries(MORE_DESTINATIONS.map(item => [item.href, item.label]));
-    expect(labels["/studio/edit"]).toBe("Xưởng phim");
+    expect(labels["/studio/edit"]).toBeUndefined();
     expect(labels["/videos"]).toBe("Video cũ");
+  });
+
+  it("AC-8 menu trái không lặp các trang của Hệ thống (đã có lưới thẻ ở /studio)", () => {
+    const system = MAIN_TABS.find(tab => tab.key === "system");
+    expect(system?.children).toEqual([]);
   });
 
   it("does not treat a path that merely starts with a tab prefix as that tab", () => {
@@ -62,7 +67,7 @@ describe("AC-7: nhóm trang ở tab Hệ thống", () => {
   const labelsOf = (group: MoreGroup) => MORE_DESTINATIONS.filter(item => item.group === group).map(item => item.label);
 
   it("nhóm 'Hay dùng' đúng 9 mục theo thứ tự", () => {
-    expect(labelsOf(MoreGroup.Daily)).toEqual(["Video cũ", "Xưởng phim", "Kiểm kịch bản", "Kiểm video", "Đoàn phim AI", "Thư viện ảnh", "Nhạc", "Xu hướng", "Chi phí AI"]);
+    expect(labelsOf(MoreGroup.Daily)).toEqual(["Video cũ", "Kiểm kịch bản", "Kiểm video", "Đoàn phim AI", "Thư viện ảnh", "Nhạc", "Xu hướng", "Chi phí AI"]);
   });
 
   it("nhóm 'Cài đặt & hệ thống' đúng 7 mục theo thứ tự", () => {
