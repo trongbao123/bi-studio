@@ -168,6 +168,21 @@ const ANTIGRAVITY_FILE_INSTRUCTION = `Đọc toàn bộ nội dung @${ANTIGRAVIT
 
 type AntigravityRequest = { binary: string; model: string; system: string; prompt: string };
 
+/** Model Gemini Antigravity đã bỏ → model thay thế (`agy models` 19/12/2026); tuyến lưu đè trong DB có thể còn tên cũ. */
+const RETIRED_ANTIGRAVITY_MODELS: Readonly<Record<string, string>> = {
+  "gemini-4-carbon-medium": "gemini-helium-medium",
+  "gemini-4-neon-high": "gemini-helium-high",
+};
+
+/**
+ * Tên model Antigravity còn dùng được: tên đã bỏ đổi sang tên thay thế, tên khác giữ nguyên.
+ * @param model - model ghi trong tuyến
+ * @returns model truyền cho agy
+ */
+function currentAntigravityModel(model: string): string {
+  return RETIRED_ANTIGRAVITY_MODELS[model] ?? model;
+}
+
 /** Keep account credentials in the runner keyring and exclude API keys from the child process. */
 export function buildAntigravityCommand({ binary, model, system, prompt }: AntigravityRequest): Command {
   const env = baseEnv(os.homedir());
@@ -182,7 +197,7 @@ export function buildAntigravityCommand({ binary, model, system, prompt }: Antig
   const workFiles = viaFile ? [{ name: ANTIGRAVITY_PROMPT_FILE, content: fullPrompt }] : undefined;
   const promptArg = viaFile ? ANTIGRAVITY_FILE_INSTRUCTION : fullPrompt;
 
-  const modelArgs = model ? ["--model", model] : [];
+  const modelArgs = model ? ["--model", currentAntigravityModel(model)] : [];
   const args = [
     "--mode", "plan", "--disable-slash-commands", "--settings", settings,
     "--output-format", "text", "--print-timeout", "10m",

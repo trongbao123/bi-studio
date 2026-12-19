@@ -6,8 +6,8 @@ const OPUS: Route = { provider: "claude-cli", model: "opus" };
 const SONNET: Route = { provider: "claude-cli", model: "sonnet" };
 const ASTRA: Route = { provider: "codex-cli", model: "gpt-6.2-astra" };
 const CODEX: Route = { provider: "codex-cli", model: "" };
-const GEMINI: Route = { provider: "gemini-cli", model: "gemini-4-carbon-medium" };
-const WRITER_HIGH: Route = { provider: "gemini-cli", model: "gemini-4-neon-high" };
+const GEMINI: Route = { provider: "gemini-cli", model: "gemini-helium-medium" };
+const WRITER_HIGH: Route = { provider: "gemini-cli", model: "gemini-helium-high" };
 
 const OPUS_ALLOWED: AiJobId[] = ["writer", "director", "story-architect", "outline", "hook", "script-doctor", "film-editor", "film-director"];
 const METERED = ["anthropic", "openai", "gemini", "openrouter"];

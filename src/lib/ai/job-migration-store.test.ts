@@ -30,7 +30,7 @@ vi.mock("@/db", () => {
 import { applyMigrationPlan, loadLegacySnapshot, LEGACY_CREW_BACKUP_KEY, LEGACY_ROUTING_BACKUP_KEY } from "./job-migration-store";
 import { planJobMigration } from "./job-migration";
 
-const WRITER_EXTRA = [{ provider: "gemini-cli", model: "gemini-4-neon-high" }, { provider: "openrouter", model: "x" }];
+const WRITER_EXTRA = [{ provider: "gemini-cli", model: "gemini-helium-high" }, { provider: "openrouter", model: "x" }];
 
 beforeEach(() => {
   store.rows.clear();
@@ -54,7 +54,7 @@ describe("applyMigrationPlan (--apply)", () => {
     await applyMigrationPlan(plan, await loadLegacySnapshot());
     expect(store.rows.get(LEGACY_ROUTING_BACKUP_KEY)).toEqual({ story: [{ provider: "claude-cli", model: "opus" }] });
     expect(store.rows.get(LEGACY_CREW_BACKUP_KEY)).toMatchObject({ writer: { models: WRITER_EXTRA } });
-    expect(store.rows.get("ai_job_routes")).toEqual({ writer: [{ provider: "gemini-cli", model: "gemini-4-neon-high" }] });
+    expect(store.rows.get("ai_job_routes")).toEqual({ writer: [{ provider: "gemini-cli", model: "gemini-helium-high" }] });
     expect(store.rows.get("crew_overrides")).toEqual({ "video-artist": { enabled: true } });
     expect(store.rows.get("ai_routing")).toEqual({ story: [{ provider: "claude-cli", model: "opus" }] });
   });

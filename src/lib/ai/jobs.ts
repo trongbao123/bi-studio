@@ -24,8 +24,10 @@ const OPUS: Route = { provider: "claude-cli", model: "opus" };
 const SONNET: Route = { provider: "claude-cli", model: "sonnet" };
 const ASTRA: Route = { provider: "codex-cli", model: "gpt-6.2-astra" };
 const CODEX: Route = { provider: "codex-cli", model: "" };
-const GEMINI_LIGHT: Route = { provider: "gemini-cli", model: "gemini-4-carbon-medium" };
-const GEMINI_WRITER_HIGH: Route = { provider: "gemini-cli", model: "gemini-4-neon-high" };
+/** Gemini nhẹ qua Antigravity (gemini-4-carbon-medium đã bị bỏ 12/2026). */
+const GEMINI_LIGHT: Route = { provider: "gemini-cli", model: "gemini-helium-medium" };
+/** Gemini viết chương mức cao qua Antigravity (gemini-4-neon-high đã bị bỏ 12/2026). */
+const GEMINI_WRITER_HIGH: Route = { provider: "gemini-cli", model: "gemini-helium-high" };
 const GEMINI_WRITER_MEDIUM: Route = GEMINI_LIGHT;
 
 type TextJobInput = { label: string; group: AiJobGroup; chain: readonly Route[]; allowOpus?: boolean; allowedProviders?: readonly ProviderId[] };

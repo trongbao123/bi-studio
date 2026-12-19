@@ -54,7 +54,7 @@ describe("RouterProvider theo job", () => {
     });
     await expect(textProvider().generateText({ job: "writer", system: "s", prompt: "p" })).resolves.toBe("rewritten chapter");
     expect(kindsCalled()).toEqual(["gemini", "gemini", "claude", "codex"]);
-    expect(recorded.mock.calls.map(([call]) => call.model)).toEqual(["gemini-4-neon-high", "gemini-4-carbon-medium", "opus", ""]);
+    expect(recorded.mock.calls.map(([call]) => call.model)).toEqual(["gemini-helium-high", "gemini-helium-medium", "opus", ""]);
   });
 
   it("seo thử đúng thứ tự mặc định [codex, gemini], chuyển sang AI kế khi lỗi thường", async () => {
@@ -66,7 +66,7 @@ describe("RouterProvider theo job", () => {
     const router = textProvider();
     await expect(router.generateText({ job: "seo", system: "s", prompt: "p" })).resolves.toBe("G");
     expect(kindsCalled()).toEqual(["codex", "gemini"]);
-    expect(router.lastModel).toBe("gemini-4-carbon-medium");
+    expect(router.lastModel).toBe("gemini-helium-medium");
   });
 
   it("thiếu job hoặc job lạ → ném lỗi tiếng Việt nêu id, không gọi provider", async () => {
@@ -115,7 +115,7 @@ describe("RouterProvider theo job", () => {
 
   it("ghi đè trong DB thắng mặc định", async () => {
     const { textProvider } = await import("./index");
-    overridesStore.value = { seo: [route("gemini-cli", "gemini-4-carbon-medium")] } satisfies JobOverrides;
+    overridesStore.value = { seo: [route("gemini-cli", "gemini-helium-medium")] } satisfies JobOverrides;
     await textProvider().generateText({ job: "seo", system: "s", prompt: "p" });
     expect(kindsCalled()).toEqual(["gemini"]);
   });

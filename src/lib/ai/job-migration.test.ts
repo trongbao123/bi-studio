@@ -5,8 +5,8 @@ import {
 } from "./job-migration";
 import type { Route } from "./routing";
 
-const NEON: Route = { provider: "gemini-cli", model: "gemini-4-neon-high" };
-const CARBON: Route = { provider: "gemini-cli", model: "gemini-4-carbon-medium" };
+const NEON: Route = { provider: "gemini-cli", model: "gemini-helium-high" };
+const CARBON: Route = { provider: "gemini-cli", model: "gemini-helium-medium" };
 const CODEX: Route = { provider: "codex-cli", model: "" };
 const OPUS: Route = { provider: "claude-cli", model: "opus" };
 const ASTRA: Route = { provider: "codex-cli", model: "gpt-6.2-astra" };

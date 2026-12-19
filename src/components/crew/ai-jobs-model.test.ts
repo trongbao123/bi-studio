@@ -5,7 +5,7 @@ import type { JobUsageSummary } from "@/lib/ai/job-usage";
 import { buildAiJobsView, formatCostMicros, formatDurationMs, formatGpuSeconds, formatTokens } from "./ai-jobs-model";
 
 const CODEX = { provider: "codex-cli", model: "" } as const;
-const GEMINI = { provider: "gemini-cli", model: "gemini-4-carbon-medium" } as const;
+const GEMINI = { provider: "gemini-cli", model: "gemini-helium-medium" } as const;
 
 const summary = (over: Partial<JobUsageSummary> & { job: string }): JobUsageSummary => ({
   day: "2026-12-13", provider: "", model: "", calls: 4, failures: 1, quotaHits: 0, tokensIn: null, tokensOut: null, costMicros: null,

@@ -25,7 +25,7 @@ vi.mock("./cli", async (original) => ({
 
 const savedEnv = { ...process.env };
 const CODEX: Route = { provider: "codex-cli", model: "" };
-const GEMINI: Route = { provider: "gemini-cli", model: "gemini-4-carbon-medium" };
+const GEMINI: Route = { provider: "gemini-cli", model: "gemini-helium-medium" };
 
 const OVERRIDE_SETS: JobOverrides[] = [
   {},
