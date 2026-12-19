@@ -3,7 +3,7 @@ import type { StoryRow } from "@/lib/story-flow/board";
 import { StageState } from "@/lib/story-flow/enums/StageState.enum";
 import { StoryStage } from "@/lib/story-flow/enums/StoryStage.enum";
 import { Urgency } from "@/lib/story-flow/enums/Urgency.enum";
-import { countNeedsByChannel, filterRows, groupRows, parseStoriesQuery, storiesHref, type StoriesQuery } from "./story-board-view";
+import { countNeedsByChannel, describeRowDeadline, filterRows, groupRows, parseStoriesQuery, storiesHref, type StoriesQuery } from "./story-board-view";
 
 const CHANNELS = ["chuyen-doi", "lich-su"];
 
@@ -107,5 +107,23 @@ describe("storiesHref", () => {
     expect(storiesHref(query({}), {})).toBe("/stories");
     expect(storiesHref(query({ channel: "lich-su", onlyMine: true }), { onlyMine: false })).toBe("/stories?channel=lich-su");
     expect(storiesHref(query({ search: "a b" }), { paused: true })).toBe("/stories?q=a+b&paused=1");
+  });
+});
+
+describe("describeRowDeadline", () => {
+  const NOW = new Date("2026-12-19T05:00:00Z");
+  const flowWith = (patch: { publishAt: Date | null; isOverdue?: boolean; urgency?: Urgency }) => ({
+    ...row({ id: 1, urgency: patch.urgency ?? Urgency.Yours }).flow, publishAt: patch.publishAt, isOverdue: patch.isOverdue ?? false,
+  });
+
+  it("hạn hôm nay chỉ ghi giờ, hạn ngày khác ghi thêm ngày/tháng", () => {
+    expect(describeRowDeadline(flowWith({ publishAt: new Date("2026-12-19T12:00:00Z") }), NOW)?.text).toBe("Hẹn 19:00 nay");
+    expect(describeRowDeadline(flowWith({ publishAt: new Date("2026-12-21T12:00:00Z") }), NOW)?.text).toBe("Hẹn 19:00 21/12");
+  });
+
+  it("quá hẹn thì đỏ, chưa hẹn hoặc đã đăng thì không có hạn", () => {
+    expect(describeRowDeadline(flowWith({ publishAt: new Date("2026-12-17T12:00:00Z"), isOverdue: true }), NOW)).toEqual({ text: "Quá hẹn 19:00", isOverdue: true });
+    expect(describeRowDeadline(flowWith({ publishAt: null }), NOW)).toBeNull();
+    expect(describeRowDeadline(flowWith({ publishAt: new Date("2026-12-17T12:00:00Z"), urgency: Urgency.Done }), NOW)).toBeNull();
   });
 });

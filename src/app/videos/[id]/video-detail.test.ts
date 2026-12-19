@@ -7,7 +7,7 @@ import { OwnerActionKind } from "./enums/OwnerActionKind.enum";
 import { OwnerTone } from "./enums/OwnerTone.enum";
 import { QcVerdict } from "./enums/QcVerdict.enum";
 import { StepStatus } from "./enums/StepStatus.enum";
-import { describeOwnerBox, describeQcRows, describeStageStrip, formatPublishSlot, formatScore, qcMarkers, type OwnerBoxInput } from "./video-detail";
+import { describeOwnerBox, describeQcRows, describeStageStrip, formatPublishSlot, describeReviewExtras, formatScore, qcMarkers, type OwnerBoxInput, type ReviewExtrasInput } from "./video-detail";
 
 const NOW = new Date("2026-12-19T05:00:00Z");
 const SLOT_19H = new Date("2026-12-19T12:00:00Z");
@@ -234,5 +234,49 @@ describe("hộp Việc của bạn — chương bị giữ vì nội dung", () =
 
     expect(box.secondary).toMatchObject({ kind: OwnerActionKind.Link, label: "Sửa chương và dựng lại", href: "/chapters/38#edit-held" });
     expect(box.body).toBe("Chưa có bản dựng để xem. Sửa chương rồi dựng lại.");
+  });
+});
+
+describe("hộp Việc của bạn — giờ hẹn đã qua", () => {
+  it("AC-V2 giờ hẹn đã qua thì nút là Duyệt và đăng ngay, không ghi giờ đã trôi", () => {
+    const pastSlot = new Date("2026-12-17T12:00:00Z");
+    const box = describeOwnerBox(boxInput({ flow: flowOf({ publishAt: pastSlot }) }));
+
+    expect(box.primary?.label).toBe("Duyệt và đăng ngay");
+  });
+});
+
+describe("describeReviewExtras", () => {
+  const base: ReviewExtrasInput = {
+    status: "held", isCompilation: false, slimRewriting: false, elderOpeningWarning: null, editableChapter: false,
+    scriptIssues: [], canApprove: true, tools: ["requc", "rerender", "retitle"],
+  };
+
+  it("AC-V2 video chờ duyệt bình thường: góp ý, lý do giữ và công cụ duyệt đều hiện", () => {
+    expect(describeReviewExtras(base)).toEqual({
+      rewriteNotice: false, elderWarning: null, showHold: true, showFeedback: true, showTools: true, scriptIssuesText: null,
+    });
+  });
+
+  it("AC-V2 có nhận xét biên tập mở đầu thì hiện cảnh báo khi video đang chờ duyệt", () => {
+    expect(describeReviewExtras({ ...base, elderOpeningWarning: "Mở đầu dài" }).elderWarning).toBe("Mở đầu dài");
+    expect(describeReviewExtras({ ...base, status: "ready", elderOpeningWarning: "Mở đầu dài" }).elderWarning).toBeNull();
+  });
+
+  it("AC-V2 đang chờ viết lại thì hiện thông báo giữ để viết lại", () => {
+    expect(describeReviewExtras({ ...base, slimRewriting: true }).rewriteNotice).toBe(true);
+  });
+
+  it("AC-V2 chương bị giữ vì nội dung: hiện lý do kịch bản, ẩn góp ý và công cụ", () => {
+    const extras = describeReviewExtras({ ...base, editableChapter: true, scriptIssues: ["Thiếu mở đầu.", "Sai tên."] });
+
+    expect(extras.scriptIssuesText).toBe("Thiếu mở đầu. Sai tên.");
+    expect(extras.showFeedback).toBe(false);
+    expect(extras.showTools).toBe(false);
+  });
+
+  it("AC-V2 bản gộp không có ô góp ý viết lại; không có công cụ nào thì không có thẻ công cụ", () => {
+    expect(describeReviewExtras({ ...base, isCompilation: true }).showFeedback).toBe(false);
+    expect(describeReviewExtras({ ...base, tools: ["rerender"] }).showTools).toBe(false);
   });
 });
