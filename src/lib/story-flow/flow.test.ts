@@ -34,6 +34,13 @@ describe("story flow — chương chưa có video", () => {
     expect(flow.urgency).toBe(Urgency.Yours);
   });
 
+  it("AC-F2 chương còn trạng thái dàn ý nhưng đã có truyện thì chờ duyệt, không bảo viết lại", () => {
+    const flow = describeStoryFlow(chapter({ hasContent: true }));
+
+    expect(flow.stage).toBe(StoryStage.ReviewStory);
+    expect(flow.action?.label).toBe("Đọc và duyệt");
+  });
+
   it("AC-F1 extension đang viết thì là việc của máy, không có nút", () => {
     const flow = describeStoryFlow(chapter({ isWebWriting: true }));
 
@@ -77,6 +84,7 @@ describe("story flow — có video", () => {
     expect(flow.urgency).toBe(Urgency.Urgent);
     expect(flow.reason).toContain("Codex");
     expect(flow.reason).not.toContain("401");
+    expect(flow.reason).not.toMatch(/secret|AUTH_JSON/);
     expect(flow.action?.label).toBe("Đăng nhập lại Codex");
   });
 
