@@ -7,12 +7,10 @@ import { db } from "@/db";
 import { crewJobs, videos } from "@/db/schema";
 import { Swimlane } from "@/components/crew/swimlane";
 import { FlowSkeleton } from "@/components/skeletons";
-import { FlowStudio } from "@/components/flow/flow-studio";
-import { loadQcThresholds } from "@/lib/crew/qc-score";
-import { loadFlowPage } from "@/lib/flow/data";
-import { reviewScores } from "@/lib/home-queries";
-import { scriptScoreVerdict } from "@/lib/chapter-doctor";
 import { parseId } from "@/lib/params";
+import { loadVideoDetail } from "./load-video-detail";
+import { VideoAdvanced } from "./video-advanced";
+import { VideoOverview } from "./video-overview";
 
 export default function VideoFlowPage({ params, searchParams }: PageProps<"/videos/[id]">) {
   return (
@@ -26,24 +24,20 @@ async function VideoView({ params, searchParams }: Pick<PageProps<"/videos/[id]"
   const [{ id }, { tab }] = await Promise.all([params, searchParams]);
   if (tab === "crew") return <VideoCrew id={parseId(id)} />;
 
-
-  return (
-    // Desktop: phủ toàn màn hình (che cả menu site) — màn flow có thanh trên riêng, giống app n8n. Điện thoại: trang cuộn thường, nằm trong khung ứng dụng.
-    <div className="flow-dark text-foreground lg:fixed lg:inset-0 lg:z-30 lg:bg-[#07080d] lg:[background-image:radial-gradient(ellipse_70%_50%_at_15%_0%,rgba(124,92,255,.16),transparent_70%),radial-gradient(ellipse_60%_45%_at_90%_100%,rgba(34,211,238,.1),transparent_70%)]">
-      <VideoFlow id={parseId(id)} />
-    </div>
-  );
+  return <VideoTab id={parseId(id)} isAdvanced={tab === "advanced"} />;
 }
 
-async function VideoFlow({ id }: { id: number }) {
+/**
+ * Mở tab Tổng quan hoặc Nâng cao của video.
+ * @param props - video và tab
+ * @returns trang
+ */
+async function VideoTab({ id, isAdvanced }: { id: number; isAdvanced: boolean }) {
   await connection();
-  const page = await loadFlowPage(id);
-  if (!page) notFound();
-  const [scores, thresholds] = await Promise.all([reviewScores([id]), loadQcThresholds()]);
-  const doctor = scores.get(id)?.doctor ?? null;
-  const videoScores = { qc: scores.get(id)?.qc ?? null, doctor, qcPass: thresholds.pass, doctorVerdict: doctor === null ? null : scriptScoreVerdict(doctor, page.data.series.narratorKind) };
+  const detail = await loadVideoDetail(id);
+  if (!detail) notFound();
 
-  return <FlowStudio radioEditor={page.radioEditor} data={page.data} layout={page.layout} layoutH={page.layoutH} subLayout={page.subLayout} subLayoutH={page.subLayoutH} scores={videoScores} longAssetId={page.longAssetId} />;
+  return isAdvanced ? <VideoAdvanced detail={detail} /> : <VideoOverview detail={detail} />;
 }
 
 async function VideoCrew({ id }: { id: number }) {

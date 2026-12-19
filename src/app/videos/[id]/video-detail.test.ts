@@ -44,7 +44,7 @@ function flowOf(video: Partial<NonNullable<StoryFlowInput["video"]>>) {
 function boxInput(patch: Partial<OwnerBoxInput>): OwnerBoxInput {
   return {
     flow: flowOf({ error: "QC: held — điểm 91.7" }), phase: VideoPhase.Review, videoId: 10129, chapterId: 38,
-    hasExport: true, canApprove: true, canRerender: true, canRepublish: false, isLoginExpired: false, qcRows: [], now: NOW, ...patch,
+    hasExport: true, canApprove: true, canRerender: true, canRepublish: false, isLoginExpired: false, qcRows: [], editChapterHref: null, now: NOW, ...patch,
   };
 }
 
@@ -216,5 +216,23 @@ describe("hộp Việc của bạn", () => {
     const box = describeOwnerBox(boxInput({ flow, phase: VideoPhase.Scheduled, canApprove: false, canRerender: false, canRepublish: true }));
 
     expect(box.secondary).toMatchObject({ kind: OwnerActionKind.Republish, label: "Đăng lại lên YouTube" });
+  });
+});
+
+describe("hộp Việc của bạn — đã đăng", () => {
+  it("AC-V5 đã đăng: nội dung nói giờ đăng thay vì lặp tiêu đề", () => {
+    const flow = flowOf({ status: "published", youtubeVideoId: "abc123" });
+    const box = describeOwnerBox(boxInput({ flow, phase: VideoPhase.Published, canApprove: false, canRerender: false }));
+
+    expect(box.body).toBe("Đăng lúc 19:00.");
+  });
+});
+
+describe("hộp Việc của bạn — chương bị giữ vì nội dung", () => {
+  it("AC-V2 chưa có bản dựng và chương cần sửa: nút phụ mở trang sửa chương, lời nói rõ chưa có bản dựng", () => {
+    const box = describeOwnerBox(boxInput({ hasExport: false, canApprove: false, canRerender: false, editChapterHref: "/chapters/38#edit-held" }));
+
+    expect(box.secondary).toMatchObject({ kind: OwnerActionKind.Link, label: "Sửa chương và dựng lại", href: "/chapters/38#edit-held" });
+    expect(box.body).toBe("Chưa có bản dựng để xem. Sửa chương rồi dựng lại.");
   });
 });
