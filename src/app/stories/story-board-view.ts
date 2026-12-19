@@ -1,5 +1,7 @@
 import type { StoryRow } from "@/lib/story-flow/board";
 import { Urgency } from "@/lib/story-flow/enums/Urgency.enum";
+import type { StoryFlow } from "@/lib/story-flow/flow";
+import { describeDeadline, type DeadlineLabel } from "@/lib/story-flow/today";
 import { COMBINING_MARKS, D_STROKE, FLAG_ON, MINE_URGENCIES, STORIES_PATH } from "./constants/stories.constant";
 import { RowGroup } from "./enums/RowGroup.enum";
 import { StoriesParam } from "./enums/StoriesParam.enum";
@@ -160,4 +162,18 @@ export function storiesHref(query: StoriesQuery, patch: Partial<StoriesQuery>): 
   const queryString = params.toString();
 
   return queryString ? `${STORIES_PATH}?${queryString}` : STORIES_PATH;
+}
+
+/**
+ * Hạn đăng dưới tên chương, cùng chữ với trang Hôm nay; null khi chưa hẹn giờ hoặc đã đăng.
+ * @param flow - vòng đời của chương
+ * @param now - bây giờ
+ * @returns chữ hạn và cờ quá hẹn, hoặc null
+ */
+export function describeRowDeadline(flow: StoryFlow, now: Date): DeadlineLabel | null {
+  if (!flow.publishAt || flow.urgency === Urgency.Done) {
+    return null;
+  }
+
+  return describeDeadline(flow, now);
 }

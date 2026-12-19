@@ -62,15 +62,15 @@ export function VideoHeader({ card, now }: VideoHeaderProps) {
   return (
     <header className="space-y-3">
       <div className="flex flex-wrap items-center gap-4">
-        <Link href={STORIES_HREF} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[var(--border-strong,rgba(148,163,255,.24))] bg-[var(--panel,#12141f)] px-4 text-base font-semibold hover:bg-white/5">
+        <Link href={STORIES_HREF} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border-strong bg-panel px-4 text-base font-semibold hover:bg-white/5">
           <ArrowLeft className="size-4" aria-hidden="true" /> Về Truyện
         </Link>
-        <nav aria-label="Đường dẫn" className="text-sm text-[#a9a8bd]">
-          <Link href={STORIES_HREF} className="hover:text-[#eceaf6]">Truyện</Link> / {channel} / Chương {card.chapterNo}
+        <nav aria-label="Đường dẫn" className="text-sm text-muted">
+          <Link href={STORIES_HREF} className="hover:text-foreground">Truyện</Link> / {channel} / Chương {card.chapterNo}
         </nav>
       </div>
       <h1 className="text-[26px] font-bold leading-tight">{videoTitle(card)}</h1>
-      <p className="text-sm text-[#a9a8bd]">{facts.join(" · ")}</p>
+      <p className="text-sm text-muted">{facts.join(" · ")}</p>
     </header>
   );
 }

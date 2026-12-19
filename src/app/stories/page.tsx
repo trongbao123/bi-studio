@@ -12,6 +12,8 @@ import { BOARD_GRID_CLASS, PRIMARY_BUTTON_CLASS, SECONDARY_BUTTON_CLASS } from "
 
 /** Thuộc tính một nhóm hàng. */
 interface GroupSectionProps {
+  /** Bây giờ, để ghi hạn. */
+  now: Date;
   /** Nhóm. */
   group: RowGroup;
   /** Hàng trong nhóm. */
@@ -26,7 +28,7 @@ interface GroupSectionProps {
  */
 function ColumnHeader() {
   return (
-    <div className={`${BOARD_GRID_CLASS} border-b border-border bg-[var(--panel-2,#181a28)] py-3 pl-5 text-[14px] font-semibold text-muted`} aria-hidden="true">
+    <div className={`${BOARD_GRID_CLASS} hidden border-b border-border bg-[var(--panel-2,#181a28)] py-3 pl-5 text-[14px] font-semibold text-muted`} aria-hidden="true">
       <span>Chương</span>
       {STORY_STAGES.map((stage, index) => <span key={stage} className="text-center">{`${index + 1}. ${STAGE_LABELS[stage]}`}</span>)}
       <span />
@@ -40,7 +42,7 @@ function ColumnHeader() {
  * @returns nhóm hoặc null khi rỗng
  */
 function GroupSection(props: GroupSectionProps) {
-  const { group, rows, query } = props;
+  const { group, rows, query, now } = props;
   if (rows.length === 0) {
     return null;
   }
@@ -57,7 +59,7 @@ function GroupSection(props: GroupSectionProps) {
         <h2 className="text-[16px] font-bold">{GROUP_TITLES[group]}</h2>
         {isDoneGroup && <Link href={toggleHref} className={`${SECONDARY_BUTTON_CLASS} ml-auto !min-h-9`}>{toggleLabel}</Link>}
       </div>
-      {!isFolded && <ul>{rows.map((row) => <StoryBoardRow key={row.chapterId} row={row} />)}</ul>}
+      {!isFolded && <ul>{rows.map((row) => <StoryBoardRow key={row.chapterId} row={row} now={now} />)}</ul>}
     </section>
   );
 }
@@ -131,6 +133,7 @@ function PageTop(props: { title: string }) {
  */
 export default async function StoriesPage(props: PageProps<"/stories">) {
   await connection();
+  const now = new Date();
   const query = parseStoriesQuery(await props.searchParams, ACTIVE_CHANNELS);
   const [allRows, pausedCount] = await Promise.all([loadStoryBoard({ channel: null, paused: query.paused }), countPausedChannels()]);
   const needsByChannel = countNeedsByChannel(allRows);
@@ -145,11 +148,11 @@ export default async function StoriesPage(props: PageProps<"/stories">) {
       {query.paused && <PausedToggle query={query} pausedCount={pausedCount} />}
       <FilterBar query={query} needsByChannel={needsByChannel} />
       <div className="overflow-x-auto rounded-2xl border border-border bg-[var(--panel,#12141f)]">
-        <div className="min-w-[1180px]">
+        <div className="md:min-w-[1180px]">
           <ColumnHeader />
           {hasNoMatch && <NoMatch />}
           {allRows.length === 0 && <EmptyBoard />}
-          {GROUP_ORDER.map((group) => <GroupSection key={group} group={group} rows={grouped[group]} query={query} />)}
+          {GROUP_ORDER.map((group) => <GroupSection key={group} group={group} rows={grouped[group]} query={query} now={now} />)}
         </div>
       </div>
       {!query.paused && <PausedToggle query={query} pausedCount={pausedCount} />}

@@ -5,30 +5,32 @@ import { VideoPhase } from "@/lib/story-flow/enums/VideoPhase.enum";
 import { StageState } from "@/lib/story-flow/enums/StageState.enum";
 import { QcVerdict } from "./enums/QcVerdict.enum";
 import { OwnerBoxView } from "./owner-box";
+import { PosterImage } from "./poster-image";
 import { QcPlayer } from "./qc-player";
+import { ReviewExtras } from "./review-extras";
 import type { VideoDetail } from "./load-video-detail";
 import { describeOwnerBox, describeQcRows, describeStageStrip, qcMarkers, type QcRow } from "./video-detail";
 import { VideoHeader } from "./video-header";
 import { StageStrip, VideoTabs } from "./video-tabs";
 
 /** Ô thông tin khi chưa có gì để hiện. */
-const EMPTY_BOX_CLASS = "rounded-2xl border border-dashed border-[var(--border-strong,rgba(148,163,255,.24))] bg-[var(--panel,#12141f)] p-6";
+const EMPTY_BOX_CLASS = "rounded-2xl border border-dashed border-border-strong bg-panel p-6";
 
 /** Thẻ nền đặc chứa một nhóm thông tin. */
-const CARD_CLASS = "rounded-2xl border border-[var(--border-strong,rgba(148,163,255,.24))] bg-[var(--panel,#12141f)] p-5";
+const CARD_CLASS = "rounded-2xl border border-border-strong bg-panel p-5";
 
 /** Nhãn Đạt / Chưa đạt. */
 const VERDICT_TAG: Record<QcVerdict, { text: string; className: string } | null> = {
-  [QcVerdict.Pass]: { text: "Đạt", className: "bg-[var(--ok-bg,rgba(79,179,154,.16))] text-[#4fb39a]" },
-  [QcVerdict.Fail]: { text: "Chưa đạt", className: "bg-[var(--warn-bg,rgba(212,168,75,.16))] text-[#d4a84b]" },
+  [QcVerdict.Pass]: { text: "Đạt", className: "bg-ok-bg text-jade" },
+  [QcVerdict.Fail]: { text: "Chưa đạt", className: "bg-warn-bg text-gold" },
   [QcVerdict.Unrated]: null,
 };
 
 /** Màu thanh điểm theo kết luận. */
 const BAR_COLOR: Record<QcVerdict, string> = {
-  [QcVerdict.Pass]: "bg-[#4fb39a]",
-  [QcVerdict.Fail]: "bg-[#d4a84b]",
-  [QcVerdict.Unrated]: "bg-[#a9a8bd]",
+  [QcVerdict.Pass]: "bg-jade",
+  [QcVerdict.Fail]: "bg-gold",
+  [QcVerdict.Unrated]: "bg-muted",
 };
 
 /** Thang điểm tối đa để vẽ thanh. */
@@ -56,7 +58,7 @@ function QcRowView({ row }: { row: QcRow }) {
         </div>
         <span className="shrink-0 text-right text-base tabular-nums">{scoreLine}</span>
       </div>
-      {row.why && <p className="text-sm text-[#a9a8bd]">{row.why}</p>}
+      {row.why && <p className="text-sm text-muted">{row.why}</p>}
     </li>
   );
 }
@@ -70,8 +72,8 @@ function QcCard({ rows, aiNote, emptyText }: { rows: QcRow[]; aiNote: string | n
   return (
     <section aria-label="Máy QC nhận xét" className={CARD_CLASS}>
       <h2 className="text-base font-bold">Máy QC nhận xét</h2>
-      {rows.length === 0 && <p className="mt-3 text-base text-[#a9a8bd]">{emptyText}</p>}
-      {aiNote && <p className="mt-3 text-sm text-[#d4a84b]">{aiNote}.</p>}
+      {rows.length === 0 && <p className="mt-3 text-base text-muted">{emptyText}</p>}
+      {aiNote && <p className="mt-3 text-sm text-gold">{aiNote}.</p>}
       {rows.length > 0 && <ul className="mt-2">{rows.map((row) => <QcRowView key={row.criterion} row={row} />)}</ul>}
     </section>
   );
@@ -90,7 +92,7 @@ function VideoStage({ detail, poster, emptyMessage }: { detail: VideoDetail; pos
       <div className={`${EMPTY_BOX_CLASS} grid min-h-[320px] place-items-center text-center`}>
         <div className="space-y-2">
           <p className="text-[26px] font-bold">Chưa có video để xem</p>
-          <p className="text-base text-[#a9a8bd]">{emptyMessage}</p>
+          <p className="text-base text-muted">{emptyMessage}</p>
         </div>
       </div>
     );
@@ -112,12 +114,9 @@ function TitleCard({ title, poster }: { title: string; poster: string | undefine
     <section aria-label="Tiêu đề và ảnh bìa" className={`${CARD_CLASS} space-y-4`}>
       <h2 className="text-base font-bold">Tiêu đề và ảnh bìa</h2>
       <div className="grid gap-4 sm:grid-cols-[minmax(0,260px)_1fr]">
-        {poster
-          // eslint-disable-next-line @next/next/no-img-element -- ảnh bìa từ kho tệp hoặc YouTube
-          ? <img src={poster} alt="Ảnh bìa" className="aspect-video w-full rounded-lg object-cover" />
-          : <div className="grid aspect-video place-items-center rounded-lg border border-dashed border-[var(--border-strong,rgba(148,163,255,.24))] text-sm text-[#a9a8bd]">Chưa có ảnh bìa</div>}
+        <PosterImage src={poster} />
         <div className="space-y-1">
-          <p className="text-sm text-[#a9a8bd]">Tiêu đề trên YouTube</p>
+          <p className="text-sm text-muted">Tiêu đề trên YouTube</p>
           <p className="text-base font-semibold leading-snug">{title}</p>
         </div>
       </div>
@@ -166,7 +165,8 @@ export function VideoOverview({ detail }: { detail: VideoDetail }) {
         </div>
         <div className="space-y-6">
           <OwnerBoxView box={box} videoId={card.id} assetId={longAssetId} />
-          <QcCard rows={rows} aiNote={detail.phase === VideoPhase.Published ? null : hold.aiNote} emptyText={qcEmptyText(Boolean(longAssetId))} />
+          <ReviewExtras detail={detail} hold={hold} />
+          <QcCard rows={rows} aiNote={detail.phase === VideoPhase.Published || detail.canApprove ? null : hold.aiNote} emptyText={qcEmptyText(Boolean(longAssetId))} />
         </div>
       </div>
     </div>

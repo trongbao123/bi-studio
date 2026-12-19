@@ -73,7 +73,7 @@ function formatFigure(value: number | null): string {
 function TaskRow({ row, barClass, now }: { row: StoryRow; barClass: string; now: Date }) {
   const { flow } = row;
   const deadline = describeDeadline(flow, now);
-  const deadlineClass = deadline.isOverdue ? "font-semibold text-bad" : "text-muted";
+  const deadlineClass = deadline.isOverdue ? "font-semibold text-danger" : "text-muted";
 
   return (
     <li className={`grid gap-x-4 gap-y-2 border-t border-border px-5 py-4 sm:grid-cols-[9.5rem_minmax(0,1fr)_7.5rem_13rem] sm:items-center ${barClass}`}>

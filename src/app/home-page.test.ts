@@ -73,7 +73,7 @@ describe("TodayGroupsView", () => {
   it("AC: quá giờ hẹn thì hạn chữ đỏ 'Quá hẹn 19:00'", () => {
     const markup = groupsMarkup();
 
-    expect(markup).toMatch(/text-bad[^>]*>Quá hẹn 19:00</);
+    expect(markup).toMatch(/text-danger[^>]*>Quá hẹn 19:00</);
   });
 
   it("AC: không có chữ kỹ thuật", () => {

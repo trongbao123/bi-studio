@@ -19,17 +19,8 @@ export const STORIES_PATH = "/stories";
 /** Địa chỉ chọn bộ truyện để lên dàn ý chương mới (nơi có hành động lên dàn ý). */
 export const PLAN_OUTLINE_HREF = "/series";
 
-/** Ngôn ngữ hiển thị số và giờ. */
+/** Ngôn ngữ hiển thị số. */
 export const DISPLAY_LOCALE = "vi-VN";
-
-/** Múi giờ hiển thị giờ hẹn đăng. */
-export const DISPLAY_TIME_ZONE = "Asia/Ho_Chi_Minh";
-
-/** Chữ số hai chữ số của giờ và phút. */
-export const TWO_DIGIT = "2-digit";
-
-/** Định dạng giờ:phút theo giờ Việt Nam. */
-export const HOUR_MINUTE_FORMAT = new Intl.DateTimeFormat(DISPLAY_LOCALE, { hour: TWO_DIGIT, minute: TWO_DIGIT, hour12: false, timeZone: DISPLAY_TIME_ZONE });
 
 /** Định dạng số nguyên kiểu Việt. */
 export const WORD_COUNT_FORMAT = new Intl.NumberFormat(DISPLAY_LOCALE);

@@ -18,4 +18,4 @@ export const STATE_TILE_CLASS: Record<StageState, string> = {
 };
 
 /** Cột lưới của bảng: tên chương, sáu bước, nút chính. */
-export const BOARD_GRID_CLASS = "grid grid-cols-[minmax(260px,1.7fr)_repeat(6,minmax(84px,1fr))_210px] items-center gap-x-2";
+export const BOARD_GRID_CLASS = "md:grid md:grid-cols-[minmax(260px,1.7fr)_repeat(6,minmax(84px,1fr))_210px] md:items-center md:gap-x-2";

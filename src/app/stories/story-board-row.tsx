@@ -3,9 +3,10 @@ import Link from "next/link";
 import type { StoryRow } from "@/lib/story-flow/board";
 import { StageState } from "@/lib/story-flow/enums/StageState.enum";
 import { Urgency } from "@/lib/story-flow/enums/Urgency.enum";
-import { STORY_STAGES } from "@/lib/story-flow/flow";
-import { CHECK_ICON_SIZE, CHECK_STROKE_WIDTH, HOUR_MINUTE_FORMAT, MACHINE_WORKING_LABEL, WORD_COUNT_FORMAT } from "./constants/stories.constant";
+import { STAGE_LABELS, STORY_STAGES } from "@/lib/story-flow/flow";
+import { CHECK_ICON_SIZE, CHECK_STROKE_WIDTH, MACHINE_WORKING_LABEL, WORD_COUNT_FORMAT } from "./constants/stories.constant";
 import { StepKind } from "./enums/StepKind.enum";
+import { describeRowDeadline } from "./story-board-view";
 import { BOARD_GRID_CLASS, PRIMARY_BUTTON_CLASS, SECONDARY_BUTTON_CLASS, STATE_TILE_CLASS } from "./story-style";
 
 /** Hình tròn của bước đã xong và chưa tới. */
@@ -24,31 +25,8 @@ const ALERT_TEXT_CLASS = "text-[#ff6b6b]";
 interface StoryBoardRowProps {
   /** Hàng dữ liệu. */
   row: StoryRow;
-}
-
-/** Câu hạn đăng dưới tên chương. */
-interface Deadline {
-  /** Chữ hiển thị. */
-  text: string;
-  /** Đã quá hẹn, hiện đỏ. */
-  isOverdue: boolean;
-}
-
-/**
- * Câu hạn đăng dưới tên chương; null khi chưa hẹn hoặc đã đăng.
- * @param row - hàng bảng
- * @returns chữ và có đỏ không
- */
-function deadlineOf(row: StoryRow): Deadline | null {
-  const { publishAt, isOverdue } = row.flow;
-  if (!publishAt || row.flow.urgency === Urgency.Done) {
-    return null;
-  }
-
-  const clock = HOUR_MINUTE_FORMAT.format(publishAt);
-  const text = isOverdue ? `Quá hẹn ${clock}` : `Hẹn ${clock}`;
-
-  return { text, isOverdue };
+  /** Bây giờ, để ghi hạn. */
+  now: Date;
 }
 
 /**
@@ -78,7 +56,7 @@ function StepCell(props: { row: StoryRow; stageIndex: number }) {
   const tileClass = STATE_TILE_CLASS[row.flow.state];
 
   return (
-    <div className="relative flex h-11 items-center justify-center">
+    <div className="relative hidden h-11 items-center justify-center md:flex">
       <span aria-hidden="true" className={`${STEP_LINE_CLASS} ${lineColor}`} />
       {kind === StepKind.Done && (
         <span className={`${STEP_DOT_CLASS} relative bg-[var(--jade,#4fb39a)] text-[#06070b]`} role="img" aria-label="Đã xong">
@@ -98,7 +76,7 @@ function StepCell(props: { row: StoryRow; stageIndex: number }) {
  * @param props - hàng
  * @returns nút hoặc chữ
  */
-function RowAction(props: StoryBoardRowProps) {
+function RowAction(props: { row: StoryRow }) {
   const { action, urgency } = props.row.flow;
   if (!action) {
     return <span className="block text-center text-[14px] text-muted">{MACHINE_WORKING_LABEL}</span>;
@@ -116,13 +94,13 @@ function RowAction(props: StoryBoardRowProps) {
  */
 function ChapterCell(props: StoryBoardRowProps) {
   const { row } = props;
-  const deadline = deadlineOf(row);
+  const deadline = describeRowDeadline(row.flow, props.now);
   const wordsText = row.words > 0 ? `${WORD_COUNT_FORMAT.format(row.words)} từ` : "dàn ý";
   const reasonColor = row.flow.state === StageState.Blocked ? ALERT_TEXT_CLASS : "text-foreground";
   const deadlineColor = deadline?.isOverdue ? ALERT_TEXT_CLASS : "text-foreground";
 
   return (
-    <div className="min-w-0 py-3 pr-3">
+    <div className="min-w-0 md:py-3 md:pr-3">
       <Link href={`/chapters/${row.chapterId}`} className="line-clamp-2 text-[16px] leading-snug font-bold hover:underline">
         {`Chương ${row.chapterNo}: ${row.title}`}
       </Link>
@@ -134,20 +112,58 @@ function ChapterCell(props: StoryBoardRowProps) {
 }
 
 /**
- * Một hàng chương: tên, sáu ô bước, nút chính.
+ * Dải sáu chấm gọn cho điện thoại, kèm tên bước đang dừng.
+ * @param props - hàng
+ * @returns dải bước gọn
+ */
+function CompactSteps(props: { row: StoryRow }) {
+  const { row } = props;
+  const stageIndexes = STORY_STAGES.map((_stage, index) => index);
+  const currentIndex = STORY_STAGES.indexOf(row.flow.stage);
+  const tileClass = STATE_TILE_CLASS[row.flow.state];
+
+  return (
+    <div className="flex items-center gap-2 md:hidden">
+      <div className="flex items-center gap-1.5" role="img" aria-label={`Bước ${currentIndex + 1} trên ${STORY_STAGES.length}`}>
+        {stageIndexes.map((stageIndex) => <CompactDot key={stageIndex} kind={stepKindOf(row, stageIndex)} tileClass={tileClass} />)}
+      </div>
+      <span className="min-w-0 text-[14px] font-semibold">{`${currentIndex + 1}. ${STAGE_LABELS[row.flow.stage]} · ${row.flow.stateLabel}`}</span>
+    </div>
+  );
+}
+
+/**
+ * Một chấm của dải gọn.
+ * @param props - loại ô và màu ô đang dừng
+ * @returns chấm
+ */
+function CompactDot(props: { kind: StepKind; tileClass: string }) {
+  const { kind, tileClass } = props;
+  const dotClass: Record<StepKind, string> = {
+    [StepKind.Done]: "bg-[var(--jade,#4fb39a)]",
+    [StepKind.Current]: tileClass,
+    [StepKind.Upcoming]: "border-2 border-[var(--border-strong,rgba(148,163,255,.4))]",
+  };
+
+  return <span aria-hidden="true" className={`size-3 rounded-full ${dotClass[kind]}`} />;
+}
+
+/**
+ * Một hàng chương: tên, sáu ô bước, nút chính; dưới 768px xếp dọc.
  * @param props - hàng
  * @returns hàng bảng
  */
 export function StoryBoardRow(props: StoryBoardRowProps) {
-  const { row } = props;
+  const { row, now } = props;
   const stageIndexes = STORY_STAGES.map((_stage, index) => index);
   const accent = row.flow.urgency === Urgency.Urgent ? "border-l-[#e5484d]" : "border-l-transparent";
 
   return (
-    <li className={`${BOARD_GRID_CLASS} border-t border-l-4 border-border pl-4 ${accent}`}>
-      <ChapterCell row={row} />
+    <li className={`${BOARD_GRID_CLASS} flex flex-col gap-3 border-t border-l-4 border-border p-4 md:pl-4 md:py-0 md:pr-0 ${accent}`}>
+      <ChapterCell row={row} now={now} />
+      <CompactSteps row={row} />
       {stageIndexes.map((stageIndex) => <StepCell key={stageIndex} row={row} stageIndex={stageIndex} />)}
-      <div className="pr-4"><RowAction row={row} /></div>
+      <div className="md:pr-4"><RowAction row={row} /></div>
     </li>
   );
 }

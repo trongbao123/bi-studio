@@ -263,10 +263,14 @@ export function PanelActions({ videoId, canApprove, assetId, canRerender, canRep
 /** Công cụ đã có nút riêng trong thanh thao tác (Duyệt/Trả về/Render lại/Chấm QC lại) nên không lặp ở khối "Công cụ khác". */
 const TOOLS_IN_ACTION_BAR: readonly VideoToolId[] = ["requc", "rerender"];
 
-/** Khối "Công cụ khác" của panel: làm lại thumbnail/tiêu đề, chấm lại kịch bản; mỗi nút có xác nhận và một dòng nói rõ việc nó làm. */
-export function PanelTools({ videoId, tools }: { videoId: number; tools: VideoToolId[] }) {
+/**
+ * Khối "Công cụ khác" của panel: làm lại thumbnail/tiêu đề, chấm lại kịch bản; mỗi nút có xác nhận và một dòng nói rõ việc nó làm.
+ * @param props - video, công cụ hợp lệ, công cụ đã có nút riêng nên ẩn khỏi khối
+ * @returns khối công cụ, null khi không còn công cụ nào
+ */
+export function PanelTools({ videoId, tools, hiddenTools = TOOLS_IN_ACTION_BAR }: { videoId: number; tools: VideoToolId[]; hiddenTools?: readonly VideoToolId[] }) {
   const { run, pending, result } = useVideoTool(videoId);
-  const extra = tools.filter((tool) => !TOOLS_IN_ACTION_BAR.includes(tool));
+  const extra = tools.filter((tool) => !hiddenTools.includes(tool));
   if (!extra.length) return null;
   return (
     <section aria-label="Công cụ khác" className="space-y-2">

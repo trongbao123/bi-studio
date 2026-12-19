@@ -1,9 +1,11 @@
+import { clockVn, vnDayIndex } from "@/lib/home-schedule";
 import { QC_CRITERIA, REQUIRED_EDITORIAL_SCORES, type QcCriterion, type QcIssue } from "@/lib/crew/qc-types";
 import { StageState } from "@/lib/story-flow/enums/StageState.enum";
 import type { StoryStage } from "@/lib/story-flow/enums/StoryStage.enum";
 import { VideoPhase } from "@/lib/story-flow/enums/VideoPhase.enum";
 import { STAGE_LABELS, STORY_STAGES, videoHref, type StoryAction, type StoryFlow } from "@/lib/story-flow/flow";
-import { formatQcTime } from "@/lib/video-review";
+import type { Video } from "@/db/schema";
+import { formatQcTime, REVIEW_STATUSES } from "@/lib/video-review";
 import { DECIMAL_COMMA, MAX_NAMED_MOMENTS, MAX_QC_MARKERS, QC_CRITERION_LABELS, TWO_DIGITS, VIEW_LOCALE, VIEW_TIME_ZONE } from "./constants/video-detail.constant";
 import { OwnerActionKind } from "./enums/OwnerActionKind.enum";
 import { OwnerTone } from "./enums/OwnerTone.enum";
@@ -218,23 +220,14 @@ function formatThreshold(threshold: number): string {
 }
 
 /**
- * Ngày dương lịch theo múi giờ chủ kênh, để so hai mốc có cùng ngày không.
- * @param moment - thời điểm
- * @returns chuỗi ngày/tháng/năm
- */
-function dayKey(moment: Date): string {
-  return moment.toLocaleDateString(VIEW_LOCALE, { timeZone: VIEW_TIME_ZONE });
-}
-
-/**
  * Giờ hẹn đăng để ghi trên nút: cùng ngày chỉ giờ, khác ngày thêm ngày/tháng.
  * @param publishAt - giờ hẹn
  * @param now - bây giờ
  * @returns "19:00" hoặc "19:00 20/12"
  */
 export function formatPublishSlot(publishAt: Date, now: Date): string {
-  const time = publishAt.toLocaleTimeString(VIEW_LOCALE, { timeZone: VIEW_TIME_ZONE, hour: TWO_DIGITS, minute: TWO_DIGITS, hour12: false });
-  if (dayKey(publishAt) === dayKey(now)) {
+  const time = clockVn(publishAt);
+  if (vnDayIndex(publishAt) === vnDayIndex(now)) {
     return time;
   }
 
@@ -393,13 +386,33 @@ export function describeStageStrip(flow: StoryFlow): StageStep[] {
 }
 
 /**
+ * Chữ nút duyệt: giờ hẹn còn ở phía trước thì ghi giờ, đã qua thì đăng ngay.
+ * @param publishAt - giờ hẹn, null khi chưa hẹn
+ * @param now - bây giờ
+ * @returns chữ nút
+ */
+function approveLabel(publishAt: Date | null, now: Date): string {
+  if (!publishAt) {
+    return "Duyệt và đăng";
+  }
+
+  if (publishAt.getTime() <= now.getTime()) {
+    return "Duyệt và đăng ngay";
+  }
+
+  const slot = formatPublishSlot(publishAt, now);
+
+  return `Duyệt và đăng lúc ${slot}`;
+}
+
+/**
  * Nút chính của trường hợp video chờ duyệt.
  * @param facts - đầu vào hộp
  * @returns nút duyệt, khoá kèm lý do khi chưa duyệt được
  */
 function approveButton(facts: OwnerBoxInput): OwnerButton {
   const publishAt = facts.flow.publishAt;
-  const label = publishAt ? `Duyệt và đăng lúc ${formatPublishSlot(publishAt, facts.now)}` : "Duyệt và đăng";
+  const label = approveLabel(publishAt, facts.now);
   const lockedReason = approveLockReason(facts);
 
   return { kind: OwnerActionKind.Approve, label, href: null, lockedReason };
@@ -566,4 +579,61 @@ export function describeOwnerBox(facts: OwnerBoxInput): OwnerBox {
   const heading = facts.isLoginExpired && flow.action ? loginHeading(flow.action.label) : STATE_HEADING[flow.state];
 
   return { tone: STATE_TONE[flow.state], badge: STATE_BADGE[flow.state], heading, body, primary, secondary, canReturn: isReview && facts.canApprove };
+}
+
+/** Đầu vào chọn các khối phụ của mặt duyệt. */
+export interface ReviewExtrasInput {
+  /** Trạng thái video. */
+  status: Video["status"];
+  /** Video là bản gộp nhiều chương. */
+  isCompilation: boolean;
+  /** Truyện đang được viết lại nên video bị khoá. */
+  slimRewriting: boolean;
+  /** Nhận xét biên tập về phần mở đầu, null khi không có. */
+  elderOpeningWarning: string | null;
+  /** Chương bị giữ vì nội dung và sửa được. */
+  editableChapter: boolean;
+  /** Các lỗi kịch bản khiến chương bị giữ. */
+  scriptIssues: string[];
+  /** Duyệt đăng được lúc này. */
+  canApprove: boolean;
+  /** Công cụ hợp lệ với video. */
+  tools: readonly string[];
+}
+
+/** Các khối phụ nào hiện ở mặt duyệt. */
+export interface ReviewExtras {
+  /** Hiện thông báo giữ để viết lại. */
+  rewriteNotice: boolean;
+  /** Nhận xét biên tập mở đầu, null khi không hiện. */
+  elderWarning: string | null;
+  /** Hiện lý do QC giữ video. */
+  showHold: boolean;
+  /** Hiện ô gửi góp ý viết lại. */
+  showFeedback: boolean;
+  /** Hiện thẻ công cụ duyệt. */
+  showTools: boolean;
+  /** Lý do kịch bản bị giữ, null khi chương không bị giữ. */
+  scriptIssuesText: string | null;
+}
+
+/** Công cụ đã có nút riêng trong hộp Việc của bạn. */
+const OWNER_BOX_TOOLS: readonly string[] = ["rerender"];
+
+/**
+ * Chọn các khối phụ của mặt duyệt: cảnh báo biên tập, góp ý viết lại, lý do giữ, công cụ.
+ * @param reviewFacts - dữ kiện của video
+ * @returns khối nào hiện
+ */
+export function describeReviewExtras(reviewFacts: ReviewExtrasInput): ReviewExtras {
+  const isReviewing = REVIEW_STATUSES.includes(reviewFacts.status);
+  const elderWarning = isReviewing ? reviewFacts.elderOpeningWarning : null;
+  const showFeedback = !reviewFacts.editableChapter && !reviewFacts.isCompilation && isReviewing;
+  const hasReviewTools = reviewFacts.tools.some((tool) => !OWNER_BOX_TOOLS.includes(tool));
+  const scriptIssuesText = reviewFacts.editableChapter ? reviewFacts.scriptIssues.join(" ") : null;
+
+  return {
+    rewriteNotice: reviewFacts.slimRewriting, elderWarning, showHold: reviewFacts.canApprove, showFeedback,
+    showTools: !reviewFacts.editableChapter && hasReviewTools, scriptIssuesText,
+  };
 }
