@@ -1,0 +1,29 @@
+{
+  "manifest_version": 3,
+  "name": "BI Studio Web Artist",
+  "version": "0.1.0",
+  "description": "Vẽ ảnh cho video chờ vẽ bằng ChatGPT trên trình duyệt đã đăng nhập, rồi gửi ảnh về Studio.",
+  "permissions": ["storage", "tabs", "scripting", "alarms", "notifications"],
+  "host_permissions": [
+    "https://bistudio.vercel.app/*",
+    "https://bi-studio.vercel.app/*",
+    "https://ma-ton-studio.vercel.app/*",
+    "http://localhost:3000/*",
+    "https://chatgpt.com/*",
+    "https://*.oaiusercontent.com/*"
+  ],
+  "optional_host_permissions": ["https://*/*"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "content_scripts": [
+    {
+      "matches": ["https://chatgpt.com/*"],
+      "js": ["chatgpt.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    { "resources": ["lib.mjs"], "matches": ["https://chatgpt.com/*"] }
+  ],
+  "action": { "default_popup": "popup.html", "default_title": "Web Artist" },
+  "options_page": "options.html"
+}

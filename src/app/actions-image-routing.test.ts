@@ -33,4 +33,10 @@ describe("saveAiRoutingAction (chuỗi AI vẽ ảnh)", () => {
     expect(result.error).toBeUndefined();
     expect(mocks.values).toHaveBeenCalledWith(expect.objectContaining({ key: "image_routing" }));
   });
+
+  it("lưu được chuỗi vẽ trên trình duyệt [web] (AC-8)", async () => {
+    mocks.authorized.mockResolvedValue(true);
+    await saveAiRoutingAction([{ provider: "web", model: "" }]);
+    expect(mocks.values).toHaveBeenCalledWith(expect.objectContaining({ key: "image_routing", value: [{ provider: "web", model: "" }] }));
+  });
 });

@@ -1,6 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { fluxSize, preferRoute } from "./images";
 import { PipelinePromptKey } from "@/lib/prompts/enums/PipelinePromptKey.enum";
+
+/** Dòng `image_routing` giả mà `@/db` trả về. */
+const dbState = vi.hoisted(() => ({ rows: [] as unknown[] }));
+
+vi.mock("@/db", () => ({ db: () => ({ select: () => ({ from: () => ({ where: async () => dbState.rows }) }) }) }));
+vi.mock("./codex-draw-accounts", async (original) => ({ ...(await original<typeof import("./codex-draw-accounts")>()), hasCodexAccount: () => true }));
+vi.mock("@/lib/ai/cli", async (original) => ({ ...(await original<typeof import("@/lib/ai/cli")>()), cliReady: () => true }));
 
 describe("fluxSize", () => {
   it("giữ đúng khung video dài / Short (bội số 64)", () => {
@@ -54,5 +64,61 @@ describe("cầu dao AI vẽ hết lượt", () => {
   it("preferRoute giữ nguyên thứ tự khi AI ưu tiên không có trong danh sách", () => {
     const list = [{ provider: "grok" as const, model: "" }, { provider: "codex" as const, model: "" }];
     expect(preferRoute(list, "codex").map((r) => r.provider)).toEqual(["codex", "grok"]);
+  });
+});
+
+describe("AI vẽ trên trình duyệt (AC-8)", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.stubEnv("DATABASE_URL", "postgres://test");
+    vi.stubEnv("GROK_AUTH_JSON", "");
+    vi.stubEnv("IMAGE_ALLOW_FLUX", "");
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("route web được giữ không cần key", async () => {
+    dbState.rows = [{ value: [{ provider: "web" }] }];
+    const { imageRouting } = await import("./images");
+    expect((await imageRouting()).map((r) => r.provider)).toEqual(["web"]);
+  });
+  it("có sẵn Codex mà chưa xếp thì KHÔNG tự chèn lên đầu", async () => {
+    dbState.rows = [{ value: [{ provider: "web" }] }];
+    const { imageRouting } = await import("./images");
+    expect((await imageRouting()).some((r) => r.provider === "codex")).toBe(false);
+  });
+  it("danh sách rỗng sau lọc → mặc định web", async () => {
+    dbState.rows = [];
+    const { imageRouting } = await import("./images");
+    expect((await imageRouting()).map((r) => r.provider)).toEqual(["web"]);
+  });
+  it("preferRoute chèn grok lên đầu khi có key dù grok không nằm trong danh sách", async () => {
+    vi.stubEnv("GROK_AUTH_JSON", "{}");
+    const { preferRoute } = await import("./images");
+    const list = [{ provider: "web" as const, model: "" }];
+    expect(preferRoute(list, "grok").map((r) => r.provider)).toEqual(["grok", "web"]);
+  });
+  it("preferRoute không chèn grok khi không có key", async () => {
+    const { preferRoute } = await import("./images");
+    const list = [{ provider: "web" as const, model: "" }];
+    expect(preferRoute(list, "grok")).toBe(list);
+  });
+});
+
+describe("drawImage route web → chờ extension vẽ (AC-1)", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.stubEnv("DATABASE_URL", "postgres://test");
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("ảnh chưa có → ném WebArtistPendingError 1 mục, không thử AI sau", async () => {
+    dbState.rows = [{ value: [{ provider: "web" }, { provider: "grok" }] }];
+    vi.stubEnv("GROK_AUTH_JSON", "{}");
+    const { drawImage } = await import("./images");
+    const { WebArtistPendingError } = await import("@/lib/web-artist/web-artist");
+    const outFile = path.join(mkdtempSync(path.join(tmpdir(), "web-art-")), "long-img-0.jpg");
+    const error = await drawImage("a prompt", outFile, { width: 1280, height: 768, seed: 1 }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(WebArtistPendingError);
+    expect((error as InstanceType<typeof WebArtistPendingError>).requests).toEqual([{ file: outFile, prompt: "a prompt", width: 1280, height: 768 }]);
   });
 });
