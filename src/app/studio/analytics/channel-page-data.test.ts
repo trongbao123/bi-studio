@@ -64,7 +64,7 @@ describe("loadChannelPage", () => {
     expect(model?.groups[0].rows[0].insight).toBeNull();
   });
 
-  it("AC-8: một kênh đọc needsReconnect lỗi → coi là cần kết nối, kênh kia không ảnh hưởng", async () => {
+  it("AC-8: một kênh đọc needsReconnect lỗi → coi như không cờ mất kết nối, cả hai thẻ vẫn dựng", async () => {
     sourcesMock.needsReconnect.mockImplementation(async (key: string) => {
       if (key === "lich-su") throw new Error("db");
       return false;
@@ -72,7 +72,8 @@ describe("loadChannelPage", () => {
 
     const model = await loadChannelPage();
 
-    expect(model?.connections.map((connection) => connection.needsConnection)).toEqual([false, true]);
+    expect(model?.cards).toHaveLength(2);
+    expect(model?.connections.map((connection) => connection.needsConnection)).toEqual([false, false]);
   });
 
   it("AC-7: đọc danh sách video lỗi → trả null và ghi lỗi gốc vào console.error", async () => {

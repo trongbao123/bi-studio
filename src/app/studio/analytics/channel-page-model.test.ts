@@ -42,7 +42,7 @@ function sources(patch: Partial<ChannelPageSources>): ChannelPageSources {
   return {
     channels: [DOI, SU], reconnectKeys: [], goals: { hours: 4000, subs: 1000 }, nowMs: NOW_MS,
     snapshot: { at: NOW_MS, channels: { "chuyen-doi": { progress: { hours: 550, goalHours: 4000, percent: 13.75, reached: false }, reconnect: false, error: null, subscribers: 19, daily: null } } },
-    stats: { v1: { views: 900, likes: 0, comments: 0, at: NOW_MS } },
+    stats: { v1: { views: 900 } },
     insights: { v1: insightOf({ min2: 60 }) },
     episodes: [episode({ id: 7, long: "v1" })],
     diagnoses: new Map<string, PublicationDiagnosis>(),
@@ -51,8 +51,8 @@ function sources(patch: Partial<ChannelPageSources>): ChannelPageSources {
 }
 
 describe("buildChannelPageModel", () => {
-  it("AC-1: mỗi kênh đang chạy một thẻ theo đúng thứ tự, kênh không có trong danh sách không hiện", () => {
-    const model = buildChannelPageModel(sources({ channels: [DOI, SU, { key: "main", name: "Kênh cũ", youtubeId: "UC-main" }] }));
+  it("AC-1: mỗi kênh đang chạy một thẻ và một nhóm video, theo thứ tự của danh sách kênh", () => {
+    const model = buildChannelPageModel(sources({ episodes: [episode({ id: 9, long: "old", channel: "main" })] }));
 
     expect(model.cards.map((card) => card.key)).toEqual(["chuyen-doi", "lich-su"]);
     expect(model.groups.map((group) => group.channel)).toEqual(["chuyen-doi", "lich-su"]);

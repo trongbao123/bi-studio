@@ -57,3 +57,12 @@ export const VIDEO_HIGHLIGHT_LABELS: Record<VideoHighlight, string> = {
   [VideoHighlight.Best]: "Kéo kênh lên",
   [VideoHighlight.Worst]: "Kéo kênh lùi",
 };
+
+/** Nhãn định dạng của video dài trong danh sách bản đăng. */
+export const LONG_FORMAT_LABEL = "Video dài";
+
+/** Tiền tố nhãn của Short; ghép với số thứ tự từ 1. */
+export const SHORT_FORMAT_PREFIX = "Short";
+
+/** Kênh có Facebook Reels đi kèm. */
+export const REEL_CHANNEL = "lich-su";
