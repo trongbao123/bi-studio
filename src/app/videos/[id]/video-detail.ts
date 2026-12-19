@@ -1,7 +1,7 @@
 import { clockVn, vnDayIndex } from "@/lib/home-schedule";
 import { QC_CRITERIA, REQUIRED_EDITORIAL_SCORES, type QcCriterion, type QcIssue } from "@/lib/crew/qc-types";
 import { StageState } from "@/lib/story-flow/enums/StageState.enum";
-import type { StoryStage } from "@/lib/story-flow/enums/StoryStage.enum";
+import { StoryStage } from "@/lib/story-flow/enums/StoryStage.enum";
 import { VideoPhase } from "@/lib/story-flow/enums/VideoPhase.enum";
 import { STAGE_LABELS, STORY_STAGES, videoHref, type StoryAction, type StoryFlow } from "@/lib/story-flow/flow";
 import type { Video } from "@/db/schema";
@@ -533,6 +533,13 @@ function buttonsOf(facts: OwnerBoxInput): Pick<OwnerBox, "primary" | "secondary"
     return blockedButtons(facts);
   }
 
+  const isOwnerStepBeforeReview = flow.stage !== StoryStage.ReviewVideo && Boolean(flow.action);
+  if (isOwnerStepBeforeReview && flow.action) {
+    const secondary = flow.stage === StoryStage.Render ? rerenderButton(facts.canRerender, RERENDER_LOCKED_BY_STATE) : null;
+
+    return { primary: linkButton(flow.action, facts.videoId), secondary };
+  }
+
   if (phase === VideoPhase.Review) {
     return { primary: approveButton(facts), secondary: reviewSecondary(facts) };
   }
@@ -574,7 +581,7 @@ function bodyOf(facts: OwnerBoxInput, isReview: boolean): string {
 export function describeOwnerBox(facts: OwnerBoxInput): OwnerBox {
   const { flow, phase } = facts;
   const { primary, secondary } = buttonsOf(facts);
-  const isReview = phase === VideoPhase.Review && flow.state !== StageState.Blocked;
+  const isReview = phase === VideoPhase.Review && flow.stage === StoryStage.ReviewVideo && flow.state !== StageState.Blocked;
   const body = bodyOf(facts, isReview);
   const heading = facts.isLoginExpired && flow.action ? loginHeading(flow.action.label) : STATE_HEADING[flow.state];
 
