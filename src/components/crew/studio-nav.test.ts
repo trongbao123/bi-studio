@@ -26,17 +26,17 @@ describe("Studio sidebar navigation", () => {
 
   it.each([
     ["/", "Hôm nay"],
-    ["/studio/crew", "Đoàn phim AI"],
+    ["/studio/crew", "Hệ thống"],
     ["/studio/tasks", "Hệ thống"],
     ["/usage", "Chi phí AI"],
-    ["/studio/assets", "Thư viện ảnh"],
-    ["/studio/lessons", "Kinh nghiệm AI"],
+    ["/studio/assets", "Hệ thống"],
+    ["/studio/lessons", "Hệ thống"],
     ["/lich-su", "Truyện"],
     ["/stories", "Truyện"],
     ["/chapters/42", "Truyện"],
     ["/trends", "Xu hướng"],
     ["/videos/12", "Truyện"],
-    ["/videos", "Video cũ"],
+    ["/videos", "Hệ thống"],
   ])("marks exactly one current destination for %s", (path, label) => {
     route.pathname = String(path);
     const markup = renderToStaticMarkup(createElement(StudioNavigation));

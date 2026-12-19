@@ -29,7 +29,6 @@ export const MORE_GROUPS: { key: MoreGroup; label: string }[] = [
 /** Các trang kỹ thuật gom ở tab "Hệ thống" — mỗi thẻ một việc, mô tả bằng lời thường. */
 export const MORE_DESTINATIONS: MoreDestination[] = [
   { href: "/videos", label: "Video cũ", description: "Danh sách video theo trạng thái", icon: Clapperboard, group: MoreGroup.Daily },
-  { href: "/studio/edit", label: "Xưởng phim", description: "Dựng và sửa video đã tạo", icon: Film, group: MoreGroup.Daily },
   { href: "/studio/script-review", label: "Kiểm kịch bản", description: "Điểm và lỗi của kịch bản", icon: ScanText, group: MoreGroup.Daily },
   { href: "/studio/room/post", label: "Kiểm video", description: "Chấm chất lượng video đã dựng", icon: ClipboardCheck, group: MoreGroup.Daily },
   { href: "/studio/crew", label: "Đoàn phim AI", description: "Ai đang làm việc gì", icon: Users, group: MoreGroup.Daily },
@@ -46,8 +45,6 @@ export const MORE_DESTINATIONS: MoreDestination[] = [
   { href: "/settings/ai", label: "Cài đặt", description: "AI, giọng đọc, tài khoản", icon: Settings, group: MoreGroup.System },
 ];
 
-/** Trang con của tab Hệ thống hiện ở menu trái khi đang mở tab này (trừ Xu hướng và Chi phí AI đã nằm ở Kênh). */
-const SYSTEM_CHILDREN: TabLink[] = MORE_DESTINATIONS.filter(item => !["/trends", "/usage"].includes(item.href)).map(({ href, label }) => ({ href, label }));
 
 /** 4 mục điều hướng chính: thanh tab đáy trên điện thoại, nhóm bên trái trên máy tính. */
 export const MAIN_TABS: MainTab[] = [
@@ -58,7 +55,7 @@ export const MAIN_TABS: MainTab[] = [
     { href: "/trends", label: "Xu hướng" },
     { href: "/usage", label: "Chi phí AI" },
   ] },
-  { key: TabKey.System, href: "/studio", label: "Hệ thống", icon: LayoutGrid, children: SYSTEM_CHILDREN },
+  { key: TabKey.System, href: "/studio", label: "Hệ thống", icon: LayoutGrid, children: [] },
 ];
 
 const TAB_PREFIXES: [TabKey, string[]][] = [
