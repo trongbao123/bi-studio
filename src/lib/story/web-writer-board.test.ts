@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { WebWriteEventKind } from "./enums/WebWriteEventKind.enum";
-import { appendWebWriteEvent, describeActiveWrite, type WebWriteEvent } from "./web-writer-board";
+import { describeActiveWrite } from "./web-writer-board";
+import { appendWebWriteEvent, type WebWriteEvent } from "./web-writer-log";
 
 /**
  * Sự kiện mẫu ở phút thứ `minute`.

@@ -190,7 +190,8 @@ async function submitPart(run, message) {
     return { failure: message.error };
   }
 
-  const partResult = { chapterId: run.job.chapterId, part: run.part, answer: message.answer };
+  const site = SITES[run.siteIndex];
+  const partResult = { chapterId: run.job.chapterId, part: run.part, answer: message.answer, site };
   try {
     const reply = await studioPost(run.origin, "/api/web-writer/result", partResult);
     return { reply };
@@ -206,6 +207,8 @@ async function submitPart(run, message) {
  * @param failure - lý do hỏng
  */
 async function switchToNextSite(run, failure) {
+  const siteFailure = { chapterId: run.job.chapterId, site: SITES[run.siteIndex], part: run.part, message: failure };
+  await studioPost(run.origin, "/api/web-writer/event", siteFailure).catch((error) => console.warn("Web Writer:", error));
   const errors = [...run.errors, `${SITES[run.siteIndex]} hồi ${run.part}: ${failure}`];
   const nextIndex = run.siteIndex + 1;
   if (nextIndex >= SITES.length) {

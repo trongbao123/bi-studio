@@ -1,5 +1,5 @@
 import { MoreGroup } from "./enums/MoreGroup.enum";
-import { Activity, Bot, BookOpen, ClipboardCheck, Clapperboard, Cpu, GraduationCap, House, Images, LayoutGrid, Music, ScanText, Settings, Swords, TrendingUp, TvMinimal, Wallet, Workflow, Users, type LucideIcon } from "lucide-react";
+import { Activity, Bot, BookOpen, ClipboardCheck, Clapperboard, Cpu, GraduationCap, House, Images, LayoutGrid, Music, PenLine, ScanText, Settings, Swords, TrendingUp, TvMinimal, Wallet, Workflow, Users, type LucideIcon } from "lucide-react";
 
 export { MoreGroup };
 
@@ -28,6 +28,7 @@ export const MORE_GROUPS: { key: MoreGroup; label: string }[] = [
 
 /** Các trang phụ gom ở tab "Thêm" — mỗi thẻ một việc, mô tả bằng lời thường. */
 export const MORE_DESTINATIONS: MoreDestination[] = [
+  { href: "/studio/web-writer", label: "Viết bằng web", description: "Truyện đang viết trên Gemini / ChatGPT", icon: PenLine, group: MoreGroup.Daily },
   { href: "/studio/script-review", label: "Kiểm kịch bản", description: "Điểm và lỗi của kịch bản", icon: ScanText, group: MoreGroup.Daily },
   { href: "/studio/room/post", label: "Kiểm video", description: "Chấm chất lượng video đã dựng", icon: ClipboardCheck, group: MoreGroup.Daily },
   { href: "/studio/crew", label: "Đoàn phim AI", description: "Ai đang làm việc gì", icon: Users, group: MoreGroup.Daily },

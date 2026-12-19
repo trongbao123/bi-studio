@@ -39,3 +39,15 @@ export const WEB_ANSWER_SHORT_ERROR = "Hồi web trả về quá ngắn — nghi
 
 /** Trạng thái chương web viết xong khi chưa bật tự duyệt — chờ chủ kênh đọc. */
 export const WEB_WRITE_DRAFT_STATUS = "draft" as const;
+
+/** Khoá `app_settings` chứa nhật ký viết bằng web (mới nhất trước). */
+export const WEB_WRITE_LOG_KEY = "webWriterLog";
+
+/** Nhật ký giữ chừng này sự kiện gần nhất. */
+export const WEB_WRITE_LOG_CAP = 80;
+
+/** Không nhận thêm hồi nào trong chừng này phút thì trang theo dõi báo lượt viết đang đứng. */
+export const WEB_WRITE_STALL_MINUTES = 12;
+
+/** Trang theo dõi hiện chừng này chương kế tiếp đang chờ viết. */
+export const WEB_WRITE_QUEUE_PREVIEW = 5;

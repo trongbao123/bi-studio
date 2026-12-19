@@ -13,7 +13,9 @@ import { parsePastedStory, type PastedStory } from "./pasted-story";
 import { chapterPrompt, dropRepeatedParagraphs, maxContinues, wordCount } from "./prompts";
 import { loadLifeAvoid, previousChapters } from "./service";
 import { queueVideo } from "./videos";
+import { WebWriteEventKind } from "./enums/WebWriteEventKind.enum";
 import { planNextWebPart } from "./web-writer-parts";
+import { recordWebWriteEvent } from "./web-writer-log";
 
 /** Việc viết giao cho extension. */
 export interface WebWriteJob {
@@ -33,6 +35,8 @@ export interface WebWritePart {
   part: number;
   /** Nguyên văn câu trả lời của web AI. */
   answer: string;
+  /** Web AI đã viết hồi này (gemini | chatgpt), để trang theo dõi hiển thị. */
+  site?: string;
 }
 
 /** Studio trả lời extension sau mỗi hồi. */
@@ -172,14 +176,22 @@ async function firstPartPrompt(story: Series, chapter: Chapter): Promise<string>
 }
 
 /**
+ * Chương chuyện đời đã có dàn ý mà chưa có truyện, theo thứ tự sẽ được viết.
+ * @returns chương kèm bộ truyện, cũ trước
+ */
+export async function listWebWriteCandidates(): Promise<{ chapter: Chapter; series: Series }[]> {
+  return db().select({ chapter: chapters, series })
+    .from(chapters).innerJoin(series, eq(series.id, chapters.seriesId))
+    .where(and(eq(series.genre, LIFE_GENRE), eq(chapters.status, WEB_WRITE_CHAPTER_STATUS), ne(chapters.outline, "")))
+    .orderBy(asc(chapters.id));
+}
+
+/**
  * Lấy chương chuyện đời đã có dàn ý mà chưa có truyện, giữ nó và trả prompt hồi đầu cho extension.
  * @returns việc viết, hoặc null khi không còn chương nào
  */
 export async function claimNextWebWrite(): Promise<WebWriteJob | null> {
-  const candidates = await db().select({ chapter: chapters, series })
-    .from(chapters).innerJoin(series, eq(series.id, chapters.seriesId))
-    .where(and(eq(series.genre, LIFE_GENRE), eq(chapters.status, WEB_WRITE_CHAPTER_STATUS), ne(chapters.outline, "")))
-    .orderBy(asc(chapters.id));
+  const candidates = await listWebWriteCandidates();
   for (const candidate of candidates) {
     const claimed = await claimLease(candidate.chapter.id);
     if (!claimed) {
@@ -187,6 +199,8 @@ export async function claimNextWebWrite(): Promise<WebWriteJob | null> {
     }
 
     const prompt = await firstPartPrompt(candidate.series, candidate.chapter);
+
+    await recordWebWriteEvent({ chapterId: candidate.chapter.id, kind: WebWriteEventKind.Claimed });
 
     return { chapterId: candidate.chapter.id, title: candidate.chapter.title, prompt };
   }
@@ -271,8 +285,13 @@ export async function submitWebPart(webPart: WebWritePart): Promise<WebPartReply
   const target = lifeTargetWords(chapter.number);
   const words = wordCount(content);
   const plan = planNextWebPart({ words, parts: draft.parts, target, finalRequested: draft.finalRequested, maxParts: maxContinues(target) + 1 });
+  const partEvent = { chapterId: chapter.id, site: webPart.site, part: webPart.part, words };
+
+  await recordWebWriteEvent({ ...partEvent, kind: WebWriteEventKind.PartAccepted });
   if (plan.done) {
     const videoId = await finishWebStory(chapter, draft);
+
+    await recordWebWriteEvent({ ...partEvent, kind: WebWriteEventKind.Finished });
 
     return { done: true, videoId, words };
   }

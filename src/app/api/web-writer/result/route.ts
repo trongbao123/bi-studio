@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { ensurePromptPack } from "@/lib/prompts/store";
+import { WebWriteEventKind } from "@/lib/story/enums/WebWriteEventKind.enum";
 import { submitWebPart } from "@/lib/story/web-writer";
+import { recordWebWriteEvent } from "@/lib/story/web-writer-log";
+
+/** Độ dài tối đa tên web AI (gemini, chatgpt). */
+const SITE_NAME_MAX_CHARS = 20;
 
 /** Mã HTTP khi câu trả lời của web AI không dùng được. */
 const HTTP_UNPROCESSABLE = 422;
@@ -13,6 +18,8 @@ const partSchema = z.object({
   part: z.number().int().positive().default(1),
   /** Nguyên văn câu trả lời. */
   answer: z.string().min(1),
+  /** Web AI đã viết hồi này. */
+  site: z.string().max(SITE_NAME_MAX_CHARS).optional(),
 });
 
 /**
@@ -33,6 +40,8 @@ export async function POST(request: Request): Promise<Response> {
     return Response.json(reply);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    const { chapterId, part, site } = parsed.data;
+    await recordWebWriteEvent({ chapterId, part, site, kind: WebWriteEventKind.PartRejected, message });
 
     return Response.json({ error: message }, { status: HTTP_UNPROCESSABLE });
   }
