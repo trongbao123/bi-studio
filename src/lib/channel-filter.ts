@@ -1,7 +1,6 @@
 // Kênh đang xem trên web (bộ chọn ở thanh bên): lưu cookie, các trang Xưởng truyện / Truyện / Video lọc theo đó.
 // Chỉ là bộ lọc hiển thị — pipeline luôn chạy mọi kênh.
 import { notInArray, sql, type SQL } from "drizzle-orm";
-import { cookies } from "next/headers";
 import { series } from "@/db/schema";
 import { CHANNEL_NAME } from "./channel";
 import { channelProfile } from "./channel-profile";
@@ -23,9 +22,12 @@ export function parseViewChannel(value: string | undefined): string | null {
   return value;
 }
 
-/** Kênh đang chọn; null = tất cả (không gồm kênh ẩn). */
+/**
+ * Kênh đang chọn; null = tất cả (không gồm kênh ẩn).
+ * @returns luôn null: ô chọn kênh đã bỏ khỏi thanh trên (UI-FLOW), cookie cũ không được lọc ngầm các trang cũ mà không có lối gỡ.
+ */
 export async function viewChannel(): Promise<string | null> {
-  return parseViewChannel((await cookies()).get(CHANNEL_COOKIE)?.value);
+  return null;
 }
 
 /** Điều kiện lọc kênh cho truy vấn: chọn 1 kênh → đúng kênh đó; null → mọi kênh trừ kênh ẩn. */
