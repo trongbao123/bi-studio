@@ -215,6 +215,20 @@ describe("buildVideoGroups", () => {
     expect(highlights).toEqual({ C: null, A: VideoHighlight.Best, E: null, B: VideoHighlight.Worst, D: null });
   });
 
+  it("AC-3: video 0 lượt xem hoặc chưa có ngày đăng không nhận nhãn Kéo kênh lên/lùi", () => {
+    const zeroGroups = buildVideoGroups({
+      channels: CHANNELS, channelMin2: {}, nowMs: NOW_MS,
+      publications: [
+        publication({ id: "Z0", views: 0, publishAt: "2026-11-01T00:00:00Z" }),
+        publication({ id: "ND", views: 500, publishAt: null }),
+        publication({ id: "OK", views: 100, publishAt: "2026-11-02T00:00:00Z" }),
+      ],
+    });
+    const highlights = Object.fromEntries(zeroGroups[0].rows.map((row) => [row.id, row.highlight]));
+
+    expect(highlights).toEqual({ ND: null, OK: VideoHighlight.Best, Z0: null });
+  });
+
   it("AC-3, AC-12: giữ chân so với mức chung, nhận định, ngày đăng theo giờ Việt Nam; thiếu số → null", () => {
     const rowA = doi.rows.find((row) => row.id === "A");
     const rowD = doi.rows.find((row) => row.id === "D");

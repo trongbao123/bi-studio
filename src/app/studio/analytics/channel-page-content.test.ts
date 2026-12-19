@@ -45,6 +45,15 @@ describe("ChannelPageContent", () => {
     expect(markup).toContain('href="/api/youtube/connect?channel=lich-su"');
   });
 
+  it("AC-13: liên kết dải Kênh đã kết nối cao tối thiểu 40px; desktop xếp hàng ngang, mobile xếp dọc", () => {
+    const strip = markup.slice(markup.indexOf('aria-label="Kênh đã kết nối"'));
+    const connectLink = strip.match(/<a class="([^"]*)" href="\/api\/youtube\/connect[^>]*>/);
+
+    expect(connectLink?.[1]).toMatch(/inline-flex/);
+    expect(connectLink?.[1]).toMatch(/min-h-10/);
+    expect(strip).toMatch(/<ul class="[^"]*md:flex-row/);
+  });
+
   it("thứ tự trang: thẻ kênh rồi bảng video; Facebook Reels của kênh lịch sử nằm cuối", () => {
     expect(markup.indexOf("Hai kênh của bạn")).toBeLessThan(markup.indexOf("Video đã đăng"));
     expect(markup).toContain("Facebook Reels (0)");

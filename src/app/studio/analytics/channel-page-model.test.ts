@@ -96,6 +96,14 @@ describe("buildChannelPageModel", () => {
     expect(model.groups[1].totalCount).toBe(0);
   });
 
+  it("AC-3: dòng video chỉ nhận MỘT câu nhận định lời thường, không cả báo cáo AI", () => {
+    const report = "Video #10090 (kênh chuyen-doi) có CTR 3,2% thấp. Người xem rời ở giây 120.\nNên đổi thumbnail.";
+    const diagnoses = new Map<string, PublicationDiagnosis>([[diagnosisKey("chuyen-doi", "v1"), { belowThreshold: false, insight: report, recommendation: null, finishedAt: null }]]);
+    const model = buildChannelPageModel(sources({ episodes: [episode({ id: 7, long: "v1" })], diagnoses }));
+
+    expect(model.groups[0].rows[0].insight).toBe("Có tỉ lệ bấm xem 3,2% thấp.");
+  });
+
   it("AC-3: video dài và Short của tập thành các dòng, lượt xem/giữ chân/nhận định gắn đúng id và kênh", () => {
     const meta = { companionShort: { clips: [{ youtubeId: "s1" }] } } as unknown as VideoMeta;
     const diagnoses = new Map<string, PublicationDiagnosis>([
