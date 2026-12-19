@@ -11,7 +11,8 @@ import { MORE_DESTINATIONS, MORE_GROUPS, type MoreDestination } from "@/lib/stud
 const TILE_ICON_SIZE = 22;
 const ROW_ICON_SIZE = 20;
 
-export const metadata: Metadata = { title: "Thêm" };
+/** Tiêu đề tab trình duyệt. */
+export const metadata: Metadata = { title: "Hệ thống" };
 
 const ACCOUNT_ROW = "flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-base hover:bg-white/[.05]";
 
@@ -46,11 +47,14 @@ function DestinationGroup({ group }: { group: (typeof MORE_GROUPS)[number] }) {
   );
 }
 
-/** Tab "Thêm": trang phụ của Studio chia nhóm; tạm dừng AI và đăng xuất chỉ cần ở điện thoại (máy tính dùng sidebar). */
+/**
+ * Tab "Hệ thống": trang kỹ thuật của Studio chia nhóm; tạm dừng AI và đăng xuất chỉ cần ở điện thoại (máy tính dùng sidebar).
+ * @returns trang Hệ thống
+ */
 export default function MorePage() {
   return (
     <div className="page-wrap space-y-6">
-      <PageHeader title="Thêm" />
+      <PageHeader title="Hệ thống" />
       {MORE_GROUPS.map((group) => (
         <DestinationGroup key={group.key} group={group} />
       ))}

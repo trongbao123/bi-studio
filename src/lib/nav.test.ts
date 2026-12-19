@@ -11,7 +11,8 @@ it.each([
   ["/studio/monitor", ["Hệ thống", "Tình trạng"]],
   ["/studio/crew/director", ["Hệ thống", "Đoàn phim AI", "#director"]],
   ["/studio/workflow", ["Cài đặt", "Quy trình"]],
-  ["/trends", ["Phân tích", "Xu hướng"]],
+  ["/trends", ["Kênh", "Xu hướng"]],
+  ["/stories", ["Truyện"]],
 ])("names the open workspace at %s", (path, expected) => {
   expect(crumbsOf(path as string)).toEqual(expected);
 });
@@ -21,7 +22,7 @@ it.each([["scripts", "Kịch bản"], ["audio", "Âm thanh"], ["media", "Hình �
   (kind, label) => expect(crumbsOf("/studio/assets", kind)).toEqual(["Thư viện", label]),
 );
 
-it("keeps one flat menu of 7 destinations", () => {
-  expect(NAV.map((item) => item.href)).toEqual(["/", "/videos", "/series", "/studio/analytics", "/studio/edit", "/studio/monitor", "/settings/ai"]);
-  expect(NAV.map((item) => item.label)).toEqual(["Tổng quan", "Video", "Truyện", "Phân tích", "Thư viện", "Hệ thống", "Cài đặt"]);
+it("keeps one flat menu of 4 destinations", () => {
+  expect(NAV.map((item) => item.href)).toEqual(["/", "/stories", "/studio/analytics", "/studio/monitor"]);
+  expect(NAV.map((item) => item.label)).toEqual(["Hôm nay", "Truyện", "Kênh", "Hệ thống"]);
 });

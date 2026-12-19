@@ -11,6 +11,7 @@ export const NAV: NavItem[] = WORKSPACE_PRIMARY.map((item) => ({
 
 const CRUMBS: [RegExp, (m: RegExpMatchArray) => string[]][] = [
   [/^\/$/, () => ["Tổng quan"]],
+  [/^\/stories/, () => ["Truyện"]],
   [/^\/series$/, () => ["Truyện"]],
   [/^\/series\/new$/, () => ["Truyện", "Truyện mới"]],
   [/^\/series\/(\d+)/, (m) => ["Truyện", `#${m[1]}`]],

@@ -41,9 +41,23 @@ export function scheduleStrip(publishAts: Date[], now: Date, days: number = SCHE
   });
 }
 
+/**
+ * Số thứ tự ngày theo giờ Việt Nam — hai thời điểm cùng ngày thì cùng số.
+ * @param date - thời điểm
+ * @returns số ngày kể từ mốc epoch theo giờ Việt Nam
+ */
+export function vnDayIndex(date: Date): number {
+  return vnDayStartMs(date) / DAY_MS;
+}
+
 const pad2 = (n: number) => String(n).padStart(2, "0");
 
-function clockVn(date: Date): string {
+/**
+ * Giờ:phút theo giờ Việt Nam.
+ * @param date - thời điểm
+ * @returns chữ giờ, vd "19:00"
+ */
+export function clockVn(date: Date): string {
   const shifted = new Date(date.getTime() + VN_OFFSET_MS);
   return `${pad2(shifted.getUTCHours())}:${pad2(shifted.getUTCMinutes())}`;
 }

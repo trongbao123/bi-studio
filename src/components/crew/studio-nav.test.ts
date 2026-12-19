@@ -16,25 +16,27 @@ function currentLabel(markup: string): string {
 }
 
 describe("Studio sidebar navigation", () => {
-  it("renders the five main groups with no collapsible group and no sub-items before the route is known", () => {
+  it("renders the four main groups with no collapsible group and no sub-items before the route is known", () => {
     const markup = renderToStaticMarkup(createElement(StudioNavigation, { pending: true }));
     expect(markup).not.toContain("<details");
-    expect(markup.match(/<a /g)).toHaveLength(5);
-    expect(markup).toContain('href="/videos"');
+    expect(markup.match(/<a /g)).toHaveLength(4);
+    expect(markup).toContain('href="/stories"');
     expect(markup).not.toContain("aria-current");
   });
 
   it.each([
     ["/", "Hôm nay"],
     ["/studio/crew", "Đoàn phim AI"],
-    ["/studio/tasks", "Thêm"],
+    ["/studio/tasks", "Hệ thống"],
     ["/usage", "Chi phí AI"],
     ["/studio/assets", "Thư viện ảnh"],
     ["/studio/lessons", "Kinh nghiệm AI"],
     ["/lich-su", "Truyện"],
+    ["/stories", "Truyện"],
     ["/chapters/42", "Truyện"],
     ["/trends", "Xu hướng"],
-    ["/videos/12", "Video"],
+    ["/videos/12", "Truyện"],
+    ["/videos", "Video cũ"],
   ])("marks exactly one current destination for %s", (path, label) => {
     route.pathname = String(path);
     const markup = renderToStaticMarkup(createElement(StudioNavigation));
