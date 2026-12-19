@@ -7,6 +7,7 @@ import { chapterHref, describeStoryFlow, videoPhaseOf } from "@/lib/story-flow/f
 import type { VideoPhase } from "@/lib/story-flow/enums/VideoPhase.enum";
 import { videoPanel, type VideoPanelData } from "@/lib/studio";
 import { canOwnerApprove } from "@/lib/video-review";
+import { webArtProgress } from "@/lib/web-artist/queue";
 import { classifyVideoError } from "@/app/videos/video-error";
 import { availableVideoTools } from "@/lib/flow/video-tools";
 import { EDIT_HELD_ANCHOR, FAILED_UPLOAD_STATUS, REPUBLISH_VIDEO_STATUS, RERENDER_TOOL } from "./constants/video-detail.constant";
@@ -77,7 +78,8 @@ export async function loadVideoDetail(videoId: number): Promise<VideoDetail | nu
   const { card, longAssetId, uploadError, slimRewriting, life } = panel;
   const now = new Date();
   const publishAt = card.publishAt ? new Date(card.publishAt) : null;
-  const video = { id: card.id, status: card.status, uploadStatus: card.uploadStatus, error: card.error, uploadError, youtubeVideoId: card.youtubeVideoId, publishAt, hasExport: Boolean(longAssetId) };
+  const webArt = (await webArtProgress([card.id])).get(card.id) ?? null;
+  const video = { id: card.id, status: card.status, uploadStatus: card.uploadStatus, error: card.error, uploadError, youtubeVideoId: card.youtubeVideoId, publishAt, hasExport: Boolean(longAssetId), webArt };
   const flow = describeStoryFlow({ chapterId: panel.chapterId, chapterStatus: extras.chapterStatus, hasContent: extras.hasContent, video, isWebWriting: false, now });
   const tools = availableVideoTools({ hasExport: Boolean(longAssetId), status: card.status, uploadStatus: card.uploadStatus, youtubeVideoId: card.youtubeVideoId, slimRewriting, life });
   const isLoginExpired = classifyVideoError(card.error ?? "").id === AI_AUTH_ERROR;
