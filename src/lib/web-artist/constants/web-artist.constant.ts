@@ -81,3 +81,9 @@ export const HTTP_POST = "POST";
 
 /** Kiểu nội dung ảnh server nhận từ extension. */
 export const WEB_IMAGE_CONTENT_TYPES: readonly string[] = ["image/jpeg", "image/png", "image/webp"];
+
+/** Trạng thái video giữ lại khi chờ vẽ ảnh (như hàng đợi dựng, không phải lỗi). */
+export const WEB_ARTIST_QUEUED_STATUS = "queued";
+
+/** Hướng dẫn chủ kênh hiện cạnh thông điệp chờ vẽ. */
+export const WEB_ARTIST_USER_HINT = "Mở extension Web Artist trên Chrome (đã đăng nhập chatgpt.com) rồi bấm Bắt đầu.";

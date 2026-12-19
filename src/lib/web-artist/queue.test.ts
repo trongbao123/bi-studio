@@ -192,11 +192,11 @@ describe("hàng vẽ", () => {
     await registerWebImages(7, [request("a.jpg"), request("b.jpg")], deps);
     upload.mockRejectedValueOnce(new Error("boom"));
     const failed = await completeWebImage({ videoId: 7, file: "a.jpg", bytes: jpeg(), contentType: "image/jpeg" }, deps).catch((e: unknown) => e as WebArtistInputError);
-    expect(failed.status).toBe(502);
+    expect((failed as WebArtistInputError).status).toBe(502);
     expect((await store.findImageItem(7, "a.jpg"))?.status).toBe(WebArtistItemStatus.Pending);
     await completeWebImage({ videoId: 7, file: "a.jpg", bytes: jpeg(), contentType: "image/jpeg" }, deps);
     const again = await completeWebImage({ videoId: 7, file: "a.jpg", bytes: jpeg(), contentType: "image/jpeg" }, deps).catch((e: unknown) => e as WebArtistInputError);
-    expect(again.status).toBe(409);
+    expect((again as WebArtistInputError).status).toBe(409);
   });
 
   it("AC-5: mục cuối xong → dispatch đúng 1 lần, gọi lại không dispatch nữa", async () => {

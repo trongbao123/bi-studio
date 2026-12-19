@@ -4,18 +4,31 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebArtistPendingError, type WebArtistItem, type WebImageRequest } from "@/lib/web-artist/web-artist";
 import { WebArtistItemStatus } from "@/lib/web-artist/enums/WebArtistItemStatus.enum";
-import { holdForWebArtist, restoreWebArtistImages, saveWebArtistRequests, webArtistPrimary } from "./web-artist";
+import { deferForWebArtist, holdForWebArtist, prepareOrGatherWebImages, restoreWebArtistImages, saveWebArtistRequests, webArtistPrimary } from "./web-artist";
 
 const mocks = vi.hoisted(() => ({
   register: vi.fn(),
   listDone: vi.fn(),
   download: vi.fn(),
   routing: vi.fn(),
+  notify: vi.fn(),
+  dbSet: vi.fn(),
 }));
 
 vi.mock("@/lib/web-artist/queue", () => ({ registerWebImages: mocks.register, listDoneWebImages: mocks.listDone }));
 vi.mock("./release", () => ({ downloadReleaseAsset: mocks.download }));
 vi.mock("./images", () => ({ imageRouting: mocks.routing }));
+vi.mock("@/lib/notify", () => ({ notify: mocks.notify, WEB_URL: "https://studio.test" }));
+vi.mock("@/db", () => ({
+  db: () => ({
+    update: () => ({
+      set: (value: unknown) => {
+        mocks.dbSet(value);
+        return { where: async () => undefined };
+      },
+    }),
+  }),
+}));
 
 /** Ảnh JPEG giả với số byte cho trước. */
 function jpegBytes(size: number): Buffer {
@@ -115,6 +128,40 @@ describe("pipeline/web-artist", () => {
       mocks.listDone.mockResolvedValue([doneItem("long-img-0.jpg", 11)]);
       mocks.download.mockRejectedValue(new Error("502"));
       await expect(restoreWebArtistImages(7, dir)).resolves.toBe(0);
+    });
+  });
+
+  describe("prepareOrGatherWebImages (nhánh radio)", () => {
+    it("bước chuẩn bị chờ vẽ → gộp thêm ảnh nền còn thiếu, bỏ ảnh nền đã có", async () => {
+      await writeFile(requestOf(2).file, jpegBytes(20_000));
+      const prepare = async () => {
+        throw new WebArtistPendingError([requestOf(0)]);
+      };
+      const error = await prepareOrGatherWebImages(prepare, async () => [requestOf(1), requestOf(2)]).catch((e: unknown) => e);
+      expect((error as WebArtistPendingError).requests.map((r) => path.basename(r.file))).toEqual(["long-img-0.jpg", "long-img-1.jpg"]);
+    });
+
+    it("chuẩn bị xong thì trả kết quả, không đụng ảnh nền", async () => {
+      const loadBackdrops = vi.fn();
+      await expect(prepareOrGatherWebImages(async () => "xong", loadBackdrops)).resolves.toBe("xong");
+      expect(loadBackdrops).not.toHaveBeenCalled();
+    });
+
+    it("lỗi khác được ném nguyên", async () => {
+      const boom = new Error("boom");
+      await expect(prepareOrGatherWebImages(async () => Promise.reject(boom), async () => [])).rejects.toBe(boom);
+    });
+  });
+
+  describe("deferForWebArtist (AC-1)", () => {
+    it("đăng ký hàng vẽ, giữ queued kèm thông điệp chờ (không failed), báo chủ kênh", async () => {
+      const track = { pause: vi.fn(async () => undefined) };
+      const pending = new WebArtistPendingError([requestOf(0), requestOf(1)]);
+      await deferForWebArtist({ videoId: 7, dir, pending, chapterNumber: 3, runUrl: null, track });
+      expect(mocks.register).toHaveBeenCalledTimes(1);
+      expect(mocks.dbSet).toHaveBeenCalledWith(expect.objectContaining({ status: "queued", error: expect.stringContaining("Chờ vẽ ảnh trên trình duyệt: 2 ảnh") }));
+      expect(track.pause).toHaveBeenCalledWith(expect.stringContaining("2 ảnh"));
+      expect(mocks.notify).toHaveBeenCalledWith(expect.stringContaining("Video #7 chờ vẽ 2 ảnh"));
     });
   });
 });

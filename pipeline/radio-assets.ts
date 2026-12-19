@@ -9,6 +9,8 @@ import { unavailableSupplementIds, registerRadioSupplement, loadFixedLibrary, lo
 import { ffmpeg, duration } from "./ffmpeg";
 import { drawImage, isModerationBlock } from "./images";
 import { QuotaExhaustedError } from "@/lib/ai";
+import { WebArtistPendingError } from "@/lib/web-artist/web-artist";
+import { drawRadioPortrait, throwIfWebArtPending } from "./radio-web-images";
 import { RadioScene } from "./enums/RadioScene.enum";
 import type { Cue } from "./text";
 import { planRadioSegments, radioPortraitPrompt, radioSceneryPrompt, type PortraitContext, type RadioSegment } from "./radio-story";
@@ -476,16 +478,8 @@ export async function prepareRadioAssets(storyRender: PortraitContext & {
   const portraitTag = assetTag(prompt);
   const original = path.join(storyRender.dir, `radio-narrator-${portraitTag}.jpg`);
   const portrait = path.join(storyRender.dir, `radio-narrator-${portraitTag}.png`);
-  if (!(await radioFileExists(portrait))) {
-    await drawImage(prompt, original, RADIO_PICTURE.portrait);
-    const partial = `${portrait}.${randomUUID()}.png`;
-    try {
-      await ffmpeg(["-i", original, "-vf", RADIO_PICTURE.matte, "-frames:v", "1", partial]);
-      await rename(partial, portrait);
-    } finally {
-      await rm(partial, { force: true });
-    }
-  }
+  const portraitExists = await radioFileExists(portrait);
+  const portraitPending = portraitExists ? [] : await drawRadioPortrait({ prompt, original, portrait });
 
   const missingQueries = new Set<string>();
   for (const [index, background] of stock.backgrounds.entries()) {
@@ -495,6 +489,8 @@ export async function prepareRadioAssets(storyRender: PortraitContext & {
   }
 
   if (!missingQueries.size) {
+    throwIfWebArtPending(portraitPending);
+
     return { ...stock, portrait, segments, fallbackImage: undefined, imagesUsed: RADIO_PORTRAIT_COUNT };
   }
 
@@ -504,6 +500,10 @@ export async function prepareRadioAssets(storyRender: PortraitContext & {
   try {
     await drawImage(sceneryPrompt, fallbackImage, RADIO_PICTURE.scenery);
   } catch (error) {
+    if (error instanceof WebArtistPendingError) {
+      throw new WebArtistPendingError([...portraitPending, ...error.requests]);
+    }
+
     const failure = imageFailureReason(error);
     storyRender.log(`Không vẽ được ảnh phong cảnh (${failure}), dùng nền phòng thu tĩnh.`);
     const backdrop = path.join(storyRender.dir, "radio-studio.jpg");
@@ -511,6 +511,7 @@ export async function prepareRadioAssets(storyRender: PortraitContext & {
 
     return { ...stock, portrait, segments, fallbackImage: backdrop, imagesUsed: RADIO_PORTRAIT_COUNT };
   }
+  throwIfWebArtPending(portraitPending);
   const imagesUsed = RADIO_PORTRAIT_COUNT + 1;
 
   return { ...stock, portrait, segments, fallbackImage, imagesUsed };

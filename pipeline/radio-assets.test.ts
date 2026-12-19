@@ -5,8 +5,13 @@ import { afterEach, expect, it, vi } from "vitest";
 import { radioSceneryPrompt } from "./radio-story";
 import { RadioScene } from "./enums/RadioScene.enum";
 import { RadioImportStatus } from "@/lib/radio-library-types";
-import { planRadioSegments, radioPortraitPrompt, resolveRadioStock, selectRadioClip } from "./radio-assets";
+import { WebArtistPendingError } from "@/lib/web-artist/web-artist";
+import { ffmpeg } from "./ffmpeg";
+import { drawImage } from "./images";
+import { planRadioSegments, prepareRadioAssets, radioPortraitPrompt, resolveRadioStock, selectRadioClip } from "./radio-assets";
 
+vi.mock("./images", async (original) => ({ ...(await original<typeof import("./images")>()), drawImage: vi.fn() }));
+vi.mock("./radio-library", async (original) => ({ ...(await original<typeof import("./radio-library")>()), loadRadioCatalog: async () => [] }));
 vi.mock("./ffmpeg", () => ({ duration: vi.fn().mockResolvedValue(16), ffmpeg: vi.fn().mockResolvedValue(undefined) }));
 
 afterEach(() => vi.unstubAllGlobals());
@@ -298,5 +303,79 @@ it("AC-3 pins a supplement for rendering, registers its original metadata, and e
   } finally {
     await rm(cacheDir, { recursive: true, force: true });
     await rm(renderDir, { recursive: true, force: true });
+  }
+});
+
+/** Ảnh JPEG giả đủ lớn để qua kiểm tra file. */
+const FAKE_JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(20_000)]);
+
+/** Bối cảnh một truyện radio không có stock nền (không PIXABAY_API_KEY, không thư viện). */
+async function radioRender() {
+  const dir = await mkdtemp(path.join(tmpdir(), "radio-web-"));
+  vi.stubEnv("PIXABAY_API_KEY", "");
+  vi.stubEnv("RADIO_LIBRARY_DIR", "");
+  vi.stubEnv("RADIO_STOCK_CACHE_DIR", path.join(dir, "stock"));
+
+  return { dir, story: "Tôi về bên cánh đồng lúa.", outline: "", characterLook: "áo nâu", seconds: 60, cues: [{ start: 0, end: 60, text: "Tôi về bên cánh đồng lúa." }], log: vi.fn() };
+}
+
+/** drawImage giả như extension: ảnh đã có file hợp lệ thì thôi, chưa có thì ném sentinel. */
+function webDrawImage() {
+  vi.mocked(drawImage).mockImplementation(async (prompt, file, opts) => {
+    const existing = await readdir(path.dirname(file));
+    if (existing.includes(path.basename(file))) {
+      return undefined;
+    }
+
+    throw new WebArtistPendingError([{ file, prompt, width: opts.width, height: opts.height }]);
+  });
+}
+
+it("radio web: chưa có ảnh nào → một sentinel gom đủ ảnh người kể và ảnh phong cảnh", async () => {
+  const render = await radioRender();
+  webDrawImage();
+  try {
+    const error = await prepareRadioAssets(render).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(WebArtistPendingError);
+    const files = (error as WebArtistPendingError).requests.map((request) => path.basename(request.file));
+    expect(files).toHaveLength(2);
+    expect(files[0]).toMatch(/^radio-narrator-.+\.jpg$/);
+    expect(files[1]).toMatch(/^radio-scenery-.+\.jpg$/);
+  } finally {
+    await rm(render.dir, { recursive: true, force: true });
+  }
+});
+
+it("radio web: đã có ảnh người kể (extension đẩy lên) → dựng png, chỉ còn chờ ảnh phong cảnh, không rơi nền phòng thu", async () => {
+  const render = await radioRender();
+  webDrawImage();
+  vi.mocked(ffmpeg).mockImplementation(async (args: string[]) => writeFile(args[args.length - 1], FAKE_JPEG));
+  try {
+    const first = await prepareRadioAssets(render).catch((e: unknown) => e) as WebArtistPendingError;
+    const portraitJpg = first.requests[0].file;
+    await writeFile(portraitJpg, FAKE_JPEG);
+    const second = await prepareRadioAssets(render).catch((e: unknown) => e);
+    expect(second).toBeInstanceOf(WebArtistPendingError);
+    expect((second as WebArtistPendingError).requests.map((request) => path.basename(request.file))).toEqual([expect.stringMatching(/^radio-scenery-/)]);
+    expect((await readdir(render.dir)).some((name) => /^radio-narrator-.+\.png$/.test(name))).toBe(true);
+  } finally {
+    await rm(render.dir, { recursive: true, force: true });
+  }
+});
+
+it("radio web: đủ cả hai ảnh → chạy tiếp bình thường với ảnh phong cảnh do extension vẽ", async () => {
+  const render = await radioRender();
+  webDrawImage();
+  vi.mocked(ffmpeg).mockImplementation(async (args: string[]) => writeFile(args[args.length - 1], FAKE_JPEG));
+  try {
+    const first = await prepareRadioAssets(render).catch((e: unknown) => e) as WebArtistPendingError;
+    for (const request of first.requests) {
+      await writeFile(request.file, FAKE_JPEG);
+    }
+    const ready = await prepareRadioAssets(render);
+    expect(path.basename(ready.fallbackImage!)).toMatch(/^radio-scenery-.+\.jpg$/);
+    expect(ready.imagesUsed).toBe(2);
+  } finally {
+    await rm(render.dir, { recursive: true, force: true });
   }
 });
