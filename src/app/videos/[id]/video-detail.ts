@@ -63,6 +63,12 @@ const STATE_HEADING: Record<StageState, string> = {
   [StageState.Done]: "Đã đăng lên YouTube",
 };
 
+/** Tiêu đề hộp khi chủ kênh phải làm ở chương chứ chưa có video để xem. */
+const CHAPTER_STEP_HEADING: Partial<Record<StoryStage, string>> = {
+  [StoryStage.ReviewStory]: "Đọc truyện rồi duyệt",
+  [StoryStage.Render]: "Sửa chương rồi dựng lại",
+};
+
 /** Lý do nút dựng lại bị khoá khi chờ đăng nhập lại. */
 const RERENDER_LOCKED_BY_LOGIN = "Đăng nhập lại trước, rồi máy mới dựng tiếp được.";
 
@@ -535,7 +541,8 @@ function buttonsOf(facts: OwnerBoxInput): Pick<OwnerBox, "primary" | "secondary"
 
   const isOwnerStepBeforeReview = flow.stage !== StoryStage.ReviewVideo && Boolean(flow.action);
   if (isOwnerStepBeforeReview && flow.action) {
-    const secondary = flow.stage === StoryStage.Render ? rerenderButton(facts.canRerender, RERENDER_LOCKED_BY_STATE) : null;
+    const canOfferRerender = flow.stage === StoryStage.Render && !facts.editChapterHref;
+    const secondary = canOfferRerender ? rerenderButton(facts.canRerender, RERENDER_LOCKED_BY_STATE) : null;
 
     return { primary: linkButton(flow.action, facts.videoId), secondary };
   }
@@ -574,6 +581,25 @@ function bodyOf(facts: OwnerBoxInput, isReview: boolean): string {
 }
 
 /**
+ * Tiêu đề hộp: lỗi đăng nhập nêu việc đăng nhập; việc chờ chủ kênh ở chương nêu đúng việc đó; còn lại theo trạng thái.
+ * @param facts - đầu vào hộp
+ * @returns tiêu đề
+ */
+function headingOf(facts: OwnerBoxInput): string {
+  const { flow } = facts;
+  if (facts.isLoginExpired && flow.action) {
+    return loginHeading(flow.action.label);
+  }
+
+  const chapterStepHeading = CHAPTER_STEP_HEADING[flow.stage];
+  if (flow.state === StageState.Waiting && chapterStepHeading) {
+    return chapterStepHeading;
+  }
+
+  return STATE_HEADING[flow.state];
+}
+
+/**
  * Dựng hộp "Việc của bạn": một nút chính, một nút phụ, nút nào khoá đều có lý do.
  * @param facts - luồng, giai đoạn video và những việc đang làm được
  * @returns nội dung hộp
@@ -583,7 +609,7 @@ export function describeOwnerBox(facts: OwnerBoxInput): OwnerBox {
   const { primary, secondary } = buttonsOf(facts);
   const isReview = phase === VideoPhase.Review && flow.stage === StoryStage.ReviewVideo && flow.state !== StageState.Blocked;
   const body = bodyOf(facts, isReview);
-  const heading = facts.isLoginExpired && flow.action ? loginHeading(flow.action.label) : STATE_HEADING[flow.state];
+  const heading = headingOf(facts);
 
   return { tone: STATE_TONE[flow.state], badge: STATE_BADGE[flow.state], heading, body, primary, secondary, canReturn: isReview && facts.canApprove };
 }
