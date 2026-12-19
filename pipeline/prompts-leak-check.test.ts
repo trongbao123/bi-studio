@@ -22,7 +22,7 @@ it("phát hiện tên kênh nguyên văn và đoạn đầu tiêu đề dưới 
     execFileSync("git", ["init", "-q"], { cwd });
     execFileSync("git", ["add", "channel.txt", "title.txt", "clean.txt"], { cwd });
 
-    const scan = spawnSync(resolve("node_modules/.bin/tsx"), ["--tsconfig", resolve("tsconfig.json"), resolve("scripts/prompts-leak-check.ts")], {
+    const scan = spawnSync(process.execPath, [resolve("node_modules/tsx/dist/cli.mjs"), "--tsconfig", resolve("tsconfig.json"), resolve("scripts/prompts-leak-check.ts")], {
       cwd, encoding: "utf8", env: { ...process.env, BI_PROMPTS_FILE: prompts, BI_LIFE_META_PLAYBOOK_FILE: pack },
     });
     expect(scan.status, scan.stderr).toBe(1);

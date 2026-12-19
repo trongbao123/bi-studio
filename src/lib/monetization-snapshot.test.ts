@@ -1,14 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { channelWatchMinutes, needsReconnect, channelOptions, insertValues, savedSnapshots } = vi.hoisted(() => ({
+const { channelWatchMinutes, channelDailyViews, needsReconnect, channelOptions, insertValues, savedSnapshots } = vi.hoisted(() => ({
   channelWatchMinutes: vi.fn(),
+  channelDailyViews: vi.fn(),
   needsReconnect: vi.fn(async (channel: string) => channel === "__force-reconnect-true-in-test-only__"),
   channelOptions: vi.fn(async (keys: string[]) => keys.map((key) => ({ key, name: key, youtubeId: null }))),
   insertValues: vi.fn(),
   savedSnapshots: [] as unknown[],
 }));
 
-vi.mock("./youtube-analytics", () => ({ channelWatchMinutes: (channel: string, days: number) => channelWatchMinutes(channel, days) }));
+vi.mock("./youtube-analytics", () => ({
+  channelWatchMinutes: (channel: string, days: number) => channelWatchMinutes(channel, days),
+  channelDailyViews: (channel: string, days: number) => channelDailyViews(channel, days),
+}));
 vi.mock("./youtube", async () => {
   const actual = await vi.importActual<typeof import("./youtube")>("./youtube");
   return { ...actual, needsReconnect: (channel: string) => needsReconnect(channel) };
@@ -29,6 +33,7 @@ vi.mock("@/db", () => ({
 
 beforeEach(() => {
   channelWatchMinutes.mockReset();
+  channelDailyViews.mockReset().mockResolvedValue(null);
   needsReconnect.mockReset().mockResolvedValue(false);
   insertValues.mockReset();
   savedSnapshots.length = 0;
@@ -63,5 +68,43 @@ describe("syncMonetizationSnapshot", () => {
     expect(saved.channels["lich-su"].error).toBe("Cần quyền YouTube Analytics — kết nối lại kênh.");
     expect(warn.mock.calls.some((call) => call.join(" ").includes("hết hạn hoặc bị thu hồi"))).toBe(true);
     warn.mockRestore();
+  });
+
+  it("AC-2: lưu số lượt xem theo ngày (28 ngày) của từng kênh vào trường daily", async () => {
+    channelWatchMinutes.mockResolvedValue(240_000);
+    channelDailyViews.mockImplementation(async (channel: string) => [{ day: "2026-12-01", views: channel === "lich-su" ? 10 : 20 }]);
+    const { syncMonetizationSnapshot } = await import("./monetization-snapshot");
+    await syncMonetizationSnapshot();
+    const saved = savedSnapshots.at(-1) as { channels: Record<string, { daily?: unknown }> };
+    expect(saved.channels["lich-su"].daily).toEqual([{ day: "2026-12-01", views: 10 }]);
+    expect(saved.channels["chuyen-doi"].daily).toEqual([{ day: "2026-12-01", views: 20 }]);
+    expect(channelDailyViews).toHaveBeenCalledWith("lich-su", 28);
+  });
+
+  it("AC-8: đọc số theo ngày lỗi ở kênh A → daily null + console.warn, progress A và kênh B giữ nguyên", async () => {
+    channelWatchMinutes.mockResolvedValue(240_000);
+    channelDailyViews.mockImplementation(async (channel: string) => {
+      if (channel === "lich-su") throw new Error("YouTube API 500 báo cáo ngày");
+      return [{ day: "2026-12-01", views: 7 }];
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { syncMonetizationSnapshot } = await import("./monetization-snapshot");
+    await syncMonetizationSnapshot();
+    const saved = savedSnapshots.at(-1) as { channels: Record<string, { progress: unknown; daily?: unknown; error: string | null }> };
+    expect(saved.channels["lich-su"].daily).toBeNull();
+    expect(saved.channels["lich-su"].progress).toBeTruthy();
+    expect(saved.channels["lich-su"].error).toBeNull();
+    expect(saved.channels["chuyen-doi"].daily).toEqual([{ day: "2026-12-01", views: 7 }]);
+    expect(warn.mock.calls.some((call) => call.join(" ").includes("số theo ngày") && call.join(" ").includes("500"))).toBe(true);
+    warn.mockRestore();
+  });
+
+  it("AC-2: thiếu quyền Analytics (channelDailyViews null) → daily null", async () => {
+    channelWatchMinutes.mockResolvedValue(240_000);
+    channelDailyViews.mockResolvedValue(null);
+    const { syncMonetizationSnapshot } = await import("./monetization-snapshot");
+    await syncMonetizationSnapshot();
+    const saved = savedSnapshots.at(-1) as { channels: Record<string, { daily?: unknown }> };
+    expect(saved.channels["lich-su"].daily).toBeNull();
   });
 });

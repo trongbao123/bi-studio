@@ -1,10 +1,8 @@
 import Link from "next/link";
+import { GoalBar } from "@/components/ui/goal-bar";
 import { STAGE_LABELS } from "@/lib/story-flow/flow";
 import type { StoryRow } from "@/lib/story-flow/board";
 import { describeChannelProgress, describeDeadline, type TodayGroups } from "@/lib/story-flow/today";
-
-/** Định dạng số kiểu Việt Nam. */
-const LOCALE = "vi-VN";
 
 /** Trang Truyện, nơi xem tiến độ khi hết việc. */
 const STORIES_HREF = "/stories";
@@ -14,9 +12,6 @@ const ANALYTICS_HREF = "/studio/analytics";
 
 /** Chữ thay nút khi máy đang làm. */
 const MACHINE_WORKING_TEXT = "Máy đang làm";
-
-/** Chữ số liệu chưa có. */
-const NO_FIGURE_TEXT = "—";
 
 /** Một nhóm việc trên Hôm nay. */
 interface GroupSpec {
@@ -54,15 +49,6 @@ export interface ChannelHealthCard {
   subs: number | null;
   /** Mốc đăng ký. */
   goalSubs: number;
-}
-
-/**
- * Số nguyên theo định dạng vi-VN, hoặc gạch ngang khi chưa có số.
- * @param value - số cần hiện
- * @returns chữ hiển thị
- */
-function formatFigure(value: number | null): string {
-  return value === null ? NO_FIGURE_TEXT : Math.round(value).toLocaleString(LOCALE);
 }
 
 /**
@@ -158,23 +144,6 @@ export function TodayErrorView() {
       <p className="mt-2 text-base text-muted">Có thể mạng đang chập chờn. Thử tải lại, danh sách sẽ hiện nếu kết nối ổn.</p>
       <Link href="/" prefetch={false} className="btn-solid mt-5">Tải lại</Link>
     </section>
-  );
-}
-
-/**
- * Một thanh tiến độ tới mốc kèm số "hiện có / mốc".
- * @param props - nhãn, phần trăm, số hiện có và mốc
- * @returns hàng tiến độ
- */
-function GoalBar({ label, percent, value, goal }: { label: string; percent: number; value: number | null; goal: number }) {
-  return (
-    <div className="mt-2 grid grid-cols-[8rem_minmax(0,1fr)_7rem] items-center gap-3 text-sm">
-      <span>{label}</span>
-      <div aria-hidden="true" className="h-2 overflow-hidden rounded bg-panel-2">
-        <i className="block h-full bg-accent-2" style={{ width: `${percent}%` }} />
-      </div>
-      <span className="tabular text-right">{formatFigure(value)} / {goal.toLocaleString(LOCALE)}</span>
-    </div>
   );
 }
 

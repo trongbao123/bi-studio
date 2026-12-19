@@ -19,22 +19,36 @@ vi.mock("@/components/channel-switch", () => ({ ChannelSwitch: () => null }));
 vi.mock("@/lib/youtube-stats", () => ({ currentPublicationMeta: null, currentLegacyShort: null, RECENT_PUBLISHED_EPISODES_PER_CHANNEL: 50, readStatsSnapshot: async () => ({ videos: {} }) }));
 vi.mock("@/lib/vidiq-stats", () => ({ readVidiqStats: async () => ({ videos: {} }) }));
 vi.mock("@/lib/video-insights-snapshot", () => ({ readVideoInsightsSnapshot: async () => ({}) }));
-vi.mock("@/db", () => ({
-  db: () => ({
-    select: () => ({
-      from: () => ({
-        innerJoin: () => ({ innerJoin: () => ({ where: analyticsWhere }) }),
-      }),
-    }),
-  }),
-}));
+vi.mock("@/db", async () => {
+  const { sql } = await import("drizzle-orm");
+
+  /**
+   * Chuỗi truy vấn giả: ghi lại mọi điều kiện where, trả mảng rỗng khi await.
+   * @returns truy vấn giả
+   */
+  function fakeQuery(): Record<string, unknown> {
+    const query: Record<string, unknown> = {
+      from: () => query, innerJoin: () => query, leftJoin: () => query, orderBy: () => query, limit: () => query,
+      where: (condition: unknown) => {
+        analyticsWhere(condition);
+
+        return query;
+      },
+      as: () => ({ id: sql`id`, position: sql`episode_position` }),
+      then: (resolve: (rows: unknown[]) => unknown) => resolve([]),
+    };
+
+    return query;
+  }
+
+  return { db: () => ({ select: () => fakeQuery() }) };
+});
 
 import AnalyticsPage from "./analytics/page";
 
 beforeEach(() => {
   vi.resetAllMocks();
   videoCards.mockResolvedValue([]);
-  analyticsWhere.mockReturnValue({ orderBy: () => ({ limit: async () => [] }) });
 });
 
 async function renderRoute(page: ReactNode) {
@@ -62,21 +76,24 @@ describe("Studio route streaming", () => {
   });
 });
 
+/**
+ * Câu SQL của truy vấn danh sách video đã đăng (điều kiện có cột kênh của bộ truyện).
+ * @returns câu SQL và tham số
+ */
+function publishedEpisodesStatement() {
+  const statements = analyticsWhere.mock.calls.map(([condition]) => new PgDialect().sqlToQuery(condition));
+
+  return statements.find((statement) => statement.sql.includes('"series"."channel"'));
+}
+
 describe("Studio channel scope", () => {
-  it.each(["lich-su", "chuyen-doi"])("applies selected channel %s alongside publication conditions in Analytics", async (channel) => {
+  it.each(["lich-su", "chuyen-doi", "all", "main"])("trang Kênh luôn đọc đúng 2 kênh đang chạy, không theo cookie kênh %s", async (channel) => {
     cookie.mockReturnValue({ value: channel });
     await renderRoute(await AnalyticsPage());
-    const statement = new PgDialect().sqlToQuery(analyticsWhere.mock.calls[0][0]);
-    expect(statement.sql).toContain('"series"."channel" = $1');
-    expect(statement.sql).toContain('"videos"."youtube_video_id" is not null');
-    expect(statement.params).toEqual([channel]);
-  });
+    const statement = publishedEpisodesStatement();
 
-  it("Analytics ở chế độ tất cả kênh không loại kênh nào (kênh gốc hiện lại)", async () => {
-    cookie.mockReturnValue({ value: "all" });
-    await renderRoute(await AnalyticsPage());
-    const statement = new PgDialect().sqlToQuery(analyticsWhere.mock.calls[0][0]);
-    expect(statement.sql).not.toContain("not in");
-    expect(statement.params).toEqual([]);
+    expect(statement?.sql).toContain('"series"."channel" in ($1, $2)');
+    expect(statement?.sql).toContain('"videos"."youtube_video_id" is not null');
+    expect(statement?.params).toEqual(["chuyen-doi", "lich-su"]);
   });
 });

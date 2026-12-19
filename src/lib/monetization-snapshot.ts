@@ -7,15 +7,28 @@ import { db } from "@/db";
 import { appSettings } from "@/db/schema";
 import { channelOptions } from "./channel-filter";
 import { MONETIZATION_GOAL_HOURS, monetizationProgress, type MonetizationProgress } from "./monetization";
-import { channelWatchMinutes } from "./youtube-analytics";
+import { channelDailyViews, channelWatchMinutes, type ChannelDailyView } from "./youtube-analytics";
 import { channelSubscribers } from "./youtube-stats";
 import { needsReconnect, YoutubeAuthError } from "./youtube";
 
 export const MONETIZATION_SNAPSHOT_KEY = "yt_monetization_snapshot";
 const WATCH_HOURS_WINDOW_DAYS = 365;
+/** Số ngày gần nhất của biểu đồ lượt xem cấp kênh ở trang Kênh. */
+const CHANNEL_DAILY_DAYS = 28;
 
 /** `error` luôn tiếng Việt gọn, KHÔNG lộ chuỗi kỹ thuật gốc (vd "YouTube API 500 …", "Thiếu SECRETS_KEY"). */
-export type ChannelMonetization = { progress: MonetizationProgress | null; reconnect: boolean; error: string | null; subscribers?: number | null };
+export type ChannelMonetization = {
+  /** Tiến độ giờ xem 12 tháng; `null` khi chưa đọc được. */
+  progress: MonetizationProgress | null;
+  /** `true` khi cần cấp lại quyền YouTube Analytics. */
+  reconnect: boolean;
+  /** Câu tiếng Việt cố định cho UI khi đọc tiến độ lỗi; `null` khi không lỗi. */
+  error: string | null;
+  /** Số người đăng ký; `undefined` ở snapshot cũ, `null` khi đọc lỗi. */
+  subscribers?: number | null;
+  /** Lượt xem cả kênh theo ngày (tối đa 28, tăng dần). `undefined` = snapshot cũ; `null` = đọc lỗi hoặc thiếu quyền. */
+  daily?: ChannelDailyView[] | null;
+};
 
 /** Mốc sub của YouTube Partner Program (đi kèm 4.000 giờ xem). */
 export const MONETIZATION_GOAL_SUBS = 1000;
@@ -66,18 +79,62 @@ async function readChannel(channel: string): Promise<ChannelMonetization & { log
   }
 }
 
+/**
+ * Đọc lượt xem theo ngày của 1 kênh; lý do lỗi thật ra `console.warn`, không đưa vào snapshot.
+ *
+ * @param channel - Khoá kênh.
+ * @returns Lượt xem theo ngày; `null` khi lỗi hoặc thiếu quyền, không ảnh hưởng tiến độ của kênh.
+ */
+async function readChannelDaily(channel: string): Promise<ChannelDailyView[] | null> {
+  try {
+    return await channelDailyViews(channel, CHANNEL_DAILY_DAYS);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : error;
+    console.warn(`số theo ngày · kênh "${channel}" lỗi:`, reason);
+
+    return null;
+  }
+}
+
+/**
+ * Đọc số người đăng ký của 1 kênh; lỗi thì ghi log và trả `null`.
+ *
+ * @param channel - Khoá kênh.
+ * @returns Số đăng ký, hoặc `null` khi đọc lỗi.
+ */
+async function readChannelSubscribers(channel: string): Promise<number | null> {
+  try {
+    return await channelSubscribers(channel);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : error;
+    console.warn(`số sub · kênh "${channel}" lỗi:`, reason);
+
+    return null;
+  }
+}
+
+/**
+ * Đọc tiến độ, số đăng ký và lượt xem theo ngày của 1 kênh; ba nguồn độc lập, lỗi nguồn nào chỉ làm trống nguồn đó.
+ *
+ * @param key - Khoá kênh.
+ * @returns Trạng thái kênh kèm `key` và `logReason` (lý do lỗi thật của tiến độ, để ghi log cron).
+ */
+async function readChannelSnapshotEntry(key: string) {
+  const [monetization, subscribers, daily] = await Promise.all([readChannel(key), readChannelSubscribers(key), readChannelDaily(key)]);
+
+  return { key, ...monetization, subscribers, daily };
+}
+
 /** Đọc tiến độ giờ xem 12 tháng của 2 kênh đang chạy và lưu vào snapshot. Lỗi 1 kênh không chặn kênh còn lại. */
 export async function syncMonetizationSnapshot(): Promise<string> {
   try {
     const channels = await channelOptions(["lich-su", "chuyen-doi"]);
-    const results = await Promise.all(channels.map(async ({ key }) => ({
-      key, ...(await readChannel(key)),
-      subscribers: await channelSubscribers(key).catch((error) => { console.warn(`số sub · kênh "${key}" lỗi:`, error instanceof Error ? error.message : error); return null; }),
-    })));
+    const reads = channels.map(({ key }) => readChannelSnapshotEntry(key));
+    const results = await Promise.all(reads);
     for (const { key, logReason } of results) {
       if (logReason) console.warn(`mốc kiếm tiền · kênh "${key}" lỗi: ${logReason}`);
     }
-    const entries = results.map(({ key, progress, reconnect, error, subscribers }) => [key, { progress, reconnect, error, subscribers }] as const);
+    const entries = results.map(({ key, progress, reconnect, error, subscribers, daily }) => [key, { progress, reconnect, error, subscribers, daily }] as const);
     await save({ at: Date.now(), channels: Object.fromEntries(entries) });
     const failed = results.filter((r) => r.logReason).length;
     return `mốc kiếm tiền: đã cập nhật ${channels.length} kênh${failed ? ` (${failed} kênh lỗi — xem log phía trên)` : ""}`;

@@ -7,7 +7,10 @@ import { CliProvider } from "./cli";
 vi.mock("./studio-pause", () => ({ waitForStudioAi: async () => {} }));
 vi.mock("./usage", () => ({ recordUsage: vi.fn() }));
 
-it("AC-2 kills an active text CLI and preserves the generation deadline reason", async () => {
+/** Fixture CLI là shell script POSIX (#!/bin/sh, /bin/sleep) nên chỉ chạy được ngoài Windows; CI Linux vẫn chạy. */
+const isPosixShellAvailable = process.platform !== "win32";
+
+it.runIf(isPosixShellAvailable)("AC-2 kills an active text CLI and preserves the generation deadline reason", async () => {
   const directory = await mkdtemp(join(tmpdir(), "cli-deadline-"));
   const binary = join(directory, "fixture");
   const started = join(directory, "pid");

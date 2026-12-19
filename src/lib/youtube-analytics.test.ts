@@ -19,7 +19,7 @@ vi.mock("./youtube", async () => {
   };
 });
 
-const { retentionCurve, videoStats, channelWatchMinutes } = await import("./youtube-analytics");
+const { retentionCurve, videoStats, channelWatchMinutes, channelDailyViews } = await import("./youtube-analytics");
 // Dùng chính isInsufficientScopeError thật (không viết lại trong mock) — item review "test real isInsufficientScopeError".
 const { isInsufficientScopeError } = await import("./youtube");
 
@@ -277,6 +277,38 @@ describe("channelWatchMinutes", () => {
   it("thiếu quyền Analytics → null", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(insufficientScope403()));
     expect(await channelWatchMinutes("lich-su", 365)).toBeNull();
+  });
+});
+
+describe("channelDailyViews", () => {
+  it("AC-2: hỏi dimensions=day, metrics=views, sort=day cấp kênh (không filters) và đọc cột theo tên", async () => {
+    const fetchSpy = vi.fn().mockResolvedValueOnce(json({
+      columnHeaders: [{ name: "day" }, { name: "views" }],
+      rows: [["2026-12-01", 120], ["2026-12-02", 0]],
+    }));
+    vi.stubGlobal("fetch", fetchSpy);
+    const daily = await channelDailyViews("lich-su", 28);
+    expect(daily).toEqual([{ day: "2026-12-01", views: 120 }, { day: "2026-12-02", views: 0 }]);
+    const query = new URL(fetchSpy.mock.calls[0][0] as string).searchParams;
+    expect(query.get("dimensions")).toBe("day");
+    expect(query.get("metrics")).toBe("views");
+    expect(query.get("sort")).toBe("day");
+    expect(query.get("filters")).toBeNull();
+    const spanDays = (Date.parse(query.get("endDate") as string) - Date.parse(query.get("startDate") as string)) / 86_400_000;
+    expect(spanDays).toBe(27);
+  });
+
+  it("AC-2: thiếu quyền Analytics → null", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(insufficientScope403()));
+    expect(await channelDailyViews("lich-su", 28)).toBeNull();
+  });
+
+  it("AC-2: dòng thiếu số lượt xem → ném lỗi, không điền 0 giả", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(json({
+      columnHeaders: [{ name: "day" }, { name: "views" }],
+      rows: [["2026-12-01", null]],
+    })));
+    await expect(channelDailyViews("lich-su", 28)).rejects.toThrow("thiếu số đo");
   });
 });
 
