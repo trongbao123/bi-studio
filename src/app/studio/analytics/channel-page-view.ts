@@ -522,12 +522,14 @@ function compareForTable(first: PublicationInput, second: PublicationInput): num
 }
 
 /**
- * Bản đăng đã có số lượt xem, đủ điều kiện xét kéo kênh lên/lùi.
+ * Bản đăng có lượt xem dương và ngày đăng, đủ điều kiện xét kéo kênh lên/lùi.
  * @param publication - bản đăng
- * @returns true khi có lượt xem
+ * @returns true khi có lượt xem lớn hơn 0 và có ngày đăng
  */
 function hasViews(publication: PublicationInput): publication is PublicationInput & { views: number } {
-  return publication.views !== null;
+  const hasPositiveViews = publication.views !== null && publication.views > 0;
+
+  return hasPositiveViews && publication.publishAt !== null;
 }
 
 /** Hai video được gắn nhãn trong một kênh; null khi không có. */

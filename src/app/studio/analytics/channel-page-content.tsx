@@ -20,11 +20,11 @@ const YOUTUBE_CHANNEL_URL = "https://www.youtube.com/channel/";
 /** Địa chỉ gốc của một Reel Facebook. */
 const FACEBOOK_REEL_URL = "https://www.facebook.com/reel/";
 
-/** Class dòng trong danh sách có đường kẻ trên. */
-const LIST_ROW_CLASS = "flex min-h-11 flex-wrap items-center justify-between gap-3 border-t border-border py-2 first:border-t-0";
+/** Class dòng kênh trong dải kênh đã kết nối: xếp dọc có đường kẻ ở mobile, cùng hàng không kẻ ở desktop. */
+const CONNECTION_ROW_CLASS = "flex min-h-11 flex-1 flex-wrap items-center justify-between gap-3 border-t border-border py-2 first:border-t-0 md:border-t-0";
 
 /** Class liên kết phụ. */
-const TEXT_LINK_CLASS = "text-sm font-semibold text-gold hover:underline";
+const TEXT_LINK_CLASS = "inline-flex min-h-10 items-center text-sm font-semibold text-gold hover:underline";
 
 /** Thuộc tính nội dung trang Kênh. */
 interface ChannelPageContentProps {
@@ -48,7 +48,7 @@ function ConnectionRow({ connection }: { connection: ChannelConnection }) {
     : <a className={TEXT_LINK_CLASS} href={channelUrl}>Mở kênh</a>;
 
   return (
-    <li className={LIST_ROW_CLASS}>
+    <li className={CONNECTION_ROW_CLASS}>
       <span className="text-base font-medium">{connection.name}</span>
       {link}
     </li>
@@ -64,7 +64,7 @@ function ConnectedChannelsStrip({ connections }: { connections: ChannelConnectio
   return (
     <section aria-label="Kênh đã kết nối" className="rounded-[14px] border border-border bg-panel px-5 py-4">
       <h2 className="text-base font-bold">Kênh đã kết nối</h2>
-      <ul className="mt-2">
+      <ul className="mt-2 flex flex-col md:flex-row md:gap-10">
         {connections.map((connection) => <ConnectionRow key={`connection-${connection.key}`} connection={connection} />)}
       </ul>
     </section>

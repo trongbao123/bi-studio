@@ -8,6 +8,7 @@ import { diagnosisKey, type PublicationDiagnosis } from "./analyst-report";
 import { buildChannelCard, buildVideoGroups, type ChannelCardModel, type ChannelRef, type PublicationInput, type VideoGroup } from "./channel-page-view";
 import { LONG_FORMAT_LABEL, REEL_CHANNEL, SHORT_FORMAT_PREFIX, YOUTUBE_CONNECT_PATH } from "./constants/channel-page.constant";
 import { dedupePublicationsByVideoId } from "./dedupe";
+import { toInsightSentence } from "./insight-sentence";
 
 /** Kênh đang chạy kèm id kênh YouTube; `youtubeId` null = chưa nối kênh. */
 export interface ActiveChannel extends ChannelRef {
@@ -214,7 +215,7 @@ function toVideoInputs(publications: EpisodePublication[], sources: ChannelPageS
   return publications.map((publication) => ({
     id: publication.id, episodeId: publication.episodeId, title: publication.title, channel: publication.channel, isShort: publication.isShort,
     publishAt: publication.publishAt, views: stats[publication.id]?.views ?? null, min2: insights[publication.id]?.min2 ?? null,
-    insight: diagnoses.get(diagnosisKey(publication.channel, publication.id))?.insight ?? null,
+    insight: toInsightSentence(diagnoses.get(diagnosisKey(publication.channel, publication.id))?.insight ?? null),
   }));
 }
 
