@@ -217,3 +217,21 @@ describe("LIFE-GEMINI-ARGS: CliProvider bỏ qua model Gemini đã hết lượt
     await expect(new CliProvider("gemini", "cred", "gem-x").generateText({ system: "s", prompt: "p" })).rejects.toBeInstanceOf(QuotaExhaustedError);
   });
 });
+
+describe("Antigravity đổi tên model Gemini đã bị bỏ", () => {
+  it.each([
+    ["gemini-4-carbon-medium", "gemini-helium-medium"],
+    ["gemini-4-neon-high", "gemini-helium-high"],
+  ])("tuyến lưu %s thì agy được gọi với %s (agy báo 'model not recognized' với tên cũ)", (retired, current) => {
+    const command = buildAntigravityCommand({ binary: "/runner/agy", model: retired, system: "S", prompt: "P" });
+    const modelIndex = command.args.indexOf("--model");
+
+    expect(command.args[modelIndex + 1]).toBe(current);
+  });
+
+  it("model còn dùng được thì giữ nguyên", () => {
+    const command = buildAntigravityCommand({ binary: "/runner/agy", model: "gemini-4-hydrogen-high", system: "S", prompt: "P" });
+
+    expect(command.args).toContain("gemini-4-hydrogen-high");
+  });
+});
