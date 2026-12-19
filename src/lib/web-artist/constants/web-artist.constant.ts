@@ -57,3 +57,24 @@ export const WEB_PROMPT_SQUARE = "Generate the image now in square 1:1 orientati
 
 /** Thông điệp khi render phải chờ extension vẽ ảnh. */
 export const WEB_ARTIST_PENDING_MESSAGE = "Chờ vẽ ảnh trên trình duyệt";
+
+/** Gốc API GitHub. */
+export const GITHUB_API_URL = "https://api.github.com";
+
+/** Gốc API upload asset của GitHub. */
+export const GITHUB_UPLOADS_URL = "https://uploads.github.com";
+
+/** Tiền tố tag release của một video (`video-<id>`). */
+export const VIDEO_RELEASE_TAG_PREFIX = "video-";
+
+/** Ghi chú khi tạo release từ Studio. */
+export const WEB_ARTIST_RELEASE_NOTES = "Bi-Studio render";
+
+/** Header Accept của API GitHub. */
+export const GITHUB_ACCEPT_HEADER = "application/vnd.github+json";
+
+/** Thông điệp khi thiếu cấu hình GitHub trên server. */
+export const GITHUB_CONFIG_MISSING_MESSAGE = "Chưa cấu hình GH_TOKEN/GH_REPO trên server — không đẩy được ảnh lên release.";
+
+/** Phương thức HTTP POST. */
+export const HTTP_POST = "POST";

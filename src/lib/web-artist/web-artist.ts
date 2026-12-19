@@ -149,3 +149,20 @@ export function webArtistLeaseKey(videoId: number, file: string): string {
 export function webArtistDispatchKey(videoId: number): string {
   return `${WEB_ARTIST_DISPATCH_PREFIX}${videoId}`;
 }
+
+/**
+ * Gom mục theo video.
+ * @param items - mục của nhiều video
+ * @returns mục của từng video
+ */
+export function groupItemsByVideo(items: WebArtistItem[]): Map<number, WebArtistItem[]> {
+  const groups = new Map<number, WebArtistItem[]>();
+
+  for (const item of items) {
+    const group = groups.get(item.videoId) ?? [];
+    group.push(item);
+    groups.set(item.videoId, group);
+  }
+
+  return groups;
+}

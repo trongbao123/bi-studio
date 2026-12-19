@@ -25,7 +25,7 @@ function memoryStore(): WebArtistStore & { items: Map<string, WebArtistItem>; le
 
       return videoIds ? all.filter((item) => videoIds.includes(item.videoId)) : all;
     },
-    async getItem(videoId, file) {
+    async findImageItem(videoId, file) {
       return items.get(itemKey(videoId, file)) ?? null;
     },
     async upsertItems(list) {
@@ -47,7 +47,7 @@ function memoryStore(): WebArtistStore & { items: Map<string, WebArtistItem>; le
 
       return true;
     },
-    async saveItem(item) {
+    async updateImageItem(item) {
       items.set(itemKey(item.videoId, item.file), item);
     },
     async tryClaimLease(videoId, file, now) {
@@ -185,7 +185,7 @@ describe("hàng vẽ", () => {
     expect(await attempt({ file: "../x.jpg" })).toBe(400);
     expect(await attempt({ file: "khong-co.jpg" })).toBe(404);
     expect(upload).not.toHaveBeenCalled();
-    expect((await store.getItem(7, "a.jpg"))?.status).toBe(WebArtistItemStatus.Pending);
+    expect((await store.findImageItem(7, "a.jpg"))?.status).toBe(WebArtistItemStatus.Pending);
   });
 
   it("AC-4: mục đã done → 409; GitHub lỗi → 502 và mục vẫn pending", async () => {
@@ -193,7 +193,7 @@ describe("hàng vẽ", () => {
     upload.mockRejectedValueOnce(new Error("boom"));
     const failed = await completeWebImage({ videoId: 7, file: "a.jpg", bytes: jpeg(), contentType: "image/jpeg" }, deps).catch((e: unknown) => e as WebArtistInputError);
     expect(failed.status).toBe(502);
-    expect((await store.getItem(7, "a.jpg"))?.status).toBe(WebArtistItemStatus.Pending);
+    expect((await store.findImageItem(7, "a.jpg"))?.status).toBe(WebArtistItemStatus.Pending);
     await completeWebImage({ videoId: 7, file: "a.jpg", bytes: jpeg(), contentType: "image/jpeg" }, deps);
     const again = await completeWebImage({ videoId: 7, file: "a.jpg", bytes: jpeg(), contentType: "image/jpeg" }, deps).catch((e: unknown) => e as WebArtistInputError);
     expect(again.status).toBe(409);
@@ -235,7 +235,7 @@ describe("hàng vẽ", () => {
     await registerWebImages(7, [request("a.jpg"), request("b.jpg")], deps);
     await claimNextWebImage(deps);
     await recordWebImageEvent({ videoId: 7, file: "a.jpg", kind: WebArtistEventKind.Failed, message: "x".repeat(900) }, deps);
-    const item = await store.getItem(7, "a.jpg");
+    const item = await store.findImageItem(7, "a.jpg");
     expect(item?.attempts).toBe(1);
     expect(item?.lastError).toHaveLength(500);
     expect((await claimNextWebImage(deps))?.file).toBe("b.jpg");
