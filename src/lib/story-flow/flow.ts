@@ -44,11 +44,17 @@ const IS_APPROVED_CHAPTER: Record<Chapter["status"], boolean> = { outline: false
 /** Trạng thái đăng YouTube bị lỗi. */
 const IS_UPLOAD_FAILED: Record<Video["uploadStatus"], boolean> = { none: false, uploading: false, scheduled: false, failed: true };
 
+/** Neo tới ô sửa chương bị giữ trên trang chương. */
+const HELD_EDIT_ANCHOR = "#edit-held";
+
 /** Địa chỉ xem video trên YouTube. */
 const YOUTUBE_WATCH = "https://www.youtube.com/watch?v=";
 
 /** Video của chương, chỉ các trường quyết định bước. */
-export type StoryFlowVideo = Pick<Video, "id" | "status" | "uploadStatus" | "error" | "uploadError" | "youtubeVideoId" | "publishAt">;
+export type StoryFlowVideo = Pick<Video, "id" | "status" | "uploadStatus" | "error" | "uploadError" | "youtubeVideoId" | "publishAt"> & {
+  /** Đã có file video dài dựng xong (`assets["long.mp4"]`). */
+  hasExport: boolean;
+};
 
 /** Đầu vào để suy ra chương đang ở bước nào. */
 export interface StoryFlowInput {
@@ -175,7 +181,7 @@ function reviewReason(video: StoryFlowVideo): string {
  * @returns phần riêng của trường hợp
  */
 function flowForPublished(video: StoryFlowVideo): FlowCore {
-  const watch = { label: "Mở trên YouTube", href: `${YOUTUBE_WATCH}${video.youtubeVideoId ?? ""}` };
+  const watch = video.youtubeVideoId ? { label: "Mở trên YouTube", href: `${YOUTUBE_WATCH}${video.youtubeVideoId}` } : null;
 
   return { stage: StoryStage.Publish, state: StageState.Done, stateLabel: "Đã đăng", reason: "Đã đăng lên YouTube.", action: watch, urgency: Urgency.Done };
 }
@@ -197,13 +203,31 @@ function flowForFailedUpload(video: StoryFlowVideo): FlowCore {
  * Bước khi video chờ chủ kênh duyệt; quá giờ hẹn đăng thì gấp.
  * @param video - video
  * @param isOverdue - đã quá giờ hẹn đăng
+ * @param chapterId - chương của video
  * @returns phần riêng của trường hợp
  */
-function flowForReview(video: StoryFlowVideo, isOverdue: boolean): FlowCore {
+function flowForReview(video: StoryFlowVideo, isOverdue: boolean, chapterId: number): FlowCore {
   const urgency = isOverdue ? Urgency.Urgent : Urgency.Yours;
   const action = { label: "Xem và duyệt", href: videoHref(video.id) };
 
+  if (!video.hasExport) {
+    return flowForHeldWithoutExport(chapterId, urgency);
+  }
+
   return { stage: StoryStage.ReviewVideo, state: StageState.Waiting, stateLabel: "Chờ duyệt", reason: reviewReason(video), action, urgency };
+}
+
+/**
+ * Video bị giữ khi chưa dựng xong (thường do kịch bản bị chặn): phải sửa chương rồi dựng lại.
+ * @param chapterId - chương của video
+ * @param urgency - độ gấp theo giờ hẹn
+ * @returns phần riêng của trường hợp
+ */
+function flowForHeldWithoutExport(chapterId: number, urgency: Urgency): FlowCore {
+  const action = { label: "Sửa chương và dựng lại", href: `${chapterHref(chapterId)}${HELD_EDIT_ANCHOR}` };
+  const reason = "Kịch bản bị giữ lại trước khi dựng video. Sửa chương rồi máy dựng lại.";
+
+  return { stage: StoryStage.Render, state: StageState.Waiting, stateLabel: "Cần sửa", reason, action, urgency };
 }
 
 /** Bước khi máy đang dựng. */
@@ -217,21 +241,26 @@ const SCHEDULED_FLOW: FlowCore = {
 };
 
 /**
- * Giai đoạn hiển thị của video: có mã YouTube là đã đăng; lỗi đăng tính như dựng lỗi ở bước Đăng.
+ * Giai đoạn hiển thị của video theo trạng thái DB; video failed vì QC chờ chủ kênh duyệt tính là chờ duyệt.
+ * @remarks Mã YouTube KHÔNG nghĩa là đã đăng: bước giữ lại của pipeline để video riêng tư mà vẫn giữ mã.
  * @param video - video
  * @returns giai đoạn
  */
 export function videoPhaseOf(video: StoryFlowVideo): VideoPhase {
-  return video.youtubeVideoId ? VideoPhase.Published : PHASE_BY_STATUS[video.status];
+  const phase = PHASE_BY_STATUS[video.status];
+  const isQcApprovalWait = phase === VideoPhase.Failed && QC_REVIEW_ERROR.test(video.error ?? "");
+
+  return isQcApprovalWait ? VideoPhase.Review : phase;
 }
 
 /**
  * Bước khi chương đã có video.
  * @param video - video mới nhất
  * @param isOverdue - đã quá giờ hẹn đăng
+ * @param chapterId - chương của video
  * @returns phần riêng của trường hợp
  */
-function flowWithVideo(video: StoryFlowVideo, isOverdue: boolean): FlowCore {
+function flowWithVideo(video: StoryFlowVideo, isOverdue: boolean, chapterId: number): FlowCore {
   const phase = videoPhaseOf(video);
   const isUploadBroken = phase !== VideoPhase.Published && IS_UPLOAD_FAILED[video.uploadStatus];
   if (isUploadBroken) {
@@ -241,7 +270,7 @@ function flowWithVideo(video: StoryFlowVideo, isOverdue: boolean): FlowCore {
   const flowByPhase: Record<VideoPhase, () => FlowCore> = {
     [VideoPhase.Published]: () => flowForPublished(video),
     [VideoPhase.Failed]: () => flowForFailedRender(video),
-    [VideoPhase.Review]: () => flowForReview(video, isOverdue),
+    [VideoPhase.Review]: () => flowForReview(video, isOverdue, chapterId),
     [VideoPhase.Scheduled]: () => SCHEDULED_FLOW,
     [VideoPhase.Rendering]: () => RENDERING_FLOW,
   };
@@ -259,7 +288,9 @@ export function describeStoryFlow(chapterFlow: StoryFlowInput): StoryFlow {
   const publishAt = video?.publishAt ?? null;
   const isPublished = video ? videoPhaseOf(video) === VideoPhase.Published : false;
   const isOverdue = Boolean(publishAt) && !isPublished && (publishAt?.getTime() ?? 0) < now.getTime();
-  const core = video ? flowWithVideo(video, isOverdue) : flowWithoutVideo(chapterFlow);
+  const isChapterReopened = !IS_APPROVED_CHAPTER[chapterFlow.chapterStatus] && !isPublished;
+  const followsVideo = Boolean(video) && !isChapterReopened;
+  const core = followsVideo && video ? flowWithVideo(video, isOverdue, chapterFlow.chapterId) : flowWithoutVideo(chapterFlow);
   const stageIndex = STORY_STAGES.indexOf(core.stage);
   const doneCount = core.state === StageState.Done ? STORY_STAGES.length : stageIndex;
   const doneStages = STORY_STAGES.slice(0, doneCount);

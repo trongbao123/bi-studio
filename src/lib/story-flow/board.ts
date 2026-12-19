@@ -21,6 +21,9 @@ const WEB_WRITE_LEASE_MINUTES = 40;
 /** Hạn giữ chương tính bằng mili giây. */
 const WEB_WRITE_LEASE_MS = WEB_WRITE_LEASE_MINUTES * MS_PER_MINUTE;
 
+/** Tên file video dài trong `videos.assets` — có nghĩa là đã dựng xong. */
+const LONG_EXPORT_ASSET = "long.mp4";
+
 /** Thứ tự nhóm trên bảng: gấp trước, đã đăng cuối. */
 const URGENCY_ORDER: readonly Urgency[] = [Urgency.Urgent, Urgency.Yours, Urgency.Machine, Urgency.Done];
 
@@ -112,7 +115,7 @@ export function compareStoryRows(left: StoryRow, right: StoryRow): number {
 type LatestVideo = StoryFlowVideo & Pick<Video, "chapterId" | "durationSec" | "assets" | "updatedAt">;
 
 /**
- * Video dài mới nhất (bỏ Short) của từng chương.
+ * Video dài mới nhất của từng chương — cùng luật với `chapterMainVideo`: bỏ Short, bản gộp và bản viết lại đã bị thay.
  * @param chapterIds - các chương
  * @returns map chương → video
  */
@@ -126,9 +129,13 @@ async function latestVideos(chapterIds: number[]): Promise<Map<number, LatestVid
     uploadError: videos.uploadError, youtubeVideoId: videos.youtubeVideoId, publishAt: videos.publishAt, durationSec: videos.durationSec,
     assets: videos.assets, updatedAt: videos.updatedAt,
   }).from(videos)
-    .where(and(inArray(videos.chapterId, chapterIds), sql`${videos.meta}->'shortClip' is null`))
+    .where(and(
+      inArray(videos.chapterId, chapterIds),
+      sql`${videos.meta}->'compilation' is null and ${videos.meta}->'shortClip' is null`,
+      sql`${videos.meta}->>'elderRewriteState' is distinct from 'superseded'`,
+    ))
     .orderBy(videos.chapterId, desc(videos.id));
-  const entries = rows.map((row) => [row.chapterId, row] as const);
+  const entries = rows.map((row) => [row.chapterId, { ...row, hasExport: Boolean(row.assets[LONG_EXPORT_ASSET]) }] as const);
 
   return new Map(entries);
 }
@@ -140,7 +147,7 @@ async function latestVideos(chapterIds: number[]): Promise<Map<number, LatestVid
  */
 export async function loadStoryBoard(query: StoryBoardQuery): Promise<StoryRow[]> {
   const now = query.now ?? new Date();
-  const wordCountSql = sql<number>`coalesce(array_length(regexp_split_to_array(btrim(${chapters.content}), '[[:space:]]+'), 1), 0)`.mapWith(Number);
+  const wordCountSql = sql<number>`length(${chapters.content}) - length(replace(${chapters.content}, ' ', '')) + 1`.mapWith(Number);
   const rows = await db().select({
     chapterId: chapters.id, chapterNo: chapters.number, title: chapters.title, status: chapters.status,
     hasContent: sql<boolean>`btrim(${chapters.content}) <> ''`, words: wordCountSql, chapterUpdatedAt: chapters.updatedAt,
