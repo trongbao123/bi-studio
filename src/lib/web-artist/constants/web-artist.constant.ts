@@ -78,3 +78,6 @@ export const GITHUB_CONFIG_MISSING_MESSAGE = "Chưa cấu hình GH_TOKEN/GH_REPO
 
 /** Phương thức HTTP POST. */
 export const HTTP_POST = "POST";
+
+/** Kiểu nội dung ảnh server nhận từ extension. */
+export const WEB_IMAGE_CONTENT_TYPES: readonly string[] = ["image/jpeg", "image/png", "image/webp"];
