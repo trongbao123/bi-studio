@@ -142,6 +142,22 @@ describe("dải 6 bước", () => {
 });
 
 describe("hộp Việc của bạn", () => {
+  it("AC-V6 chương bị trả về duyệt truyện thì nút chính là Đọc và duyệt, không có nút duyệt video", () => {
+    const flow = describeStoryFlow({ chapterId: 38, chapterStatus: "draft", hasContent: true, isWebWriting: false, now: NOW,
+      video: { id: 10129, status: "held", uploadStatus: "none", error: "QC: held", uploadError: null, youtubeVideoId: null, publishAt: null, hasExport: true } });
+    const box = describeOwnerBox(boxInput({ flow }));
+
+    expect(box.primary).toMatchObject({ kind: OwnerActionKind.Link, label: "Đọc và duyệt", href: "/chapters/38" });
+    expect(box.secondary).toBeNull();
+    expect(box.canReturn).toBe(false);
+  });
+
+  it("AC-V6 video bị giữ chưa có bản dựng thì nút chính là Sửa chương và dựng lại, không phải nút duyệt bị khoá", () => {
+    const box = describeOwnerBox(boxInput({ flow: flowOf({ hasExport: false }), hasExport: false, canApprove: false }));
+
+    expect(box.primary).toMatchObject({ kind: OwnerActionKind.Link, label: "Sửa chương và dựng lại", href: "/chapters/38#edit-held" });
+  });
+
   it("AC-V2 chờ duyệt: nút chính duyệt kèm giờ hẹn, nút phụ dựng lại, có lối trả về", () => {
     const box = describeOwnerBox(boxInput({}));
 
