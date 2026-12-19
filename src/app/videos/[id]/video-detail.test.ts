@@ -32,7 +32,7 @@ function issue(patch: Partial<QcIssue>): QcIssue {
  * @returns vòng đời
  */
 function flowOf(video: Partial<NonNullable<StoryFlowInput["video"]>>) {
-  const base = { id: 10129, status: "held" as const, uploadStatus: "none" as const, error: null, uploadError: null, youtubeVideoId: null, publishAt: SLOT_19H };
+  const base = { id: 10129, status: "held" as const, uploadStatus: "none" as const, error: null, uploadError: null, youtubeVideoId: null, publishAt: SLOT_19H, hasExport: true };
   return describeStoryFlow({ chapterId: 38, chapterStatus: "approved", hasContent: true, video: { ...base, ...video }, isWebWriting: false, now: NOW });
 }
 

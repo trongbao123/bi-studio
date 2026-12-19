@@ -1,5 +1,6 @@
 import { companionUploads } from "@/lib/companion-schedule";
 import { readHistoryReelPlays } from "@/lib/facebook";
+import { ChannelSwitch } from "@/components/channel-switch";
 import { ChannelTabs } from "@/components/studio/channel-tabs";
 import { PageHeader } from "@/components/ui/page-header";
 import { Section } from "@/components/ui/section";
@@ -33,7 +34,7 @@ export default function StudioAnalyticsPage({ searchParams }: { searchParams?: Q
 
 function ListHeader() {
   return <>
-    <PageHeader title="Hiệu quả kênh" />
+    <PageHeader title="Hiệu quả kênh" action={<Suspense fallback={null}><ChannelSwitch /></Suspense>} />
     <ChannelTabs />
   </>;
 }
