@@ -186,3 +186,32 @@ describe("story flow — có video", () => {
     expect(flow.action).toBeNull();
   });
 });
+
+describe("story flow — chờ vẽ ảnh trên trình duyệt", () => {
+  const approved = (patch: Partial<NonNullable<StoryFlowInput["video"]>>) => chapter({ chapterStatus: "approved", hasContent: true, video: video(patch) });
+
+  it("AC-7 video đang chờ extension vẽ → bước Dựng, 'Chờ vẽ ảnh', hiện x/N và hướng dẫn mở extension", () => {
+    const flow = describeStoryFlow(approved({ hasExport: false, webArt: { done: 12, total: 70 } }));
+
+    expect(flow.stage).toBe(StoryStage.Render);
+    expect(flow.stateLabel).toBe("Chờ vẽ ảnh");
+    expect(flow.reason).toContain("Chờ vẽ ảnh trên trình duyệt: đã có 12/70");
+    expect(flow.reason).toContain("extension");
+    expect(flow.urgency).toBe(Urgency.Yours);
+  });
+
+  it("AC-7 không có hàng vẽ (null) hoặc đã đủ ảnh → vẫn là 'Đang dựng' như cũ", () => {
+    const withoutQueue = describeStoryFlow(approved({ hasExport: false, webArt: null }));
+    const complete = describeStoryFlow(approved({ hasExport: false, webArt: { done: 70, total: 70 } }));
+
+    expect(withoutQueue.stateLabel).toBe("Đang dựng");
+    expect(complete.stateLabel).toBe("Đang dựng");
+    expect(complete.urgency).toBe(Urgency.Machine);
+  });
+
+  it("AC-7 video đã đăng thì hàng vẽ còn sót không đổi trạng thái", () => {
+    const flow = describeStoryFlow(approved({ status: "published", youtubeVideoId: "abc", webArt: { done: 1, total: 2 } }));
+
+    expect(flow.stateLabel).toBe("Đã đăng");
+  });
+});
