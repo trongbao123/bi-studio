@@ -3,40 +3,32 @@
 import { Command, LogOut, Search } from "lucide-react";
 import Link from "next/link";
 import { TabBar } from "@/components/studio/tab-bar";
-import { usePathname, useSearchParams, useSelectedLayoutSegment } from "next/navigation";
+import { usePathname, useSelectedLayoutSegment } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
 import { logoutAction } from "@/app/login/actions";
 import { CommandPalette } from "@/components/command-palette";
 import { StudioSidebar, StudioSidebarToggle, useStudioSidebar } from "@/components/crew/studio-sidebar";
 import { StudioNavigation } from "@/components/crew/studio-nav";
+import { ShellMode } from "@/components/enums/ShellMode.enum";
 import { BrandMark } from "@/components/brand-mark";
-import { crumbsOf } from "@/lib/nav";
 
 /** Tên cũ của logo — giữ export để import cũ không gãy. */
 export { BrandMark as Seal } from "@/components/brand-mark";
 
-function Breadcrumb() {
-  return <Suspense fallback={null}><CurrentBreadcrumb /></Suspense>;
-}
+/** Đoạn đường dẫn của các trang Studio. */
+const STUDIO_SEGMENT = "studio";
 
-function CurrentBreadcrumb() {
-  const path = usePathname();
-  const search = useSearchParams();
-  if (path === "/") return null;
-  const crumbs = crumbsOf(path, search.get("kind"));
-  return (
-    <nav aria-label="Vị trí" className="flex min-w-0 items-center gap-1.5 text-sm">
-      {crumbs.map((c, i) => (
-        <span key={c} className={`flex min-w-0 items-center gap-1.5 ${i < crumbs.length - 1 ? "hidden text-muted sm:flex" : "font-semibold"}`}>
-          {i > 0 && <span className="text-muted/50">/</span>}
-          <span className="truncate">{c}</span>
-        </span>
-      ))}
-    </nav>
-  );
-}
-
-type AppShellProps = { children: ReactNode; status?: ReactNode; pause?: ReactNode; channelSwitch?: ReactNode };
+/** Dữ liệu cho khung làm việc. */
+type AppShellProps = {
+  /** Nội dung trang. */
+  children: ReactNode;
+  /** Trạng thái máy và cảnh báo trên thanh trên. */
+  status?: ReactNode;
+  /** Nút tạm dừng AI ở cuối menu. */
+  pause?: ReactNode;
+  /** Số việc cần chủ kênh cạnh mục Hôm nay. */
+  todayBadge?: ReactNode;
+};
 
 export function AppShell(props: AppShellProps) {
   return <Suspense fallback={<main role="status" className="p-4 text-sm text-muted">Đang mở không gian làm việc…</main>}>
@@ -54,10 +46,18 @@ function RouteShell(props: AppShellProps) {
   if (segment === "about" || segment === "privacy" || segment === "login") {
     return <main id="main" data-shell-mode="public" className="relative z-10 min-h-dvh">{props.children}</main>;
   }
-  return <WorkspaceShell {...props} shellMode={segment === "studio" ? "studio" : "app"} />;
+
+  const shellMode = segment === STUDIO_SEGMENT ? ShellMode.Studio : ShellMode.App;
+
+  return <WorkspaceShell {...props} shellMode={shellMode} />;
 }
 
-function WorkspaceShell({ children, status, channelSwitch, pause, shellMode }: AppShellProps & { shellMode: "app" | "studio" }) {
+/**
+ * Khung làm việc: thanh trên, menu trái và vùng nội dung nền đặc.
+ * @param props - nội dung, các khối thanh trên và kiểu khung
+ * @returns khung làm việc
+ */
+function WorkspaceShell({ children, status, todayBadge, pause, shellMode }: AppShellProps & { shellMode: ShellMode }) {
   const sidebar = useStudioSidebar();
   const [palette, setPalette] = useState(false);
   const openPalette = useCallback(() => setPalette(true), []);
@@ -85,11 +85,7 @@ function WorkspaceShell({ children, status, channelSwitch, pause, shellMode }: A
               <BrandMark size={32} />
             </Link>
             <StudioSidebarToggle {...sidebar} />
-            <div className="hidden min-w-0 items-center gap-2 empty:hidden lg:flex lg:max-w-[24%]">
-              <Breadcrumb />
-            </div>
             <div className="min-w-0 flex-1">{status}</div>
-            <div className="max-w-36 shrink-0 border-l border-border pl-3 sm:max-w-none">{channelSwitch}</div>
             <button
               type="button"
               onClick={openPalette}
@@ -105,13 +101,13 @@ function WorkspaceShell({ children, status, channelSwitch, pause, shellMode }: A
           </div>
         </header>
           <div className="studio-shell-workspace">
-            <StudioSidebar collapsed={sidebar.collapsed} pause={shellMode === "studio" ? pause : null}>
-              <Suspense fallback={<StudioNavigation pending />}><StudioNavigation /></Suspense>
+            <StudioSidebar collapsed={sidebar.collapsed} pause={shellMode === ShellMode.Studio ? pause : null}>
+              <Suspense fallback={<StudioNavigation pending />}><StudioNavigation todayBadge={todayBadge} /></Suspense>
               <div className="workspace-account">
                 <form action={logoutAction}><button type="submit" aria-label="Đăng xuất"><LogOut size={16} /><span>Đăng xuất</span></button></form>
               </div>
             </StudioSidebar>
-            <main id="main" className={shellMode === "studio" ? "studio-shell-content" : "workspace-page"}>{children}</main>
+            <main id="main" className={shellMode === ShellMode.Studio ? "studio-shell-content" : "workspace-page"}>{children}</main>
           </div>
       </div>
       <TabBar />

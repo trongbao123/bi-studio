@@ -21,7 +21,8 @@ export function studioHref({ path, view, kind, hash }: StudioDestination): strin
  */
 export type StudioSection = StudioDestination & { tabs: StudioDestination[]; also?: string[] };
 
-export const ANALYTICS_SECTION: StudioSection = { path: "/studio/analytics", label: "Phân tích", icon: TvMinimal, tabs: [
+/** Mục Kênh: hiệu quả kênh và xu hướng. */
+export const ANALYTICS_SECTION: StudioSection = { path: "/studio/analytics", label: "Kênh", icon: TvMinimal, tabs: [
   { path: "/studio/analytics", label: "Hiệu quả kênh", icon: TvMinimal },
   { path: "/trends", label: "Xu hướng", icon: TrendingUp },
 ] };
@@ -46,13 +47,15 @@ export const STUDIO_SECTIONS: StudioSection[] = [
   ] },
 ];
 
-/** Menu phẳng 7 mục, không mục gấp. */
+/** Mục Hệ thống trên menu: nhóm tình trạng và các trang kỹ thuật. */
+const SYSTEM_SECTION = STUDIO_SECTIONS.find(section => section.path === "/studio/monitor") ?? STUDIO_SECTIONS[0];
+
+/** Menu phẳng 4 mục, không mục gấp: Hôm nay · Truyện · Kênh · Hệ thống. */
 export const WORKSPACE_PRIMARY: StudioDestination[] = [
-  { path: "/", label: "Tổng quan", icon: LayoutDashboard },
-  { path: "/videos", label: "Video", icon: Clapperboard },
-  { path: "/series", label: "Truyện", icon: BookOpen },
+  { path: "/", label: "Hôm nay", icon: LayoutDashboard },
+  { path: "/stories", label: "Truyện", icon: BookOpen },
   ANALYTICS_SECTION,
-  ...STUDIO_SECTIONS,
+  SYSTEM_SECTION,
 ];
 
 function pathIn(pathname: string, path: string): boolean {

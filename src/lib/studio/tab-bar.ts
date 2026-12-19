@@ -1,12 +1,12 @@
 import { MoreGroup } from "./enums/MoreGroup.enum";
-import { Activity, Bot, BookOpen, ClipboardCheck, Clapperboard, Cpu, GraduationCap, House, Images, LayoutGrid, Music, ScanText, Settings, Swords, TrendingUp, TvMinimal, Wallet, Workflow, Users, type LucideIcon } from "lucide-react";
+import { TabKey } from "./enums/TabKey.enum";
+import { Activity, Bot, BookOpen, ClipboardCheck, Clapperboard, Cpu, Film, GraduationCap, House, Images, LayoutGrid, Music, ScanText, Settings, Swords, TrendingUp, TvMinimal, Wallet, Workflow, Users, type LucideIcon } from "lucide-react";
 
-export { MoreGroup };
+export { MoreGroup, TabKey };
 
-export type TabKey = "today" | "videos" | "series" | "channel" | "more";
 export type TabLink = { href: string; label: string };
 export type MainTab = { key: TabKey; href: string; label: string; icon: LucideIcon; children: TabLink[] };
-/** Một trang phụ ở tab "Thêm". */
+/** Một trang kỹ thuật ở tab "Hệ thống". */
 export type MoreDestination = {
   /** Đường dẫn trang. */
   href: string;
@@ -20,14 +20,15 @@ export type MoreDestination = {
   group: MoreGroup;
 };
 
-/** Nhãn và thứ tự hiển thị của các nhóm ở tab "Thêm". */
+/** Nhãn và thứ tự hiển thị của các nhóm ở tab "Hệ thống". */
 export const MORE_GROUPS: { key: MoreGroup; label: string }[] = [
   { key: MoreGroup.Daily, label: "Hay dùng" },
   { key: MoreGroup.System, label: "Cài đặt & hệ thống" },
 ];
 
-/** Các trang phụ gom ở tab "Thêm" — mỗi thẻ một việc, mô tả bằng lời thường. */
+/** Các trang kỹ thuật gom ở tab "Hệ thống" — mỗi thẻ một việc, mô tả bằng lời thường. */
 export const MORE_DESTINATIONS: MoreDestination[] = [
+  { href: "/videos", label: "Video cũ", description: "Danh sách video theo trạng thái", icon: Clapperboard, group: MoreGroup.Daily },
   { href: "/studio/script-review", label: "Kiểm kịch bản", description: "Điểm và lỗi của kịch bản", icon: ScanText, group: MoreGroup.Daily },
   { href: "/studio/room/post", label: "Kiểm video", description: "Chấm chất lượng video đã dựng", icon: ClipboardCheck, group: MoreGroup.Daily },
   { href: "/studio/crew", label: "Đoàn phim AI", description: "Ai đang làm việc gì", icon: Users, group: MoreGroup.Daily },
@@ -44,36 +45,41 @@ export const MORE_DESTINATIONS: MoreDestination[] = [
   { href: "/settings/ai", label: "Cài đặt", description: "AI, giọng đọc, tài khoản", icon: Settings, group: MoreGroup.System },
 ];
 
-/** 5 mục điều hướng chính: thanh tab đáy trên điện thoại, nhóm bên trái trên máy tính. */
+
+/** 4 mục điều hướng chính: thanh tab đáy trên điện thoại, nhóm bên trái trên máy tính. */
 export const MAIN_TABS: MainTab[] = [
-  { key: "today", href: "/", label: "Hôm nay", icon: House, children: [] },
-  { key: "videos", href: "/videos", label: "Video", icon: Clapperboard, children: [
-    { href: "/videos?loc=review", label: "Chờ duyệt" },
-    { href: "/studio/edit", label: "Xưởng phim" },
-  ] },
-  { key: "series", href: "/series", label: "Truyện", icon: BookOpen, children: [{ href: "/series/new", label: "Truyện mới" }] },
-  { key: "channel", href: "/studio/analytics", label: "Kênh", icon: TvMinimal, children: [
+  { key: TabKey.Today, href: "/", label: "Hôm nay", icon: House, children: [] },
+  { key: TabKey.Stories, href: "/stories", label: "Truyện", icon: BookOpen, children: [{ href: "/series/new", label: "Truyện mới" }] },
+  { key: TabKey.Channel, href: "/studio/analytics", label: "Kênh", icon: TvMinimal, children: [
     { href: "/studio/analytics", label: "Hiệu quả kênh" },
     { href: "/trends", label: "Xu hướng" },
     { href: "/usage", label: "Chi phí AI" },
   ] },
-  { key: "more", href: "/studio", label: "Thêm", icon: LayoutGrid, children: MORE_DESTINATIONS.filter(item => !["/trends", "/usage"].includes(item.href)).map(({ href, label }) => ({ href, label })) },
+  { key: TabKey.System, href: "/studio", label: "Hệ thống", icon: LayoutGrid, children: [] },
 ];
 
 const TAB_PREFIXES: [TabKey, string[]][] = [
-  ["videos", ["/videos", "/studio/edit", "/studio/pipeline"]],
-  ["series", ["/series", "/lich-su", "/chapters"]],
-  ["channel", ["/studio/analytics", "/trends", "/usage"]],
+  [TabKey.Stories, ["/stories", "/series", "/lich-su", "/chapters"]],
+  [TabKey.Channel, ["/studio/analytics", "/trends", "/usage"]],
 ];
+
+/** Trang một video (và Xưởng phim của nó) thuộc Truyện; danh sách /videos cũ thuộc Hệ thống. */
+const VIDEO_DETAIL_PATH = /^\/videos\/\d+(\/|$)/u;
 
 function pathIn(pathname: string, prefix: string): boolean {
   return pathname === prefix || pathname.startsWith(`${prefix}/`);
 }
 
-/** Tab chứa trang hiện tại; trang lạ rơi vào "Thêm". Chưa biết đường dẫn (đang tải) thì không tô tab nào. */
+/**
+ * Tab chứa trang hiện tại; trang lạ rơi vào "Hệ thống". Chưa biết đường dẫn (đang tải) thì không tô tab nào.
+ * @param pathname - đường dẫn hiện tại, rỗng khi đang tải
+ * @returns khoá tab, hoặc null khi chưa biết đường dẫn
+ */
 export function activeTabKey(pathname: string): TabKey | null {
   if (!pathname) return null;
-  if (pathname === "/") return "today";
+  if (pathname === "/") return TabKey.Today;
+  if (VIDEO_DETAIL_PATH.test(pathname)) return TabKey.Stories;
   const found = TAB_PREFIXES.find(([, prefixes]) => prefixes.some(prefix => pathIn(pathname, prefix)));
-  return found ? found[0] : "more";
+
+  return found ? found[0] : TabKey.System;
 }

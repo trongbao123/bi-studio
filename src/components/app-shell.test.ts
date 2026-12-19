@@ -34,13 +34,13 @@ it("provides a loading shell while the dynamic segment is unresolved", () => {
 });
 
 
-it.each(["series", "studio", "videos"])("shows the five main destinations once in the side menu and once in the bottom tab bar on %s", segment => {
+it.each(["series", "studio", "videos"])("shows the four main destinations once in the side menu and once in the bottom tab bar on %s", segment => {
   route.segment = segment;
   const html = renderToStaticMarkup(React.createElement(AppShell, null, "Nội dung"));
   expect(html.match(/<nav aria-label="Điều hướng chính"/g)).toHaveLength(1);
   expect(html.match(/<nav aria-label="Thanh tab"/g)).toHaveLength(1);
   expect(html).not.toContain("data-global-tabs");
-  for (const label of ["Hôm nay", "Video", "Truyện", "Kênh", "Thêm"]) expect(html).toContain(`>${label}</span>`);
+  for (const label of ["Hôm nay", "Truyện", "Kênh", "Hệ thống"]) expect(html).toContain(`>${label}</span>`);
   expect(html).not.toContain("workspace-menu-trigger");
   expect(html).not.toContain('href="/studio/inbox"');
 });
@@ -52,12 +52,16 @@ it.each(["login", "about", "privacy"])("omits search and workspace controls on /
   expect(html).not.toContain("studio-shell-workspace");
 });
 
-it.each(["series", "studio"])("G5: bộ chọn kênh trên thanh trên hiện cả trên điện thoại (%s)", segment => {
+it.each(["series", "studio"])("AC: thanh trên không còn ô chọn kênh (%s)", segment => {
   route.segment = segment;
-  const html = renderToStaticMarkup(React.createElement(AppShell, { channelSwitch: "CHANNEL-MARKER" } as React.ComponentProps<typeof AppShell>, "Nội dung"));
-  const wrapper = html.match(/<div class="([^"]*)">CHANNEL-MARKER<\/div>/);
-  expect(wrapper).not.toBeNull();
-  expect(wrapper?.[1]).not.toContain("hidden");
+  const html = renderToStaticMarkup(React.createElement(AppShell, { channelSwitch: "CHANNEL-MARKER" } as unknown as React.ComponentProps<typeof AppShell>, "Nội dung"));
+  expect(html).not.toContain("CHANNEL-MARKER");
+});
+
+it("AC: số việc cần chủ kênh nằm ngay trên mục Hôm nay", () => {
+  route.segment = "series";
+  const html = renderToStaticMarkup(React.createElement(AppShell, { todayBadge: "BADGE-MARKER" } as unknown as React.ComponentProps<typeof AppShell>, "Nội dung"));
+  expect(html).toMatch(/Hôm nay<\/span>[\s\S]*BADGE-MARKER/);
 });
 
 it.each(["series", "studio", "videos"])("AC-7: 'Đăng xuất' đúng một lần và 'Truyện mới' tối đa một lần (mục con) trên %s", segment => {

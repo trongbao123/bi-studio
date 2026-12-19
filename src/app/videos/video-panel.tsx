@@ -150,8 +150,12 @@ function ErrorNotice({ message }: { message: string }) {
   );
 }
 
-/** "Vì sao bị giữ": điểm so với ngưỡng, nguyên nhân AI chưa chấm, vài lỗi đầu (bấm để player nhảy tới giây đó). */
-function QcHoldNotice({ hold, canJump }: { hold: ReturnType<typeof describeQcHold>; canJump: boolean }) {
+/**
+ * "Vì sao bị giữ": điểm so với ngưỡng, nguyên nhân AI chưa chấm, vài lỗi đầu (bấm để player nhảy tới giây đó).
+ * @param props - lý do giữ và có bản xuất để nhảy tới không
+ * @returns khối lý do giữ
+ */
+export function QcHoldNotice({ hold, canJump }: { hold: ReturnType<typeof describeQcHold>; canJump: boolean }) {
   const hiddenIssues = hold.totalIssues - hold.issues.length;
   const hasReason = hold.belowThreshold || hold.aiNote || hold.issues.length > 0;
   return (

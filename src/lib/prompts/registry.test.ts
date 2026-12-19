@@ -17,6 +17,15 @@ function sourceFiles(dir: string): string[] {
   });
 }
 
+/**
+ * Có câu truy vấn nào đọc app_settings mà cả chuỗi (tới dấu `;`) không lọc `where`/`orderBy` không.
+ * Xét cả chuỗi để truy vấn `from(appSettings).leftJoin(...).where(...)` không bị bắt nhầm.
+ */
+function hasUnfilteredAppSettingsQuery(source: string): boolean {
+  return source.split("from(appSettings)").slice(1)
+    .some(rest => !/\.(where|orderBy)\(/.test(rest.split(";")[0]));
+}
+
 describe("registry", () => {
   it("mọi khoá nằm trong namespace cho phép, tên chữ thường/số/_", () => {
     for (const key of Object.keys(PROMPT_KEYS)) {
@@ -63,7 +72,7 @@ describe("prompt:* không lọt vào truy vấn quét chung / bundle client", ()
   it("mọi truy vấn app_settings ngoài src/lib/prompts đều có where (không quét chung toàn bảng)", () => {
     const offenders = [...sourceFiles(join(ROOT, "src")), ...sourceFiles(join(ROOT, "pipeline"))]
       .filter(file => !file.includes("/src/lib/prompts/"))
-      .filter(file => /from\(appSettings\)(?!\s*\.where)(?!\s*\.orderBy\()/.test(readFileSync(file, "utf8")));
+      .filter(file => hasUnfilteredAppSettingsQuery(readFileSync(file, "utf8")));
     expect(offenders).toEqual([]);
   });
 

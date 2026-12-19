@@ -4,7 +4,7 @@ import { STUDIO_SECTIONS, WORKSPACE_GROUPS, WORKSPACE_PRIMARY, sectionOf } from 
 describe("Studio menu", () => {
   it("is one flat menu with no collapsible group", () => {
     expect(WORKSPACE_GROUPS).toEqual([]);
-    expect(WORKSPACE_PRIMARY.map(link => link.label)).toEqual(["Tổng quan", "Video", "Truyện", "Phân tích", "Thư viện", "Hệ thống", "Cài đặt"]);
+    expect(WORKSPACE_PRIMARY.map(link => link.label)).toEqual(["Hôm nay", "Truyện", "Kênh", "Hệ thống"]);
   });
 
   it("every remaining tool page belongs to exactly one section", () => {
@@ -26,6 +26,6 @@ describe("Studio menu", () => {
   });
 
   it.each([
-    ["/studio/edit/12", "Thư viện"], ["/studio/music", "Thư viện"], ["/studio/gpu", "Hệ thống"], ["/trends", "Phân tích"], ["/settings/ai", "Cài đặt"], ["/videos", undefined],
+    ["/studio/edit/12", "Thư viện"], ["/studio/music", "Thư viện"], ["/studio/gpu", "Hệ thống"], ["/trends", "Kênh"], ["/settings/ai", "Cài đặt"], ["/videos", undefined],
   ])("%s → %s", (path, label) => expect(sectionOf(path)?.label).toBe(label));
 });

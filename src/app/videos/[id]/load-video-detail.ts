@@ -1,0 +1,92 @@
+import { eq, sql } from "drizzle-orm";
+import { db } from "@/db";
+import { chapters, videos, type VideoQc } from "@/db/schema";
+import { loadQcThresholds } from "@/lib/crew/qc-score";
+import type { StoryFlow } from "@/lib/story-flow/flow";
+import { chapterHref, describeStoryFlow, videoPhaseOf } from "@/lib/story-flow/flow";
+import type { VideoPhase } from "@/lib/story-flow/enums/VideoPhase.enum";
+import { videoPanel, type VideoPanelData } from "@/lib/studio";
+import { canOwnerApprove } from "@/lib/video-review";
+import { classifyVideoError } from "@/app/videos/video-error";
+import { availableVideoTools } from "@/lib/flow/video-tools";
+import { EDIT_HELD_ANCHOR, FAILED_UPLOAD_STATUS, REPUBLISH_VIDEO_STATUS, RERENDER_TOOL } from "./constants/video-detail.constant";
+
+/** Mã phân loại lỗi đăng nhập AI hết phiên (`classifyVideoError`). */
+const AI_AUTH_ERROR = "ai-auth";
+
+/** Dữ liệu trang một video ở tab Tổng quan. */
+export interface VideoDetail {
+  /** Dữ liệu panel video dùng chung với trang cũ. */
+  panel: VideoPanelData;
+  /** Vòng đời của chương chứa video. */
+  flow: StoryFlow;
+  /** Giai đoạn của video. */
+  phase: VideoPhase;
+  /** Kết quả QC đã lưu, null khi chưa chấm. */
+  qc: VideoQc | null;
+  /** Điểm đạt hiện hành của QC. */
+  passScore: number;
+  /** Tiêu đề YouTube đã soạn, null khi chưa có. */
+  title: string | null;
+  /** Dựng dừng vì AI hết phiên đăng nhập. */
+  isLoginExpired: boolean;
+  /** Duyệt đăng được lúc này. */
+  canApprove: boolean;
+  /** Dựng lại được lúc này. */
+  canRerender: boolean;
+  /** Đăng lại YouTube được lúc này. */
+  canRepublish: boolean;
+  /** Trang sửa chương khi chương bị giữ vì lỗi nội dung, null khi không cần. */
+  editChapterHref: string | null;
+  /** Bây giờ. */
+  now: Date;
+}
+
+/**
+ * Đọc phần dữ liệu panel chưa có: trạng thái chương, điểm QC từng tiêu chí, tiêu đề YouTube.
+ * @param videoId - video
+ * @returns hàng dữ liệu, undefined khi không có video
+ */
+async function loadExtras(videoId: number) {
+  const [row] = await db()
+    .select({
+      chapterStatus: chapters.status,
+      hasContent: sql<boolean>`length(trim(${chapters.content})) > 0`,
+      qc: videos.qc,
+      title: sql<string | null>`${videos.meta}->>'title'`,
+    })
+    .from(videos)
+    .innerJoin(chapters, eq(chapters.id, videos.chapterId))
+    .where(eq(videos.id, videoId))
+    .limit(1);
+
+  return row;
+}
+
+/**
+ * Gom dữ liệu để dựng tab Tổng quan của một video.
+ * @param videoId - video
+ * @returns dữ liệu, null khi không có video
+ */
+export async function loadVideoDetail(videoId: number): Promise<VideoDetail | null> {
+  const [panel, extras, thresholds] = await Promise.all([videoPanel(videoId), loadExtras(videoId), loadQcThresholds()]);
+  if (!panel || !extras) {
+    return null;
+  }
+
+  const { card, longAssetId, uploadError, slimRewriting, life } = panel;
+  const now = new Date();
+  const publishAt = card.publishAt ? new Date(card.publishAt) : null;
+  const video = { id: card.id, status: card.status, uploadStatus: card.uploadStatus, error: card.error, uploadError, youtubeVideoId: card.youtubeVideoId, publishAt, hasExport: Boolean(longAssetId) };
+  const flow = describeStoryFlow({ chapterId: panel.chapterId, chapterStatus: extras.chapterStatus, hasContent: extras.hasContent, video, isWebWriting: false, now });
+  const tools = availableVideoTools({ hasExport: Boolean(longAssetId), status: card.status, uploadStatus: card.uploadStatus, youtubeVideoId: card.youtubeVideoId, slimRewriting, life });
+  const isLoginExpired = classifyVideoError(card.error ?? "").id === AI_AUTH_ERROR;
+  const canRepublish = !card.youtubeVideoId && card.status === REPUBLISH_VIDEO_STATUS && card.uploadStatus === FAILED_UPLOAD_STATUS;
+
+  const editChapterHref = panel.editableChapter ? `${chapterHref(panel.chapterId)}${EDIT_HELD_ANCHOR}` : null;
+  const canApprove = Boolean(longAssetId) && canOwnerApprove(card);
+  const canRerender = !panel.editableChapter && tools.includes(RERENDER_TOOL);
+  const phase = videoPhaseOf(video);
+
+  return { panel, flow, phase, qc: extras.qc, passScore: thresholds.pass, title: extras.title, isLoginExpired, now, editChapterHref, canApprove, canRerender, canRepublish };
+}
