@@ -56,7 +56,7 @@ export async function VideoAdvanced({ detail }: { detail: VideoDetail }) {
   const videoScores = { qc: scores.get(card.id)?.qc ?? null, doctor, qcPass: thresholds.pass, doctorVerdict: doctor === null ? null : scriptScoreVerdict(doctor, page.data.series.narratorKind) };
 
   return (
-    <div className="mx-auto w-full max-w-[1680px] space-y-6 px-4 py-6 lg:px-8">
+    <div className="page-wrap space-y-6">
       <VideoHeader card={card} now={now} />
       <StageStrip steps={describeStageStrip(flow)} isBlocked={flow.state === StageState.Blocked} />
       <VideoTabs videoId={card.id} active="advanced" />

@@ -4,7 +4,7 @@
  */
 export default function Loading() {
   return (
-    <div className="mx-auto w-full max-w-[1680px] animate-pulse space-y-6 px-4 py-6 lg:px-8" aria-busy>
+    <div className="page-wrap animate-pulse space-y-6" aria-busy>
       <div className="h-11 w-48 rounded-xl bg-white/10" />
       <div className="h-8 w-2/3 rounded-lg bg-white/10" />
       <div className="h-14 rounded-xl bg-white/10" />

@@ -155,7 +155,7 @@ export function VideoOverview({ detail }: { detail: VideoDetail }) {
   const title = detail.title ?? videoTitle(card);
 
   return (
-    <div className="mx-auto w-full max-w-[1680px] space-y-6 px-4 py-6 lg:px-8">
+    <div className="page-wrap space-y-6">
       <VideoHeader card={card} now={now} />
       <StageStrip steps={describeStageStrip(flow)} isBlocked={flow.state === StageState.Blocked} />
       <VideoTabs videoId={card.id} active="overview" />
