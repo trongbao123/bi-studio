@@ -41,6 +41,15 @@ beforeEach(() => {
 });
 
 describe("loadChannelPage", () => {
+  it("AC-11: mở trang không gọi YouTube bù số đăng ký; snapshot thiếu subscribers thì thẻ hiện như chưa có số", async () => {
+    sourcesMock.readMonetizationSnapshot.mockResolvedValue({ at: 1, channels: { "chuyen-doi": { progress: null, reconnect: false, error: null } } });
+
+    const model = await loadChannelPage();
+
+    expect(sourcesMock.withSubscribers).not.toHaveBeenCalled();
+    expect(model?.cards[0].subs).toBeNull();
+  });
+
   it("AC-1: chỉ hai kênh đang chạy, theo thứ tự ACTIVE_CHANNELS", async () => {
     const model = await loadChannelPage();
 

@@ -34,6 +34,11 @@ describe("ChannelPageContent", () => {
     expect(markup.indexOf("Xem xu hướng thị trường")).toBeLessThan(markup.indexOf("Hai kênh của bạn"));
   });
 
+  it("phụ đề trang như mockup, ngay dưới tiêu đề và trước thẻ kênh", () => {
+    expect(markup).toContain("Hai kênh đang chạy so với mốc bật kiếm tiền.");
+    expect(markup.indexOf("Hai kênh đang chạy so với mốc")).toBeLessThan(markup.indexOf("Hai kênh của bạn"));
+  });
+
   it("AC-14: dải Kênh đã kết nối ở cuối trang, kênh chưa nối có nút kết nối", () => {
     expect(markup).toContain("Kênh đã kết nối");
     expect(markup.indexOf("Kênh đã kết nối")).toBeGreaterThan(markup.indexOf("Video đã đăng"));

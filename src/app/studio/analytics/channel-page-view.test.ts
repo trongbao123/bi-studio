@@ -121,6 +121,31 @@ describe("weekOverWeekPercent", () => {
   });
 });
 
+describe("weekOverWeekPercent theo ngày lịch", () => {
+  it("đủ 14 ngày liền → so đúng 7 ngày cuối với 7 ngày trước đó", () => {
+    expect(weekOverWeekPercent(dailyOf([...Array(7).fill(10), ...Array(7).fill(20)]))).toBe(100);
+  });
+
+  it("thiếu một ngày giữa chuỗi (14 điểm nhưng trải 15 ngày) → không bịa, null", () => {
+    const withGap = dailyOf(Array(15).fill(5)).filter((point) => point.day !== "2026-12-08");
+
+    expect(withGap).toHaveLength(14);
+    expect(weekOverWeekPercent(withGap)).toBeNull();
+  });
+
+  it("chuỗi dài hơn 14 ngày nhưng thiếu ngày trong 14 ngày cuối → null", () => {
+    const withGap = dailyOf(Array(20).fill(5)).filter((point) => point.day !== "2026-12-18");
+
+    expect(weekOverWeekPercent(withGap)).toBeNull();
+  });
+
+  it("chuỗi dài hơn 14 ngày, đủ 14 ngày cuối → chỉ lấy 14 ngày cuối theo lịch", () => {
+    const series = dailyOf([...Array(6).fill(999), ...Array(7).fill(10), ...Array(7).fill(15)]);
+
+    expect(weekOverWeekPercent(series)).toBe(50);
+  });
+});
+
 describe("summarizeDailyViews", () => {
   it("AC-2: tổng, đỉnh làm tròn lên bội 10, ba mốc trục dọc và nhãn ngày cắt chuỗi", () => {
     const summary = summarizeDailyViews(dailyOf(Array.from({ length: 28 }, (_, index) => (index === 10 ? 43 : 1))));

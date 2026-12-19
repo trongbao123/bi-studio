@@ -68,7 +68,18 @@ describe("buildChannelPageModel", () => {
       snapshot: { at: NOW_MS, channels: { "chuyen-doi": { progress: null, reconnect: true, error: "Cần quyền YouTube Analytics — kết nối lại kênh." } } },
     }));
 
-    expect(fromSnapshot.cards[0].status).toBe(ChannelCardStatus.Offline);
+    expect(fromSnapshot.cards[0].status).not.toBe(ChannelCardStatus.Offline);
+  });
+
+  it("AC-4: snapshot cũ báo reconnect nhưng cờ needsReconnect đã xoá (vừa kết nối lại) → thẻ và dải kết nối hết báo mất kết nối", () => {
+    const model = buildChannelPageModel(sources({
+      reconnectKeys: [],
+      snapshot: { at: NOW_MS, channels: { "chuyen-doi": { progress: null, reconnect: true, error: "Cần quyền YouTube Analytics — kết nối lại kênh." } } },
+    }));
+
+    expect(model.cards[0].status).not.toBe(ChannelCardStatus.Offline);
+    expect(model.cards[0].reconnectHref).toBeNull();
+    expect(model.connections[0].needsConnection).toBe(false);
   });
 
   it("AC-8: kênh kia chưa có dòng trong snapshot → thẻ vẫn dựng với số trống, thẻ còn lại giữ đủ số", () => {

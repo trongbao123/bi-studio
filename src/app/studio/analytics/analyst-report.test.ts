@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("@/db", () => ({ db: vi.fn() }));
+const dbMock = vi.hoisted(() => ({ db: vi.fn() }));
 
-import { diagnosisKey, groupPublicationDiagnoses, pickPublicationDiagnosis, type PublicationDiagnosis } from "./analyst-report";
+vi.mock("@/db", () => ({ db: dbMock.db }));
+
+import { diagnosisKey, groupPublicationDiagnoses, readPublicationDiagnoses, pickPublicationDiagnosis, type PublicationDiagnosis } from "./analyst-report";
 
 const diagnosis = (overrides: Partial<PublicationDiagnosis>): PublicationDiagnosis => ({
   belowThreshold: false,
@@ -56,5 +58,55 @@ describe("groupPublicationDiagnoses — gom nhận định theo bản đăng, 1 
 
   it("danh sách rỗng → Map rỗng", () => {
     expect(groupPublicationDiagnoses([]).size).toBe(0);
+  });
+});
+
+describe("readPublicationDiagnoses — một truy vấn gộp", () => {
+  /**
+   * Dựng chuỗi truy vấn giả trả `rows` ở bước cuối và ghi lại cột được chọn.
+   * @param rows - hàng trả về
+   * @returns hàm select giả
+   */
+  function mockQuery(rows: unknown[]) {
+    const orderBy = vi.fn().mockResolvedValue(rows);
+    const where = vi.fn().mockReturnValue({ orderBy });
+    const from = vi.fn().mockReturnValue({ where });
+    const select = vi.fn().mockReturnValue({ from });
+    dbMock.db.mockReturnValue({ select });
+
+    return { select, where, orderBy };
+  }
+
+  it("danh sách rỗng → Map rỗng và không truy vấn", async () => {
+    const query = mockQuery([]);
+
+    const result = await readPublicationDiagnoses([]);
+
+    expect(result.size).toBe(0);
+    expect(query.select).not.toHaveBeenCalled();
+  });
+
+  it("chọn đủ cột kênh/id/ngưỡng/nhận định/đề xuất/ngày xong, đúng một lần select + where + orderBy", async () => {
+    const query = mockQuery([]);
+
+    await readPublicationDiagnoses([{ channel: "lich-su", youtubeId: "v1" }, { channel: "chuyen-doi", youtubeId: "v2" }]);
+
+    expect(query.select).toHaveBeenCalledTimes(1);
+    expect(Object.keys(query.select.mock.calls[0][0])).toEqual(["channel", "youtubeId", "belowThreshold", "insight", "recommendation", "finishedAt"]);
+    expect(query.where).toHaveBeenCalledTimes(1);
+    expect(query.orderBy).toHaveBeenCalledTimes(1);
+  });
+
+  it("hàng trả về được gom theo khoá kênh:id, lấy lượt mới nhất có nhận định", async () => {
+    mockQuery([
+      { channel: "lich-su", youtubeId: "v1", belowThreshold: false, insight: null, recommendation: null, finishedAt: null },
+      { channel: "lich-su", youtubeId: "v1", belowThreshold: true, insight: "cũ", recommendation: "sửa", finishedAt: null },
+      { channel: "chuyen-doi", youtubeId: "v1", belowThreshold: false, insight: "khác kênh", recommendation: null, finishedAt: null },
+    ]);
+
+    const result = await readPublicationDiagnoses([{ channel: "lich-su", youtubeId: "v1" }, { channel: "chuyen-doi", youtubeId: "v1" }]);
+
+    expect(result.get(diagnosisKey("lich-su", "v1"))).toMatchObject({ insight: "cũ", belowThreshold: true });
+    expect(result.get(diagnosisKey("chuyen-doi", "v1"))?.insight).toBe("khác kênh");
   });
 });
