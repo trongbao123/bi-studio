@@ -1,3 +1,4 @@
+import { DailyViewsReportColumn } from "./enums/DailyViewsReportColumn.enum";
 import { YoutubeAuthError, channelToken, clearNeedsReconnect, getReportingJobId, isInsufficientScopeError, markNeedsReconnect, saveReportingJobId } from "./youtube";
 
 const REPORTS_API = "https://youtubeanalytics.googleapis.com/v2/reports";
@@ -425,4 +426,58 @@ export async function publicationDailyMetrics(channel: string, videoId: string, 
       throw new Error("YouTube trả về dòng báo cáo ngày thiếu số đo.");
     return { day, views, minutes, subscribers: gained - lost };
   });
+}
+
+/** Lượt xem của CẢ KÊNH trong một ngày. */
+export type ChannelDailyView = {
+  /** Ngày dạng "YYYY-MM-DD" theo múi giờ kênh. */
+  day: string;
+  /** Lượt xem cả kênh (gồm Short) trong ngày đó. */
+  views: number;
+};
+
+/**
+ * Đổi một dòng báo cáo thành lượt xem trong ngày; dòng thiếu ngày hoặc số đo thì ném lỗi, không điền 0 giả.
+ *
+ * @param row - Một dòng của báo cáo.
+ * @param columnNames - Tên cột theo thứ tự `columnHeaders`.
+ * @returns Ngày và lượt xem của dòng.
+ */
+function toChannelDailyView(row: (string | number)[], columnNames: string[]): ChannelDailyView {
+  const day = row[columnNames.indexOf(DailyViewsReportColumn.Day)];
+  const views = row[columnNames.indexOf(DailyViewsReportColumn.Views)];
+  if (typeof day !== "string" || !isMeasurement(views)) {
+    throw new Error("YouTube trả về dòng lượt xem theo ngày thiếu số đo.");
+  }
+
+  return { day, views };
+}
+
+/**
+ * Lượt xem từng ngày của cả kênh (gồm Short) trong các ngày gần nhất, sắp tăng theo ngày. Ngày YouTube chưa có số
+ * thì không có dòng.
+ *
+ * @param channel - Khoá kênh.
+ * @param days - Số ngày gần nhất, tính cả hôm nay.
+ * @returns Danh sách ngày/lượt xem; `null` khi token thiếu quyền Analytics. Dòng thiếu số thì ném lỗi.
+ */
+export async function channelDailyViews(channel: string, days: number): Promise<ChannelDailyView[] | null> {
+  const endDate = new Date();
+  const firstDayMs = endDate.getTime() - (days - 1) * MS_PER_DAY;
+  const report = await fetchReport(channel, {
+    startDate: isoDate(new Date(firstDayMs)),
+    endDate: isoDate(endDate),
+    dimensions: DailyViewsReportColumn.Day,
+    metrics: DailyViewsReportColumn.Views,
+    sort: DailyViewsReportColumn.Day,
+  });
+  if (!report) {
+    return null;
+  }
+
+  const columnNames = report.columnHeaders?.map(column => column.name) ?? [];
+  const rows = report.rows ?? [];
+  const dailyViews = rows.map(row => toChannelDailyView(row, columnNames));
+
+  return dailyViews;
 }
