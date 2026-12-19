@@ -11,6 +11,9 @@ const TRENDS_HREF = "/trends";
 /** Chữ nút sang trang Xu hướng. */
 const TRENDS_LABEL = "Xem xu hướng thị trường";
 
+/** Câu dẫn dưới tiêu đề trang. */
+const PAGE_LEAD = "Hai kênh đang chạy so với mốc bật kiếm tiền.";
+
 /** Địa chỉ gốc của trang kênh YouTube. */
 const YOUTUBE_CHANNEL_URL = "https://www.youtube.com/channel/";
 
@@ -105,6 +108,7 @@ export function ChannelPageContent({ model, reelPlays, selectedReelId }: Channel
   return (
     <>
       <PageHeader title="Kênh" action={trendsAction} />
+      <p className="-mt-2 text-base text-muted">{PAGE_LEAD}</p>
       <ChannelCardsView cards={model.cards} />
       <VideoTable groups={model.groups} />
       <ConnectedChannelsStrip connections={model.connections} />

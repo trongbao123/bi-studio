@@ -1,12 +1,13 @@
 import { storiesHref, type StoriesQuery } from "@/app/stories/story-board-view";
 import { describeChannelProgress } from "@/lib/story-flow/today";
-import { pickBestVideo, pickWorstVideo } from "@/lib/video-highlights";
+import { MS_PER_DAY, pickBestVideo, pickWorstVideo } from "@/lib/video-highlights";
 import type { ChannelDailyView } from "@/lib/youtube-analytics";
 import {
   AXIS_LABEL_COUNT, AXIS_ROUND_STEP, CHANNEL_CARD_STATUS_LABELS, CHART_SIZE, MIN2_GAP_POINTS, MIN2_SAME_TEXT, MIN_DAYS_FOR_TREND,
-  DATE_LOCALE, NO_PUBLISH_DATE_LABEL, NO_VIDEO_SENTENCE, OFFLINE_SENTENCE, PERCENT_SCALE, VN_TIME_ZONE, WEEK_DAYS, YOUTUBE_CONNECT_PATH,
+  DATE_LOCALE, NO_PUBLISH_DATE_LABEL, NO_VIDEO_SENTENCE, OFFLINE_SENTENCE, PERCENT_SCALE, VN_TIME_ZONE, WEEK_DAYS, YOUTUBE_CONNECT_PATH, ISO_DAY_LENGTH,
 } from "./constants/channel-page.constant";
 import { ChannelCardStatus } from "./enums/ChannelCardStatus.enum";
+import { Min2GapTone } from "./enums/Min2GapTone.enum";
 import { VideoHighlight } from "./enums/VideoHighlight.enum";
 
 /** Số liệu và trạng thái nguồn của một thẻ kênh. */
@@ -139,6 +140,8 @@ export interface VideoRowModel {
   min2: number | null;
   /** So với mức chung của kênh bằng chữ; null khi thiếu số của video hoặc kênh. */
   min2Gap: string | null;
+  /** Hướng lệch so với mức chung, để tô màu câu so sánh; null khi thiếu số. */
+  min2GapTone: Min2GapTone | null;
   /** Ngày đăng theo giờ Việt Nam, dạng d/m/yyyy. */
   publishedLabel: string;
   /** Nhận định một câu; null khi chưa có. */
@@ -204,20 +207,52 @@ function reconnectHrefOf(channel: string): string {
 }
 
 /**
- * So lượt xem 7 ngày cuối với 7 ngày liền trước.
+ * Ngày lịch lùi `daysBack` ngày so với một ngày.
+ * @param day - ngày dạng YYYY-MM-DD
+ * @param daysBack - số ngày lùi
+ * @returns ngày dạng YYYY-MM-DD
+ */
+function dayBefore(day: string, daysBack: number): string {
+  const earlierMs = Date.parse(`${day}T00:00:00Z`) - daysBack * MS_PER_DAY;
+
+  return new Date(earlierMs).toISOString().slice(0, ISO_DAY_LENGTH);
+}
+
+/**
+ * Tổng lượt xem của một khoảng ngày liền nhau.
+ * @param viewsByDay - lượt xem theo ngày
+ * @param lastDay - ngày cuối của khoảng
+ * @param length - số ngày của khoảng
+ * @returns tổng; null khi thiếu dù chỉ một ngày trong khoảng
+ */
+function sumDaysEndingAt(viewsByDay: ReadonlyMap<string, number>, lastDay: string, length: number): number | null {
+  const daysBack = Array.from({ length }, (_, index) => index);
+  const views = daysBack.map((back) => viewsByDay.get(dayBefore(lastDay, back)));
+  if (views.some((value) => value === undefined)) {
+    return null;
+  }
+
+  return views.reduce<number>((sum, value) => sum + (value ?? 0), 0);
+}
+
+/**
+ * So lượt xem 7 ngày lịch gần nhất với 7 ngày lịch liền trước; ngày nào thiếu số thì không so.
  * @param daily - lượt xem theo ngày, tăng dần
- * @returns phần trăm chênh đã làm tròn; null khi dưới 14 ngày hoặc tuần trước 0 lượt
+ * @returns phần trăm chênh đã làm tròn; null khi thiếu ngày trong 14 ngày cuối hoặc tuần trước 0 lượt
  */
 export function weekOverWeekPercent(daily: ChannelDailyView[]): number | null {
   if (daily.length < MIN_DAYS_FOR_TREND) {
     return null;
   }
 
-  const lastWeek = daily.slice(-WEEK_DAYS);
-  const previousWeek = daily.slice(-WEEK_DAYS * 2, -WEEK_DAYS);
-  const lastWeekViews = lastWeek.reduce((sum, point) => sum + point.views, 0);
-  const previousWeekViews = previousWeek.reduce((sum, point) => sum + point.views, 0);
-  if (previousWeekViews === 0) {
+  const dayEntries = daily.map((point) => [point.day, point.views] as const);
+  const viewsByDay = new Map(dayEntries);
+  const lastDay = daily[daily.length - 1].day;
+  const previousLastDay = dayBefore(lastDay, WEEK_DAYS);
+  const lastWeekViews = sumDaysEndingAt(viewsByDay, lastDay, WEEK_DAYS);
+  const previousWeekViews = sumDaysEndingAt(viewsByDay, previousLastDay, WEEK_DAYS);
+  const isMissingDays = lastWeekViews === null || previousWeekViews === null;
+  if (isMissingDays || previousWeekViews === 0) {
     return null;
   }
 
@@ -407,6 +442,25 @@ export function describeMin2Gap(min2: number | null, channelAverage: number | nu
 }
 
 /**
+ * Hướng lệch giữ chân phút 2 của một video so với mức chung của kênh.
+ * @param min2 - % còn ở phút 2 của video
+ * @param channelAverage - % còn ở phút 2 trung bình của kênh
+ * @returns Same khi chênh dưới ngưỡng; Higher/Lower khi từ ngưỡng; null khi thiếu một trong hai số
+ */
+function describeMin2GapTone(min2: number | null, channelAverage: number | null): Min2GapTone | null {
+  if (min2 === null || channelAverage === null) {
+    return null;
+  }
+
+  const gap = min2 - channelAverage;
+  if (Math.abs(gap) < MIN2_GAP_POINTS) {
+    return Min2GapTone.Same;
+  }
+
+  return gap > 0 ? Min2GapTone.Higher : Min2GapTone.Lower;
+}
+
+/**
  * Ngày đăng theo giờ Việt Nam.
  * @param publishAt - giờ đăng dạng ISO; null khi chưa biết
  * @returns "d/m/yyyy", hoặc dấu gạch khi chưa biết
@@ -552,10 +606,11 @@ function buildVideoGroup(channel: ChannelRef, groupsInput: VideoGroupsInput): Vi
 function toVideoRow(publication: PublicationInput, channelAverageMin2: number | null, highlighted: HighlightedIds): VideoRowModel {
   const { id, episodeId, title, isShort, views, min2, insight } = publication;
   const min2Gap = describeMin2Gap(min2, channelAverageMin2);
+  const min2GapTone = describeMin2GapTone(min2, channelAverageMin2);
   const publishedLabel = formatPublishedDate(publication.publishAt);
   const highlight = highlightOf(id, highlighted);
 
-  return { id, episodeId, title, isShort, views, min2, min2Gap, publishedLabel, insight, highlight };
+  return { id, episodeId, title, isShort, views, min2, min2Gap, min2GapTone, publishedLabel, insight, highlight };
 }
 
 /**

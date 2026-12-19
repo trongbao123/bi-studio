@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import Link from "next/link";
 import { GoalBar } from "@/components/ui/goal-bar";
 import { CHART_SIZE } from "./constants/channel-page.constant";
@@ -38,6 +39,27 @@ function formatCount(value: number): string {
 }
 
 /**
+ * Kiểu đặt một mốc trục dọc: cạnh trên theo phần trăm và dịch lên cùng phần trăm đó.
+ * @param tick - giá trị mốc
+ * @param axisTop - đỉnh trục
+ * @returns style vị trí
+ */
+function yTickStyle(tick: number, axisTop: number): CSSProperties {
+  const topPercent = tickTopPercent(tick, axisTop);
+
+  return { top: `${topPercent}%`, transform: `translateY(-${topPercent}%)` };
+}
+
+/**
+ * Kiểu đặt một nhãn ngày trên trục ngang: cạnh trái theo phần trăm và dịch trái cùng phần trăm đó.
+ * @param x - vị trí ngang (%)
+ * @returns style vị trí
+ */
+function xLabelStyle(x: number): CSSProperties {
+  return { left: `${x}%`, transform: `translateX(-${x}%)` };
+}
+
+/**
  * Vị trí dọc (từ trên xuống, %) của một mốc trên trục dọc.
  * @param tick - giá trị mốc
  * @param axisTop - đỉnh trục
@@ -70,6 +92,8 @@ export function DailyViewsChart({ name, summary }: { name: string; summary: Dail
   const totalText = formatCount(summary.total);
   const linePoints = polylinePoints(summary);
   const areaPoints = `0,${CHART_SIZE} ${linePoints} ${CHART_SIZE},${CHART_SIZE}`;
+  const yTickMarks = summary.yTicks.map((tick) => ({ tick, style: yTickStyle(tick, summary.axisTop) }));
+  const xLabelMarks = summary.xLabels.map((label) => ({ text: label.text, style: xLabelStyle(label.x) }));
   const ariaLabel = `Lượt xem mỗi ngày của ${name} trong ${dayCount} ngày qua, tổng ${totalText}`;
 
   return (
@@ -77,8 +101,8 @@ export function DailyViewsChart({ name, summary }: { name: string; summary: Dail
       <p className="tabular text-sm font-semibold">Tổng {dayCount} ngày: {totalText} lượt xem</p>
       <div className="mt-2 grid grid-cols-[3.5rem_minmax(0,1fr)] gap-2">
         <div className="relative h-40 text-sm text-muted">
-          {summary.yTicks.map((tick) => (
-            <span key={`tick-${tick}`} className="tabular absolute right-0" style={{ top: `${tickTopPercent(tick, summary.axisTop)}%`, transform: `translateY(-${tickTopPercent(tick, summary.axisTop)}%)` }}>{formatCount(tick)}</span>
+          {yTickMarks.map((mark) => (
+            <span key={`tick-${mark.tick}`} className="tabular absolute right-0" style={mark.style}>{formatCount(mark.tick)}</span>
           ))}
         </div>
         <div>
@@ -87,8 +111,8 @@ export function DailyViewsChart({ name, summary }: { name: string; summary: Dail
             <polyline fill="none" stroke="currentColor" strokeWidth={LINE_WIDTH} vectorEffect="non-scaling-stroke" strokeLinejoin="round" points={linePoints} />
           </svg>
           <div className="relative mt-1 h-6 text-sm text-muted">
-            {summary.xLabels.map((label) => (
-              <span key={`label-${label.text}`} className="tabular absolute" style={{ left: `${label.x}%`, transform: `translateX(-${label.x}%)` }}>{label.text}</span>
+            {xLabelMarks.map((mark) => (
+              <span key={`label-${mark.text}`} className="tabular absolute" style={mark.style}>{mark.text}</span>
             ))}
           </div>
         </div>

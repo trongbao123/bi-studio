@@ -19,7 +19,7 @@ const SYNCED_VIDEO_COUNT = 30;
 const SECONDS_MINUTE_2 = 120;
 /** Mốc giữ chân "còn ở phút 5". */
 const SECONDS_MINUTE_5 = 300;
-/** Cửa sổ CTR/% xem TB — CÙNG 1 khoảng cho cả 2 cột (nhãn cột phải khớp giá trị này, xem publication-analytics.tsx). */
+/** Cửa sổ CTR/% xem TB — CÙNG 1 khoảng cho cả 2 cột (nhãn hiển thị phải khớp giá trị này). */
 export const CTR_WINDOW_DAYS = 28;
 /** Chỉ 2 kênh đang hoạt động có nguồn CTR/% xem TB thật qua đường này — kênh "main" đã dừng, vidIQ (nếu bật lại) lo kênh đó. */
 const CTR_SOURCE_CHANNELS = new Set(["lich-su", "chuyen-doi"]);

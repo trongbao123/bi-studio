@@ -122,8 +122,8 @@ describe("VideoTable theo mockup", () => {
   });
 
   it("dòng Kéo kênh lên/lùi có viền trái và nhãn màu ngữ nghĩa ok/warn", () => {
-    expect(markup).toMatch(/border-l-4 border-jade[^>]*>(?:(?!<li).)*Kéo kênh lên/s);
-    expect(markup).toMatch(/border-l-4 border-gold[^>]*>(?:(?!<li).)*Kéo kênh lùi/s);
+    expect(markup).toMatch(/border-l-4 border-l-jade[^>]*>(?:(?!<li)[\s\S])*Kéo kênh lên/);
+    expect(markup).toMatch(/border-l-4 border-l-gold[^>]*>(?:(?!<li)[\s\S])*Kéo kênh lùi/);
     expect(markup).toMatch(/bg-ok-bg[^>]*>Kéo kênh lên/);
     expect(markup).toMatch(/bg-warn-bg[^>]*>Kéo kênh lùi/);
   });

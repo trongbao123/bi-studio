@@ -1,6 +1,6 @@
 import { channelOptions } from "@/lib/channel-filter";
 import { MONETIZATION_GOAL_HOURS } from "@/lib/monetization";
-import { MONETIZATION_GOAL_SUBS, readMonetizationSnapshot, withSubscribers, type MonetizationSnapshot } from "@/lib/monetization-snapshot";
+import { MONETIZATION_GOAL_SUBS, readMonetizationSnapshot, type MonetizationSnapshot } from "@/lib/monetization-snapshot";
 import { ACTIVE_CHANNELS } from "@/lib/story-flow/board";
 import { readVideoInsightsSnapshot, type VideoInsightsSnapshot } from "@/lib/video-insights-snapshot";
 import { needsReconnect } from "@/lib/youtube";
@@ -38,7 +38,7 @@ async function readReconnectKeys(channels: ActiveChannel[]): Promise<string[]> {
  */
 async function readMonetizationOrEmpty(): Promise<MonetizationSnapshot> {
   try {
-    return await withSubscribers(await readMonetizationSnapshot());
+    return await readMonetizationSnapshot();
   } catch (error) {
     console.warn("trang Kênh: không đọc được số liệu kiếm tiền", error);
 

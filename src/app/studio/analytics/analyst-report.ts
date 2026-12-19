@@ -67,8 +67,9 @@ export function groupPublicationDiagnoses(newestFirst: PublicationDiagnosisRow[]
   const rowsByKey = new Map<string, PublicationDiagnosisRow[]>();
   for (const row of newestFirst) {
     const key = diagnosisKey(row.channel, row.youtubeId);
-    const earlierRows = rowsByKey.get(key) ?? [];
-    rowsByKey.set(key, [...earlierRows, row]);
+    const rowsOfKey = rowsByKey.get(key) ?? [];
+    rowsOfKey.push(row);
+    rowsByKey.set(key, rowsOfKey);
   }
 
   const diagnosisByKey = new Map<string, PublicationDiagnosis>();

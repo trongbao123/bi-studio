@@ -7,6 +7,9 @@ export const MIN2_GAP_POINTS = 5;
 /** Số ngày của một tuần khi so xu hướng lượt xem. */
 export const WEEK_DAYS = 7;
 
+/** Độ dài chuỗi ngày dạng YYYY-MM-DD. */
+export const ISO_DAY_LENGTH = 10;
+
 /** Số ngày tối thiểu để so tuần này với tuần trước. */
 export const MIN_DAYS_FOR_TREND = 14;
 

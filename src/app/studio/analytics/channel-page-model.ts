@@ -157,16 +157,13 @@ export function listPublications(episodes: EpisodeRow[]): EpisodePublication[] {
 }
 
 /**
- * Kênh đang mất kết nối: snapshot báo cần quyền, cờ cần cấp lại quyền, hoặc chưa nối kênh YouTube.
+ * Kênh đang mất kết nối: cờ cần cấp lại quyền (đọc lúc mở trang, xoá ngay khi kết nối lại) hoặc chưa nối kênh YouTube.
  * @param channel - kênh đang chạy
- * @param snapshot - số liệu kiếm tiền đã đồng bộ
  * @param reconnectKeys - khoá kênh bị đánh dấu cần cấp lại quyền
  * @returns true khi cần kết nối
  */
-function isChannelDisconnected(channel: ActiveChannel, snapshot: MonetizationSnapshot, reconnectKeys: readonly string[]): boolean {
-  const entry = snapshot.channels[channel.key];
-
-  return Boolean(entry?.reconnect) || reconnectKeys.includes(channel.key) || !channel.youtubeId;
+function isChannelDisconnected(channel: ActiveChannel, reconnectKeys: readonly string[]): boolean {
+  return reconnectKeys.includes(channel.key) || !channel.youtubeId;
 }
 
 /**
@@ -234,9 +231,10 @@ function buildCardOfChannel(channel: ActiveChannel, sources: ChannelPageSources,
   const hours = entry?.progress?.hours ?? null;
   const goalHours = entry?.progress?.goalHours ?? goals.hours;
   const subs = entry?.subscribers ?? null;
-  const snapshotError = entry?.error ?? null;
+  const isErrorStale = Boolean(entry?.reconnect);
+  const snapshotError = isErrorStale ? null : (entry?.error ?? null);
   const daily = entry?.daily;
-  const isDisconnected = isChannelDisconnected(channel, snapshot, reconnectKeys);
+  const isDisconnected = isChannelDisconnected(channel, reconnectKeys);
 
   return buildChannelCard({
     key: channel.key, name: channel.name, isDisconnected, hours, goalHours, subs, goalSubs: goals.subs, snapshotError, videoCount, daily,
@@ -273,11 +271,11 @@ function buildCards(sources: ChannelPageSources, publications: EpisodePublicatio
  * @returns một mục cho mỗi kênh đang chạy
  */
 function buildConnections(sources: ChannelPageSources): ChannelConnection[] {
-  const { snapshot, reconnectKeys } = sources;
+  const { reconnectKeys } = sources;
 
   return sources.channels.map((channel) => ({
     key: channel.key, name: channel.name, youtubeId: channel.youtubeId,
-    needsConnection: isChannelDisconnected(channel, snapshot, reconnectKeys),
+    needsConnection: isChannelDisconnected(channel, reconnectKeys),
     connectHref: `${YOUTUBE_CONNECT_PATH}?channel=${encodeURIComponent(channel.key)}`,
   }));
 }
