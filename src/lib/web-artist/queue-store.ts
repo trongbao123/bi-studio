@@ -75,9 +75,14 @@ export const databaseWebArtistStore: WebArtistStore = {
     return updated.length > 0;
   },
 
-  async updateImageItem(item) {
-    const value = item;
-    await db().update(appSettings).set({ value, updatedAt: new Date() }).where(eq(appSettings.key, webArtistItemKey(item.videoId, item.file)));
+  async recordFailure(videoId, file, lastError) {
+    const isPending = sql`${appSettings.value}->>'status' = ${WebArtistItemStatus.Pending}`;
+    const nextAttempts = sql`coalesce((${appSettings.value}->>'attempts')::int, 0) + 1`;
+    const failedValue = sql`${appSettings.value} || jsonb_build_object('attempts', ${nextAttempts}, 'lastError', ${lastError}::text)`;
+    const updated = await db().update(appSettings).set({ value: failedValue, updatedAt: new Date() })
+      .where(and(eq(appSettings.key, webArtistItemKey(videoId, file)), isPending)).returning({ key: appSettings.key });
+
+    return updated.length > 0;
   },
 
   async tryClaimLease(videoId, file, now) {

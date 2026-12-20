@@ -2,6 +2,7 @@ import {
   BYTE_TEXT_ENCODING, JPEG_MAGIC, PNG_MAGIC, PNG_MAGIC_OFFSET, WEBP_MAGIC_OFFSET, SAFE_RENDER_FILE_PATTERN, WEBP_MAGIC, WEB_ARTIST_DISPATCH_PREFIX, WEB_ARTIST_ITEM_PREFIX,
   WEB_ARTIST_LEASE_PREFIX, WEB_ARTIST_PENDING_MESSAGE, WEB_IMAGE_MIN_BYTES, WEB_PROMPT_LANDSCAPE, WEB_PROMPT_PORTRAIT, WEB_PROMPT_SQUARE,
 } from "./constants/web-artist.constant";
+import { WebArtistAspect } from "./enums/WebArtistAspect.enum";
 import { WebArtistItemStatus } from "./enums/WebArtistItemStatus.enum";
 import type { WebArtProgress, WebArtistItem, WebArtistJob, WebImageRequest, WebRegistrationInput, WebRegistrationPlan } from "./web-artist.types";
 
@@ -65,21 +66,28 @@ export function isSafeRenderFile(file: string): boolean {
   return matchesPattern && !isAbsolute && !escapesDir;
 }
 
+/** Câu chỉ thị khung hình theo tỉ lệ khung. */
+const ORIENTATION_INSTRUCTION: Record<WebArtistAspect, string> = {
+  [WebArtistAspect.Landscape]: WEB_PROMPT_LANDSCAPE,
+  [WebArtistAspect.Portrait]: WEB_PROMPT_PORTRAIT,
+  [WebArtistAspect.Square]: WEB_PROMPT_SQUARE,
+};
+
 /**
- * Câu chỉ thị khung hình theo hướng ảnh.
+ * Tỉ lệ khung của ảnh cần vẽ: nguồn duy nhất cho câu chỉ thị khung trong prompt và cho extension.
  * @param request - ảnh cần vẽ
- * @returns câu chỉ thị ngang, dọc hoặc vuông
+ * @returns ngang, dọc hoặc vuông
  */
-function orientationInstruction(request: WebImageRequest): string {
+export function aspectOf(request: Pick<WebImageRequest, "width" | "height">): WebArtistAspect {
   if (request.width > request.height) {
-    return WEB_PROMPT_LANDSCAPE;
+    return WebArtistAspect.Landscape;
   }
 
   if (request.width < request.height) {
-    return WEB_PROMPT_PORTRAIT;
+    return WebArtistAspect.Portrait;
   }
 
-  return WEB_PROMPT_SQUARE;
+  return WebArtistAspect.Square;
 }
 
 /**
@@ -88,7 +96,7 @@ function orientationInstruction(request: WebImageRequest): string {
  * @returns prompt đầy đủ
  */
 export function chatPromptFor(request: WebImageRequest): string {
-  const orientation = orientationInstruction(request);
+  const orientation = ORIENTATION_INSTRUCTION[aspectOf(request)];
 
   return `${request.prompt}\n\n${orientation}`;
 }

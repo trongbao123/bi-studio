@@ -1,3 +1,4 @@
+import type { WebArtistAspect } from "./enums/WebArtistAspect.enum";
 import { WebArtistItemStatus } from "./enums/WebArtistItemStatus.enum";
 
 /** Một ảnh render cần mà chưa có. */
@@ -40,6 +41,22 @@ export interface WebArtistJob {
   done: number;
   /** Tổng số ảnh của video. */
   total: number;
+  /** Chiều rộng ảnh cần. */
+  width: number;
+  /** Chiều cao ảnh cần. */
+  height: number;
+  /** Tỉ lệ khung khớp với câu chỉ thị khung trong prompt. */
+  aspect: WebArtistAspect;
+}
+
+/** Kết quả một lần extension xin việc. */
+export interface WebArtistClaim {
+  /** Việc giao; null khi không có mục rảnh. */
+  job: WebArtistJob | null;
+  /** Số mục còn chờ vẽ nhưng đang bị giữ chỗ; 0 và không có job nghĩa là hết việc thật. */
+  waiting: number;
+  /** Gợi ý extension hỏi lại sau bấy nhiêu mili giây. */
+  retryAfterMs: number;
 }
 
 /** Tiến độ vẽ ảnh của một video. */

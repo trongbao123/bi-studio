@@ -34,10 +34,13 @@ export interface WebArtistStore {
    */
   markDone(videoId: number, file: string, assetId: number): Promise<boolean>;
   /**
-   * Ghi lại một mục đã sửa (attempts, lastError).
-   * @param item - mục
+   * Ghi nhận một lỗi extension báo nguyên tử: tăng attempts và lưu lastError, chỉ khi mục còn pending.
+   * @param videoId - video
+   * @param file - file ảnh tương đối
+   * @param lastError - thông điệp lỗi
+   * @returns false nếu mục không còn pending (đã xong hoặc đã bị xoá)
    */
-  updateImageItem(item: WebArtistItem): Promise<void>;
+  recordFailure(videoId: number, file: string, lastError: string): Promise<boolean>;
   /**
    * Giữ lease nếu chưa ai giữ hoặc lease cũ đã quá hạn; ghi nguyên tử.
    * @param videoId - video

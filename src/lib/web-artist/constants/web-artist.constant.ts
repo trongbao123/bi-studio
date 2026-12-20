@@ -10,8 +10,14 @@ export const WEB_IMAGE_MIN_BYTES = 10_000;
 /** Ảnh extension gửi lên tối đa bấy nhiêu byte (dưới trần 4,5 MB của Vercel). */
 export const WEB_IMAGE_MAX_BYTES = 4_194_304;
 
-/** Một mục vẽ được giữ cho extension bấy nhiêu mili giây; quá hạn thì giao lại. */
-export const WEB_ARTIST_LEASE_MS = 600_000;
+/**
+ * Một mục vẽ được giữ cho extension bấy nhiêu mili giây; quá hạn thì giao lại.
+ * Dài hơn chu kỳ vẽ xấu nhất của extension (tải tab 60 giây + ping 20 giây + chờ ảnh 8 phút + đổi JPEG + upload) để hai extension không cùng vẽ một mục.
+ */
+export const WEB_ARTIST_LEASE_MS = 900_000;
+
+/** Gợi ý extension hỏi lại sau bấy nhiêu mili giây khi còn mục nhưng đang bị giữ chỗ. */
+export const WEB_ARTIST_RETRY_AFTER_MS = 30_000;
 
 /** Tiền tố khoá `app_settings` của mục trong hàng vẽ. */
 export const WEB_ARTIST_ITEM_PREFIX = "web_artist:";

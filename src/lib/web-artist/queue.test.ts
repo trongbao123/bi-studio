@@ -47,8 +47,14 @@ function memoryStore(): WebArtistStore & { items: Map<string, WebArtistItem>; le
 
       return true;
     },
-    async updateImageItem(item) {
-      items.set(itemKey(item.videoId, item.file), item);
+    async recordFailure(videoId, file, lastError) {
+      const item = items.get(itemKey(videoId, file));
+      if (!item || item.status !== WebArtistItemStatus.Pending) {
+        return false;
+      }
+      items.set(itemKey(videoId, file), { ...item, attempts: item.attempts + 1, lastError });
+
+      return true;
     },
     async tryClaimLease(videoId, file, now) {
       const key = webArtistLeaseKey(videoId, file);

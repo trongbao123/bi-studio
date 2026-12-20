@@ -1,7 +1,7 @@
 import path from "node:path";
-import { dispatchRender } from "@/lib/story/videos";
-import { WEB_ARTIST_MESSAGE_MAX, WEB_IMAGE_MAX_BYTES } from "./constants/web-artist.constant";
+import { WEB_ARTIST_MESSAGE_MAX, WEB_ARTIST_RETRY_AFTER_MS, WEB_IMAGE_MAX_BYTES } from "./constants/web-artist.constant";
 import { WebArtistItemStatus } from "./enums/WebArtistItemStatus.enum";
+import { dispatchStudioRender } from "./dispatch-render";
 import { databaseWebArtistStore } from "./queue-store";
 import type {
   CompleteWebImageInput, CompleteWebImageResult, WebArtistEventInput, WebArtistQueueDeps, WebArtistQueueState,
@@ -9,8 +9,8 @@ import type {
 import { uploadWebImage } from "./release-upload";
 import { WebArtistInputError } from "./web-artist-input-error";
 import {
-  chatPromptFor, groupItemsByVideo, isSafeRenderFile, isValidImageBytes, planWebRegistration, summarizeWebArt, type WebArtProgress, type WebArtistItem,
-  type WebArtistJob, type WebImageRequest,
+  aspectOf, chatPromptFor, groupItemsByVideo, isSafeRenderFile, isValidImageBytes, planWebRegistration, summarizeWebArt, type WebArtProgress, type WebArtistClaim,
+  type WebArtistItem, type WebImageRequest,
 } from "./web-artist";
 
 export { WebArtistInputError };
@@ -32,7 +32,7 @@ const STATUS_BAD_GATEWAY = 502;
 export const defaultWebArtistDeps: WebArtistQueueDeps = {
   store: databaseWebArtistStore,
   upload: uploadWebImage,
-  dispatch: dispatchRender,
+  dispatch: dispatchStudioRender,
   now: () => new Date(),
 };
 
@@ -63,27 +63,30 @@ function sortedPending(items: WebArtistItem[]): WebArtistItem[] {
 }
 
 /**
- * Giao mục vẽ kế tiếp cho extension và giữ lease; thử lại dispatch cho video đã đủ ảnh mà chưa có khoá.
+ * Giao mục vẽ kế tiếp cho extension và giữ lease. Không có mục rảnh thì báo còn bao nhiêu mục đang bị giữ chỗ,
+ * để extension phân biệt "hết việc thật" (waiting 0) với "chờ rồi hỏi lại".
  * @param deps - phụ thuộc
- * @returns việc vẽ, hoặc null khi không còn mục rảnh
+ * @returns việc vẽ kèm số mục đang chờ và gợi ý hỏi lại
  */
-export async function claimNextWebImage(deps: WebArtistQueueDeps = defaultWebArtistDeps): Promise<WebArtistJob | null> {
-  await dispatchReadyWebArt(deps);
+export async function claimNextWebImage(deps: WebArtistQueueDeps = defaultWebArtistDeps): Promise<WebArtistClaim> {
   const items = await deps.store.listItems();
   const itemsByVideo = groupItemsByVideo(items);
   const now = deps.now();
+  const pending = sortedPending(items);
 
-  for (const candidate of sortedPending(items)) {
+  for (const candidate of pending) {
     const claimed = await deps.store.tryClaimLease(candidate.videoId, candidate.file, now);
     if (claimed) {
       const progress = summarizeWebArt(itemsByVideo.get(candidate.videoId) ?? []);
       const prompt = chatPromptFor(candidate);
+      const { videoId, file, width, height } = candidate;
+      const job = { videoId, file, prompt, done: progress.done, total: progress.total, width, height, aspect: aspectOf(candidate) };
 
-      return { videoId: candidate.videoId, file: candidate.file, prompt, done: progress.done, total: progress.total };
+      return { job, waiting: 0, retryAfterMs: WEB_ARTIST_RETRY_AFTER_MS };
     }
   }
 
-  return null;
+  return { job: null, waiting: pending.length, retryAfterMs: WEB_ARTIST_RETRY_AFTER_MS };
 }
 
 /**
@@ -186,18 +189,17 @@ export async function completeWebImage(upload: CompleteWebImageInput, deps: WebA
 }
 
 /**
- * Ghi lỗi/hết hạn mức của một mục: tăng số lần lỗi, lưu thông điệp, cho mục nghỉ một kỳ lease. Mục không có thì bỏ qua.
+ * Ghi lỗi/hết hạn mức của một mục: tăng số lần lỗi, lưu thông điệp, cho mục nghỉ một kỳ lease. Mục không có hoặc đã xong thì bỏ qua (cập nhật có điều kiện trong DB).
  * @param event - sự kiện
  * @param deps - phụ thuộc
  */
 export async function recordWebImageEvent(event: WebArtistEventInput, deps: WebArtistQueueDeps = defaultWebArtistDeps): Promise<void> {
-  const reported = await deps.store.findImageItem(event.videoId, event.file);
-  if (!reported) {
+  const lastError = event.message.slice(0, WEB_ARTIST_MESSAGE_MAX);
+  const isRecorded = await deps.store.recordFailure(event.videoId, event.file, lastError);
+  if (!isRecorded) {
     return;
   }
 
-  const lastError = event.message.slice(0, WEB_ARTIST_MESSAGE_MAX);
-  await deps.store.updateImageItem({ ...reported, attempts: reported.attempts + 1, lastError });
   await deps.store.refreshLease(event.videoId, event.file, deps.now());
 }
 
