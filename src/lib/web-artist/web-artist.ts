@@ -4,9 +4,9 @@ import {
 } from "./constants/web-artist.constant";
 import { WebArtistAspect } from "./enums/WebArtistAspect.enum";
 import { WebArtistItemStatus } from "./enums/WebArtistItemStatus.enum";
-import type { WebArtProgress, WebArtistItem, WebArtistJob, WebImageRequest, WebRegistrationInput, WebRegistrationPlan } from "./web-artist.types";
+import type { WebArtProgress, WebArtistClaim, WebArtistItem, WebArtistJob, WebImageRequest, WebRegistrationInput, WebRegistrationPlan } from "./web-artist.types";
 
-export type { WebArtProgress, WebArtistItem, WebArtistJob, WebImageRequest, WebRegistrationInput, WebRegistrationPlan };
+export type { WebArtProgress, WebArtistClaim, WebArtistItem, WebArtistJob, WebImageRequest, WebRegistrationInput, WebRegistrationPlan };
 
 /** Ném khi ảnh cần vẽ trên trình duyệt: render dừng êm, chờ extension. Không phải hết lượt nên không kế thừa QuotaExhaustedError. */
 export class WebArtistPendingError extends Error {
