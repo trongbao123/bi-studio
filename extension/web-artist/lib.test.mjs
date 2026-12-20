@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {
   buildDrawPrompt, pickLargestImage, classifyReplyText, clampMessage, progressLabel, interpretNextReply, planActiveDraw, isAllowedImageHost,
   trackStable, hasHeldFor, frameLabel, isTransientStatus, runStatusFor, settleRun, nextErrorStreakAfter, pickNewArtwork, newReplyText, chatWindowBounds,
+  interpretWriteNextReply, routeWork, needsImageReply, newStoryJson, writeVerdict, interpretWriteResult, planAfterWriteFailure, activeKindOf,
+  summarizeProgress, badgeLabelFor, WRITE_SITES, STORY_MIN_CHARS,
 } from "./lib.mjs";
 
 test("frameLabel: nhãn theo tỉ lệ server giao, tỉ lệ lạ -> null", () => {
@@ -177,4 +179,155 @@ test("chatWindowBounds: cửa sổ gọn đặt sát góc phải cửa sổ Chro
   assert.deepEqual(chatWindowBounds(null), { left: 40, top: 96, width: 440, height: 660 });
   const small = chatWindowBounds({ left: 100, top: 50, width: 300, height: 400 });
   assert.equal(small.left, 100);
+});
+
+const writeJob = { chapterId: 12, title: "Chương 12", prompt: "p" };
+const imageJob = { videoId: 7, file: "a.jpg", prompt: "p", done: 0, total: 3 };
+
+test("AC-1 interpretWriteNextReply: có chương, hết chương, lỗi máy chủ, lỗi mạng, thân không đọc được", () => {
+  assert.deepEqual(interpretWriteNextReply(200, { job: writeJob }), { kind: "job", job: writeJob });
+  assert.deepEqual(interpretWriteNextReply(200, { job: null }), { kind: "idle" });
+  assert.equal(interpretWriteNextReply(500, { error: "db down" }).kind, "error");
+  assert.match(interpretWriteNextReply(500, { error: "db down" }).message, /db down/);
+  assert.equal(interpretWriteNextReply(0, null).kind, "error");
+  assert.equal(interpretWriteNextReply(200, null).kind, "error");
+  assert.equal(interpretWriteNextReply(404, {}).kind, "error");
+});
+
+test("AC-1 routeWork: việc viết đi trước việc vẽ, hết việc viết mới tới việc vẽ, chỉ hỏi /next vẽ khi không có việc viết", () => {
+  const writing = { kind: "job", job: writeJob };
+  const drawing = { kind: "job", job: imageJob };
+  assert.equal(needsImageReply(writing), false);
+  assert.equal(needsImageReply({ kind: "idle" }), true);
+  assert.equal(needsImageReply({ kind: "error", message: "x" }), true);
+  assert.deepEqual(routeWork(writing, null), { kind: "write", job: writeJob });
+  assert.deepEqual(routeWork(writing, drawing), { kind: "write", job: writeJob });
+  assert.deepEqual(routeWork({ kind: "idle" }, drawing), { kind: "image", job: imageJob });
+});
+
+test("AC-1 routeWork: không có việc nào thì chờ theo gợi ý của vẽ hoặc báo hết việc", () => {
+  assert.deepEqual(routeWork({ kind: "idle" }, { kind: "wait", ms: 30000 }), { kind: "wait", ms: 30000 });
+  assert.deepEqual(routeWork({ kind: "idle" }, { kind: "idle" }), { kind: "idle" });
+});
+
+test("AC-2 routeWork: viết lỗi mà vẽ có việc thì vẫn vẽ; vẽ lỗi mà viết có việc thì vẫn viết; lỗi chỉ báo khi không còn việc để làm", () => {
+  const broken = { kind: "error", message: "Studio trả HTTP 500" };
+  assert.deepEqual(routeWork(broken, { kind: "job", job: imageJob }), { kind: "image", job: imageJob });
+  assert.deepEqual(routeWork({ kind: "job", job: writeJob }, broken), { kind: "write", job: writeJob });
+  assert.deepEqual(routeWork(broken, { kind: "idle" }), broken);
+  assert.deepEqual(routeWork({ kind: "idle" }, broken), broken);
+  assert.deepEqual(routeWork(broken, { kind: "wait", ms: 9000 }), broken);
+  assert.equal(routeWork(broken, broken).kind, "error");
+});
+
+const longContent = Array.from({ length: 300 }, (_, index) => `câu ${index} của truyện`).join(" ");
+const storyJson = JSON.stringify({ title: "Tên truyện", content: longContent });
+const echoedTemplate = '{"title": "<tên truyện>", "content": "<toàn bộ truyện, các đoạn cách nhau bằng \\n\\n>"}';
+
+test("AC-3 newStoryJson: lấy JSON truyện trong chữ mới, bỏ khung mẫu do prompt vọng lại và nhãn giao diện", () => {
+  const baseline = "Xin chào\nBạn muốn hỏi gì?";
+  const current = `${baseline}\nĐỊNH DẠNG TRẢ VỀ ${echoedTemplate}\nGemini đã nói\njson\nCopy code\n${storyJson}\nSao chép`;
+  assert.equal(newStoryJson(baseline, current), storyJson);
+  assert.ok(longContent.length >= STORY_MIN_CHARS);
+});
+
+test("AC-3 newStoryJson: chỉ có khung mẫu, JSON dở dang khi web còn viết, hoặc chữ thường thì chưa có truyện", () => {
+  assert.equal(newStoryJson("", `prompt ${echoedTemplate}`), null);
+  assert.equal(newStoryJson("", `Gemini đã nói ${storyJson.slice(0, storyJson.length - 20)}`), null);
+  assert.equal(newStoryJson("", "Mình đã hiểu yêu cầu."), null);
+  assert.equal(newStoryJson("", ""), null);
+});
+
+test("AC-3 newStoryJson: dấu ngoặc nhọn và dấu nháy trong chữ truyện không làm hỏng việc cân ngoặc", () => {
+  const tricky = JSON.stringify({ content: `${longContent} Ông nói: "{không sao}" rồi cười } {` });
+  assert.equal(newStoryJson("", `lời dẫn { lạc\n${tricky}\nxong`), tricky);
+});
+
+test("AC-3 newStoryJson: hồi cũ đã có trong chat không bị lấy lại khi trang vẽ lại và mất tiền tố snapshot", () => {
+  const partOne = JSON.stringify({ content: `${longContent} hồi một` });
+  const partTwo = JSON.stringify({ content: `${longContent} hồi hai dài hơn nữa ${longContent}` });
+  const baseline = `Gemini đã nói ${partOne}`;
+  const redrawn = `Menu mới\nGemini đã nói ${partOne}\nViết tiếp\nGemini đã nói ${partTwo}`;
+  assert.equal(newStoryJson(baseline, redrawn), partTwo);
+  assert.equal(newStoryJson(baseline, baseline), null);
+});
+
+test("AC-3 writeVerdict: JSON đủ phải đứng yên 8 giây và hết nút Dừng; kẹt nút Dừng giả thì 30 giây vẫn nhận", () => {
+  const json = storyJson;
+  assert.equal(writeVerdict({ json, tail: "", stableMs: 2000, isBusy: false }), "wait");
+  assert.equal(writeVerdict({ json, tail: "", stableMs: 8000, isBusy: false }), "json");
+  assert.equal(writeVerdict({ json, tail: "", stableMs: 8000, isBusy: true }), "wait");
+  assert.equal(writeVerdict({ json, tail: "", stableMs: 30000, isBusy: true }), "json");
+});
+
+test("AC-3 writeVerdict: báo hết lượt cần đứng yên 9 giây; trả lời chữ thường không JSON phải đứng yên lâu mới trả về để server từ chối", () => {
+  const notice = "You've reached your usage limit. Try again later.";
+  assert.equal(writeVerdict({ json: null, tail: notice, stableMs: 3000, isBusy: false }), "wait");
+  assert.equal(writeVerdict({ json: null, tail: notice, stableMs: 9000, isBusy: false }), "limit");
+  const prose = "Đây là bản tóm tắt thay vì JSON. ".repeat(20);
+  assert.equal(writeVerdict({ json: null, tail: prose, stableMs: 60000, isBusy: false }), "wait");
+  assert.equal(writeVerdict({ json: null, tail: prose, stableMs: 90000, isBusy: false }), "plain");
+  assert.equal(writeVerdict({ json: null, tail: prose, stableMs: 300000, isBusy: true }), "plain");
+  assert.equal(writeVerdict({ json: null, tail: "", stableMs: 300000, isBusy: false }), "wait");
+});
+
+test("AC-3 writeVerdict: truyện có câu thoại 'thử lại sau' không bị coi là báo hết lượt khi đã có JSON", () => {
+  assert.equal(writeVerdict({ json: storyJson, tail: "Ông bảo: thử lại sau nhé.", stableMs: 8000, isBusy: false }), "json");
+});
+
+test("AC-4 interpretWriteResult: tiếp hồi kế, xong, chương bị khoá hoặc đã có truyện, bị từ chối, lỗi tạm", () => {
+  assert.deepEqual(interpretWriteResult(200, { done: false, prompt: "tiếp", words: 900 }), { kind: "continue", prompt: "tiếp", words: 900 });
+  assert.deepEqual(interpretWriteResult(200, { done: true, videoId: 5, words: 5200 }), { kind: "done", words: 5200 });
+  assert.equal(interpretWriteResult(409, { error: "đang khoá", abandoned: true }).kind, "abandoned");
+  assert.match(interpretWriteResult(422, { error: "quá ngắn" }).message, /quá ngắn/);
+  assert.equal(interpretWriteResult(422, { error: "quá ngắn" }).kind, "rejected");
+  assert.equal(interpretWriteResult(500, {}).kind, "retry");
+  assert.equal(interpretWriteResult(0, null).kind, "retry");
+  assert.equal(interpretWriteResult(200, { done: false }).kind, "rejected");
+});
+
+test("AC-4 planAfterWriteFailure: Gemini hỏng thì sang ChatGPT viết lại từ đầu; cả hai hỏng thì bỏ chương; cả hai hết lượt thì dừng; 409 bỏ ngay", () => {
+  assert.deepEqual(WRITE_SITES, ["gemini", "chatgpt"]);
+  assert.deepEqual(planAfterWriteFailure({ siteIndex: 0, kind: "failed", priorKinds: [] }), { action: "switch", siteIndex: 1 });
+  assert.deepEqual(planAfterWriteFailure({ siteIndex: 1, kind: "failed", priorKinds: ["limit"] }), { action: "give-up" });
+  assert.deepEqual(planAfterWriteFailure({ siteIndex: 1, kind: "limit", priorKinds: ["limit"] }), { action: "stop-limit" });
+  assert.deepEqual(planAfterWriteFailure({ siteIndex: 0, kind: "abandoned", priorKinds: [] }), { action: "abandon" });
+  assert.deepEqual(planAfterWriteFailure({ siteIndex: 1, kind: "abandoned", priorKinds: ["failed"] }), { action: "abandon" });
+});
+
+test("AC-5 activeKindOf: việc dở trong storage là vẽ, viết hay không có; bản ghi cũ không có loại là vẽ", () => {
+  assert.equal(activeKindOf(null), "none");
+  assert.equal(activeKindOf(undefined), "none");
+  assert.equal(activeKindOf({ videoId: 1, file: "a.jpg", token: "t", tabId: 2, startedAt: 1 }), "draw");
+  assert.equal(activeKindOf({ kind: "draw", videoId: 1 }), "draw");
+  assert.equal(activeKindOf({ kind: "write", job: writeJob, siteIndex: 0, part: 2 }), "write");
+});
+
+test("AC-5 planActiveDraw dùng được cho việc viết: còn hạn thì chờ tiếp, quá hạn thì bỏ", () => {
+  const waitMs = 30 * 60000;
+  const active = { kind: "write", token: "w1", tabId: 4, startedAt: 1000 };
+  assert.deepEqual(planActiveDraw(active, 61000, waitMs), { action: "wait", remainingMs: waitMs - 60000 });
+  assert.equal(planActiveDraw(active, 1000 + waitMs, waitMs).action, "expired");
+});
+
+test("AC-6 summarizeProgress: popup hiện cả ảnh x/N và truyện (chương, hồi, web, số từ, số truyện đã xong)", () => {
+  const idle = summarizeProgress({ status: "idle", done: 0, total: 0, write: null, storiesDone: 0, lastError: "" });
+  assert.deepEqual(idle, { imageLine: "", writeLine: "", doneLine: "", errorLine: "" });
+  const busy = summarizeProgress({
+    status: "running", done: 2, total: 10, storiesDone: 3, lastError: "Studio chậm",
+    write: { chapterId: 12, title: "Mưa cuối thu", part: 2, site: "gemini", words: 1800 },
+  });
+  assert.equal(busy.imageLine, "Ảnh: 2/10");
+  assert.equal(busy.writeLine, "Đang viết: Mưa cuối thu — hồi 2 trên Gemini, 1800 từ");
+  assert.equal(busy.doneLine, "Đã viết xong 3 truyện");
+  assert.equal(busy.errorLine, "Studio chậm");
+  const noTitle = summarizeProgress({ status: "running", done: 0, total: 0, storiesDone: 0, write: { chapterId: 9, part: 1, site: "chatgpt", words: 0 } });
+  assert.equal(noTitle.writeLine, "Đang viết: chương 9 — hồi 1 trên ChatGPT");
+});
+
+test("AC-6 badgeLabelFor: đang viết hiện hồi, đang vẽ hiện x/N, không chạy thì rỗng", () => {
+  assert.equal(badgeLabelFor({ status: "running", work: "write", write: { part: 3 }, done: 1, total: 4 }), "H3");
+  assert.equal(badgeLabelFor({ status: "running", work: "image", done: 1, total: 4 }), "1/4");
+  assert.equal(badgeLabelFor({ status: "running", work: null, done: 0, total: 0 }), "");
+  assert.equal(badgeLabelFor({ status: "stopped", work: "write", write: { part: 3 } }), "");
 });
