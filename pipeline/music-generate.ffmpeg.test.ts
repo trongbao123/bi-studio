@@ -255,6 +255,16 @@ describe("warmMusicLibrary — điều kiện chạy (AC-1; case 7)", () => {
     for (const job of cpuJobs) expect(job.seconds).toBe(90);
   });
 
+  it("AC-2: runMusicOnCpu ném lỗi → console.error nêu lỗi thật, vẫn dùng thư viện hiện có", async () => {
+    vi.stubEnv("MUSIC_ENGINE", "cpu");
+    mocks.runMusicOnCpu.mockRejectedValue(new Error("mkdir EACCES cpu-output"));
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await warmMusicLibrary();
+    expect(consoleError.mock.calls.map(call => call.join(" ")).join("\n")).toContain("mkdir EACCES cpu-output");
+    expect(mocks.recordMusicGeneration).toHaveBeenCalledWith(expect.objectContaining({ engines: [], libraryFallback: true }));
+    consoleError.mockRestore();
+  });
+
   it("kernel lỗi → không ghi bài pending nào", async () => {
     await run();
     expect(mocks.addPendingTracks).not.toHaveBeenCalled();
