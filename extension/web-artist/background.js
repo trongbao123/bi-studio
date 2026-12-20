@@ -1,4 +1,4 @@
-import { NETWORK_ERROR_STATUS, clampMessage, interpretNextReply, isAllowedImageHost, nextErrorStreakAfter, isTransientStatus, planActiveDraw, progressLabel } from "./lib.mjs";
+import { NETWORK_ERROR_STATUS, chatWindowBounds, clampMessage, interpretNextReply, isAllowedImageHost, nextErrorStreakAfter, isTransientStatus, planActiveDraw, progressLabel } from "./lib.mjs";
 
 /** Tuỳ chọn mặc định (giữ khớp options.js). */
 const DEFAULTS = { studioUrl: "https://bistudio.vercel.app" };
@@ -25,7 +25,6 @@ const NEXT_ERROR_BACKOFF_MS = 10_000;
 const UPLOAD_TRIES = 3;
 const UPLOAD_BACKOFF_MS = 5_000;
 const SLEEP_CHUNK_MS = 10_000;
-const CHAT_WINDOW = { width: 520, height: 720, left: 40, top: 40 };
 const IDLE_STATE = { status: "stopped", done: 0, total: 0, lastError: "", failures: 0, windowId: null, tabId: null };
 
 /** Vòng lặp đang chạy trong worker này (worker bị tắt thì alarm dựng lại). */
@@ -143,7 +142,8 @@ function bytesToBase64(bytes) {
 }
 
 /**
- * Cửa sổ thường (nhỏ, không giành focus) + tab chatgpt.com; tái dùng nếu còn, tạo lại nếu bị đóng.
+ * Cửa sổ gọn kiểu ứng dụng (không thanh địa chỉ/tab), đặt góc phải cửa sổ Chrome đang dùng, không giành focus;
+ * tái dùng nếu còn, tạo lại nếu bị đóng.
  * Không thu nhỏ cửa sổ: Chrome bóp timer trang ẩn tới ~1 lần/phút; tab đặt autoDiscardable=false để Memory Saver không bỏ.
  */
 async function ensureChatTab() {
@@ -157,7 +157,9 @@ async function ensureChatTab() {
     }
   }
 
-  const created = await chrome.windows.create({ url: CHATGPT_HOME, state: "normal", focused: false, ...CHAT_WINDOW });
+  const anchor = await chrome.windows.getLastFocused({ windowTypes: ["normal"] }).catch(() => null);
+  const bounds = chatWindowBounds(anchor);
+  const created = await chrome.windows.create({ url: CHATGPT_HOME, type: "popup", focused: false, ...bounds });
   const tabId = created.tabs[0].id;
   await chrome.tabs.update(tabId, { autoDiscardable: false });
   await patchState({ windowId: created.id, tabId });
