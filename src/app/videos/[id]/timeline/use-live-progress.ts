@@ -2,9 +2,9 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
-import { LIVE_REFRESH_MS } from "./constants/timeline.constant";
+import { LIVE_REFRESH_MS, LIVE_SLOW_REFRESH_MS } from "./constants/timeline.constant";
 
-export { LIVE_REFRESH_MS };
+export { LIVE_REFRESH_MS, LIVE_SLOW_REFRESH_MS };
 
 /** Cặp hàm đặt và huỷ bộ hẹn giờ lặp, tách ra để thử không cần đồng hồ thật. */
 type IntervalTimers = {
@@ -20,6 +20,8 @@ type LiveRefreshInput = {
   isLive: boolean;
   /** Hàm làm mới dữ liệu trang. */
   refresh: () => void;
+  /** Chu kỳ làm mới, mili giây; mặc định `LIVE_REFRESH_MS`. */
+  intervalMs?: number;
   /** Bộ hẹn giờ; mặc định là `setInterval` của trình duyệt. */
   timers?: IntervalTimers;
 };
@@ -37,21 +39,24 @@ const BROWSER_TIMERS: IntervalTimers = {
  * @returns Hàm dừng; không đặt bộ hẹn nào khi `isLive` là `false`.
  */
 export function startLiveRefresh(input: LiveRefreshInput): () => void {
-  const { isLive, refresh, timers = BROWSER_TIMERS } = input;
+  const { isLive, refresh, timers = BROWSER_TIMERS, intervalMs = LIVE_REFRESH_MS } = input;
   if (!isLive) return () => undefined;
 
-  const timerId = timers.start(refresh, LIVE_REFRESH_MS);
+  const timerId = timers.start(refresh, intervalMs);
 
   return () => timers.stop(timerId);
 }
 
 /**
- * Tự làm mới dữ liệu server của trang mỗi 5 giây khi video còn đang dựng, dừng khi xong.
+ * Tự làm mới dữ liệu server của trang theo chu kỳ đã chọn, dừng khi không còn cần.
  *
- * @param isLive - Video còn đang dựng.
+ * @param refreshMs - Chu kỳ làm mới (mili giây); null khi video không còn đang dựng.
  */
-export function useLiveProgress(isLive: boolean): void {
+export function useLiveProgress(refreshMs: number | null): void {
   const router = useRouter();
 
-  useEffect(() => startLiveRefresh({ isLive, refresh: () => router.refresh() }), [isLive, router]);
+  const isLive = refreshMs !== null;
+  const intervalMs = refreshMs ?? LIVE_REFRESH_MS;
+
+  useEffect(() => startLiveRefresh({ isLive, intervalMs, refresh: () => router.refresh() }), [isLive, intervalMs, router]);
 }

@@ -24,6 +24,8 @@ export type TimelineModel = {
   cells: TimelineCell[];
   /** Ảnh lưới khi chỉ mục khớp bản dựng hiện tại, null khi chưa có. */
   sprite: TimelineSprite | null;
+  /** Video đã có `long.mp4` nhưng chưa có chỉ mục khớp: ô sọc nghĩa là chưa có khung hình, không phải chưa tới lượt. */
+  isFramesMissing: boolean;
 };
 
 /** Đầu vào của `buildTimelineModel`. */
@@ -95,11 +97,11 @@ export function buildTimelineModel({ videoId, index, longAssetId, progress }: Ti
   const ttsPart = resolveTtsPart(progress);
   const cells = timelineCells({ index, longAssetId, ttsPart, fallback });
   const isIndexCurrent = index !== null && index.sourceAssetId === longAssetId;
-  if (!isIndexCurrent) return { cells, sprite: null };
+  if (!isIndexCurrent) return { cells, sprite: null, isFramesMissing: longAssetId !== null };
 
   const url = `/api/videos/${videoId}/${STORYBOARD_FILE}?v=${index.spriteAssetId}`;
 
-  return { cells, sprite: { url, cols: index.cols, rows: Math.ceil(index.segments.length / index.cols) } };
+  return { cells, isFramesMissing: false, sprite: { url, cols: index.cols, rows: Math.ceil(index.segments.length / index.cols) } };
 }
 
 /**

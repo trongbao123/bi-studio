@@ -34,8 +34,8 @@ export interface TimelineViewProps {
   runningLine: string | null;
   /** Tỉ lệ hoàn thành 0–1 của bước đang chạy. */
   runningFraction: number | null;
-  /** Video còn đang dựng nên trang tự làm mới. */
-  isLive: boolean;
+  /** Chu kỳ tự làm mới trang (mili giây); null khi video không còn đang dựng. */
+  refreshMs: number | null;
   /** Các ô và ảnh lưới đã tính ở server. */
   model: TimelineModel;
   /** Trình phát, null khi chưa có bản dựng. */
@@ -87,11 +87,11 @@ function pickDefaultSegment(model: TimelineModel): number | null {
  * @param props - dữ liệu đã tính ở server
  * @returns trang
  */
-export function TimelineView({ videoId, steps, runningLine, runningFraction, isLive, model, player, emptyPlayerText, box, assetId, children }: TimelineViewProps) {
+export function TimelineView({ videoId, steps, runningLine, runningFraction, refreshMs, model, player, emptyPlayerText, box, assetId, children }: TimelineViewProps) {
   const [pickedSegment, setPickedSegment] = useState<number | null>(null);
   const [noteBySegment, setNoteBySegment] = useState<Record<number, string>>({});
 
-  useLiveProgress(isLive);
+  useLiveProgress(refreshMs);
 
   const selected = pickedSegment ?? pickDefaultSegment(model);
   const selectedCell = model.cells.find((cell) => cell.i === selected) ?? null;
@@ -111,8 +111,8 @@ export function TimelineView({ videoId, steps, runningLine, runningFraction, isL
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(340px,420px)]">
         <div className="min-w-0 space-y-4">
           <PlayerArea player={player} emptyText={emptyPlayerText} />
-          <TimelineStrip cells={model.cells} sprite={model.sprite} selected={selected} onSelect={setPickedSegment} notedSegments={notedSegments} />
-          <SegmentPanel cell={selectedCell} sprite={model.sprite} canReturn={box.canReturn} canPlay={player !== null} note={noteBySegment[selected ?? -1] ?? ""} onPlay={playFrom}
+          <TimelineStrip cells={model.cells} sprite={model.sprite} isFramesMissing={model.isFramesMissing} selected={selected} onSelect={setPickedSegment} notedSegments={notedSegments} />
+          <SegmentPanel cell={selectedCell} sprite={model.sprite} isFramesMissing={model.isFramesMissing} canReturn={box.canReturn} canPlay={player !== null} note={noteBySegment[selected ?? -1] ?? ""} onPlay={playFrom}
             onNoteChange={(note) => selected !== null && setNoteBySegment((current) => ({ ...current, [selected]: note }))} />
         </div>
         <div className="min-w-0 space-y-6">

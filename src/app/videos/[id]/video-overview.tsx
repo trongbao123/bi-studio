@@ -10,7 +10,7 @@ import { describeOwnerBox, describeQcRows, qcMarkers, type QcRow } from "./video
 import { VideoHeader } from "./video-header";
 import { VideoTabs } from "./video-tabs";
 import { RenderStatus } from "./timeline/enums/RenderStatus.enum";
-import { isPipelineLive, runningFraction, runningLine, stepStrip } from "./timeline/step-strip";
+import { pipelineRefreshMs, runningFraction, runningLine, stepStrip } from "./timeline/step-strip";
 import { buildTimelineModel } from "./timeline/timeline-data";
 import { TimelineView, type PlayerSource } from "./timeline/timeline-view";
 
@@ -146,13 +146,13 @@ export function VideoOverview({ detail }: { detail: VideoDetail }) {
 
   const status = card.status;
   const model = buildTimelineModel({ videoId: card.id, index: detail.storyboard, longAssetId, progress: detail.progress });
-  const isLive = isPipelineLive(detail.progress, status, now.getTime());
+  const refreshMs = pipelineRefreshMs({ progress: detail.progress, status, updatedAt: detail.panel.updatedAt, nowMs: now.getTime() });
 
   return (
     <div className="page-wrap space-y-6">
       <VideoHeader card={card} now={now} />
       <VideoTabs videoId={card.id} active="overview" />
-      <TimelineView videoId={card.id} steps={stepStrip(detail.progress, status)} runningLine={runningLine(detail.progress)} runningFraction={runningFraction(detail.progress)} isLive={isLive}
+      <TimelineView videoId={card.id} steps={stepStrip(detail.progress, status)} runningLine={runningLine(detail.progress)} runningFraction={runningFraction(detail.progress)} refreshMs={refreshMs}
         model={model} player={playerSourceOf(detail, poster)} emptyPlayerText={box.body} box={box} assetId={longAssetId}>
         <ReviewExtras detail={detail} hold={hold} />
         <QcCard rows={rows} aiNote={detail.phase === VideoPhase.Published || detail.canApprove ? null : hold.aiNote} emptyText={qcEmptyText(Boolean(longAssetId))} />

@@ -11,6 +11,9 @@ const STATE_LABEL: Record<SegmentState, string> = {
   [SegmentState.Wait]: "Chưa tới",
 };
 
+/** Chữ của ô sọc khi video đã dựng xong nhưng chưa có ảnh lưới. */
+const FRAMES_MISSING_LABEL = "Chưa có khung hình";
+
 /** Số dòng của ô ghi chú theo đoạn. */
 const NOTE_ROWS = 3;
 
@@ -47,6 +50,8 @@ interface SegmentPanelProps {
   cell: TimelineCell | null;
   /** Ảnh lưới, null khi chưa có khung hình thật. */
   sprite: TimelineSprite | null;
+  /** Video đã dựng xong nhưng chưa có khung hình: ô sọc ghi Chưa có khung hình. */
+  isFramesMissing: boolean;
   /** Video đang ở trạng thái Trả về được; không thì không nhận ghi chú. */
   canReturn: boolean;
   /** Trình phát có sẵn để nhảy tới mốc. */
@@ -63,12 +68,15 @@ interface SegmentPanelProps {
  * Dòng mô tả đoạn: số thứ tự, mốc giờ, trạng thái.
  *
  * @param cell - Đoạn đang chọn.
+ * @param isFramesMissing - Video đã dựng xong nhưng chưa có khung hình.
  * @returns Chữ ngăn bằng dấu chấm giữa.
  */
-function describeSegment(cell: TimelineCell): string {
+function describeSegment(cell: TimelineCell, isFramesMissing: boolean): string {
   const range = hasTimecode(cell) ? `${formatClock(cell.start)}–${formatClock(cell.end)}` : "chưa có mốc giờ";
 
-  const description = `Đoạn ${cell.i + 1} · ${range} · ${STATE_LABEL[cell.state]}`;
+  const isWaitingForFrame = isFramesMissing && cell.state === SegmentState.Wait;
+  const stateLabel = isWaitingForFrame ? FRAMES_MISSING_LABEL : STATE_LABEL[cell.state];
+  const description = `Đoạn ${cell.i + 1} · ${range} · ${stateLabel}`;
 
   return description;
 }
@@ -79,7 +87,7 @@ function describeSegment(cell: TimelineCell): string {
  * @param props - đoạn, ảnh lưới, ghi chú và hai hàm gọi lại
  * @returns khối đoạn, null khi chưa có đoạn
  */
-export function SegmentPanel({ cell, sprite, canReturn, canPlay, note, onNoteChange, onPlay }: SegmentPanelProps) {
+export function SegmentPanel({ cell, sprite, isFramesMissing, canReturn, canPlay, note, onNoteChange, onPlay }: SegmentPanelProps) {
   if (!cell) return null;
 
   const frameStyle = buildFrameStyle(cell, sprite);
@@ -89,7 +97,7 @@ export function SegmentPanel({ cell, sprite, canReturn, canPlay, note, onNoteCha
     <section aria-label="Đoạn đang chọn" className="grid gap-4 rounded-2xl border border-border-strong bg-panel p-5 md:grid-cols-[minmax(0,280px)_1fr]">
       <div style={frameStyle} className={`aspect-video w-full rounded-lg bg-cover ${frameStyle ? "" : "bg-panel-2"}`} role="img" aria-label={frameStyle ? `Khung hình đoạn ${cell.i + 1}` : "Chưa có khung hình"} />
       <div className="min-w-0 space-y-4">
-        <p className="text-sm text-muted">{describeSegment(cell)}</p>
+        <p className="text-sm text-muted">{describeSegment(cell, isFramesMissing)}</p>
         <p className={`text-base leading-relaxed ${cell.text ? "" : "text-muted"}`}>{cell.text || NO_TEXT}</p>
         <div className="space-y-1">
           <button type="button" disabled={!isPlayable} onClick={() => onPlay(cell.start)} className="inline-flex min-h-11 items-center rounded-xl border border-border-strong px-4 text-base font-semibold hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-60">

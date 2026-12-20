@@ -1,6 +1,7 @@
 import type { NodeId, StepState } from "@/lib/flow/model";
 import type { StepProgress, VideoProgress } from "@/lib/flow/progress";
-import { LIVE_STALE_MINUTES, MIN_PARTS_FOR_ETA, MS_PER_MINUTE, PERCENT } from "./constants/timeline.constant";
+import { LIVE_REFRESH_MS, LIVE_SLOW_REFRESH_MS, MIN_PARTS_FOR_ETA, MS_PER_MINUTE, PERCENT } from "./constants/timeline.constant";
+import { RENDER_IDLE_WARN_MINUTES } from "@/lib/studio/render-progress";
 import { RenderStatus } from "./enums/RenderStatus.enum";
 import { StripState } from "./enums/StripState.enum";
 
@@ -150,42 +151,37 @@ function findRunningStep(progress: VideoProgress): { id: NodeId; step: StepProgr
   return id ? { id, step: progress.steps[id] as StepProgress } : undefined;
 }
 
-/**
- * Lấy mốc giờ mới nhất mà pipeline ghi ở bất kỳ bước nào.
- *
- * @param progress - Tiến độ pipeline.
- * @returns Mili giây của mốc mới nhất; null khi không bước nào có mốc giờ hợp lệ.
- */
-function latestProgressMs(progress: VideoProgress): number | null {
-  const steps = Object.values(progress.steps).filter((step): step is StepProgress => step !== undefined);
-  const stamps = steps.flatMap((step) => [step.startedAt, step.tickAt, step.finishedAt, step.log.at(-1)?.at]);
-  const times = stamps.filter((stamp): stamp is string => stamp !== undefined).map((stamp) => Date.parse(stamp));
-  const validTimes = times.filter((time) => Number.isFinite(time));
-
-  if (validTimes.length === 0) return null;
-
-  const latestMs = Math.max(...validTimes);
-
-  return latestMs;
-}
+/** Đầu vào của `pipelineRefreshMs`. */
+type RefreshInput = {
+  /** Tiến độ pipeline. */
+  progress: VideoProgress;
+  /** Trạng thái video. */
+  status: string;
+  /** Lần cuối pipeline ghi `videos.updatedAt` (ISO); nhịp tim ghi mỗi phút kể cả bước dài không có tiến độ. */
+  updatedAt: string;
+  /** Mili giây hiện tại. */
+  nowMs: number;
+};
 
 /**
- * Cho biết trang có nên tự làm mới: máy còn dựng và tiến độ vừa nhích gần đây.
- * Video xếp hàng chưa có bước nào chạy, hoặc kẹt `rendering` quá `LIVE_STALE_MINUTES` phút, thì không làm mới.
+ * Chọn chu kỳ tự làm mới trang.
+ * Bước đang chạy: làm mới nhanh (bước dài như ghép video không ghi tiến độ nhưng vẫn là đang chạy).
+ * Máy còn dựng/xếp hàng mà chưa bước nào chạy: làm mới chậm cho tới khi `updatedAt` quá `RENDER_IDLE_WARN_MINUTES` (nghi kẹt).
  *
- * @param progress - Tiến độ pipeline.
- * @param status - Trạng thái video.
- * @param nowMs - Mili giây hiện tại.
- * @returns `true` khi cần làm mới đều đặn.
+ * @param refreshInput - Tiến độ, trạng thái, `updatedAt` và giờ hiện tại.
+ * @returns Mili giây giữa hai lần làm mới; null khi không cần làm mới.
  */
-export function isPipelineLive(progress: VideoProgress, status: string, nowMs: number): boolean {
-  if (!MACHINE_BUSY_STATUSES.includes(status)) return false;
+export function pipelineRefreshMs(refreshInput: RefreshInput): number | null {
+  const { progress, status, updatedAt, nowMs } = refreshInput;
+  if (!MACHINE_BUSY_STATUSES.includes(status)) return null;
 
   const hasRunningStep = RUNNING_ORDER.some((nodeId) => isRunning(progress.steps[nodeId]));
-  const latestMs = latestProgressMs(progress);
-  const isFresh = latestMs === null ? hasRunningStep : nowMs - latestMs <= LIVE_STALE_MINUTES * MS_PER_MINUTE;
+  if (hasRunningStep) return LIVE_REFRESH_MS;
 
-  return isFresh && (hasRunningStep || status === RenderStatus.Rendering);
+  const idleMs = nowMs - Date.parse(updatedAt);
+  const isStalled = !Number.isFinite(idleMs) || idleMs > RENDER_IDLE_WARN_MINUTES * MS_PER_MINUTE;
+
+  return isStalled ? null : LIVE_SLOW_REFRESH_MS;
 }
 
 /**

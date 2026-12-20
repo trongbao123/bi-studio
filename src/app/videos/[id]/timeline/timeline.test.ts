@@ -73,7 +73,7 @@ function viewProps(patch: Partial<TimelineViewProps>): TimelineViewProps {
   const model = buildTimelineModel({ videoId: 10100, index: indexOf({}), longAssetId: LONG_ASSET_ID, progress: progressOf({}) });
 
   return {
-    videoId: 10100, steps: stepStrip(progressOf({}), "awaiting_approval"), runningLine: null, runningFraction: null, isLive: false, model,
+    videoId: 10100, steps: stepStrip(progressOf({}), "awaiting_approval"), runningLine: null, runningFraction: null, refreshMs: null, model,
     player: { src: `/api/videos/10100/long.mp4?v=${LONG_ASSET_ID}`, poster: undefined, markers: [] }, emptyPlayerText: "Chưa dựng xong.",
     box: OWNER_BOX, assetId: LONG_ASSET_ID, ...patch,
   };
@@ -250,7 +250,7 @@ describe("TimelineView", () => {
   });
 
   it("dòng tiến độ hiện khi có bước chạy", () => {
-    expect(htmlOf({ runningLine: "Đọc giọng: đoạn 168/272", runningFraction: 0.6, isLive: true })).toContain("Đọc giọng: đoạn 168/272");
+    expect(htmlOf({ runningLine: "Đọc giọng: đoạn 168/272", runningFraction: 0.6, refreshMs: LIVE_REFRESH_MS })).toContain("Đọc giọng: đoạn 168/272");
   });
 });
 

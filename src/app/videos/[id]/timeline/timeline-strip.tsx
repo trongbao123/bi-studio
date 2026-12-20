@@ -37,12 +37,20 @@ const LEGEND = [
   { state: SegmentState.Wait, text: "Chưa tới (sọc)", className: "" },
 ];
 
+/** Chữ trạng thái của ô sọc khi video đã dựng xong nhưng chưa có ảnh lưới. */
+const FRAMES_MISSING_TEXT = "chưa có khung hình";
+
+/** Chú thích của ô sọc khi video đã dựng xong nhưng chưa có ảnh lưới. */
+const FRAMES_MISSING_LEGEND = "Chưa có khung hình (sọc)";
+
 /** Props của dải đoạn. */
 interface TimelineStripProps {
   /** Các ô theo thứ tự thời gian. */
   cells: TimelineCell[];
   /** Ảnh lưới, null khi chưa có khung hình thật. */
   sprite: TimelineSprite | null;
+  /** Video đã dựng xong nhưng chưa có khung hình: ô sọc không phải "chưa tới". */
+  isFramesMissing: boolean;
   /** Số thứ tự đoạn đang được chọn. */
   selected: number | null;
   /** Đã có ghi chú ở các đoạn này, để đánh dấu chấm trên ô. */
@@ -57,7 +65,7 @@ interface TimelineStripProps {
  * @param props - các ô, ảnh lưới, ô đang chọn
  * @returns dải đoạn, hoặc câu giải thích khi chưa có đoạn nào
  */
-export function TimelineStrip({ cells, sprite, selected, notedSegments, onSelect }: TimelineStripProps) {
+export function TimelineStrip({ cells, sprite, isFramesMissing, selected, notedSegments, onSelect }: TimelineStripProps) {
   const scroller = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -69,7 +77,8 @@ export function TimelineStrip({ cells, sprite, selected, notedSegments, onSelect
     return <p className="rounded-2xl border border-dashed border-border-strong bg-panel p-5 text-base text-muted">{NO_SEGMENTS_TEXT}</p>;
   }
 
-  const legend = LEGEND.filter((entry) => cells.some((cell) => cell.state === entry.state));
+  const legendEntries = isFramesMissing ? LEGEND.map((entry) => (entry.state === SegmentState.Wait ? { ...entry, text: FRAMES_MISSING_LEGEND } : entry)) : LEGEND;
+  const legend = legendEntries.filter((entry) => cells.some((cell) => cell.state === entry.state));
 
   return (
     <section aria-label="Dải đoạn theo thời gian" className="space-y-2">
@@ -78,12 +87,13 @@ export function TimelineStrip({ cells, sprite, selected, notedSegments, onSelect
           const isSelected = cell.i === selected;
           const frameStyle = buildFrameStyle(cell, sprite);
           const ring = isSelected ? SELECTED_RING_CLASS : CELL_RING_CLASS[cell.state];
+          const stateText = isFramesMissing && cell.state === SegmentState.Wait ? FRAMES_MISSING_TEXT : STATE_TEXT[cell.state];
           const clock = hasTimecode(cell) && cell.i % RULER_EVERY_CELLS === 0 ? formatClock(cell.start) : "";
 
           return (
             <div key={cell.i} className="shrink-0 space-y-1" style={{ width: CELL_WIDTH_PX }}>
               <span className="block h-4 text-xs tabular-nums text-muted">{clock}</span>
-              <button type="button" onClick={() => onSelect(cell.i)} aria-pressed={isSelected} data-state={cell.state} aria-label={`Đoạn ${cell.i + 1}, ${STATE_TEXT[cell.state]}`}
+              <button type="button" onClick={() => onSelect(cell.i)} aria-pressed={isSelected} data-state={cell.state} aria-label={`Đoạn ${cell.i + 1}, ${stateText}`}
                 style={{ height: CELL_HEIGHT_PX, ...frameStyle }}
                 className={`relative block w-full rounded bg-cover ${frameStyle ? "" : CELL_BASE_CLASS[cell.state]} ${ring}`}>
                 <span className="absolute bottom-0.5 left-1 rounded bg-black/60 px-1 text-[11px] tabular-nums text-white">{cell.i + 1}</span>
