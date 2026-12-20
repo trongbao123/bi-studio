@@ -8,7 +8,8 @@ const SOURCE_ASSET_ID = 55;
 const SPRITE_ASSET_ID = 66;
 const FRAME_WIDTH = 320;
 
-const { ffmpegCalls, updates, updateReturn, uploadAsset, ffmpegFailure } = vi.hoisted(() => ({
+const { ffmpegCalls, updates, updateReturn, uploadAsset, ffmpegFailure, selectRows } = vi.hoisted(() => ({
+  selectRows: { current: [] as unknown[] },
   ffmpegCalls: [] as string[][],
   updates: [] as { set: { meta?: unknown; assets?: unknown }; where: unknown }[],
   updateReturn: { rows: [{ id: 7 }] as { id: number }[] },
@@ -22,9 +23,11 @@ vi.mock("./ffmpeg", () => ({
     if (ffmpegFailure.error) throw ffmpegFailure.error;
   },
 }));
-vi.mock("./release", () => ({ uploadAsset }));
+vi.mock("./release", () => ({ uploadAsset, ensureRelease: async () => 900, downloadReleaseAsset: async () => undefined }));
+vi.mock("@/lib/secrets", () => ({ loadSecrets: async () => undefined }));
 vi.mock("@/db", () => ({
   db: () => ({
+    select: () => ({ from: () => ({ where: async () => selectRows.current }) }),
     update: () => ({
       set: (set: { meta?: unknown; assets?: unknown }) => ({
         where: (where: unknown) => ({ returning: async () => (updates.push({ set, where }), updateReturn.rows) }),
@@ -33,7 +36,7 @@ vi.mock("@/db", () => ({
   }),
 }));
 
-import { buildStoryboard, parseStoryboardArg, segmentsFromStored } from "./storyboard";
+import { buildManualStoryboard, buildStoryboard, parseStoryboardArg, segmentsFromStored, storyboardForVideo } from "./storyboard";
 
 const segments: StoryboardSegment[] = [
   { i: 0, start: 0, end: 10, text: "một" },
@@ -158,5 +161,44 @@ describe("segmentsFromStored", () => {
 
   it("không có dữ liệu thời gian nào thì mảng rỗng", () => {
     expect(segmentsFromStored({ longAssetId: 5, meta: null, scenes: [] })).toEqual([]);
+  });
+});
+
+describe("segmentsFromStored — radio thiếu exportCaptions", () => {
+  it("lấy chữ từ cảnh đã lưu khi radioTimeline khớp nhưng không có lời đọc", () => {
+    const meta = { radioTimeline: { assetId: 5, segments: [{ start: 0, end: 5 }, { start: 5, end: 10 }] } } as unknown as Parameters<typeof segmentsFromStored>[0]["meta"];
+    const scenes = [{ start: 0, end: 5, text: "cảnh một" }, { start: 5, end: 10, text: "cảnh hai" }];
+
+    const result = segmentsFromStored({ longAssetId: 5, meta, scenes });
+
+    expect(result.map(({ start, end, text }) => [start, end, text])).toEqual([[0, 5, "cảnh một"], [5, 10, "cảnh hai"]]);
+  });
+});
+
+describe("buildManualStoryboard", () => {
+  const manualInput = { videoId: VIDEO_ID, releaseId: RELEASE_ID, videoFile: "long.mp4", sourceAssetId: SOURCE_ASSET_ID, cues: [{ start: 0, end: 5, text: "x" }], bounds: [{ start: 0, end: 5 }] };
+
+  it("video lịch sử thì không dựng, không gọi ffmpeg", async () => {
+    expect(await buildManualStoryboard({ ...manualInput, kind: "lich-su" })).toBeNull();
+    expect(ffmpegCalls).toHaveLength(0);
+  });
+
+  it("video chuyện đời thì dựng ảnh lưới", async () => {
+    const index = await buildManualStoryboard({ ...manualInput, kind: "chuyen-doi" });
+
+    expect(index?.spriteAssetId).toBe(SPRITE_ASSET_ID);
+  });
+
+  it("đầu vào hỏng cũng không ném", async () => {
+    await expect(buildManualStoryboard({ ...manualInput, kind: "chuyen-doi", cues: null as never })).resolves.toBeNull();
+  });
+});
+
+describe("storyboardForVideo — chữ rỗng hoàn toàn", () => {
+  it("ném lỗi rõ ràng thay vì chỉ cảnh báo", async () => {
+    selectRows.current = [{ assets: { "long.mp4": 5 }, progress: { steps: {} }, meta: { radioTimeline: { assetId: 5, segments: [{ start: 0, end: 5 }] } } }];
+
+    await expect(storyboardForVideo(VIDEO_ID)).rejects.toThrow(/lời đọc/);
+    expect(ffmpegCalls).toHaveLength(0);
   });
 });
