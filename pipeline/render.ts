@@ -7,10 +7,10 @@ import { DESCRIPTION_BYTE_LIMIT, LIFE_STORY_CHANNEL } from "@/lib/story/constant
 import { LIFE_ELDER_REWRITE_HOLD_STATUS, LIFE_ELDER_UNCLAIMED_STATUS } from "@/lib/story/constants/life-elder-rewrite.constant";
 import { LifeElderRewriteState } from "@/lib/story/enums/LifeElderRewriteState.enum";
 import { renderBlockingIssues } from "@/lib/story/held-chapter";
+import { warnFemaleFirstPersonNarration } from "./narrator-mismatch-warning";
 import { lifeElderNarrator } from "@/lib/story/life-elder";
-import { ELDER_NARRATORS } from "@/lib/tts/vieneu-voices";
-import { ELDER_NARRATION_TEMPO } from "@/lib/story/constants/visual-format.constant";
-import { radioNarratorVoice, usesRadioFormat } from "@/lib/story/visual-format";
+import { LIFE_NARRATION_TEMPO, LIFE_NARRATOR, LIFE_NARRATOR_VOICE } from "@/lib/story/constants/visual-format.constant";
+import { usesRadioFormat } from "@/lib/story/visual-format";
 import { prepareRadioAssets } from "./radio-assets";
 import { renderRadioVideo } from "./radio-compositor";
 import { AUDIO_CHAIN_VERSION, exportPeakGuard } from "./audio-limits";
@@ -82,7 +82,7 @@ import { castChunkFile, dropStaleTts, fileSafe, MAX_TTS_CHARS, markTts, ttsChunk
 import { kaggleTtsEngine, prefetchKaggleTts, ttsHost, whisperAlignEnabled, withAlignedCues } from "./tts-kaggle";
 import { imageCount, isEpisodeOpener, planChapterScenes, planShots } from "./episode-plan";
 import { HISTORY_IVOI_VOICE, isHistoryStory } from "@/lib/story/history";
-import { isLifeStory, LIFE_IMAGE_SECONDS, lifeLengthVariant, LIFE_MAX_IMAGES, LIFE_TTS_VOICE_FEMALE, lifeVoice } from "@/lib/story/life";
+import { isLifeStory, LIFE_IMAGE_SECONDS, lifeLengthVariant, LIFE_MAX_IMAGES, LIFE_TTS_VOICE_FEMALE } from "@/lib/story/life";
 import { OPENER_CLIPS, OPENER_SEGMENT_BUDGET } from "./i2v-plan";
 import { ensureRelease, fitForRelease, restoreImages, restoreTts, savePlanCache, saveTts, uploadAsset } from "./release";
 import { keepOrNextSlot } from "./schedule";
@@ -292,8 +292,6 @@ export function cueTextBetween(cues: Cue[], start: number, end: number) {
 
 /** Thể loại bộ truyện + giọng đã chọn, để suy ra giọng người dẫn. */
 type NarratorPick = {
-  /** Người kể kiểm từ lời truyện. */
-  elderNarrator?: Script["narrator"];
   /** Chọn bộ giọng truyện đời. */
   life: boolean;
   /** Chọn giọng tư liệu. */
@@ -330,13 +328,15 @@ const pickNarrator = (history: boolean, female: boolean, v: NarratorVoices) => {
 /**
  * Bộ máy đọc cho MỌI kênh (chuyện đời, lịch sử, main): chỉ VieNeu local (miễn phí, chủ kênh chọn 28/11/2026). ivoi (trả tiền)
  * chỉ khi `TTS_ENGINE=ivoi` tường minh; `TTS_ENGINE=gemini` không còn bộ máy nào — KHÔNG có đường rơi sang giọng cloud.
+ * Kênh chuyện đời luôn dùng ô male: người dẫn chuyện là một vai cố định, không đổi theo giới nhân vật chính.
+ * @param pick - thể loại bộ truyện, giọng đã chọn và người kể VieNeu của bộ
+ * @returns các bộ máy đọc theo thứ tự ưu tiên
  */
-export function narratorEngines({ history, voice, narrators, elderNarrator }: NarratorPick): TtsEngine[] {
-  const selectedVoice = elderNarrator ? radioNarratorVoice(elderNarrator) : voice;
-  const female = selectedVoice === LIFE_TTS_VOICE_FEMALE;
+export function narratorEngines({ life, history, voice, narrators }: NarratorPick): TtsEngine[] {
+  const female = !life && voice === LIFE_TTS_VOICE_FEMALE;
   const engines: TtsEngine[] = [];
   if (vieneuEnabled()) {
-    const narrator = elderNarrator ? narratorFor(elderNarrator.gender, narrators, ELDER_NARRATORS[elderNarrator.gender]) : pickNarrator(history, female, {
+    const narrator = pickNarrator(history, female, {
       history: narratorFor("history", narrators, VIENEU_VOICE_HISTORY),
       female: narratorFor("female", narrators, VIENEU_VOICE_FEMALE),
       male: narratorFor("male", narrators, VIENEU_VOICE_MALE),
@@ -346,7 +346,7 @@ export function narratorEngines({ history, voice, narrators, elderNarrator }: Na
   const useConfiguredIvoi = ivoiReady() && process.env.TTS_ENGINE === "ivoi";
   if (useConfiguredIvoi) {
     console.warn("⚠ TTS_ENGINE=ivoi: giọng ivoi trả tiền theo ký tự, chỉ dùng khi chủ kênh chọn tường minh.");
-    const narrator = elderNarrator ? IVOI_VOICES[elderNarrator.gender].old[0] : pickNarrator(history, female, { history: HISTORY_IVOI_VOICE, female: IVOI_VOICE_FEMALE, male: IVOI_VOICE_MALE });
+    const narrator = pickNarrator(history, female, { history: HISTORY_IVOI_VOICE, female: IVOI_VOICE_FEMALE, male: IVOI_VOICE_MALE });
     engines.push({ name: "ivoi", prefix: IVOI_PREFIX, narrator, voices: IVOI_VOICES, maxChars: IVOI_SEGMENT_CHARS });
   }
   return engines;
@@ -1643,7 +1643,7 @@ const DEFAULT_THUMB_GRADE = "eq=contrast=1.12:saturation=1.25";
 
 /** Thông tin để dựng cùng bộ ba ảnh tại pipeline xuất bản và bản xem thử cục bộ. */
 export type LifeThumbnailsInput = {
-  /** Vai đã xác thực dùng chung với RADIO và TTS. */
+  /** Hồ sơ nhân vật chính lớn tuổi hiện trong thumbnail (không phải người dẫn chuyện). */
   narrator?: Script["narrator"];
   /** Tên kênh từ kết nối YouTube của series. */
   channelName?: string;
@@ -1837,15 +1837,15 @@ function approvedRewriteMarker(meta: VideoMeta | null) {
 
 /** Văn bản và giọng đọc nguyên liệu tập dựa trên nguồn của chương. */
 async function internalChapterSpeech({ chapter: c, series: s }: InternalChapterInput) {
-  const narrator = isLifeStory(s) ? lifeElderNarrator(c) : undefined;
-  const engine = narrator && narratorEngines({ life: true, history: false, voice: radioNarratorVoice(narrator), elderNarrator: narrator, narrators: await loadNarrators(s.id) })[0];
-  if (narrator && !engine) {
-    throw new VoiceUnavailableError("Không có giọng đọc cho người kể của chương.");
+  const life = isLifeStory(s);
+  const engine = life && narratorEngines({ life, history: false, voice: LIFE_NARRATOR_VOICE, narrators: await loadNarrators(s.id) })[0];
+  if (life && !engine) {
+    throw new VoiceUnavailableError("Không có giọng đọc cho người dẫn chuyện của chương.");
   }
 
   const voice = engine ? `${engine.prefix}${engine.narrator}` : s.ttsVoice;
-  const tempo = narrator ? ELDER_NARRATION_TEMPO : NARRATION_TEMPO;
-  const longText = narrator ? chapterNarration(c.content) : c.content;
+  const tempo = life ? LIFE_NARRATION_TEMPO : NARRATION_TEMPO;
+  const longText = life ? chapterNarration(c.content) : c.content;
 
   return { voice, tempo, text: longText };
 }
@@ -2053,7 +2053,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
   }
 
   const [s] = await db().select().from(series).where(eq(series.id, c.seriesId));
-  if (isLifeStory(s) && c.elderProfile) {
+  if (isLifeStory(s)) {
     const evidenceIssues = renderBlockingIssues(c, videoId, v.meta?.editorialApproval);
     if (evidenceIssues.length) {
       const reason = evidenceIssues.join(" ");
@@ -2062,6 +2062,8 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
 
       return LIFE_CLAIM_DEFERRED;
     }
+    const previousWarning = v.meta?.narratorMismatchWarning;
+    await warnFemaleFirstPersonNarration({ videoId, chapterNumber: c.number, content: c.content, previousWarning });
   }
 
   const renderStartedAt = Date.now();
@@ -2171,11 +2173,10 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
     const life = isLifeStory(s);
     // Chuyện đời hay được sửa tay rồi render lại: cache meta/cảnh gắn với nội dung truyện để bản sửa không dùng lại meta cũ.
     const elderNarrator = life ? lifeElderNarrator(c) : undefined;
-    const narrationTempo = elderNarrator ? ELDER_NARRATION_TEMPO : 1;
-    const renderSource = elderNarrator ? JSON.stringify([c.content, elderNarrator]) : c.content;
+    const narrationTempo = life ? LIFE_NARRATION_TEMPO : 1;
+    const voice = life ? LIFE_NARRATOR_VOICE : s.ttsVoice;
+    const renderSource = life ? JSON.stringify([c.content, elderNarrator, voice, narrationTempo]) : c.content;
     const tag = life ? `-${createHash("sha1").update(renderSource).digest("hex").slice(0, 8)}` : "";
-    // Chuyện đời kể ngôi "tôi": giọng theo giới tính người kể (mẹ kể → giọng nữ), không cố định theo bộ.
-    const standardVoice = life ? lifeVoice(c.content, c.title, s.ttsVoice) : s.ttsVoice;
     if (life) {
       // Truyện đã sửa từ lần render trước → bỏ đoạn video/Short cũ; GIỮ ảnh đã vẽ (user chốt: không vẽ lại) và giọng tts-* (tự kiểm theo văn bản).
       const markFile = path.join(dir, "content.tag");
@@ -2195,12 +2196,9 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
     const longText = chapterNarration(c.content);
     // TTS_HOST=kaggle: đẩy giọng lên Kaggle ngay, đọc song song với các bước LLM bên dưới; join() ngay trước bước "Giọng đọc".
     const castScript = life ? await lifeVoiceScript(longText, dir, tag) : null;
-    const sourceScript = castScript && elderNarrator ? { ...castScript, narrator: elderNarrator } : castScript;
+    const sourceScript = castScript ? { ...castScript, narrator: LIFE_NARRATOR } : castScript;
     const renderRadio = usesRadioFormat({ visualFormat: v.visualFormat, series: s });
-    const radioNarrator = renderRadio ? sourceScript?.narrator : undefined;
-    const recordedNarrator = elderNarrator ?? radioNarrator;
-    const voice = recordedNarrator ? radioNarratorVoice(recordedNarrator) : standardVoice;
-    const engines = narratorEngines({ life, history: isHistoryStory(s), voice, elderNarrator, narrators: await loadNarrators(s.id) });
+    const engines = narratorEngines({ life, history: isHistoryStory(s), voice, narrators: await loadNarrators(s.id) });
     const opening = await directedOpeningFor({ content: c.content, sourceScript, longText, choose: async (quotes) => {
       const selectionKey = createHash("sha256").update(JSON.stringify(quotes)).digest("hex").slice(0, 16);
       const hookFile = path.join(dir, `hook-line-${selectionKey}.json`);
@@ -2354,7 +2352,7 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
     const backdropInput = { dir, m, narrator: elderNarrator, channelName: backdropChannelName, number: c.number, title: meta.title, thumbnailRules: backdropRules, log: (t: string) => track.warn("images", t) };
     const loadWebBackdrops = async () => (life ? lifeThumbnailRequests(backdropInput) : []);
     const radio = renderRadio ? await prepareOrGatherWebImages(() => prepareRadioAssets({
-      dir, story: narratedStory, outline: c.outline, characterLook: m.characterLook, narrator: radioNarrator,
+      dir, story: narratedStory,
       seconds: long.seconds, cues: long.cues, log: (message) => track.log(IMAGE_PROGRESS_NODE, message),
     }), loadWebBackdrops) : undefined;
     if (radio && releaseId) {

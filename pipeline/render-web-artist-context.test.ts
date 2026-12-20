@@ -45,7 +45,7 @@ describe("ngữ cảnh gom ảnh chờ vẽ chỉ bao nhánh chuyện đời c�
     mocks.gatheringInHistory = null;
     mocks.gatheringInLife = null;
     mocks.gatheringInOwnerReturn = null;
-    mocks.rows = [[{ id: 7, chapterId: 3, meta: {} }], [{ id: 3, seriesId: 2, elderRewriteHeld: false }], [{ id: 2, genre: "Lịch sử" }]];
+    mocks.rows = [[{ id: 7, chapterId: 3, meta: {} }], [{ id: 3, seriesId: 2, content: "", elderRewriteHeld: false }], [{ id: 2, genre: "Lịch sử" }]];
   });
 
   it("nhánh lịch sử (buildHistoryVideo) không chạy trong ngữ cảnh gom: ảnh vẽ ngay như công cụ phụ", async () => {
@@ -54,13 +54,13 @@ describe("ngữ cảnh gom ảnh chờ vẽ chỉ bao nhánh chuyện đời c�
   });
 
   it("nhánh truyện đời (renderLifeVideo) chạy TRONG ngữ cảnh gom: chỉ nơi đó hứng sentinel chờ vẽ", async () => {
-    mocks.rows = [[{ id: 7, chapterId: 3, meta: {} }], [{ id: 3, seriesId: 2, elderRewriteHeld: false }], [{ id: 2, genre: "Chuyện đời" }]];
+    mocks.rows = [[{ id: 7, chapterId: 3, meta: {} }], [{ id: 3, seriesId: 2, content: "", elderRewriteHeld: false }], [{ id: 2, genre: "Chuyện đời" }]];
     await renderVideo(7);
     expect(mocks.gatheringInLife).toBe(true);
   });
 
   it("nhánh trả về của chủ kênh (runOwnerReturn) chạy ngoài ngữ cảnh gom: ảnh vẽ ngay", async () => {
-    mocks.rows = [[{ id: 7, chapterId: 3, meta: { qcReturn: { note: "đổi ảnh", sourceAssetId: 9 } } }], [{ id: 3, seriesId: 2, elderRewriteHeld: false }], [{ id: 2, genre: "Chuyện đời" }]];
+    mocks.rows = [[{ id: 7, chapterId: 3, meta: { qcReturn: { note: "đổi ảnh", sourceAssetId: 9 } } }], [{ id: 3, seriesId: 2, content: "", elderRewriteHeld: false }], [{ id: 2, genre: "Chuyện đời" }]];
     await renderVideo(7);
     expect(mocks.gatheringInOwnerReturn).toBe(false);
     expect(mocks.gatheringInLife).toBeNull();

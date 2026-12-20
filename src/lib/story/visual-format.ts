@@ -1,8 +1,7 @@
-import { LIFE_STORY_CHANNEL, RADIO_NARRATOR_VOICE } from "./constants/visual-format.constant";
+import { LIFE_NARRATOR_VOICE, LIFE_STORY_CHANNEL } from "./constants/visual-format.constant";
 import type { Series } from "@/db/schema";
 import { VisualFormat } from "./enums/VisualFormat.enum";
 import { isLifeStory } from "./life";
-import type { Script } from "@/../pipeline/voice-cast";
 
 /** Định dạng được lưu trên bản ghi video. */
 export { VisualFormat };
@@ -32,7 +31,12 @@ export function usesRadioFormat({ visualFormat, series }: StoredVideoFormat): bo
   return radioEnabled;
 }
 
-/** Giọng và chân dung radio dùng chung giới tính từ kịch bản đã phân vai. */
-export function radioNarratorVoice(narrator: Script["narrator"]): string {
-  return RADIO_NARRATOR_VOICE[narrator.gender];
+/**
+ * Giọng người dẫn chuyện đời: ô male cố định của bộ. Video đã dựng ghi lại giọng thật đã thu; trình sửa radio đọc
+ * lại đúng giọng đó để câu sửa khớp phần chưa sửa.
+ * @param recorded - giọng đã ghi trong bản dựng, nếu có
+ * @returns giọng dùng để đọc người dẫn chuyện
+ */
+export function lifeNarratorVoice(recorded?: string): string {
+  return recorded ?? LIFE_NARRATOR_VOICE;
 }

@@ -13,7 +13,7 @@ import { WebArtistPendingError } from "@/lib/web-artist/web-artist";
 import { drawRadioPortrait, throwIfWebArtPending } from "./radio-web-images";
 import { RadioScene } from "./enums/RadioScene.enum";
 import type { Cue } from "./text";
-import { planRadioSegments, radioPortraitPrompt, radioSceneryPrompt, type PortraitContext, type RadioSegment } from "./radio-story";
+import { planRadioSegments, radioPortraitPrompt, radioSceneryPrompt, type RadioSegment, type RadioStoryContext } from "./radio-story";
 
 export { planRadioSegments, radioPortraitPrompt } from "./radio-story";
 import {
@@ -462,8 +462,12 @@ function imageFailureReason(error: unknown) {
   return reason;
 }
 
-/** Tạo một người kể cố định và chỉ vẽ thêm một nền phong cảnh khi có đoạn thiếu stock. */
-export async function prepareRadioAssets(storyRender: PortraitContext & {
+/**
+ * Tạo một người kể cố định và chỉ vẽ thêm một nền phong cảnh khi có đoạn thiếu stock.
+ * @param storyRender - lời kể, thư mục dựng, cue/thời lượng và hàm log của lượt dựng
+ * @returns chân dung, nền từng đoạn và ghi công stock
+ */
+export async function prepareRadioAssets(storyRender: RadioStoryContext & {
   dir: string; cues: readonly Cue[]; seconds: number; log: (message: string) => void;
 }) {
   const segments = planRadioSegments(storyRender);
@@ -474,7 +478,7 @@ export async function prepareRadioAssets(storyRender: PortraitContext & {
   const cacheDir = sharesLibrary ? path.join(configuredCache, STOCK_CACHE_FOLDER) : configuredCache;
   const catalog = await loadRadioCatalog();
   const stock = await resolveRadioStock({ catalog, renderDir: storyRender.dir, registerSupplement: registerRadioSupplement, segments, cacheDir, libraryDir, apiKey, storySeed: storyRender.story, log: storyRender.log });
-  const prompt = radioPortraitPrompt(storyRender);
+  const prompt = radioPortraitPrompt();
   const portraitTag = assetTag(prompt);
   const original = path.join(storyRender.dir, `radio-narrator-${portraitTag}.jpg`);
   const portrait = path.join(storyRender.dir, `radio-narrator-${portraitTag}.png`);

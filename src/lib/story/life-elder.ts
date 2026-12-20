@@ -6,7 +6,7 @@ import { UNICODE_FORM } from "./life-promise";
 import { hasMisplacedChannelCta } from "./life-anti-template";
 import { splitLifeTeaser } from "./life-teaser";
 import { LifeElderTopicGroup } from "./enums/LifeElderTopicGroup.enum";
-import { LIFE_ELDER_ISSUE_MESSAGES, LIFE_ELDER_ASSET_PATTERN, LIFE_ELDER_BURDEN_PATTERN, LIFE_ELDER_DEFAULT_AGE, LIFE_ELDER_FAMILY_PATTERN, LIFE_ELDER_IDENTITY_PATTERN, LIFE_ELDER_INDEPENDENCE_PATTERN, LIFE_ELDER_LOVE_PATTERN, LIFE_ELDER_MAX_AGE, LIFE_ELDER_MIN_AGE, LIFE_ELDER_QUOTED_SPEECH, LIFE_ELDER_INHERITANCE_PATTERN, LIFE_ELDER_MALE_NARRATOR_PATTERN, LIFE_ELDER_FEMALE_NARRATOR_PATTERN, LIFE_ELDER_AGE_CONTEXT_CHARS, LIFE_ELDER_HISTORICAL_AGE_SUFFIX, LIFE_ELDER_HISTORICAL_AGE_PREFIX, LIFE_ELDER_PRESENT_AGE_PATTERN, LIFE_ELDER_THIRD_PERSON_IDENTITY_PATTERN, LIFE_ELDER_FIRST_PERSON_NARRATION, LIFE_ELDER_THIRD_PERSON_PRONOUN_PATTERN, LIFE_ELDER_THIRD_PERSON_TIME_CONTEXT_CHARS, LIFE_ELDER_THIRD_PERSON_TIME_PREFIX, THIRD_PERSON_FEMALE_TITLE } from "./constants/life-elder.constant";
+import { LIFE_ELDER_ISSUE_MESSAGES, LIFE_ELDER_ASSET_PATTERN, LIFE_ELDER_BURDEN_PATTERN, LIFE_ELDER_DEFAULT_AGE, LIFE_ELDER_FAMILY_PATTERN, LIFE_ELDER_IDENTITY_PATTERN, LIFE_ELDER_INDEPENDENCE_PATTERN, LIFE_ELDER_LOVE_PATTERN, LIFE_ELDER_MAX_AGE, LIFE_ELDER_MIN_AGE, LIFE_ELDER_QUOTED_SPEECH, LIFE_ELDER_INHERITANCE_PATTERN, LIFE_ELDER_MALE_NARRATOR_PATTERN, LIFE_ELDER_FEMALE_NARRATOR_PATTERN, LIFE_ELDER_AGE_CONTEXT_CHARS, LIFE_ELDER_HISTORICAL_AGE_SUFFIX, LIFE_ELDER_HISTORICAL_AGE_PREFIX, LIFE_ELDER_PRESENT_AGE_PATTERN, LIFE_ELDER_THIRD_PERSON_IDENTITY_PATTERN, LIFE_ELDER_FIRST_PERSON_NARRATION, LIFE_ELDER_FIRST_PERSON_WORD, LIFE_ELDER_NON_NARRATION, LIFE_ELDER_AMBIGUOUS_KIN, LIFE_ELDER_THIRD_PERSON_PRONOUN_PATTERN, LIFE_ELDER_THIRD_PERSON_TIME_CONTEXT_CHARS, LIFE_ELDER_THIRD_PERSON_TIME_PREFIX, LIFE_ELDER_FEMALE, THIRD_PERSON_FEMALE_TITLE } from "./constants/life-elder.constant";
 
 export { LifeElderTopicGroup };
 
@@ -169,6 +169,27 @@ export function lifeElderProfileBlock(profile: LifeElderProfile): string {
   const block = promptText(LifePromptKey.ElderProfile, variables);
 
   return block;
+}
+
+/** Chương cần biết "tôi" trong thân truyện là ai. */
+export interface FemaleFirstPersonInput {
+  /** Nội dung chương gốc. */
+  content: string;
+}
+
+/**
+ * Thân truyện có "tôi" ngoài thoại/thư/dòng nghĩ mà từ chỉ giới trong thân cho thấy "tôi" là nhân vật nữ: người dẫn chuyện của kênh là nam.
+ * Chỉ là cảnh báo, không chặn dựng; không có từ chỉ giới trong thân thì không cảnh báo (hồ sơ không phải bằng chứng).
+ * @param input - chương gốc
+ * @returns true khi nên báo chủ kênh viết lại chương sang ngôi ba
+ */
+export function hasFemaleFirstPersonNarration({ content }: FemaleFirstPersonInput): boolean {
+  const body = splitLifeTeaser(content).body.normalize(UNICODE_FORM);
+  const narration = body.replace(LIFE_ELDER_NON_NARRATION, " ");
+  const speaksAsI = LIFE_ELDER_FIRST_PERSON_WORD.test(narration);
+  const gender = narratorGender(narration.replace(LIFE_ELDER_AMBIGUOUS_KIN, " "));
+
+  return speaksAsI && gender === LIFE_ELDER_FEMALE;
 }
 
 /** Structured profile returned by the planner, with a deterministic fallback for old provider adapters. */

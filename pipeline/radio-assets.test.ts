@@ -8,6 +8,7 @@ import { RadioImportStatus } from "@/lib/radio-library-types";
 import { WebArtistPendingError } from "@/lib/web-artist/web-artist";
 import { ffmpeg } from "./ffmpeg";
 import { drawImage } from "./images";
+import { LIFE_NARRATOR_PORTRAIT } from "@/lib/story/constants/visual-format.constant";
 import { planRadioSegments, prepareRadioAssets, radioPortraitPrompt, resolveRadioStock, selectRadioClip } from "./radio-assets";
 
 vi.mock("./images", async (original) => ({ ...(await original<typeof import("./images")>()), drawImage: vi.fn() }));
@@ -97,29 +98,31 @@ it("AC-2 supplements a completed library cycle and persists the quota reset acro
   }
 });
 
-it("AC-1 narrator evidence distinguishes the speaker's age from someone else's", () => {
-  const prompt = radioPortraitPrompt({
-    story: "Mẹ tôi 72 tuổi. Tôi là Quang, 41 tuổi.",
-    outline: "Người kể: Quang, người chồng xưng tôi", characterLook: "",
-  });
-  expect(prompt).toContain("[image.radio_portrait]");
-  expect(prompt).toContain("41");
-  expect(prompt).toContain("người chồng");
-  expect(prompt).not.toContain("72");
-});
-
 it("AC-2 lấy mẫu nền và bối cảnh phòng thu từ pack đã nạp", () => {
   expect(radioSceneryPrompt(new Set(["street market"]))).toBe("[image.radio_scenery] street market");
   expect(radioSceneryPrompt(new Set(["street market", "river landscape"]))).toBe("[image.radio_scenery] [image.radio_studio_setting]");
 });
 
-it("AC-1 uses the recorded narrator for a third-person account about another character", () => {
-  const portrait = radioPortraitPrompt({
-    story: "Quang, người cha 41 tuổi, trở về nhà.", outline: "Người kể: ngôi thứ ba, kể về người cha",
-    characterLook: "", narrator: { gender: "female", age: 63 },
-  });
-  expect(portrait).toContain("63 years old, female");
-  expect(portrait).not.toContain("41");
+it("VOICE-NORTH AC-2 [YC-5] radio portrait is always the middle-aged male narrator, never the protagonist's gender, age or look", () => {
+  const portrait = radioPortraitPrompt();
+  expect(portrait).toContain("[image.radio_portrait]");
+  expect(portrait).toContain(LIFE_NARRATOR_PORTRAIT);
+  expect(portrait).not.toMatch(/female|woman|elderly/iu);
+});
+
+it("VOICE-NORTH AC-2 [YC-5] the drawn portrait request carries the narrator, not the protagonist look, for a female elder story", async () => {
+  const base = await radioRender();
+  const render = { ...base, characterLook: "elderly woman, grey bun, áo bà ba", outline: "Người kể: bà Lài, 68 tuổi", narrator: { gender: "female", age: 68 } };
+  webDrawImage();
+  try {
+    const error = await prepareRadioAssets(render).catch((e: unknown) => e) as WebArtistPendingError;
+    const [portrait] = error.requests;
+    expect(portrait.file).toMatch(/radio-narrator-/);
+    expect(portrait.prompt).toBe(radioPortraitPrompt());
+    expect(portrait.prompt).not.toContain("grey bun");
+  } finally {
+    await rm(render.dir, { recursive: true, force: true });
+  }
 });
 
 it("AC-3 retries a failed download and reuses the completed clip across renders", async () => {

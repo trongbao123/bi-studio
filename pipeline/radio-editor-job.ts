@@ -20,7 +20,7 @@ import { projectRadioEdits } from "@/lib/radio-editor/model";
 import { RadioEditKind } from "@/lib/radio-editor/enums/RadioEditKind.enum";
 import type { RadioEditorModel, RadioEditorSegment } from "@/lib/radio-editor/types";
 import { loadSecrets } from "@/lib/secrets";
-import { lifeVoice } from "@/lib/story/life";
+import { lifeNarratorVoice } from "@/lib/story/visual-format";
 import { matchesEditorFormat } from "@/lib/radio-editor/publication";
 import { RADIO_PICTURE } from "./constants/radio-assets.constant";
 import { RadioMediaFile } from "@/lib/radio-editor/enums/RadioMediaFile.enum";
@@ -152,12 +152,6 @@ interface JobRenderInput {
   releaseId: number;
   /** ID asset hiện có của video. */
   assets: Record<string, number>;
-  /** Nội dung để xác định người kể. */
-  story: string;
-  /** Dàn ý của chương. */
-  outline: string;
-  /** Ngoại hình đã ghi trong metadata. */
-  look: string;
   /** Thư mục tạm riêng của lượt dựng. */
   dir: string;
 }
@@ -249,12 +243,12 @@ export async function renderRadioEditorSnapshot(request: JobRenderInput) {
   }
 
   const sourceMovie = snapshot.currentAssetId === baseId ? base : current;
-  const castVoice = snapshot.narratorVoice ?? lifeVoice(request.story, model.title);
+  const castVoice = lifeNarratorVoice(snapshot.narratorVoice);
   const voice = vieneuVoiceFor(castVoice).replace(VIENEU_PREFIX, "");
   const mix = baseId ? base : dry;
   const audio = await radioEditorAudio({ dir, videoId: model.videoId, releaseId, assets, snapshot,
     voice, dry, mix, cues: model.cues });
-  const prompt = radioPortraitPrompt({ outline: request.outline, story: request.story, characterLook: request.look });
+  const prompt = radioPortraitPrompt();
   const channel = channelProfile(LIFE_STORY_CHANNEL).youtubeTitle ?? model.title;
   const dirty = new Set(snapshot.segments);
   const edited = activePictureSegments(snapshot);
@@ -367,9 +361,7 @@ export async function runRadioEditorJob(jobId: number) {
       throw new RadioEditConflict("Runner không mở được Release.");
     }
 
-    const story = context.chapter.content ?? "";
-    const look = video.meta?.characterLook ?? "";
-    const rendered = await renderRadioEditorSnapshot({ dir, snapshot, releaseId, assets: video.assets, story, outline: context.chapter.outline, look });
+    const rendered = await renderRadioEditorSnapshot({ dir, snapshot, releaseId, assets: video.assets });
     const { duration, cues, segments, title } = rendered.model;
     const file = await fitForRelease(rendered.file, duration);
     const review = await reviewFinalExport({ videoId, file, channel: LIFE_STORY_CHANNEL, seconds: duration, cues, context: title, policy: "approve" });

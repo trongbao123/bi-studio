@@ -11,9 +11,9 @@ import { loadJobOverrides, resolveJobChain } from "@/lib/ai/job-routing";
 import type { RoutedTextProvider, RoutedTextRequest, TextProvider } from "@/lib/ai/types";
 import { installPromptPack } from "@/lib/prompts/store";
 import { LIFE_ELDER_AI_JOBS, LIFE_ELDER_PREVIEW_WORDS } from "@/lib/story/constants/life-elder.constant";
-import { ELDER_NARRATION_TEMPO } from "@/lib/story/constants/visual-format.constant";
+import { LIFE_NARRATION_TEMPO } from "@/lib/story/constants/visual-format.constant";
 import { bodyWithoutLeadTeaser, stripLifeMarkers } from "@/lib/story/life-teaser";
-import { ELDER_NARRATORS } from "@/lib/tts/vieneu-voices";
+import { DEFAULT_NARRATORS } from "@/lib/tts/vieneu-voices";
 import { listLifeElderRewriteQueue } from "../pipeline/life-elder-rewrite-store";
 import { ffmpeg } from "../pipeline/ffmpeg";
 import { sentences } from "../pipeline/text";
@@ -101,8 +101,11 @@ async function previewSource(id: number) {
   return { ...row, videos: siblings };
 }
 
-/** Render with the same voice and rate as production, keeping intermediates outside Git. */
-async function previewSpeech(text: string, gender: keyof typeof ELDER_NARRATORS) {
+/**
+ * Render with the same voice and rate as production, keeping intermediates outside Git.
+ * @param text - candidate narration to sample
+ */
+async function previewSpeech(text: string) {
   const work = await mkdtemp(path.join(OUTPUT, "tts-"));
   try {
     const lines = sentences(text);
@@ -112,11 +115,11 @@ async function previewSpeech(text: string, gender: keyof typeof ELDER_NARRATORS)
     for (const [index, line] of lines.entries()) {
       const name = `part-${index}.wav`;
       const file = path.join(work, name);
-      await speakVieneu(line, file, ELDER_NARRATORS[gender]);
+      await speakVieneu(line, file, DEFAULT_NARRATORS.male);
       spoken.push(line);
       files.push(`file '${name}'`);
       const probe = await promisify(execFile)("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file]);
-      seconds += Number(probe.stdout.trim()) / ELDER_NARRATION_TEMPO;
+      seconds += Number(probe.stdout.trim()) / LIFE_NARRATION_TEMPO;
       if (seconds >= SAMPLE_SECONDS) {
         break;
       }
@@ -127,7 +130,7 @@ async function previewSpeech(text: string, gender: keyof typeof ELDER_NARRATORS)
     const duration = String(SAMPLE_SECONDS);
 
     await writeFile(path.join(OUTPUT, SAMPLE_TRANSCRIPT), spoken.join("\n"), { mode: 0o600 });
-    await ffmpeg(["-f", "concat", "-safe", "1", "-i", list, "-af", `atempo=${ELDER_NARRATION_TEMPO}`, "-t", duration, "-c:a", "libmp3lame", outputFile]);
+    await ffmpeg(["-f", "concat", "-safe", "1", "-i", list, "-af", `atempo=${LIFE_NARRATION_TEMPO}`, "-t", duration, "-c:a", "libmp3lame", outputFile]);
   } finally {
     await rm(work, { recursive: true, force: true });
   }
@@ -178,7 +181,7 @@ async function main() {
   await writeFile(path.join(OUTPUT, SAMPLE_TRANSCRIPT), excerpt, { mode: 0o600 });
   await writeFile(path.join(OUTPUT, "metadata.json"), JSON.stringify(metadata, null, 2), { mode: 0o600 });
   await writeFile(path.join(OUTPUT, "opening-elder.txt"), text.slice(0, OPENING_EXCERPT_CHARS), { mode: 0o600 });
-  await previewSpeech(text, candidate.profile.gender);
+  await previewSpeech(text);
 }
 
 main().catch((error: unknown) => {
