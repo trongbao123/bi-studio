@@ -9,11 +9,11 @@ import { OwnerActionKind } from "../enums/OwnerActionKind.enum";
 import { OwnerTone } from "../enums/OwnerTone.enum";
 import type { OwnerBox } from "../video-detail";
 import { OwnerBoxView } from "../owner-box";
-import { isPipelineLive, runningFraction, runningLine, stepStrip } from "./step-strip";
+import { pipelineRefreshMs, runningFraction, runningLine, stepStrip } from "./step-strip";
 import { playFromSegmentStart } from "./segment-panel";
 import { TimelineView, type TimelineViewProps } from "./timeline-view";
 import { buildTimelineModel, collectSegmentNotes } from "./timeline-data";
-import { LIVE_REFRESH_MS, startLiveRefresh } from "./use-live-progress";
+import { LIVE_REFRESH_MS, LIVE_SLOW_REFRESH_MS, startLiveRefresh } from "./use-live-progress";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/app/studio/actions", () => ({ approveVideo: vi.fn(), returnVideo: vi.fn(), returnVideoWithNotes: vi.fn() }));
@@ -161,33 +161,30 @@ describe("buildTimelineModel", () => {
   });
 });
 
-describe("isPipelineLive (RV-minor poll)", () => {
+describe("pipelineRefreshMs (RV-AC-1 poll)", () => {
   const NOW_MS = Date.parse("2026-12-20T12:00:00Z");
-  const recentTick = "2026-12-20T11:58:00Z";
-  const staleTick = "2026-12-20T11:30:00Z";
+  const minutesAgo = (minutes: number) => new Date(NOW_MS - minutes * 60_000).toISOString();
+  const runningTts = (logMinutesAgo: number) => progressOf({ tts: { state: "run", log: [{ at: minutesAgo(logMinutesAgo), text: "x" }], long: { done: 1, total: 9 } } });
 
-  it("rendering có bước chạy vừa nhích: poll", () => {
-    const progress = progressOf({ tts: { state: "run", tickAt: recentTick, long: { done: 1, total: 9 }, log: [] } });
-    expect(isPipelineLive(progress, "rendering", NOW_MS)).toBe(true);
+  it("bước đang chạy, log cuối cũ 15 phút: vẫn poll nhanh 5 giây", () => {
+    expect(pipelineRefreshMs({ progress: runningTts(15), status: "rendering", updatedAt: minutesAgo(1), nowMs: NOW_MS })).toBe(LIVE_REFRESH_MS);
   });
 
-  it("queued chưa có bước nào: không poll", () => {
-    expect(isPipelineLive(progressOf({}), "queued", NOW_MS)).toBe(false);
+  it("bước đang chạy dù log cũ cả giờ (ghép video không ghi tiến độ): vẫn poll nhanh", () => {
+    expect(pipelineRefreshMs({ progress: runningTts(90), status: "rendering", updatedAt: minutesAgo(1), nowMs: NOW_MS })).toBe(LIVE_REFRESH_MS);
   });
 
-  it("rendering mà bước chạy đứng im quá 10 phút (kẹt): không poll", () => {
-    const progress = progressOf({ tts: { state: "run", startedAt: staleTick, tickAt: staleTick, long: { done: 1, total: 9 }, log: [] } });
-    expect(isPipelineLive(progress, "rendering", NOW_MS)).toBe(false);
+  it("queued chưa bước nào chạy, updatedAt 2 phút trước: poll chậm 60 giây", () => {
+    expect(pipelineRefreshMs({ progress: progressOf({}), status: "queued", updatedAt: minutesAgo(2), nowMs: NOW_MS })).toBe(LIVE_SLOW_REFRESH_MS);
+    expect(LIVE_SLOW_REFRESH_MS).toBe(60_000);
   });
 
-  it("đã chờ duyệt dù còn dấu vết chạy gần đây: không poll", () => {
-    const progress = progressOf({ tts: { state: "run", tickAt: recentTick, log: [] } });
-    expect(isPipelineLive(progress, "awaiting_approval", NOW_MS)).toBe(false);
+  it("rendering không bước chạy, updatedAt 40 phút trước (kẹt): dừng poll", () => {
+    expect(pipelineRefreshMs({ progress: progressOf({}), status: "rendering", updatedAt: minutesAgo(40), nowMs: NOW_MS })).toBeNull();
   });
 
-  it("rendering, giữa hai bước nhưng bước trước vừa xong: vẫn poll", () => {
-    const progress = progressOf({ tts: { state: "done", finishedAt: recentTick, log: [] } });
-    expect(isPipelineLive(progress, "rendering", NOW_MS)).toBe(true);
+  it("không còn rendering/queued dù còn dấu vết chạy: không poll", () => {
+    expect(pipelineRefreshMs({ progress: runningTts(1), status: "awaiting_approval", updatedAt: minutesAgo(1), nowMs: NOW_MS })).toBeNull();
   });
 });
 
@@ -198,6 +195,21 @@ describe("buildTimelineModel — video đã dựng nhưng thiếu storyboard (AC
     expect(model.cells).toHaveLength(5);
     expect(model.cells.every((cell) => cell.state === SegmentState.Wait)).toBe(true);
     expect(model.sprite).toBeNull();
+    expect(model.isFramesMissing).toBe(true);
+  });
+
+  it("HTML: nhãn và chú thích ghi Chưa có khung hình, không ghi Chưa tới", () => {
+    const progress = progressOf({ tts: { state: "done", long: { done: 5, total: 5 }, log: [] } });
+    const model = buildTimelineModel({ videoId: 10100, index: null, longAssetId: LONG_ASSET_ID, progress });
+    const html = htmlOf({ model });
+    expect(html).toContain("Chưa có khung hình");
+    expect(html).not.toContain("Chưa tới");
+  });
+
+  it("video đang dựng (chưa có long.mp4): ô sọc vẫn là Chưa tới", () => {
+    const model = buildTimelineModel({ videoId: 10100, index: null, longAssetId: null, progress: ttsRunning() });
+    expect(model.isFramesMissing).toBe(false);
+    expect(htmlOf({ model })).toContain("Chưa tới");
   });
 });
 
@@ -263,6 +275,12 @@ describe("startLiveRefresh", () => {
     stop();
     expect(timers.start).not.toHaveBeenCalled();
     expect(timers.stop).not.toHaveBeenCalled();
+  });
+
+  it("poll chậm: dùng đúng chu kỳ truyền vào", () => {
+    const timers = { start: vi.fn().mockReturnValue(1), stop: vi.fn() };
+    startLiveRefresh({ isLive: true, refresh: vi.fn(), timers, intervalMs: LIVE_SLOW_REFRESH_MS });
+    expect(timers.start).toHaveBeenCalledWith(expect.any(Function), 60_000);
   });
 
   it("có bước chạy: làm mới mỗi 5 giây và dừng khi dọn", () => {
