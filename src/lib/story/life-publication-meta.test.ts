@@ -1,17 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { cleanTags } from "@/lib/youtube-tags";
+import { LIFE_GENRE_TAGS } from "./constants/life-seo.constant";
 import { composeLifePublication, lifePublicationProblems } from "./life-publication-meta";
 
 const title = "10 năm sau, con trai đóng sầm cổng hỏi tôi: “Ông là ai?”";
 const channel = { name: "Chuyện Đời Lắng Đọng", url: "https://www.youtube.com/@ChuyenDoi" };
-const audienceTags = ["tuổi già", "tâm sự người già", "chuyện gia đình", "truyện đêm khuya", "truyện tuổi già", "chuyện vợ chồng"];
+const genreTags = LIFE_GENRE_TAGS;
 const story = "10 năm sau, con trai đóng sầm cổng. Ông là ai? Người chồng trắng tay trở về làng, gặp lại vợ cũ và mẹ chồng.";
 const draft = {
   title,
   description: "Người chồng trắng tay trở về làng. Con trai đóng sầm cổng khi thấy cha. Người vợ cũ đứng nhìn.",
-  tags: ["chồng trắng tay", "vợ cũ", "con trai đóng sầm cổng"],
+  tags: ["chồng trắng tay", "vợ cũ", "người chồng bội bạc"],
 };
-const request = { draft, story, channel, audienceTags, timestamps: [{ start: 65, title: "Đứa con đóng cổng" }] };
+const marks = [{ start: 0, title: "Người cha về làng" }, { start: 65, title: "Đứa con đóng cổng" }, { start: 190, title: "Người vợ cũ đứng nhìn" }];
+const request = { draft, story, channel, genreTags, timestamps: marks };
 
 describe("metadata công khai của truyện đời", () => {
   it("yêu cầu viết lại câu radio dồn cả hoàn cảnh và điều kiện vào một hơi", () => {
@@ -26,7 +28,7 @@ describe("metadata công khai của truyện đời", () => {
     expect(meta.description).toMatch(/AI/);
     expect(meta.description).toMatch(/phóng tác/iu);
     expect(meta.description).toContain(channel.url + "?sub_confirmation=1");
-    expect(meta.tags).toEqual([channel.name, ...draft.tags, ...audienceTags]);
+    expect(meta.tags).toEqual([channel.name, ...draft.tags, ...genreTags]);
     expect(cleanTags(meta.tags, true, channel.name)).toEqual(meta.tags);
     expect(lifePublicationProblems(request)).toEqual([]);
   });
@@ -97,7 +99,7 @@ describe("metadata công khai của truyện đời", () => {
   });
 
   it("không tính các tag khán giả hoặc chi tiết ngoài truyện vào tag riêng", () => {
-    expect(lifePublicationProblems({ ...request, draft: { ...draft, tags: [...audienceTags, "ca ghép gan", "dãy nhà trọ", "trưởng khoa"] } })).not.toHaveLength(0);
+    expect(lifePublicationProblems({ ...request, draft: { ...draft, tags: [...genreTags, "ca ghép gan", "dãy nhà trọ", "trưởng khoa"] } })).not.toHaveLength(0);
   });
 });
 
@@ -123,4 +125,92 @@ it.each(["97 năm sau, con trai đóng sầm cổng", "10 tỷ, con trai đóng 
 it("AC5 does not extract 27 years from a larger spoken quantity", () => {
   const source = "Một trăm hai mươi bảy năm sau, con trai đóng sầm cổng. Người chồng trắng tay gặp lại vợ cũ.";
   expect(lifePublicationProblems({ ...request, story: source, draft: { ...draft, title: "27 năm sau, con trai đóng sầm cổng" } })).not.toHaveLength(0);
+});
+
+/** Truyện và metadata mô phỏng video #10100 của kênh chuyện đời. */
+const story10100 = "Cận Tết, nhà nhận 170 đơn bánh tét. Má chồng nói: “Con dâu bất hiếu, ra khỏi bếp đi”. Lạt tre và xương cá còn vương trên chái bếp bỏ trống.";
+const title10100 = "170 đơn bánh tét cận Tết, mẹ chồng đuổi con dâu khỏi bếp";
+const draft10100 = {
+  title: title10100,
+  description: "Cận Tết, nhà bà Hai nhận 170 đơn bánh tét. Mẹ chồng bắt con dâu thôi nấu rồi đuổi ra khỏi bếp. Liệu người con dâu ấy còn đường về?",
+  tags: ["mẹ chồng nàng dâu", "con dâu bất hiếu", "mẹ chồng đuổi con dâu", "lạt tre xương cá", "chái bếp bỏ trống", "170 đơn cận Tết", "Bánh Tét Nhà Má"],
+};
+const marks10100 = [{ start: 0, title: "Mở đầu" }, { start: 200, title: "Mẹ chồng đuổi khỏi bếp" }, { start: 410, title: "Con dâu ra đi" }];
+const request10100 = { draft: draft10100, story: story10100, channel, genreTags, timestamps: marks10100 };
+
+/** Chuẩn hoá để so cụm có dấu không phân biệt hoa thường. */
+const lowered = (text: string) => text.normalize("NFC").toLowerCase();
+
+describe("SEO-RIVAL mô tả khớp thẻ SEO theo mẫu đối thủ (fixture #10100)", () => {
+  const meta = composeLifePublication(request10100);
+
+  it("AC-1 dòng đầu là tiêu đề cuối, kế đó là tóm tắt kết bằng câu hỏi", () => {
+    const lines = meta.description.split("\n");
+    expect(lines[0]).toBe(title10100);
+    expect(meta.description).toContain(draft10100.description);
+    expect(lines[2]).toBe(draft10100.description);
+  });
+
+  it("AC-2 mọi cụm thẻ thể loại xuất hiện trong mô tả", () => {
+    const description = lowered(meta.description);
+    for (const tag of genreTags) {
+      expect(description).toContain(lowered(tag));
+    }
+  });
+
+  it("AC-3 có 5–8 hashtag không dấu lấy từ thẻ thể loại", () => {
+    const hashtags = meta.description.match(/#[a-z0-9]+/g) ?? [];
+    expect(hashtags.length).toBeGreaterThanOrEqual(5);
+    expect(hashtags.length).toBeLessThanOrEqual(8);
+    expect(hashtags).toContain("#truyentuoigia");
+    expect(meta.description).toMatch(/^#[a-z0-9]+(?: #[a-z0-9]+)+$/m);
+  });
+
+  it("AC-4 thẻ = tên kênh + cụm tìm kiếm của truyện + bộ thể loại, không có thẻ rác", () => {
+    expect(meta.tags).toEqual([channel.name, "mẹ chồng nàng dâu", "con dâu bất hiếu", "mẹ chồng đuổi con dâu", ...genreTags]);
+    for (const junk of ["lạt tre xương cá", "chái bếp bỏ trống", "170 đơn cận Tết", "Bánh Tét Nhà Má"]) {
+      expect(meta.tags).not.toContain(junk);
+    }
+    expect(meta.tags.length).toBeLessThanOrEqual(18);
+  });
+
+  it("AC-4 chỉ có hai cụm đạt thì báo thiếu thẻ riêng của truyện", () => {
+    const tags = ["mẹ chồng nàng dâu", "con dâu bất hiếu", "lạt tre xương cá", "chái bếp bỏ trống"];
+    expect(lifePublicationProblems({ ...request10100, draft: { ...draft10100, tags } })).toContainEqual(expect.stringContaining("Tags"));
+  });
+
+  it("AC-5 giữ phần công bố AI, miễn trừ hư cấu và link đăng ký", () => {
+    expect(meta.description).toMatch(/AI/);
+    expect(meta.description).toMatch(/phóng tác/iu);
+    expect(meta.description).toContain(channel.url + "?sub_confirmation=1");
+  });
+
+  it("AC-6 giữ mục lục khi mọi mốc có tên thật", () => {
+    expect(meta.description).toContain("0:00 Mở đầu\n3:20 Mẹ chồng đuổi khỏi bếp\n6:50 Con dâu ra đi");
+  });
+
+  it.each([
+    ["nhãn thứ tự Phần N", [{ start: 0, title: "Phần 1" }, { start: 200, title: "Phần 2" }, { start: 410, title: "Phần 3" }]],
+    ["lẫn một nhãn thứ tự", [{ start: 0, title: "Mở đầu" }, { start: 200, title: "Phần 2" }, { start: 410, title: "Con dâu ra đi" }]],
+    ["nhãn có dấu vết sản xuất", [{ start: 0, title: "Mở đầu" }, { start: 200, title: "Chương 8" }, { start: 410, title: "Con dâu ra đi" }]],
+    ["dưới ba mốc", [{ start: 0, title: "Mở đầu" }, { start: 200, title: "Con dâu ra đi" }]],
+    ["mốc đầu không ở 0:00", [{ start: 20, title: "Mở đầu" }, { start: 200, title: "Mẹ đuổi" }, { start: 410, title: "Con dâu ra đi" }]],
+  ])("AC-6 bỏ cả mục lục khi %s", (_name, timestamps) => {
+    const withoutMarks = composeLifePublication({ ...request10100, timestamps });
+    expect(withoutMarks.description).not.toMatch(/^\d+:\d\d /m);
+    expect(withoutMarks.description).not.toContain("Phần");
+  });
+
+  it("AC-7 mô tả không vượt 5000 byte, mục lục là phần bị bỏ trước", () => {
+    const longMarks = Array.from({ length: 120 }, (_item, index) => ({ start: index * 30, title: `Cảnh chuyển biến thứ ${"dài ".repeat(8)}${index}` }));
+    const result = composeLifePublication({ ...request10100, timestamps: longMarks });
+    expect(Buffer.byteLength(result.description)).toBeLessThanOrEqual(5000);
+    expect(result.description).not.toMatch(/^\d+:\d\d /m);
+    expect(result.description).toContain(draft10100.description);
+  });
+
+  it("AC-1 loại tóm tắt có hashtag tự viết", () => {
+    const description = draft10100.description + " #chuyengiadinh";
+    expect(lifePublicationProblems({ ...request10100, draft: { ...draft10100, description } })).not.toHaveLength(0);
+  });
 });
