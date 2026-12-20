@@ -188,6 +188,20 @@ describe("returnVideoWithNotes", () => {
     expect(mocks.set).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["at NaN", { at: Number.NaN, until: 5, note: "a" }],
+    ["at âm", { at: -1, until: 5, note: "a" }],
+    ["until nhỏ hơn at", { at: 10, until: 5, note: "a" }],
+    ["until vô hạn", { at: 0, until: Number.POSITIVE_INFINITY, note: "a" }],
+    ["at là chuỗi", { at: "3" as unknown as number, until: 5, note: "a" }],
+  ])("mốc giờ sai (%s) → lỗi, DB không đổi", async (_label, badNote) => {
+    mocks.selectRows.mockResolvedValue(rows);
+    const result = await returnVideoWithNotes(1, [badNote], 21);
+
+    expect(result.error).toContain("Mốc giờ");
+    expect(mocks.set).not.toHaveBeenCalled();
+  });
+
   it("returnVideo cũ vẫn tạo đúng một issue at 0 until 0 và ghi chú nguyên văn", async () => {
     mocks.selectRows.mockResolvedValue(rows);
     mocks.returning.mockResolvedValue([{ id: 1 }]);

@@ -9,7 +9,7 @@ import { OwnerActionKind } from "../enums/OwnerActionKind.enum";
 import { OwnerTone } from "../enums/OwnerTone.enum";
 import type { OwnerBox } from "../video-detail";
 import { OwnerBoxView } from "../owner-box";
-import { runningFraction, runningLine, stepStrip } from "./step-strip";
+import { isPipelineLive, runningFraction, runningLine, stepStrip } from "./step-strip";
 import { playFromSegmentStart } from "./segment-panel";
 import { TimelineView, type TimelineViewProps } from "./timeline-view";
 import { buildTimelineModel, collectSegmentNotes } from "./timeline-data";
@@ -158,6 +158,46 @@ describe("buildTimelineModel", () => {
     const progress: VideoProgress = { steps: {}, scenes: { long: [{ i: 0, start: 0, end: 12, text: "Cảnh một", prompt: "", action: false }], short: [] } };
     const model = buildTimelineModel({ videoId: 7, index: null, longAssetId: null, progress });
     expect(model.cells.map((cell) => cell.text)).toEqual(["Cảnh một"]);
+  });
+});
+
+describe("isPipelineLive (RV-minor poll)", () => {
+  const NOW_MS = Date.parse("2026-12-20T12:00:00Z");
+  const recentTick = "2026-12-20T11:58:00Z";
+  const staleTick = "2026-12-20T11:30:00Z";
+
+  it("rendering có bước chạy vừa nhích: poll", () => {
+    const progress = progressOf({ tts: { state: "run", tickAt: recentTick, long: { done: 1, total: 9 }, log: [] } });
+    expect(isPipelineLive(progress, "rendering", NOW_MS)).toBe(true);
+  });
+
+  it("queued chưa có bước nào: không poll", () => {
+    expect(isPipelineLive(progressOf({}), "queued", NOW_MS)).toBe(false);
+  });
+
+  it("rendering mà bước chạy đứng im quá 10 phút (kẹt): không poll", () => {
+    const progress = progressOf({ tts: { state: "run", startedAt: staleTick, tickAt: staleTick, long: { done: 1, total: 9 }, log: [] } });
+    expect(isPipelineLive(progress, "rendering", NOW_MS)).toBe(false);
+  });
+
+  it("đã chờ duyệt dù còn dấu vết chạy gần đây: không poll", () => {
+    const progress = progressOf({ tts: { state: "run", tickAt: recentTick, log: [] } });
+    expect(isPipelineLive(progress, "awaiting_approval", NOW_MS)).toBe(false);
+  });
+
+  it("rendering, giữa hai bước nhưng bước trước vừa xong: vẫn poll", () => {
+    const progress = progressOf({ tts: { state: "done", finishedAt: recentTick, log: [] } });
+    expect(isPipelineLive(progress, "rendering", NOW_MS)).toBe(true);
+  });
+});
+
+describe("buildTimelineModel — video đã dựng nhưng thiếu storyboard (AC-2)", () => {
+  it("đọc giọng đã xong, chưa có chỉ mục: mọi ô sọc (wait), không ô xanh trơn", () => {
+    const progress = progressOf({ tts: { state: "done", long: { done: 5, total: 5 }, log: [] } });
+    const model = buildTimelineModel({ videoId: 10100, index: null, longAssetId: LONG_ASSET_ID, progress });
+    expect(model.cells).toHaveLength(5);
+    expect(model.cells.every((cell) => cell.state === SegmentState.Wait)).toBe(true);
+    expect(model.sprite).toBeNull();
   });
 });
 

@@ -202,3 +202,12 @@ describe("storyboardForVideo — chữ rỗng hoàn toàn", () => {
     expect(ffmpegCalls).toHaveLength(0);
   });
 });
+
+describe("storyboardForVideo — không sinh được ảnh lưới", () => {
+  it("ném lỗi để job đỏ khi không dựng được chỉ mục", async () => {
+    selectRows.current = [{ assets: { "long.mp4": 5 }, progress: { steps: {}, scenes: { long: [{ start: 0, end: 5, text: "xin chào" }], short: [] } }, meta: null }];
+    ffmpegFailure.error = new Error("ffmpeg chết");
+
+    await expect(storyboardForVideo(VIDEO_ID)).rejects.toThrow(/không tạo được/);
+  });
+});
