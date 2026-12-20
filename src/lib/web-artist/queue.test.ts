@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { WEB_ARTIST_LEASE_MS, WEB_IMAGE_MAX_BYTES } from "./constants/web-artist.constant";
+import { WEB_ARTIST_LEASE_MS, WEB_ARTIST_RETRY_AFTER_MS, WEB_IMAGE_MAX_BYTES } from "./constants/web-artist.constant";
 import { WebArtistEventKind } from "./enums/WebArtistEventKind.enum";
 import { WebArtistItemStatus } from "./enums/WebArtistItemStatus.enum";
 import {
@@ -104,6 +104,7 @@ describe("hàng vẽ", () => {
   let deps: WebArtistQueueDeps;
   const upload = vi.fn(async () => 555);
   const dispatch = vi.fn(async () => true);
+  const claimJob = async () => (await claimNextWebImage(deps)).job;
 
   beforeEach(() => {
     store = memoryStore();
@@ -135,18 +136,17 @@ describe("hàng vẽ", () => {
 
   it("AC-3: lease — hai lần liền không trùng mục, hết hạn thì giao lại", async () => {
     await registerWebImages(7, [request("a.jpg"), request("b.jpg")], deps);
-    const first = await claimNextWebImage(deps);
-    const second = await claimNextWebImage(deps);
+    const first = await claimJob();
+    const second = await claimJob();
     expect(first?.file).toBe("a.jpg");
     expect(second?.file).toBe("b.jpg");
-    expect(await claimNextWebImage(deps)).toBeNull();
     now += WEB_ARTIST_LEASE_MS + 1;
-    expect((await claimNextWebImage(deps))?.file).toBe("a.jpg");
+    expect((await claimJob())?.file).toBe("a.jpg");
   });
 
   it("AC-3: job mang prompt có chỉ thị khung và tiến độ", async () => {
     await registerWebImages(7, [request("a.jpg"), request("b.jpg")], deps);
-    const job = await claimNextWebImage(deps);
+    const job = await claimJob();
     expect(job).toMatchObject({ videoId: 7, file: "a.jpg", done: 0, total: 2 });
     expect(job?.prompt).toContain("prompt a.jpg");
     expect(job?.prompt).toContain("16:9");
@@ -155,9 +155,9 @@ describe("hàng vẽ", () => {
   it("AC-3: video nhỏ id đi trước, mục xong không giao lại", async () => {
     await registerWebImages(9, [request("z.jpg")], deps);
     await registerWebImages(7, [request("a.jpg")], deps);
-    expect((await claimNextWebImage(deps))?.videoId).toBe(7);
+    expect((await claimJob())?.videoId).toBe(7);
     await completeWebImage({ videoId: 7, file: "a.jpg", bytes: jpeg(), contentType: "image/jpeg" }, deps);
-    expect((await claimNextWebImage(deps))?.videoId).toBe(9);
+    expect((await claimJob())?.videoId).toBe(9);
   });
 
   it("AC-4: nhận ảnh hợp lệ → upload đúng tên (basename), mục done kèm assetId", async () => {
@@ -233,18 +233,55 @@ describe("hàng vẽ", () => {
 
   it("event: tăng attempts, ghi lỗi cắt 500 ký tự, mục nghỉ 10 phút", async () => {
     await registerWebImages(7, [request("a.jpg"), request("b.jpg")], deps);
-    await claimNextWebImage(deps);
+    await claimJob();
     await recordWebImageEvent({ videoId: 7, file: "a.jpg", kind: WebArtistEventKind.Failed, message: "x".repeat(900) }, deps);
     const item = await store.findImageItem(7, "a.jpg");
     expect(item?.attempts).toBe(1);
     expect(item?.lastError).toHaveLength(500);
-    expect((await claimNextWebImage(deps))?.file).toBe("b.jpg");
+    expect((await claimJob())?.file).toBe("b.jpg");
     now += WEB_ARTIST_LEASE_MS + 1;
-    expect((await claimNextWebImage(deps))?.file).toBe("a.jpg");
+    expect((await claimJob())?.file).toBe("a.jpg");
   });
 
   it("event với mục không tồn tại: bỏ qua, không ném", async () => {
     await expect(recordWebImageEvent({ videoId: 7, file: "khong.jpg", kind: WebArtistEventKind.Limit, message: "hết" }, deps)).resolves.toBeUndefined();
+  });
+
+  it("AC-3: job mang width, height và tỉ lệ khung đúng với mục (extension không tự đoán)", async () => {
+    await registerWebImages(7, [{ file: "tall.jpg", prompt: "p", width: 768, height: 1408 }], deps);
+    expect(await claimJob()).toMatchObject({ width: 768, height: 1408, aspect: "9:16" });
+  });
+
+  it("AC-3: hết việc thật → waiting 0; còn mục nhưng đang bị giữ → waiting n kèm retryAfterMs", async () => {
+    expect(await claimNextWebImage(deps)).toEqual({ job: null, waiting: 0, retryAfterMs: WEB_ARTIST_RETRY_AFTER_MS });
+    await registerWebImages(7, [request("a.jpg"), request("b.jpg")], deps);
+    await claimJob();
+    await claimJob();
+    expect(await claimNextWebImage(deps)).toEqual({ job: null, waiting: 2, retryAfterMs: WEB_ARTIST_RETRY_AFTER_MS });
+  });
+
+  it("claimNextWebImage chỉ giao việc, không dispatch render (một hàm một việc)", async () => {
+    await registerWebImages(7, [request("a.jpg")], deps);
+    dispatch.mockResolvedValueOnce(false);
+    await completeWebImage({ videoId: 7, file: "a.jpg", bytes: jpeg(), contentType: "image/jpeg" }, deps);
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    await claimNextWebImage(deps);
+    expect(dispatch).toHaveBeenCalledTimes(1);
+  });
+
+  it("lease dài hơn chu kỳ vẽ xấu nhất của extension (tải tab 60s + ping 20s + chờ vẽ 8 phút + upload)", () => {
+    const worstCycleMs = 60_000 + 20_000 + 8 * 60_000;
+    expect(WEB_ARTIST_LEASE_MS).toBeGreaterThanOrEqual(worstCycleMs + 120_000);
+  });
+
+  it("event tới sau khi mục đã done: bỏ qua, không đổi attempts/lỗi, không làm mới lease", async () => {
+    await registerWebImages(7, [request("a.jpg"), request("b.jpg")], deps);
+    await completeWebImage({ videoId: 7, file: "a.jpg", bytes: jpeg(), contentType: "image/jpeg" }, deps);
+    await recordWebImageEvent({ videoId: 7, file: "a.jpg", kind: WebArtistEventKind.Failed, message: "trễ" }, deps);
+    const item = await store.findImageItem(7, "a.jpg");
+    expect(item).toMatchObject({ status: WebArtistItemStatus.Done, assetId: 555, attempts: 0 });
+    expect(item?.lastError).toBeUndefined();
+    expect(store.leases.size).toBe(0);
   });
 
   it("tiến độ, trạng thái, xoá hàng", async () => {
