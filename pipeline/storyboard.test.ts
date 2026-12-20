@@ -1,0 +1,123 @@
+import { PgDialect } from "drizzle-orm/pg-core";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { StoryboardSegment } from "@/lib/storyboard/storyboard.types";
+
+const VIDEO_ID = 7;
+const RELEASE_ID = 900;
+const SOURCE_ASSET_ID = 55;
+const SPRITE_ASSET_ID = 66;
+const FRAME_WIDTH = 320;
+
+const { ffmpegCalls, updates, updateReturn, uploadAsset, ffmpegFailure } = vi.hoisted(() => ({
+  ffmpegCalls: [] as string[][],
+  updates: [] as { set: { meta?: unknown; assets?: unknown }; where: unknown }[],
+  updateReturn: { rows: [{ id: 7 }] as { id: number }[] },
+  uploadAsset: vi.fn(),
+  ffmpegFailure: { error: null as Error | null },
+}));
+
+vi.mock("./ffmpeg", () => ({
+  ffmpeg: async (args: string[]) => {
+    ffmpegCalls.push(args);
+    if (ffmpegFailure.error) throw ffmpegFailure.error;
+  },
+}));
+vi.mock("./release", () => ({ uploadAsset }));
+vi.mock("@/db", () => ({
+  db: () => ({
+    update: () => ({
+      set: (set: { meta?: unknown; assets?: unknown }) => ({
+        where: (where: unknown) => ({ returning: async () => (updates.push({ set, where }), updateReturn.rows) }),
+      }),
+    }),
+  }),
+}));
+
+import { buildStoryboard } from "./storyboard";
+
+const segments: StoryboardSegment[] = [
+  { i: 0, start: 0, end: 10, text: "một" },
+  { i: 1, start: 10, end: 20, text: "hai" },
+  { i: 2, start: 20, end: 30, text: "ba" },
+];
+
+const baseInput = { videoId: VIDEO_ID, releaseId: RELEASE_ID, videoFile: "long.mp4", sourceAssetId: SOURCE_ASSET_ID, segments, dir: "tmp-dir" };
+
+beforeEach(() => {
+  ffmpegCalls.length = 0;
+  updates.length = 0;
+  updateReturn.rows = [{ id: VIDEO_ID }];
+  ffmpegFailure.error = null;
+  uploadAsset.mockReset();
+  uploadAsset.mockResolvedValue(SPRITE_ASSET_ID);
+});
+
+describe("buildStoryboard", () => {
+  it("cắt đúng một khung giữa mỗi đoạn rồi ghép lưới một lần", async () => {
+    const index = await buildStoryboard(baseInput);
+
+    const grid = ffmpegCalls.filter((args) => args.some((arg) => arg.includes("tile=")));
+    const cuts = ffmpegCalls.filter((args) => args.includes("-ss"));
+    expect(cuts).toHaveLength(segments.length);
+    expect(grid).toHaveLength(1);
+    expect(cuts.map((args) => args[args.indexOf("-ss") + 1])).toEqual(["5", "15", "25"]);
+    expect(grid[0].join(" ")).toContain("tile=10x1");
+    expect(index).toMatchObject({ v: 1, sourceAssetId: SOURCE_ASSET_ID, spriteAssetId: SPRITE_ASSET_ID, cols: 10, cellW: FRAME_WIDTH, segments });
+  });
+
+  it("nhiều hơn 10 đoạn thì tăng số hàng của lưới", async () => {
+    const many = Array.from({ length: 23 }, (_, i): StoryboardSegment => ({ i, start: i * 4, end: i * 4 + 4, text: "" }));
+    await buildStoryboard({ ...baseInput, segments: many });
+
+    const grid = ffmpegCalls.find((args) => args.some((arg) => arg.includes("tile=")));
+    expect(grid?.join(" ")).toContain("tile=10x3");
+  });
+
+  it("upload ảnh lưới tên storyboard.jpg", async () => {
+    await buildStoryboard(baseInput);
+
+    expect(uploadAsset).toHaveBeenCalledWith(VIDEO_ID, RELEASE_ID, expect.stringContaining("storyboard.jpg"), "storyboard.jpg");
+  });
+
+  it("ghi meta.storyboard có điều kiện đúng asset long.mp4 đã cắt", async () => {
+    await buildStoryboard(baseInput);
+
+    expect(updates).toHaveLength(1);
+    const { sql, params } = new PgDialect().sqlToQuery(updates[0].where as Parameters<PgDialect["sqlToQuery"]>[0]);
+    expect(sql).toContain("long.mp4");
+    expect(params).toContain(String(SOURCE_ASSET_ID));
+    expect(params).toContain(VIDEO_ID);
+  });
+
+  it("bản dài đã đổi giữa chừng (không dòng nào được ghi) thì trả null", async () => {
+    updateReturn.rows = [];
+
+    expect(await buildStoryboard(baseInput)).toBeNull();
+  });
+
+  it("upload lỗi thì trả null, không ném, không ghi meta", async () => {
+    uploadAsset.mockRejectedValue(new Error("422"));
+
+    await expect(buildStoryboard(baseInput)).resolves.toBeNull();
+    expect(updates).toHaveLength(0);
+  });
+
+  it("ffmpeg lỗi thì trả null, không ném", async () => {
+    ffmpegFailure.error = new Error("ffmpeg hỏng");
+
+    await expect(buildStoryboard(baseInput)).resolves.toBeNull();
+  });
+
+  it("không có release hoặc không có đoạn nào thì trả null và không gọi ffmpeg", async () => {
+    expect(await buildStoryboard({ ...baseInput, releaseId: null })).toBeNull();
+    expect(await buildStoryboard({ ...baseInput, segments: [] })).toBeNull();
+    expect(ffmpegCalls).toHaveLength(0);
+  });
+
+  it("upload không trả asset id (chạy ngoài GitHub Actions) thì trả null", async () => {
+    uploadAsset.mockResolvedValue(undefined);
+
+    expect(await buildStoryboard(baseInput)).toBeNull();
+    expect(updates).toHaveLength(0);
+  });
+});
