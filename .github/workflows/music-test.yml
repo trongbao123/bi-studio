@@ -16,6 +16,9 @@ jobs:
         with: { node-version: 24, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - uses: ./.github/actions/setup-ffmpeg
+      # Cùng Python với daily (setup-vieneu): torch==2.7.1 chỉ có wheel tới cp313, python3 mặc định của máy GitHub mới hơn.
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
       # Nhạc CPU cần ~11 GB đĩa (venv + model 8 GB) — dọn phần mềm có sẵn trên máy GitHub (đĩa ~14 GB trống).
       - name: Free disk for CPU music
         if: vars.RUNNER_LABEL == '' || vars.RUNNER_LABEL == 'ubuntu-latest'
