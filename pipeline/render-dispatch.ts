@@ -3,7 +3,7 @@
 import { and, eq, lt, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { withReservedTransaction } from "@/db/transaction";
-import { chapters, series, videos } from "@/db/schema";
+import { appSettings, chapters, series, videos } from "@/db/schema";
 import { withoutRunningLegacyEdit } from "@/lib/crew/manual-edit-lease";
 import { readChannelCalendar } from "./schedule";
 import { pickSpacedSlot } from "./episode-plan";
@@ -11,6 +11,8 @@ import { channelRenderLimit } from "./render-limits";
 import { metaPatchSql, metaWithoutKeysSql, sameHeldRevision } from "./video-meta";
 import { studioAiPaused } from "@/lib/ai/studio-pause";
 import { HISTORY_GENRE, isHistoryStory } from "@/lib/story/history";
+import { WEB_ARTIST_ITEM_PREFIX } from "@/lib/web-artist/constants/web-artist.constant";
+import { WebArtistItemStatus } from "@/lib/web-artist/enums/WebArtistItemStatus.enum";
 
 const DEFAULT_MAX_RENDER_JOBS = 3;
 /** Quá ngần này mili giây GitHub chưa trả lời thì bỏ dispatch (rơi về dựng tại chỗ) thay vì treo daily. */
@@ -135,6 +137,17 @@ export const renderDoneStepsSql = sql<number>`(select count(*)::int from jsonb_e
  */
 export const notSlimRewriting = () => sql`${videos.meta}->>'slimRewriting' is distinct from 'true'`;
 
+/**
+ * Video không còn mục nào chờ extension vẽ ảnh (hàng vẽ `web_artist:<id>:*`). `renderVideo` thoát ngay khi còn mục chờ vẽ,
+ * nên video đó đứng đầu hàng (đã xong nhiều bước) sẽ chiếm suất của kênh mỗi lượt mà không dựng được gì — loại khỏi hàng đợi cho tới khi vẽ đủ.
+ * @returns điều kiện SQL trên bảng `videos`
+ */
+export const notWaitingForWebArtist = () => sql`not exists (
+  select 1 from ${appSettings} as web_item
+  where starts_with(web_item.key, ${WEB_ARTIST_ITEM_PREFIX} || ${videos.id}::text || ':')
+    and web_item.value->>'status' = ${WebArtistItemStatus.Pending}
+)`;
+
 /** Video chưa được đẩy job riêng trong `RENDER_REDISPATCH_MINUTES` phút qua (quá hạn mà job không chạy thì tự đủ điều kiện đẩy lại). */
 export function notDispatchedRecently(now: Date) {
   const cutoff = new Date(now.getTime() - RENDER_REDISPATCH_MINUTES * MS_PER_MINUTE).toISOString();
@@ -170,17 +183,28 @@ async function renderJobsInFlight(tx: RenderTransaction, now: Date, excludeId?: 
 
 type RenderReservation = { channel?: string; resumeId?: number };
 
+/** Trạng thái video đang xếp hàng dựng. */
+const QUEUED_VIDEO_STATUS = "queued";
+
 type QueueRead = { tx: RenderTransaction; now: Date; channel?: string; id?: number; includeCompilations?: boolean; manualSeriesId?: number };
 
 function queuedRenderRows({ tx, now, channel, id, includeCompilations, manualSeriesId }: QueueRead) {
-  return tx.select({
-      id: videos.id, channel: series.channel, genre: series.genre, rank: sql<number | null>`(${videos.meta}->>'renderRank')::int`,
-      compilation: sql<boolean>`${videos.meta}->'compilation' is not null`,
-      reservedSlot: sql<string | null>`${videos.meta}->>'renderQueuePublishAt'`, doneSteps: renderDoneStepsSql, episodeChapters: series.episodeChapters, publishAt: videos.publishAt, youtubeId: videos.youtubeVideoId,
-    }).from(videos).innerJoin(chapters, eq(chapters.id, videos.chapterId)).innerJoin(series, eq(series.id, chapters.seriesId))
-      .where(and(regularVideo(includeCompilations), id ? undefined : or(eq(series.autopilot, true), manualSeriesId ? eq(series.id, manualSeriesId) : undefined), channel ? eq(series.channel, channel) : undefined,
-        eq(videos.status, "queued"), withoutRunningLegacyEdit(), notSlimRewriting(),
-        id ? eq(videos.id, id) : undefined, notDispatchedRecently(now)));
+  const columns = {
+    id: videos.id, channel: series.channel, genre: series.genre, rank: sql<number | null>`(${videos.meta}->>'renderRank')::int`,
+    compilation: sql<boolean>`${videos.meta}->'compilation' is not null`,
+    reservedSlot: sql<string | null>`${videos.meta}->>'renderQueuePublishAt'`, doneSteps: renderDoneStepsSql, episodeChapters: series.episodeChapters, publishAt: videos.publishAt, youtubeId: videos.youtubeVideoId,
+  };
+  const manualSeries = manualSeriesId ? eq(series.id, manualSeriesId) : undefined;
+  const inScope = id ? undefined : or(eq(series.autopilot, true), manualSeries);
+  const inChannel = channel ? eq(series.channel, channel) : undefined;
+  const isResumeTarget = id ? eq(videos.id, id) : undefined;
+  const eligible = and(
+    regularVideo(includeCompilations), inScope, inChannel, eq(videos.status, QUEUED_VIDEO_STATUS), withoutRunningLegacyEdit(), notSlimRewriting(),
+    notWaitingForWebArtist(), isResumeTarget, notDispatchedRecently(now),
+  );
+  const rows = tx.select(columns).from(videos).innerJoin(chapters, eq(chapters.id, videos.chapterId)).innerJoin(series, eq(series.id, chapters.seriesId)).where(eligible);
+
+  return rows;
 }
 
 /** Đặt lịch và giữ dung lượng trước khi gửi workflow. Không giữ transaction trong lúc gọi GitHub. */
