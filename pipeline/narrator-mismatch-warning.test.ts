@@ -22,7 +22,7 @@ describe("VOICE-NORTH AC-7 [YC-5] cảnh báo không chặn khi chương ngôi t
     expect(warned).toBe(true);
     expect(mocks.set).toHaveBeenCalledTimes(1);
     expect(mocks.notify).toHaveBeenCalledTimes(1);
-    expect(mocks.notify).toHaveBeenCalledWith(expect.stringContaining("chương 12"));
+    expect(mocks.notify).toHaveBeenCalledWith(expect.stringContaining("Chương 12"));
     expect(mocks.notify).toHaveBeenCalledWith(expect.stringContaining("ngôi ba"));
   });
 

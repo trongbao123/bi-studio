@@ -7,6 +7,7 @@ import { DESCRIPTION_BYTE_LIMIT, LIFE_STORY_CHANNEL } from "@/lib/story/constant
 import { LIFE_ELDER_REWRITE_HOLD_STATUS, LIFE_ELDER_UNCLAIMED_STATUS } from "@/lib/story/constants/life-elder-rewrite.constant";
 import { LifeElderRewriteState } from "@/lib/story/enums/LifeElderRewriteState.enum";
 import { renderBlockingIssues } from "@/lib/story/held-chapter";
+import { warnFemaleFirstPersonNarration } from "./narrator-mismatch-warning";
 import { lifeElderNarrator } from "@/lib/story/life-elder";
 import { LIFE_NARRATION_TEMPO, LIFE_NARRATOR, LIFE_NARRATOR_VOICE } from "@/lib/story/constants/visual-format.constant";
 import { usesRadioFormat } from "@/lib/story/visual-format";
@@ -2061,6 +2062,8 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
 
       return LIFE_CLAIM_DEFERRED;
     }
+    const previousWarning = v.meta?.narratorMismatchWarning;
+    await warnFemaleFirstPersonNarration({ videoId, chapterNumber: c.number, content: c.content, previousWarning });
   }
 
   const renderStartedAt = Date.now();

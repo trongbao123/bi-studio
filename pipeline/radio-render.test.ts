@@ -13,6 +13,7 @@ import { LifeElderTopicGroup } from "@/lib/story/enums/LifeElderTopicGroup.enum"
 import { VisualFormat } from "@/lib/story/enums/VisualFormat.enum";
 import * as ffmpegTools from "./ffmpeg";
 import * as tts from "./tts-vieneu";
+import { notify } from "@/lib/notify";
 import { renderVideo } from "./render";
 import { VIENEU_VOICE_MALE } from "./tts-vieneu";
 
@@ -237,13 +238,13 @@ describe.each([
     }));
   });
 
-  it("AC-7 [YC-5] chương xưng tôi của bà cụ: giữ lại, không đọc bằng giọng nam, báo chủ kênh qua trạng thái held", async () => {
+  it("AC-7 [YC-5] chương xưng tôi của bà cụ: vẫn dựng bằng giọng nam, không held, cảnh báo + báo chủ kênh", async () => {
     fixture.format = VisualFormat.RADIO;
     fixture.profile = profile;
-    fixture.body = "Tôi là bà Lài, 68 tuổi. Chồng tôi mất sớm. Con trai tôi đòi sổ đỏ.";
+    fixture.body = "Tôi là bà Lài, 68 tuổi. Chồng tôi mất sớm. Con trai tôi đòi sổ đỏ, tôi giữ lại 200 triệu đồng dưỡng già.";
     await renderVideo(fixture.videoId);
-    expect(fixture.voiceEngine).not.toHaveBeenCalled();
-    expect(fixture.assets).not.toHaveBeenCalled();
-    expect(fixture.persist).toHaveBeenCalledWith(expect.objectContaining({ status: "held", error: expect.stringContaining("ngôi thứ ba") }));
+    expect(fixture.voiceEngine).toHaveBeenCalled();
+    expect(fixture.persist).not.toHaveBeenCalledWith(expect.objectContaining({ status: "held" }));
+    expect(notify).toHaveBeenCalledWith(expect.stringContaining("ngôi ba"));
   });
 });

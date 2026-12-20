@@ -173,6 +173,8 @@ export type VideoMeta = {
   voiceFailStreak?: number;
   /** Hash of the chapter version explicitly accepted for CTA and age warnings. */
   editorialApproval?: string;
+  /** Cảnh báo không chặn: chương có vẻ kể ngôi thứ nhất của nhân vật nữ; có khoá này nghĩa là chủ kênh đã được báo. */
+  narratorMismatchWarning?: string;
   /** Source revision queued by the held-script editor, even without an override. */
   heldRevision?: string;
   title: string;

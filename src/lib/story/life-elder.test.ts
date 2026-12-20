@@ -238,6 +238,7 @@ describe("VOICE-NORTH AC-7 [YC-5] cảnh báo chương ngôi thứ nhất của 
     ["ngôi ba, bà viết thư không ngoặc (ch10128)", "Bà Lài lặng lẽ ngồi bên hiên.\nBà viết: Ngày 14. Con trai đến đòi sổ đỏ. Tôi không ký.\nBà gấp tờ giấy lại."],
     ["ngôi ba, bà ghi/nghĩ không ngoặc", "Bà Lài ghi: Chồng tôi mất rồi.\nBà nghĩ: Tôi phải giữ nhà."],
     ["người đàn ông kể 'hai vợ chồng tôi' (v8)", "Hai vợ chồng tôi dựng nhà từ năm 1990. Tôi là ông Bình, 68 tuổi."],
+    ["người đàn ông kể, 'ông nhà tôi' là ông nội (v8)", "Giỗ ông nhà tôi xưa nay chỉ có một mâm cơm. Bố tôi mất từ năm tôi mười sáu tuổi. Tôi dắt xe ra sau, mẹ tôi quay đi."],
     ["ngôi tôi của nhân vật nam", "Tôi là ông Bình, 68 tuổi. Vợ tôi mất sớm. Con trai tôi đòi sổ đỏ."],
     ["ngôi tôi chưa rõ giới, chỉ có hồ sơ nữ", "Tôi ngồi bên hiên. Con trai tôi đòi sổ đỏ."],
   ])("không cảnh báo: %s", (_name, content) => {

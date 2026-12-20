@@ -89,13 +89,21 @@ export const LIFE_ELDER_INHERITANCE_PATTERN = /sổ\s+đỏ|di\s+chúc|thừa\s+
 /** Explicit first-person family roles, never a name-based gender guess. */
 export const LIFE_ELDER_MALE_NARRATOR_PATTERN = /(?:vợ|bà\s+nhà)\s+tôi|(?:tôi\s+(?:tên\s+là|là|tên)\s+(?:người\s+)?(?:cha|bố|ông)(?!\p{L}))|người\s+kể\s*:[^\n]*(?:người\s+cha|người\s+bố|ông(?!\p{L})|nam(?!\p{L}))/iu;
 /** Explicit first-person spouse or maternal role. */
-export const LIFE_ELDER_FEMALE_NARRATOR_PATTERN = /(?:chồng|ông\s+nhà)\s+tôi|(?:tôi\s+(?:tên\s+là|là|tên)\s+(?:người\s+)?(?:mẹ|bà)(?!\p{L}))|người\s+kể\s*:[^\n]*(?:người\s+mẹ|bà(?!\p{L})|nữ(?!\p{L}))/iu;
+export const LIFE_ELDER_FEMALE_NARRATOR_PATTERN = /(?<!vợ\s)(?:chồng|ông\s+nhà)\s+tôi|(?:tôi\s+(?:tên\s+là|là|tên)\s+(?:người\s+)?(?:mẹ|bà)(?!\p{L}))|người\s+kể\s*:[^\n]*(?:người\s+mẹ|bà(?!\p{L})|nữ(?!\p{L}))/iu;
 
 /** Giá trị giới tính nữ của hồ sơ nhân vật chính. */
 export const LIFE_ELDER_FEMALE = "female" as const;
 
-/** Lý do giữ video khi thân truyện xưng "tôi" là nhân vật nữ mà người dẫn chuyện của kênh là nam. */
-export const LIFE_FEMALE_FIRST_PERSON_MESSAGE = "Chương xưng \"tôi\" là nhân vật nữ nhưng người dẫn chuyện của kênh là nam; cần viết lại sang ngôi thứ ba trước khi dựng.";
+/** Từ "tôi" đứng riêng trong lời dẫn (không phải chữ ghép như "tôi tớ"). */
+export const LIFE_ELDER_FIRST_PERSON_WORD = /(?<!\p{L})[Tt]ôi(?!\p{L})/u;
+/** Lời không phải người dẫn nói: thoại trong «», “”, "", ‘’, dòng gạch đầu và phần dòng sau "viết:", "ghi:", "nghĩ:", "đọc:". */
+export const LIFE_ELDER_NON_NARRATION = /«[^»]*»|“[^”]*”|‘[^’]*’|"[^"\n]*"|(?:^|\n)\s*[—–-]\s+[^\n]*|(?<!\p{L})(?:viết|ghi|nghĩ|đọc)\s*:[^\n]*/giu;
+
+/** "ông/bà nhà tôi" vừa là chồng/vợ vừa là ông/bà trong nhà ("Giỗ ông nhà tôi"), không đủ để biết người kể là nam hay nữ. */
+export const LIFE_ELDER_AMBIGUOUS_KIN = /(?<!\p{L})(?:ông|bà)\s+nhà\s+tôi/giu;
+
+/** Cảnh báo chủ kênh (không chặn dựng) khi thân truyện xưng "tôi" là nhân vật nữ mà người dẫn chuyện của kênh là nam. */
+export const LIFE_FEMALE_FIRST_PERSON_MESSAGE = "Có vẻ kể ngôi thứ nhất của nhân vật nữ — nên viết lại ngôi ba vì người dẫn là giọng nam.";
 
 /** Doctor feedback and owner-visible diagnostics share these messages. */
 export const LIFE_ELDER_ISSUE_MESSAGES: Record<LifeElderIssue, string> = {
