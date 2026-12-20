@@ -438,7 +438,7 @@ export async function runRadioEditorJob(jobId: number) {
       await connection.update(crewJobs).set({ status: RadioJobStatus.Done, finishedAt: new Date(), summary: "Đã xuất, chờ chủ kênh duyệt.",
         output: { ...snapshot, outputAssetId: assetId } }).where(eq(crewJobs.id, jobId));
     });
-    await buildExportStoryboard({ videoId, releaseId, file, assetId, dir, model: rendered.model });
+    await buildExportStoryboard({ videoId, releaseId, file, assetId, dir, model: rendered.model }).catch((error: unknown) => console.warn("Storyboard bản xuất RADIO bỏ qua:", error));
   } catch (error) {
     const summary = error instanceof RadioEditConflict ? error.message : "Runner không hoàn tất bản xuất RADIO.";
     await db().update(crewJobs).set({ status: RadioJobStatus.Failed, finishedAt: new Date(), summary })

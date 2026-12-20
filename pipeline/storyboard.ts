@@ -204,6 +204,37 @@ export async function buildStoryboardInTempDir(request: Omit<BuildStoryboardInpu
   }
 }
 
+/** Đầu vào của `buildManualStoryboard`. */
+type ManualStoryboardInput = Omit<BuildStoryboardInput, "dir" | "segments"> & {
+  /** Bản dựng tay của video chuyện đời; video lịch sử chưa có storyboard ở đợt này nên bị bỏ qua. */
+  isLifeStory: boolean;
+  /** Phụ đề của bản xuất. */
+  cues: { start: number; end: number; text: string }[];
+  /** Mốc cảnh của bản xuất. */
+  bounds: { start: number; end: number }[];
+};
+
+/**
+ * Storyboard cho bản dựng tay chuyện đời; video lịch sử bỏ qua. Không bao giờ ném lỗi.
+ *
+ * @param manual - File bản xuất, asset, cue/mốc cảnh và kênh.
+ * @returns Chỉ mục đã ghi; null khi bỏ qua hoặc thất bại.
+ */
+export async function buildManualStoryboard(manual: ManualStoryboardInput): Promise<StoryboardIndex | null> {
+  const { isLifeStory, cues, bounds, ...rest } = manual;
+  if (!isLifeStory) return null;
+
+  try {
+    const segments = buildSegments({ cues, bounds });
+
+    return await buildStoryboardInTempDir({ ...rest, segments });
+  } catch (error) {
+    console.warn(`⚠ Storyboard video #${manual.videoId}: không chia được đoạn (bỏ qua):`, error);
+
+    return null;
+  }
+}
+
 /** Dữ liệu video đã lưu mà lệnh bù cần để suy ra đoạn. */
 type StoredTimeline = {
   /** Asset `long.mp4` hiện tại. */
@@ -227,7 +258,10 @@ export function segmentsFromStored(stored: StoredTimeline): StoryboardSegment[] 
   const radioSegments = meta?.radioTimeline?.assetId === longAssetId ? meta.radioTimeline.segments : [];
   const hasBounds = radioSegments.length > 0 || scenes.length > 0;
   const bounds = (radioSegments.length > 0 ? radioSegments : scenes).map(({ start, end }) => ({ start, end }));
-  const cues = captions.length > 0 || radioSegments.length > 0 ? captions : scenes;
+  const hasSceneText = scenes.some(({ text }) => text.length > 0);
+  const isRadio = radioSegments.length > 0;
+  const fallsBackToScenes = hasSceneText || !isRadio;
+  const cues = captions.length > 0 || !fallsBackToScenes ? captions : scenes;
 
   return hasBounds ? buildSegments({ cues, bounds }) : buildSegments({ cues: captions });
 }
@@ -247,7 +281,12 @@ export async function storyboardForVideo(videoId: number): Promise<void> {
   const segments = segmentsFromStored({ longAssetId, meta: video.meta, scenes });
   if (segments.length === 0) throw new Error(`Video #${videoId} chưa có mốc thời gian nào để chia đoạn.`);
 
-  if (!segments.some((segment) => segment.text)) console.warn(`⚠ Video #${videoId}: không có lời đọc có mốc giờ đã lưu — các đoạn để chữ rỗng.`);
+  const hasNarrationText = segments.some((segment) => segment.text);
+  if (!hasNarrationText) {
+    console.error(`❌ Video #${videoId}: không có lời đọc có mốc giờ nào đã lưu (exportCaptions, cảnh) — không dựng storyboard với toàn ô chữ rỗng.`);
+    throw new Error(`Video #${videoId} không có lời đọc có mốc giờ để gắn vào các đoạn storyboard.`);
+  }
+
   const releaseId = await ensureRelease(videoId, false);
   const dir = await mkdtemp(path.join(tmpdir(), "storyboard-cmd-"));
   try {

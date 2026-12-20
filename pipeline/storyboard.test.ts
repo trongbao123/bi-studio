@@ -179,18 +179,18 @@ describe("buildManualStoryboard", () => {
   const manualInput = { videoId: VIDEO_ID, releaseId: RELEASE_ID, videoFile: "long.mp4", sourceAssetId: SOURCE_ASSET_ID, cues: [{ start: 0, end: 5, text: "x" }], bounds: [{ start: 0, end: 5 }] };
 
   it("video lịch sử thì không dựng, không gọi ffmpeg", async () => {
-    expect(await buildManualStoryboard({ ...manualInput, kind: "lich-su" })).toBeNull();
+    expect(await buildManualStoryboard({ ...manualInput, isLifeStory: false })).toBeNull();
     expect(ffmpegCalls).toHaveLength(0);
   });
 
   it("video chuyện đời thì dựng ảnh lưới", async () => {
-    const index = await buildManualStoryboard({ ...manualInput, kind: "chuyen-doi" });
+    const index = await buildManualStoryboard({ ...manualInput, isLifeStory: true });
 
     expect(index?.spriteAssetId).toBe(SPRITE_ASSET_ID);
   });
 
   it("đầu vào hỏng cũng không ném", async () => {
-    await expect(buildManualStoryboard({ ...manualInput, kind: "chuyen-doi", cues: null as never })).resolves.toBeNull();
+    await expect(buildManualStoryboard({ ...manualInput, isLifeStory: true, cues: null as never })).resolves.toBeNull();
   });
 });
 
