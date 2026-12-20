@@ -10,6 +10,10 @@ const ACTIVE_KEY = "webArtistActiveDraw";
 /** Tên port giữ worker sống (khớp chatgpt.js). */
 const KEEPALIVE_PORT = "web-artist-keepalive";
 const TICK_ALARM = "web-artist-tick";
+/** Alarm tự hỏi Studio có việc mới khi đang "Hết việc". */
+const WATCH_ALARM = "web-artist-watch";
+/** Chu kỳ tự hỏi Studio (phút). */
+const WATCH_PERIOD_MINUTES = 3;
 const MAX_CONSECUTIVE_FAILURES = 3;
 const WAIT_TAB_MS = 60_000;
 const WAIT_DRAW_MS = 8 * 60_000;
@@ -423,13 +427,14 @@ function notify(message) {
 }
 
 async function start() {
-  await patchState({ status: "running", failures: 0, lastError: "" });
+  await patchState({ status: "running", failures: 0, lastError: "", stoppedByUser: false });
   await chrome.alarms.create(TICK_ALARM, { periodInMinutes: 0.5 });
   loop().catch((error) => console.warn("Web Artist loop:", error));
 }
 
 async function stop() {
   await stopWith("stopped", "");
+  await patchState({ stoppedByUser: true });
 }
 
 chrome.alarms.onAlarm.addListener(async (alarm) => {
@@ -492,9 +497,35 @@ chrome.runtime.onConnect.addListener((port) => {
   port.onMessage.addListener(() => {});
 });
 
-chrome.runtime.onStartup.addListener(async () => {
+/**
+ * Tự khởi động: khi Chrome mở, khi cài/cập nhật/nạp lại extension, và mỗi WATCH_PERIOD_MINUTES phút nếu đang "Hết việc"
+ * thì hỏi Studio lại — chủ kênh không phải bấm Bắt đầu. Chỉ "Dừng" (người bấm) và "Lỗi" (cần người xem) mới không tự chạy.
+ */
+async function autoStart() {
+  await chrome.alarms.create(WATCH_ALARM, { periodInMinutes: WATCH_PERIOD_MINUTES });
   const state = await readState();
-  if (state.status === "running") {
-    await chrome.alarms.create(TICK_ALARM, { periodInMinutes: 0.5 });
+  const isUserStopped = state.status === "stopped" && state.stoppedByUser;
+  const needsAttention = state.status === "error";
+  const isBusy = state.status === "running" && isLooping;
+  const shouldStayIdle = [isUserStopped, needsAttention, isBusy].some(Boolean);
+  if (shouldStayIdle) {
+    return;
   }
+
+  await start();
+}
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === WATCH_ALARM) {
+    autoStart().catch((error) => console.warn("Web Artist tự khởi động:", error));
+  }
+});
+
+chrome.runtime.onStartup.addListener(() => {
+  autoStart().catch((error) => console.warn("Web Artist tự khởi động:", error));
+});
+
+chrome.runtime.onInstalled.addListener(async () => {
+  await chrome.alarms.create(WATCH_ALARM, { periodInMinutes: WATCH_PERIOD_MINUTES });
+  await start();
 });

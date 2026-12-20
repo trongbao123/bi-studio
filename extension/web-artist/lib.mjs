@@ -275,6 +275,36 @@ export function pickLargestImage(candidates) {
   return best;
 }
 
+/** Trần ký tự chữ trả lời đem đi phân loại (hạn mức/từ chối). */
+export const REPLY_TEXT_TAIL = 600;
+
+/**
+ * Ảnh MỚI lớn nhất trên trang: bỏ mọi ảnh đã có trước khi gửi prompt. Không dựa khung lượt trả lời
+ * (trang ChatGPT 20/12/2026 không có article hay vai assistant; ảnh là thẻ img src blob:).
+ * @param candidates - { src, width, height } của các ảnh đã tải xong
+ * @param knownSrcs - src các ảnh có sẵn trước khi gửi
+ * @returns ảnh mới lớn nhất hoặc null
+ */
+export function pickNewArtwork(candidates, knownSrcs) {
+  const fresh = (candidates ?? []).filter((candidate) => !knownSrcs.has(candidate.src));
+
+  return pickLargestImage(fresh);
+}
+
+/**
+ * Phần chữ trang hiện thêm sau khi gửi prompt; trang thay hẳn nội dung thì lấy đuôi REPLY_TEXT_TAIL ký tự.
+ * @param baseline - chữ của trang trước khi gửi
+ * @param current - chữ hiện tại
+ * @returns chữ mới (tối đa REPLY_TEXT_TAIL ký tự)
+ */
+export function newReplyText(baseline, current) {
+  const text = String(current ?? "");
+  const isAppended = text.startsWith(baseline);
+  const added = isAppended ? text.slice(baseline.length) : text;
+
+  return added.slice(-REPLY_TEXT_TAIL);
+}
+
 /**
  * Phân loại chữ trong lượt trả lời khi chưa có ảnh.
  * @param text - nội dung lượt trả lời
