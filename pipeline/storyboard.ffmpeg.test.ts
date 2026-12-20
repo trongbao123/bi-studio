@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { copyFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -13,7 +13,15 @@ const RAW_PIXEL_BYTES = 3;
 const VIDEO_SECONDS = 30;
 
 const { uploaded } = vi.hoisted(() => ({ uploaded: { file: "" } }));
-vi.mock("./release", () => ({ uploadAsset: async (_v: number, _r: number, file: string) => ((uploaded.file = file), 66) }));
+/** Giữ bản sao ảnh lưới vì `buildStoryboard` dọn thư mục khung sau khi upload. */
+vi.mock("./release", () => ({
+  uploadAsset: async (_videoId: number, _releaseId: number, file: string) => {
+    uploaded.file = path.join(path.dirname(path.dirname(file)), "kept-sprite.jpg");
+    await copyFile(file, uploaded.file);
+
+    return 66;
+  },
+}));
 vi.mock("@/db", () => ({
   db: () => ({ update: () => ({ set: () => ({ where: () => ({ returning: async () => [{ id: 1 }] }) }) }) }),
 }));

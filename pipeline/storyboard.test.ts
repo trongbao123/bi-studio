@@ -33,7 +33,7 @@ vi.mock("@/db", () => ({
   }),
 }));
 
-import { buildStoryboard } from "./storyboard";
+import { buildStoryboard, parseStoryboardArg, segmentsFromStored } from "./storyboard";
 
 const segments: StoryboardSegment[] = [
   { i: 0, start: 0, end: 10, text: "một" },
@@ -119,5 +119,44 @@ describe("buildStoryboard", () => {
 
     expect(await buildStoryboard(baseInput)).toBeNull();
     expect(updates).toHaveLength(0);
+  });
+});
+
+describe("parseStoryboardArg", () => {
+  it("đọc mã video từ storyboard:<id>", () => {
+    expect(parseStoryboardArg("storyboard:123")).toBe(123);
+  });
+
+  it("ném lỗi khi thiếu hoặc sai mã", () => {
+    expect(() => parseStoryboardArg("storyboard:")).toThrow();
+    expect(() => parseStoryboardArg("storyboard:abc")).toThrow();
+    expect(() => parseStoryboardArg("storyboard:0")).toThrow();
+  });
+});
+
+describe("segmentsFromStored", () => {
+  const cues = [{ start: 0, end: 4, text: "xin chào" }, { start: 6, end: 9, text: "tạm biệt" }];
+
+  it("radio: mốc radioTimeline + lời đọc exportCaptions khớp asset", () => {
+    const meta = {
+      radioTimeline: { assetId: 5, segments: [{ start: 0, end: 5 }, { start: 5, end: 10 }] },
+      exportCaptions: { assetId: 5, cues },
+    } as unknown as Parameters<typeof segmentsFromStored>[0]["meta"];
+
+    const result = segmentsFromStored({ longAssetId: 5, meta, scenes: [] });
+
+    expect(result.map(({ start, end, text }) => [start, end, text])).toEqual([[0, 5, "xin chào"], [5, 10, "tạm biệt"]]);
+  });
+
+  it("radio lệch asset thì bỏ mốc cũ, chuyển sang cảnh", () => {
+    const meta = { radioTimeline: { assetId: 4, segments: [{ start: 0, end: 5 }] } } as unknown as Parameters<typeof segmentsFromStored>[0]["meta"];
+
+    const result = segmentsFromStored({ longAssetId: 5, meta, scenes: [{ start: 0, end: 7, text: "cảnh" }] });
+
+    expect(result).toEqual([{ i: 0, start: 0, end: 7, text: "cảnh" }]);
+  });
+
+  it("không có dữ liệu thời gian nào thì mảng rỗng", () => {
+    expect(segmentsFromStored({ longAssetId: 5, meta: null, scenes: [] })).toEqual([]);
   });
 });

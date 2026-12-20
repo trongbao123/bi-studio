@@ -37,6 +37,8 @@ import { radioEditorAudio } from "./radio-editor-audio";
 import { radioFileExists } from "./radio-library";
 import { radioPortraitPrompt } from "./radio-story";
 import { downloadReleaseAsset, ensureRelease, fitForRelease, uploadAsset } from "./release";
+import { buildSegments } from "@/lib/storyboard/segments";
+import { buildStoryboard } from "./storyboard";
 import { STILL_FPS } from "./still";
 import { VIENEU_PREFIX, vieneuVoiceFor } from "./tts-vieneu";
 
@@ -334,6 +336,34 @@ function finishedRadioTimeline({ model, snapshot, assetId, media }: FinishedRadi
   return { assetId, segments: persistedSegments, media, narratorVoice: snapshot.narratorVoice };
 }
 
+/** Bản xuất RADIO vừa thành `long.mp4`, đủ để dựng ảnh lưới storyboard. */
+interface ExportedRadio {
+  /** Video nhận ảnh lưới; chỉ ghi chỉ mục khi `long.mp4` của nó vẫn là `assetId`. */
+  videoId: number;
+  /** Release chứa asset của video. */
+  releaseId: number;
+  /** File bản xuất có sẵn trên runner. */
+  file: string;
+  /** Asset id của bản xuất, đã là `long.mp4`. */
+  assetId: number;
+  /** Thư mục làm việc tạm của lượt xuất. */
+  dir: string;
+  /** Mô hình đoạn và cue đã dựng. */
+  model: RadioEditorModel;
+}
+
+/**
+ * Dựng ảnh lưới storyboard của bản xuất RADIO vừa thành `long.mp4`; lỗi chỉ cảnh báo, không ném.
+ *
+ * @param exported - Video, release, file bản xuất, asset mới và mô hình đoạn/cue đã dựng.
+ */
+async function buildExportStoryboard(exported: ExportedRadio): Promise<void> {
+  const { videoId, releaseId, file, assetId, dir, model } = exported;
+  const segmentBounds = model.segments.map(({ start, end }) => ({ start, end }));
+  const segments = buildSegments({ cues: model.cues, bounds: segmentBounds });
+  await buildStoryboard({ videoId, releaseId, videoFile: file, sourceAssetId: assetId, dir, segments });
+}
+
 /** Chỉ một runner nhận job; chuyển con trỏ media sau khi đối chiếu lại nguồn đã khoá. */
 export async function runRadioEditorJob(jobId: number) {
   const [job] = await db().update(crewJobs).set({ status: RadioJobStatus.Running, startedAt: new Date(), runUrl: runUrl() })
@@ -408,6 +438,7 @@ export async function runRadioEditorJob(jobId: number) {
       await connection.update(crewJobs).set({ status: RadioJobStatus.Done, finishedAt: new Date(), summary: "Đã xuất, chờ chủ kênh duyệt.",
         output: { ...snapshot, outputAssetId: assetId } }).where(eq(crewJobs.id, jobId));
     });
+    await buildExportStoryboard({ videoId, releaseId, file, assetId, dir, model: rendered.model });
   } catch (error) {
     const summary = error instanceof RadioEditConflict ? error.message : "Runner không hoàn tất bản xuất RADIO.";
     await db().update(crewJobs).set({ status: RadioJobStatus.Failed, finishedAt: new Date(), summary })
