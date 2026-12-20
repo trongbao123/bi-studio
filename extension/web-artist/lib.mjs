@@ -346,3 +346,28 @@ export function progressLabel(done, total) {
 
   return `${done}/${total}`;
 }
+
+/** Cỡ cửa sổ ChatGPT gọn (vừa đủ khung chat + ảnh). */
+export const CHAT_WINDOW_SIZE = { width: 440, height: 660 };
+/** Khoảng cách tới mép phải và mép trên cửa sổ Chrome đang dùng (chừa thanh tab/địa chỉ). */
+export const CHAT_WINDOW_MARGIN = { right: 16, top: 96 };
+/** Vị trí khi không đọc được cửa sổ Chrome đang dùng. */
+export const CHAT_WINDOW_FALLBACK_LEFT = 40;
+
+/**
+ * Vị trí cửa sổ ChatGPT gọn: sát góc phải trên của cửa sổ Chrome đang dùng để không che trang Studio ở giữa.
+ * @param anchor - { left, top, width, height } của cửa sổ Chrome đang dùng, hoặc null
+ * @returns { left, top, width, height } cho chrome.windows.create
+ */
+export function chatWindowBounds(anchor) {
+  const { width, height } = CHAT_WINDOW_SIZE;
+  if (!anchor) {
+    return { left: CHAT_WINDOW_FALLBACK_LEFT, top: CHAT_WINDOW_MARGIN.top, width, height };
+  }
+
+  const rightAligned = anchor.left + anchor.width - width - CHAT_WINDOW_MARGIN.right;
+  const left = Math.max(anchor.left, rightAligned);
+  const top = anchor.top + CHAT_WINDOW_MARGIN.top;
+
+  return { left, top, width, height };
+}

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   buildDrawPrompt, pickLargestImage, classifyReplyText, clampMessage, progressLabel, interpretNextReply, planActiveDraw, isAllowedImageHost,
-  trackStable, hasHeldFor, frameLabel, isTransientStatus, runStatusFor, settleRun, nextErrorStreakAfter, pickNewArtwork, newReplyText,
+  trackStable, hasHeldFor, frameLabel, isTransientStatus, runStatusFor, settleRun, nextErrorStreakAfter, pickNewArtwork, newReplyText, chatWindowBounds,
 } from "./lib.mjs";
 
 test("frameLabel: nhãn theo tỉ lệ server giao, tỉ lệ lạ -> null", () => {
@@ -166,4 +166,15 @@ test("newReplyText: phần chữ mới sau khi gửi; trang đổi hẳn thì l�
   assert.equal(newReplyText("cu", "cu va moi"), " va moi");
   assert.equal(newReplyText("abc", "xyz").length <= 600, true);
   assert.equal(newReplyText("abc", "x".repeat(900)).length, 600);
+});
+
+test("chatWindowBounds: cửa sổ gọn đặt sát góc phải cửa sổ Chrome đang dùng; không biết cửa sổ thì góc mặc định", () => {
+  const bounds = chatWindowBounds({ left: 0, top: 0, width: 1920, height: 1040 });
+  assert.equal(bounds.width, 440);
+  assert.equal(bounds.height, 660);
+  assert.equal(bounds.left, 1920 - 440 - 16);
+  assert.equal(bounds.top, 96);
+  assert.deepEqual(chatWindowBounds(null), { left: 40, top: 96, width: 440, height: 660 });
+  const small = chatWindowBounds({ left: 100, top: 50, width: 300, height: 400 });
+  assert.equal(small.left, 100);
 });

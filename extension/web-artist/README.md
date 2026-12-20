@@ -15,7 +15,7 @@ Extension Chrome vẽ ảnh cho video "chờ vẽ" bằng ChatGPT trên trình d
 4. Đăng nhập Studio và `chatgpt.com` trên cùng Chrome, mở popup extension, bấm Bắt đầu.
 
 ## Khi đang chạy
-- Extension tự mở một cửa sổ Chrome nhỏ cho `chatgpt.com`. Đừng thu nhỏ (minimize) hay đóng cửa sổ đó: Chrome bóp timer của trang bị ẩn xuống khoảng 1 lần mỗi phút nên việc chờ ảnh dễ hết hạn giả. Để cửa sổ ChatGPT lộ ra (không thu nhỏ, không bị cửa sổ khác che kín): Chrome coi cửa sổ bị che kín cũng là ẩn và bóp timer như khi thu nhỏ. Tốt nhất đặt nó ở màn hình phụ hoặc một góc màn hình.
+- Extension tự mở một cửa sổ ChatGPT gọn (không thanh địa chỉ/tab, 440×660) ở góc phải cửa sổ Chrome đang dùng. Đừng thu nhỏ (minimize) hay đóng cửa sổ đó: Chrome bóp timer của trang bị ẩn xuống khoảng 1 lần mỗi phút nên việc chờ ảnh dễ hết hạn giả. Để cửa sổ ChatGPT lộ ra (không thu nhỏ, không bị cửa sổ khác che kín): Chrome coi cửa sổ bị che kín cũng là ẩn và bóp timer như khi thu nhỏ. Tốt nhất đặt nó ở màn hình phụ hoặc một góc màn hình.
 - Tắt Memory Saver cho `chatgpt.com`: Chrome > Settings > Performance > Memory Saver > "Always keep these sites active" > Add > `chatgpt.com`. (Extension đã đặt tab không bị discard nhưng nên thêm ngoại lệ cho chắc.)
 - Trên Mac, nếu máy hay ngủ thì tắt App Nap/ngủ màn hình trong lúc vẽ (System Settings > Battery hoặc Lock Screen), hoặc chạy `caffeinate -d` trong Terminal.
 - Extension tự dừng khi hết việc, hết hạn mức ChatGPT, hoặc 3 lỗi liên tiếp. Còn ảnh đang được giữ chỗ (ví dụ vừa lỗi một lần) thì extension chờ rồi hỏi lại, không báo "Hết việc". Hôm sau bấm Bắt đầu tiếp. Đăng xuất Studio thì popup báo "Đăng nhập Studio trước".
