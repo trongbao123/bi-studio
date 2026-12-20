@@ -9,14 +9,15 @@ vi.mock("node:child_process", () => ({ spawn: worker.spawn }));
 vi.mock("@/lib/notify", () => ({ notify: worker.notify, escapeHtml: (text: string) => text.replace(/</g, "&lt;") }));
 afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks(); vi.restoreAllMocks(); });
 
-type FakeExit = { code: number | null; stderr?: string; spawnError?: Error };
+type FakeExit = { code: number | null; stderr?: string; spawnError?: Error; elapsedMs?: number; withWav?: boolean };
 /** Tiến trình giả: phát stderr rồi `close` với mã thoát cho trước, hoặc `error` khi không khởi động được. */
-function fakeWorker({ code, stderr = "", spawnError }: FakeExit) {
+function fakeWorker({ code, stderr = "", spawnError, elapsedMs = 0 }: FakeExit) {
   const listeners: Record<string, (...args: unknown[]) => void> = {};
   const stderrListeners: Array<(chunk: Buffer) => void> = [];
   queueMicrotask(() => {
     if (spawnError) return listeners.error(spawnError);
     stderrListeners.forEach(listener => listener(Buffer.from(stderr)));
+    vi.setSystemTime(Date.now() + elapsedMs);
     listeners.close(code, null);
   });
   return {
@@ -76,6 +77,12 @@ describe("lỗi cài đặt/sinh nhạc CPU phải lộ ra (AC-2, AC-3)", () => 
   async function runWith(exit: FakeExit) {
     const dir = await mkdtemp(path.join(tmpdir(), "music-cpu-fail-"));
     vi.stubEnv("MUSIC_CPU_BUDGET_MINUTES", "2");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-21T00:00:00Z"));
+    if (exit.withWav) {
+      await mkdir(path.join(dir, "cpu-output"));
+      await writeFile(path.join(dir, "cpu-output", "music-a.wav"), "RIFF-ok");
+    }
     worker.spawn.mockImplementation(() => fakeWorker(exit));
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
     vi.spyOn(process.stderr, "write").mockImplementation(() => true);
@@ -83,6 +90,7 @@ describe("lỗi cài đặt/sinh nhạc CPU phải lộ ra (AC-2, AC-3)", () => 
       const wavs = await runMusicOnCpu({ dir, jobs: [{ key: "a", channel: "chuyen-doi", mood: "calm", prompt: "piano", seconds: 60 }] });
       return { wavs, consoleError };
     } finally {
+      vi.useRealTimers();
       await rm(dir, { recursive: true, force: true });
     }
   }
@@ -107,10 +115,31 @@ describe("lỗi cài đặt/sinh nhạc CPU phải lộ ra (AC-2, AC-3)", () => 
     expect(worker.notify).toHaveBeenCalledTimes(1);
   });
 
-  it.each([[0], [124], [137]])("AC-3: mã thoát %d (xong hoặc hết ngân sách) → không báo lỗi", async code => {
-    const { consoleError } = await runWith({ code, stderr: "pip noise" });
+  it("AC-3: mã 0 và có WAV → không báo lỗi", async () => {
+    const { wavs, consoleError } = await runWith({ code: 0, stderr: "pip noise", withWav: true });
+    expect(wavs.size).toBe(1);
     expect(consoleError).not.toHaveBeenCalled();
     expect(worker.notify).not.toHaveBeenCalled();
+  });
+
+  it.each([[124], [137]])("AC-3: mã %d sau khi chạy đủ ngân sách 120 giây → hết giờ, không báo lỗi", async code => {
+    const { consoleError } = await runWith({ code, stderr: "pip noise", elapsedMs: 120_000 });
+    expect(consoleError).not.toHaveBeenCalled();
+    expect(worker.notify).not.toHaveBeenCalled();
+  });
+
+  it.each([[137], [124]])("AC-2: mã %d thoát sớm (OOM-kill, chưa hết ngân sách) → báo lỗi và notify", async code => {
+    const { consoleError } = await runWith({ code, stderr: "Killed", elapsedMs: 119_999 });
+    expect(consoleError).toHaveBeenCalledTimes(1);
+    expect(worker.notify).toHaveBeenCalledTimes(1);
+  });
+
+  it("AC-2: mã 0 nhưng không ra WAV nào (lỗi sinh bị run.py nuốt) → báo lỗi kèm đuôi stderr", async () => {
+    const { wavs, consoleError } = await runWith({ code: 0, stderr: "RuntimeError: numba boom" });
+    expect(wavs.size).toBe(0);
+    expect(consoleError).toHaveBeenCalledTimes(1);
+    expect(worker.notify).toHaveBeenCalledTimes(1);
+    expect(worker.notify.mock.calls[0][0]).toContain("numba boom");
   });
 
   it("AC-2: notify ném lỗi cũng không làm hỏng kết quả", async () => {
