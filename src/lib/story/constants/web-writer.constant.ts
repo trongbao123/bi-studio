@@ -1,3 +1,5 @@
+import type { CrewRoleId } from "@/lib/crew/roster";
+
 /** Tiền tố khoá `app_settings` đánh dấu chương đang được extension viết trên web. */
 export const WEB_WRITE_LEASE_PREFIX = "webWriteLease:";
 
@@ -51,3 +53,16 @@ export const WEB_WRITE_STALL_MINUTES = 12;
 
 /** Trang theo dõi hiện chừng này chương kế tiếp đang chờ viết. */
 export const WEB_WRITE_QUEUE_PREVIEW = 5;
+
+/** Tiêu đề khối góp ý gần đây của chủ kênh trong prompt viết (cùng chữ với đường viết bằng AI máy ở service). */
+export const WEB_WRITE_OWNER_GUIDANCE_TITLE = "Chủ kênh đã góp ý gần đây";
+
+/** Báo khi chương đang bị khoá viết lại theo ngách tuổi già. */
+export const WEB_WRITE_HELD_ERROR = "Chương đang chờ viết lại hoặc chờ chủ kênh duyệt bản tuổi già, không viết bằng web.";
+
+/** Báo khi chương không còn ở trạng thái chờ viết (đã có truyện từ nơi khác). */
+export const WEB_WRITE_NOT_WAITING_ERROR = "Chương không còn chờ viết bằng web (đã có truyện hoặc đã duyệt).";
+
+/** Vai trong Sổ kinh nghiệm mà bài học viết truyện của đội phim áp vào prompt web. */
+// clean-scan-allow: CrewRoleId là union chuỗi của roster, chưa có enum
+export const WEB_WRITE_LESSON_ROLE: CrewRoleId = "writer";

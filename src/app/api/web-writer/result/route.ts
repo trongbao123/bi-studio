@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ensurePromptPack } from "@/lib/prompts/store";
+import { WebWriteConflictError } from "@/lib/story/web-write-conflict-error";
 import { WebWriteEventKind } from "@/lib/story/enums/WebWriteEventKind.enum";
 import { submitWebPart } from "@/lib/story/web-writer";
 import { recordWebWriteEvent } from "@/lib/story/web-writer-log";
@@ -9,6 +10,9 @@ const SITE_NAME_MAX_CHARS = 20;
 
 /** Mã HTTP khi câu trả lời của web AI không dùng được. */
 const HTTP_UNPROCESSABLE = 422;
+
+/** Mã HTTP khi chương không còn nhận truyện web (khoá viết lại, đã có truyện). */
+const HTTP_CONFLICT = 409;
 
 /** Thân request extension gửi về sau mỗi hồi. */
 const partSchema = z.object({
@@ -42,6 +46,9 @@ export async function POST(request: Request): Promise<Response> {
     const message = error instanceof Error ? error.message : String(error);
     const { chapterId, part, site } = parsed.data;
     await recordWebWriteEvent({ chapterId, part, site, kind: WebWriteEventKind.PartRejected, message });
+    if (error instanceof WebWriteConflictError) {
+      return Response.json({ error: message, abandoned: true }, { status: HTTP_CONFLICT });
+    }
 
     return Response.json({ error: message }, { status: HTTP_UNPROCESSABLE });
   }

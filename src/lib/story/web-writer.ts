@@ -5,7 +5,7 @@ import { saveOwnerChapterDraft } from "./chapter-edits";
 import {
   LIFE_WRITER_SOURCE_WEB, WEB_ANSWER_NO_JSON_ERROR, WEB_ANSWER_SHORT_ERROR, WEB_PART_MIN_WORDS, WEB_WRITE_CHAPTER_STATUS,
   WEB_WRITE_DRAFT_PREFIX, WEB_WRITE_JSON_INSTRUCTION, WEB_WRITE_LEASE_MS, WEB_WRITE_LEASE_PREFIX, WEB_WRITE_PART_JSON_INSTRUCTION,
-  WEB_WRITER_AUTO_APPROVE_ON, WEB_WRITE_DRAFT_STATUS,
+  WEB_WRITER_AUTO_APPROVE_ON, WEB_WRITE_DRAFT_STATUS, WEB_WRITE_HELD_ERROR, WEB_WRITE_NOT_WAITING_ERROR, WEB_WRITE_OWNER_GUIDANCE_TITLE, WEB_WRITE_LESSON_ROLE,
 } from "./constants/web-writer.constant";
 import { PASTED_STORY_KEY } from "./constants/pasted-story.constant";
 import { LIFE_GENRE, lifeContinueTask, lifeTargetWords } from "./life";
@@ -13,6 +13,10 @@ import { parsePastedStory, type PastedStory } from "./pasted-story";
 import { chapterPrompt, dropRepeatedParagraphs, maxContinues, wordCount } from "./prompts";
 import { loadLifeAvoid, previousChapters } from "./service";
 import { queueVideo } from "./videos";
+import { lessonsFor, withCrewLessons } from "@/lib/crew/lessons";
+import { hasLifeElderRewriteHold } from "./life-elder-hold";
+import { ownerLearningForSeries } from "./owner-feedback";
+import { WebWriteConflictError } from "./web-write-conflict-error";
 import { WebWriteEventKind } from "./enums/WebWriteEventKind.enum";
 import { planNextWebPart } from "./web-writer-parts";
 import { recordWebWriteEvent } from "./web-writer-log";
@@ -160,6 +164,27 @@ async function claimLease(chapterId: number): Promise<boolean> {
   return claimed.length > 0;
 }
 
+/** System prompt và góp ý gần đây của chủ kênh cho một bộ truyện. */
+interface OwnerGuidanceInput {
+  /** System prompt Writer. */
+  system: string;
+  /** Góp ý gần đây của chủ kênh, rỗng khi chưa có. */
+  guidance: string;
+}
+
+/**
+ * Nối góp ý gần đây của chủ kênh vào cuối system prompt, như đường viết bằng AI máy.
+ * @param input - system prompt và góp ý
+ * @returns system prompt, giữ nguyên khi chưa có góp ý
+ */
+export function withOwnerGuidance({ system, guidance }: OwnerGuidanceInput): string {
+  if (!guidance) {
+    return system;
+  }
+
+  return `${system}\n\n${WEB_WRITE_OWNER_GUIDANCE_TITLE}\n${guidance}`;
+}
+
 /**
  * Prompt hồi đầu của truyện đời: viết từng phần theo độ dài truyện (giống pipeline), trả JSON.
  * @param story - bộ truyện
@@ -171,8 +196,11 @@ async function firstPartPrompt(story: Series, chapter: Chapter): Promise<string>
   const lifeAvoid = await loadLifeAvoid(story.id, chapter.number);
   const previous = await previousChapters(chapter);
   const base = chapterPrompt(life, previous, chapter, { partial: true, lifeAvoid });
+  const lessons = await lessonsFor({ role: WEB_WRITE_LESSON_ROLE, channel: story.channel });
+  const guidance = await ownerLearningForSeries(story.id);
+  const system = withOwnerGuidance({ system: withCrewLessons({ text: base.system, lessons }), guidance });
 
-  return webWritePrompt(`${base.system}\n\n${base.prompt}`);
+  return webWritePrompt(`${system}\n\n${base.prompt}`);
 }
 
 /**
@@ -193,6 +221,11 @@ export async function listWebWriteCandidates(): Promise<{ chapter: Chapter; seri
 export async function claimNextWebWrite(): Promise<WebWriteJob | null> {
   const candidates = await listWebWriteCandidates();
   for (const candidate of candidates) {
+    const isHeld = await hasLifeElderRewriteHold(candidate.chapter.id);
+    if (isHeld) {
+      continue;
+    }
+
     const claimed = await claimLease(candidate.chapter.id);
     if (!claimed) {
       continue;
@@ -266,6 +299,23 @@ async function finishWebStory(chapter: Chapter, draft: WebWriteDraft): Promise<n
 }
 
 /**
+ * Chương còn chờ viết và không bị khoá viết lại tuổi già; không thì ném lỗi xung đột để extension bỏ chương.
+ * @param chapter - chương đang nhận hồi
+ * @throws {WebWriteConflictError} khi chương bị khoá hoặc đã có truyện từ nơi khác
+ */
+async function assertChapterAcceptsWebWrite(chapter: Chapter): Promise<void> {
+  const isHeld = await hasLifeElderRewriteHold(chapter.id);
+  if (isHeld) {
+    throw new WebWriteConflictError(WEB_WRITE_HELD_ERROR);
+  }
+
+  const isWaiting = chapter.status === WEB_WRITE_CHAPTER_STATUS;
+  if (!isWaiting) {
+    throw new WebWriteConflictError(WEB_WRITE_NOT_WAITING_ERROR);
+  }
+}
+
+/**
  * Nhận một hồi từ web AI: gom vào bản nháp, rồi hoặc giao prompt hồi kế (cùng khung chat), hoặc lưu và dựng.
  * @param webPart - hồi vừa nhận
  * @returns bước kế tiếp cho extension
@@ -276,6 +326,7 @@ export async function submitWebPart(webPart: WebWritePart): Promise<WebPartReply
     throw new Error("Không tìm thấy chương.");
   }
 
+  await assertChapterAcceptsWebWrite(chapter);
   const story = parseWebAnswer(webPart.answer);
   const previous = await draftBefore(webPart);
   const fresh = dropRepeatedParagraphs(previous.content, story.content);
