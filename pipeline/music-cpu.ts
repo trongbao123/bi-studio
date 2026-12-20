@@ -7,7 +7,7 @@ import { escapeHtml, notify } from "@/lib/notify";
 const DEFAULT_BUDGET_MINUTES = { auto: 30, cpu: 60 };
 const MS_PER_MINUTE = 60_000;
 const MS_PER_SECOND = 1000;
-/** Mã thoát của GNU `timeout`: 124 hết ngân sách, 137 bị SIGKILL sau `--kill-after`. Hai mã này là hết giờ bình thường, không phải lỗi. */
+/** Mã thoát của GNU `timeout` khi chính nó dừng lệnh: 124 hết ngân sách, 137 SIGKILL sau `--kill-after`. 137 cũng là mã của OOM-kill, nên chỉ coi là hết giờ khi thời gian chạy đã đủ ngân sách. */
 const BUDGET_EXPIRED_EXIT_CODES: readonly number[] = [124, 137];
 /** Số ký tự cuối của stderr giữ lại để báo lỗi: đủ chứa dòng `ERROR:` của pip mà không đẩy cả log cài đặt vào tin nhắn. */
 const STDERR_TAIL_CHARS = 1500;
@@ -35,6 +35,8 @@ export function musicCpuBudgetMs(env: Record<string, string | undefined> = proce
 type WorkerOutcome = {
   /** Mã thoát; null khi tiến trình bị tín hiệu giết. */
   exitCode: number | null;
+  /** Thời gian chạy thực tế, để phân biệt hết giờ thật với bị giết sớm. */
+  elapsedMs: number;
   /** Những ký tự cuối của stderr, dùng làm bằng chứng khi báo lỗi. */
   stderrTail: string;
 };
@@ -42,14 +44,18 @@ type WorkerOutcome = {
 /**
  * Lỗi thật của lượt sinh nhạc CPU (cài pip hỏng, script văng); hết ngân sách của `timeout` không tính.
  * @param outcome - Kết quả tiến trình đã kết thúc.
- * @returns `true` khi mã thoát khác 0 và không phải mã hết giờ.
+ * @param budgetMs - Ngân sách thời gian đã giao cho `timeout`.
+ * @returns `true` khi mã thoát khác 0 và không phải hết giờ thật (mã 124/137 chỉ tính khi đã chạy đủ ngân sách).
  */
-function isWorkerFailure(outcome: WorkerOutcome): boolean {
-  const { exitCode } = outcome;
+function isWorkerFailure(outcome: WorkerOutcome, budgetMs: number): boolean {
+  const { exitCode, elapsedMs } = outcome;
   if (exitCode === null) return false;
   if (exitCode === 0) return false;
 
-  return !BUDGET_EXPIRED_EXIT_CODES.includes(exitCode);
+  const budgetReached = elapsedMs >= budgetMs;
+  const timeoutCode = BUDGET_EXPIRED_EXIT_CODES.includes(exitCode);
+
+  return !(timeoutCode && budgetReached);
 }
 
 /**
@@ -85,13 +91,14 @@ function errorText(error: unknown): string {
 function spawnMusicWorker(args: readonly string[]): Promise<WorkerOutcome> {
   return new Promise<WorkerOutcome>((resolve, reject) => {
     const worker = spawn("timeout", [...args], { stdio: ["inherit", "inherit", "pipe"] });
+    const startedAt = Date.now();
     let stderrTail = "";
     worker.stderr?.on("data", (chunk: Buffer) => {
       process.stderr.write(chunk);
       stderrTail = `${stderrTail}${chunk.toString("utf8")}`.slice(-STDERR_TAIL_CHARS);
     });
     worker.once("error", reject);
-    worker.once("close", (exitCode: number | null) => resolve({ exitCode, stderrTail }));
+    worker.once("close", (exitCode: number | null) => resolve({ exitCode, elapsedMs: Date.now() - startedAt, stderrTail }));
   });
 }
 
@@ -107,9 +114,10 @@ export async function runMusicOnCpu({ dir, jobs }: MusicCpuRequest): Promise<Map
   const deadlineEpoch = Math.floor(Date.now() / MS_PER_SECOND) + budgetSeconds;
   await writeFile(manifest, JSON.stringify({ budget_seconds: budgetSeconds, deadline_epoch: deadlineEpoch, items: jobs }));
   const workerArgs = ["--kill-after=5s", `${budgetSeconds}s`, "bash", "scripts/music-cpu.sh", manifest, outputDir];
+  let outcome: WorkerOutcome | null = null;
   try {
-    const outcome = await spawnMusicWorker(workerArgs);
-    if (isWorkerFailure(outcome)) await reportMusicCpuFailure(`mã thoát ${outcome.exitCode}\n${outcome.stderrTail.trim()}`);
+    outcome = await spawnMusicWorker(workerArgs);
+    if (isWorkerFailure(outcome, budgetMs)) await reportMusicCpuFailure(`mã thoát ${outcome.exitCode}\n${outcome.stderrTail.trim()}`);
   } catch (error) {
     await reportMusicCpuFailure(errorText(error));
   }
@@ -117,5 +125,9 @@ export async function runMusicOnCpu({ dir, jobs }: MusicCpuRequest): Promise<Map
     const file = path.join(outputDir, `music-${job.key}.wav`);
     if (await stat(file).then(entry => entry.isFile() && entry.size > 0, () => false)) wavs.set(job.key, file);
   }
+  if (outcome?.exitCode === 0 && wavs.size === 0) {
+    await reportMusicCpuFailure(`worker thoát 0 nhưng không ra bài nào (lỗi sinh bị script nuốt)\n${outcome.stderrTail.trim()}`);
+  }
+
   return wavs;
 }
