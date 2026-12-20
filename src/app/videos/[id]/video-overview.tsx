@@ -120,8 +120,8 @@ function TitleCard({ title, poster }: { title: string; poster: string | undefine
  * @param hasExport - đã có bản dựng
  * @returns câu giải thích
  */
-function qcEmptyText(hasExport: boolean): string {
-  return hasExport ? "Máy QC chưa chấm video này." : "Chưa kiểm tra vì video chưa dựng xong.";
+export function qcEmptyText(hasExport: boolean): string {
+  return hasExport ? "Chưa có nhận xét QC cho bản này." : "Chưa kiểm tra vì video chưa dựng xong.";
 }
 
 /**

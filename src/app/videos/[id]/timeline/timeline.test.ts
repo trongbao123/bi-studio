@@ -278,3 +278,11 @@ describe("OwnerBoxView với ghi chú theo đoạn", () => {
     expect(html).not.toContain("ký tự");
   });
 });
+
+describe("qcEmptyText", () => {
+  it("chỉ nói chưa dựng xong khi thật sự chưa có bản dựng", async () => {
+    const { qcEmptyText } = await import("../video-overview");
+    expect(qcEmptyText(false)).toBe("Chưa kiểm tra vì video chưa dựng xong.");
+    expect(qcEmptyText(true)).toBe("Chưa có nhận xét QC cho bản này.");
+  });
+});

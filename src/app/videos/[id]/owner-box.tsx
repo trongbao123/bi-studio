@@ -101,6 +101,7 @@ export function OwnerBoxView({ box, videoId, assetId, notes = [] }: OwnerBoxView
   const [result, setResult] = useState<ActionState>({});
   const [isReturning, setIsReturning] = useState(false);
   const style = TONE_STYLE[box.tone];
+  const hasNotes = notes.length > 0;
 
   const run = (action: () => Promise<ActionState>) => startTransition(async () => {
     const next = await action();
@@ -145,11 +146,11 @@ export function OwnerBoxView({ box, videoId, assetId, notes = [] }: OwnerBoxView
       </div>
       {box.canReturn && (
         <div className="space-y-2">
-          <button type="button" aria-expanded={isReturning} onClick={() => setIsReturning((open) => !open)} disabled={isPending} className="text-sm text-muted underline underline-offset-4">
+          {!hasNotes && <button type="button" aria-expanded={isReturning} onClick={() => setIsReturning((open) => !open)} disabled={isPending} className="text-sm text-muted underline underline-offset-4">
             Trả về kèm ghi chú
-          </button>
-          {isReturning && notes.length > 0 && <NotesReturnForm notes={notes} isPending={isPending} onSubmit={() => run(() => returnVideoWithNotes(videoId, notes, assetId))} />}
-          {isReturning && notes.length === 0 && (
+          </button>}
+          {hasNotes && <NotesReturnForm notes={notes} isPending={isPending} onSubmit={() => run(() => returnVideoWithNotes(videoId, notes, assetId))} />}
+          {isReturning && !hasNotes && (
             <form className="flex gap-2" action={(form) => run(() => returnVideo(videoId, String(form.get("note") ?? ""), assetId))}>
               <input type="text" name="note" aria-label="Lý do trả lại" placeholder="Lý do trả lại, hoặc ghi chú từng đoạn ở dải thời gian" required disabled={isPending} />
               <button type="submit" disabled={isPending} className="shrink-0 rounded-lg border border-border-strong px-3 text-sm">Gửi</button>

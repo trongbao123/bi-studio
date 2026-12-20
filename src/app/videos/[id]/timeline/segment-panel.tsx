@@ -14,6 +14,9 @@ const STATE_LABEL: Record<SegmentState, string> = {
 /** Số dòng của ô ghi chú theo đoạn. */
 const NOTE_ROWS = 3;
 
+/** Câu giải thích khi chưa ghi chú được vì video chưa ở bước chờ duyệt. */
+const NOTE_UNAVAILABLE_TEXT = "Ghi chú đoạn dùng được khi video chờ bạn duyệt.";
+
 /** Câu hiện khi đoạn chưa có chữ. */
 const NO_TEXT = "Chưa có chữ của đoạn này.";
 
@@ -44,6 +47,8 @@ interface SegmentPanelProps {
   cell: TimelineCell | null;
   /** Ảnh lưới, null khi chưa có khung hình thật. */
   sprite: TimelineSprite | null;
+  /** Video đang ở trạng thái Trả về được; không thì không nhận ghi chú. */
+  canReturn: boolean;
   /** Trình phát có sẵn để nhảy tới mốc. */
   canPlay: boolean;
   /** Ghi chú đang gõ cho đoạn này. */
@@ -74,7 +79,7 @@ function describeSegment(cell: TimelineCell): string {
  * @param props - đoạn, ảnh lưới, ghi chú và hai hàm gọi lại
  * @returns khối đoạn, null khi chưa có đoạn
  */
-export function SegmentPanel({ cell, sprite, canPlay, note, onNoteChange, onPlay }: SegmentPanelProps) {
+export function SegmentPanel({ cell, sprite, canReturn, canPlay, note, onNoteChange, onPlay }: SegmentPanelProps) {
   if (!cell) return null;
 
   const frameStyle = buildFrameStyle(cell, sprite);
@@ -92,7 +97,8 @@ export function SegmentPanel({ cell, sprite, canPlay, note, onNoteChange, onPlay
           </button>
           {!isPlayable && <p className="text-sm text-muted">{CANNOT_PLAY_REASON}</p>}
         </div>
-        {hasTimecode(cell) && (
+        {!canReturn && <p className="text-sm text-muted">{NOTE_UNAVAILABLE_TEXT}</p>}
+        {canReturn && hasTimecode(cell) && (
           <label className="block space-y-1">
             <span className="text-sm text-muted">Ghi chú cho đoạn này (gửi kèm mốc giờ khi bấm Trả về)</span>
             <textarea value={note} onChange={(event) => onNoteChange(event.target.value)} rows={NOTE_ROWS} placeholder="Ví dụ: ảnh lệch, câu đọc sai…" className="w-full rounded-lg border border-border-strong bg-panel-2 p-3 text-base" />

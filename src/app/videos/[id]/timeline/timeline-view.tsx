@@ -112,7 +112,7 @@ export function TimelineView({ videoId, steps, runningLine, runningFraction, isL
         <div className="min-w-0 space-y-4">
           <PlayerArea player={player} emptyText={emptyPlayerText} />
           <TimelineStrip cells={model.cells} sprite={model.sprite} selected={selected} onSelect={setPickedSegment} notedSegments={notedSegments} />
-          <SegmentPanel cell={selectedCell} sprite={model.sprite} canPlay={player !== null} note={noteBySegment[selected ?? -1] ?? ""} onPlay={playFrom}
+          <SegmentPanel cell={selectedCell} sprite={model.sprite} canReturn={box.canReturn} canPlay={player !== null} note={noteBySegment[selected ?? -1] ?? ""} onPlay={playFrom}
             onNoteChange={(note) => selected !== null && setNoteBySegment((current) => ({ ...current, [selected]: note }))} />
         </div>
         <div className="min-w-0 space-y-6">
