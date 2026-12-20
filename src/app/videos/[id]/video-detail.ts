@@ -3,6 +3,7 @@ import { QC_CRITERIA, REQUIRED_EDITORIAL_SCORES, type QcCriterion, type QcIssue 
 import { StageState } from "@/lib/story-flow/enums/StageState.enum";
 import { StoryStage } from "@/lib/story-flow/enums/StoryStage.enum";
 import { VideoPhase } from "@/lib/story-flow/enums/VideoPhase.enum";
+import { WEB_ARTIST_PENDING_MESSAGE, WEB_ARTIST_STATE_LABEL } from "@/lib/web-artist/constants/web-artist.constant";
 import { STAGE_LABELS, STORY_STAGES, videoHref, type StoryAction, type StoryFlow } from "@/lib/story-flow/flow";
 import type { Video } from "@/db/schema";
 import { formatQcTime, REVIEW_STATUSES } from "@/lib/video-review";
@@ -581,7 +582,7 @@ function bodyOf(facts: OwnerBoxInput, isReview: boolean): string {
 }
 
 /**
- * Tiêu đề hộp: lỗi đăng nhập nêu việc đăng nhập; việc chờ chủ kênh ở chương nêu đúng việc đó; còn lại theo trạng thái.
+ * Tiêu đề hộp: lỗi đăng nhập nêu việc đăng nhập; video chờ extension vẽ ảnh nêu chờ vẽ; việc chờ chủ kênh ở chương nêu đúng việc đó; còn lại theo trạng thái.
  * @param facts - đầu vào hộp
  * @returns tiêu đề
  */
@@ -589,6 +590,10 @@ function headingOf(facts: OwnerBoxInput): string {
   const { flow } = facts;
   if (facts.isLoginExpired && flow.action) {
     return loginHeading(flow.action.label);
+  }
+
+  if (flow.stateLabel === WEB_ARTIST_STATE_LABEL) {
+    return WEB_ARTIST_PENDING_MESSAGE;
   }
 
   const chapterStepHeading = CHAPTER_STEP_HEADING[flow.stage];

@@ -64,6 +64,9 @@ export const WEB_PROMPT_SQUARE = "Generate the image now in square 1:1 orientati
 /** Thông điệp khi render phải chờ extension vẽ ảnh. */
 export const WEB_ARTIST_PENDING_MESSAGE = "Chờ vẽ ảnh trên trình duyệt";
 
+/** Nhãn trạng thái của bước Dựng khi video chờ extension vẽ ảnh. */
+export const WEB_ARTIST_STATE_LABEL = "Chờ vẽ ảnh";
+
 /** Gốc API GitHub. */
 export const GITHUB_API_URL = "https://api.github.com";
 
