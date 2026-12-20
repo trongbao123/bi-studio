@@ -14,6 +14,7 @@ import { isCrewRoleId, roleById } from "@/lib/crew/roster";
 import { QC_CRITERIA, type QcCriterion, type QcIssue } from "@/lib/crew/qc-types";
 import { isHistoryStory } from "@/lib/story/history";
 import { dispatchPublish } from "@/lib/story/videos";
+import { MAX_RETURN_NOTE_CHARS } from "@/lib/storyboard/constants/storyboard.constant";
 
 /**
  * Đầu vào `saveCrewOverrideAction`. `role` là `string` (không phải `CrewRoleId`) vì đây là biên server action —
@@ -61,8 +62,6 @@ export async function saveCrewOverrideAction(override: SaveCrewOverrideInput): P
     return "Đã lưu.";
   });
 }
-
-const MAX_RETURN_NOTE_CHARS = 2000;
 
 /** Status Studio cho người xem tay (§8.4) — `approveVideo`/`returnVideo` chỉ nhận video đang ở đây. */
 function reviewableVideo() {
