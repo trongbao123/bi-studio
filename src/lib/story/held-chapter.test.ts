@@ -24,16 +24,11 @@ describe("owner editorial consent", () => {
     expect(renderBlockingIssues(missingAsset, 2, accepted)).toHaveLength(1);
   });
 
-  it("VOICE-NORTH AC-7 [YC-5] chương xưng tôi của bà cụ bị giữ lại, kể cả khi chưa có hồ sơ hoặc đã được chủ kênh xác nhận cảnh báo", () => {
-    const firstPerson = "Tôi là bà Lan, 64 tuổi. Con trai tôi bán mảnh đất. Chồng tôi đã mất.";
-    const withProfile = { ...source, content: firstPerson };
-    const noProfile = { ...source, content: firstPerson, elderProfile: null };
-    expect(renderBlockingIssues(noProfile, 2)).toHaveLength(1);
-    expect(renderBlockingIssues(withProfile, 2, heldChapterVersion(withProfile, 2))).toHaveLength(1);
-  });
-
-  it("VOICE-NORTH AC-7 [YC-5] chương ngôi ba về bà cụ (#10100) không bị giữ nhầm khi không có hồ sơ", () => {
-    const thirdPerson = { ...source, elderProfile: null, content: "Bà Lài lặng lẽ ngồi bên hiên. “Chồng tôi mất rồi,” bà nói." };
-    expect(renderBlockingIssues(thirdPerson, 2)).toEqual([]);
+  it.each([
+    ["chương xưng tôi của bà cụ, chưa có hồ sơ", { ...source, elderProfile: null, content: "Tôi là bà Lan, 64 tuổi. Con trai tôi bán mảnh đất. Chồng tôi đã mất." }],
+    ["chương xưng tôi của bà cụ, đã có hồ sơ", { ...source, content: "Tôi là bà Lan, 64 tuổi. Con trai tôi bán mảnh đất. Chồng tôi đã mất." }],
+    ["chương ngôi ba về bà cụ (#10100)", { ...source, elderProfile: null, content: "Bà Lài lặng lẽ ngồi bên hiên. “Chồng tôi mất rồi,” bà nói." }],
+  ])("VOICE-NORTH AC-7 [YC-5] ngôi tôi của nhân vật nữ không bao giờ chặn render: %s", (_name, chapter) => {
+    expect(renderBlockingIssues(chapter, 2)).toEqual([]);
   });
 });

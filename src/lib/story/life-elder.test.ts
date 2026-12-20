@@ -217,25 +217,30 @@ describe("LIFE-RIVAL-STYLE AC-1 người dẫn kể ngôi thứ ba", () => {
   });
 });
 
-describe("VOICE-NORTH AC-7 [YC-5] chương ngôi thứ nhất của nhân vật nữ không đọc bằng người dẫn nam", () => {
+describe("VOICE-NORTH AC-7 [YC-5] cảnh báo chương ngôi thứ nhất của nhân vật nữ (không chặn render)", () => {
   const THIRD_PERSON_FEMALE = "Bà Lài lặng lẽ ngồi bên hiên. Năm nay bà 68 tuổi. “Tôi không đi đâu hết,” bà nói. “Chồng tôi mất rồi,” bà nói thêm. Con trai bà đòi sổ đỏ.";
 
   it.each([
-    ["tự giới thiệu là bà, nêu tuổi", BODY, undefined],
-    ["vợ/chồng nêu rõ người kể là nữ, không hồ sơ", "Chồng tôi mất khi thằng út lên bốn. Tôi ở vậy nuôi con.", undefined],
-    ["hồ sơ nữ, thân xưng tôi không có từ chỉ giới", "Tôi ngồi bên hiên. Con trai tôi đòi sổ đỏ.", PROFILE],
-  ])("giữ lại: %s", (_name, content, profile) => {
-    expect(hasFemaleFirstPersonNarration({ content, profile })).toBe(true);
+    ["tự giới thiệu là bà, nêu tuổi", BODY],
+    ["chồng tôi mất sớm, tôi năm nay 68 (ngoài ngoặc)", "Chồng tôi mất sớm, tôi năm nay 68 tuổi. Con trai tôi đòi sổ đỏ."],
+    ["vợ/chồng nêu rõ người kể là nữ", "Chồng tôi mất khi thằng út lên bốn. Tôi ở vậy nuôi con."],
+  ])("cảnh báo: %s", (_name, content) => {
+    expect(hasFemaleFirstPersonNarration({ content })).toBe(true);
   });
 
   it.each([
-    ["ngôi ba về bà cụ, 'Tôi'/'Chồng tôi' chỉ nằm trong ngoặc thoại (#10100)", THIRD_PERSON_FEMALE, undefined],
-    ["ngôi ba, thoại gạch đầu dòng", "Bà Lài lặng lẽ.\n— Chồng tôi mất rồi. Tôi không đi đâu hết.\nCon trai bà im lặng.", undefined],
-    ["ngôi tôi của nhân vật nam", "Tôi là ông Bình, 68 tuổi. Vợ tôi mất sớm. Con trai tôi đòi sổ đỏ.", undefined],
-    ["ngôi tôi chưa rõ giới", "Tôi đứng ngoài cổng.", undefined],
-    ["hồ sơ nữ, ngôi ba về bà cụ (#10100)", THIRD_PERSON_FEMALE, PROFILE],
-    ["hồ sơ nam, thân xưng tôi", "Tôi ngồi bên hiên. Con trai tôi đòi sổ đỏ.", { ...PROFILE, gender: "male" as const }],
-  ])("không giữ nhầm: %s", (_name, content, profile) => {
-    expect(hasFemaleFirstPersonNarration({ content, profile })).toBe(false);
+    ["ngôi ba, 'Tôi'/'Chồng tôi' trong “…” (#10100)", THIRD_PERSON_FEMALE],
+    ["ngôi ba, thoại gạch đầu dòng", "Bà Lài lặng lẽ.\n— Chồng tôi mất rồi. Tôi không đi đâu hết.\nCon trai bà im lặng."],
+    ["ngôi ba, thoại «…» (ch10130)", "Bà Lài lặng lẽ ngồi bên hiên. «Tôi muốn xin làm lại giấy tờ,» bà nói. «Chồng tôi mất rồi.»"],
+    ["ngôi ba, thoại «…» nhiều dòng", "Bà Lài lặng lẽ.\n«Chồng tôi mất rồi.\nTôi không đi đâu hết.»\nCon trai bà im lặng."],
+    ["ngôi ba, thoại ‘…’", "Bà Lài lặng lẽ. ‘Chồng tôi mất rồi,’ bà nói."],
+    ["ngôi ba, thoại \"…\"", "Bà Lài lặng lẽ. \"Chồng tôi mất rồi,\" bà nói."],
+    ["ngôi ba, bà viết thư không ngoặc (ch10128)", "Bà Lài lặng lẽ ngồi bên hiên.\nBà viết: Ngày 14. Con trai đến đòi sổ đỏ. Tôi không ký.\nBà gấp tờ giấy lại."],
+    ["ngôi ba, bà ghi/nghĩ không ngoặc", "Bà Lài ghi: Chồng tôi mất rồi.\nBà nghĩ: Tôi phải giữ nhà."],
+    ["người đàn ông kể 'hai vợ chồng tôi' (v8)", "Hai vợ chồng tôi dựng nhà từ năm 1990. Tôi là ông Bình, 68 tuổi."],
+    ["ngôi tôi của nhân vật nam", "Tôi là ông Bình, 68 tuổi. Vợ tôi mất sớm. Con trai tôi đòi sổ đỏ."],
+    ["ngôi tôi chưa rõ giới, chỉ có hồ sơ nữ", "Tôi ngồi bên hiên. Con trai tôi đòi sổ đỏ."],
+  ])("không cảnh báo: %s", (_name, content) => {
+    expect(hasFemaleFirstPersonNarration({ content })).toBe(false);
   });
 });
