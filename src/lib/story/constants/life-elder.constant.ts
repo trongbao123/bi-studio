@@ -7,10 +7,6 @@ import type { LifeOutlineEnding } from "../life-outline-rounds";
 export const LIFE_ELDER_MIN_AGE = 60;
 /** Inclusive upper age bound for newly generated narrators. */
 export const LIFE_ELDER_MAX_AGE = 75;
-/** Người kể chuyện đời luôn là nam (giọng Đức Trí), bất kể giới của nhân vật chính. */
-export const LIFE_NARRATOR_GENDER = "male";
-/** Chỉ dẫn người kể và vùng miền gắn vào mọi prompt viết/lập dàn ý có hồ sơ người kể. */
-export const LIFE_NARRATOR_DIRECTIVE = "NGƯỜI KỂ: một ông trung niên (khoảng 50 tuổi), hiền, trầm, kể bằng NGÔI THỨ BA về nhân vật chính; không dùng \"tôi\" làm người kể. Từ ngữ miền Nam nhất quán trong lời kể và lời thoại (má, ráng, nha...), không trộn từ miền Bắc (mẹ ơi, cố lên, nhé...) trong cùng truyện.";
 /** Deterministic age used when old source has no eligible narrator. */
 export const LIFE_ELDER_DEFAULT_AGE = 68;
 /** Discovery terms extend the current reference collector. */
@@ -94,6 +90,12 @@ export const LIFE_ELDER_INHERITANCE_PATTERN = /sổ\s+đỏ|di\s+chúc|thừa\s+
 export const LIFE_ELDER_MALE_NARRATOR_PATTERN = /(?:vợ|bà\s+nhà)\s+tôi|(?:tôi\s+(?:tên\s+là|là|tên)\s+(?:người\s+)?(?:cha|bố|ông)(?!\p{L}))|người\s+kể\s*:[^\n]*(?:người\s+cha|người\s+bố|ông(?!\p{L})|nam(?!\p{L}))/iu;
 /** Explicit first-person spouse or maternal role. */
 export const LIFE_ELDER_FEMALE_NARRATOR_PATTERN = /(?:chồng|ông\s+nhà)\s+tôi|(?:tôi\s+(?:tên\s+là|là|tên)\s+(?:người\s+)?(?:mẹ|bà)(?!\p{L}))|người\s+kể\s*:[^\n]*(?:người\s+mẹ|bà(?!\p{L})|nữ(?!\p{L}))/iu;
+
+/** Giá trị giới tính nữ của hồ sơ nhân vật chính. */
+export const LIFE_ELDER_FEMALE = "female" as const;
+
+/** Lý do giữ video khi thân truyện xưng "tôi" là nhân vật nữ mà người dẫn chuyện của kênh là nam. */
+export const LIFE_FEMALE_FIRST_PERSON_MESSAGE = "Chương xưng \"tôi\" là nhân vật nữ nhưng người dẫn chuyện của kênh là nam; cần viết lại sang ngôi thứ ba trước khi dựng.";
 
 /** Doctor feedback and owner-visible diagnostics share these messages. */
 export const LIFE_ELDER_ISSUE_MESSAGES: Record<LifeElderIssue, string> = {

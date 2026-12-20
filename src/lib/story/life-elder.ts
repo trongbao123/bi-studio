@@ -6,7 +6,7 @@ import { UNICODE_FORM } from "./life-promise";
 import { hasMisplacedChannelCta } from "./life-anti-template";
 import { splitLifeTeaser } from "./life-teaser";
 import { LifeElderTopicGroup } from "./enums/LifeElderTopicGroup.enum";
-import { LIFE_ELDER_ISSUE_MESSAGES, LIFE_ELDER_ASSET_PATTERN, LIFE_ELDER_BURDEN_PATTERN, LIFE_ELDER_DEFAULT_AGE, LIFE_ELDER_FAMILY_PATTERN, LIFE_ELDER_IDENTITY_PATTERN, LIFE_ELDER_INDEPENDENCE_PATTERN, LIFE_ELDER_LOVE_PATTERN, LIFE_ELDER_MAX_AGE, LIFE_ELDER_MIN_AGE, LIFE_ELDER_QUOTED_SPEECH, LIFE_ELDER_INHERITANCE_PATTERN, LIFE_ELDER_MALE_NARRATOR_PATTERN, LIFE_ELDER_FEMALE_NARRATOR_PATTERN, LIFE_ELDER_AGE_CONTEXT_CHARS, LIFE_ELDER_HISTORICAL_AGE_SUFFIX, LIFE_ELDER_HISTORICAL_AGE_PREFIX, LIFE_ELDER_PRESENT_AGE_PATTERN, LIFE_ELDER_THIRD_PERSON_IDENTITY_PATTERN, LIFE_ELDER_FIRST_PERSON_NARRATION, LIFE_ELDER_THIRD_PERSON_PRONOUN_PATTERN, LIFE_ELDER_THIRD_PERSON_TIME_CONTEXT_CHARS, LIFE_ELDER_THIRD_PERSON_TIME_PREFIX, LIFE_NARRATOR_DIRECTIVE, LIFE_NARRATOR_GENDER, THIRD_PERSON_FEMALE_TITLE } from "./constants/life-elder.constant";
+import { LIFE_ELDER_ISSUE_MESSAGES, LIFE_ELDER_ASSET_PATTERN, LIFE_ELDER_BURDEN_PATTERN, LIFE_ELDER_DEFAULT_AGE, LIFE_ELDER_FAMILY_PATTERN, LIFE_ELDER_IDENTITY_PATTERN, LIFE_ELDER_INDEPENDENCE_PATTERN, LIFE_ELDER_LOVE_PATTERN, LIFE_ELDER_MAX_AGE, LIFE_ELDER_MIN_AGE, LIFE_ELDER_QUOTED_SPEECH, LIFE_ELDER_INHERITANCE_PATTERN, LIFE_ELDER_MALE_NARRATOR_PATTERN, LIFE_ELDER_FEMALE_NARRATOR_PATTERN, LIFE_ELDER_AGE_CONTEXT_CHARS, LIFE_ELDER_HISTORICAL_AGE_SUFFIX, LIFE_ELDER_HISTORICAL_AGE_PREFIX, LIFE_ELDER_PRESENT_AGE_PATTERN, LIFE_ELDER_THIRD_PERSON_IDENTITY_PATTERN, LIFE_ELDER_FIRST_PERSON_NARRATION, LIFE_ELDER_THIRD_PERSON_PRONOUN_PATTERN, LIFE_ELDER_THIRD_PERSON_TIME_CONTEXT_CHARS, LIFE_ELDER_THIRD_PERSON_TIME_PREFIX, LIFE_ELDER_FEMALE, THIRD_PERSON_FEMALE_TITLE } from "./constants/life-elder.constant";
 
 export { LifeElderTopicGroup };
 
@@ -165,10 +165,33 @@ export function lifeElderRule(): string {
 
 /** Bind a specific story to its stored narrator while keeping editorial prose private. */
 export function lifeElderProfileBlock(profile: LifeElderProfile): string {
-  const variables = { age: String(profile.age), gender: LIFE_NARRATOR_GENDER, topicGroup: profile.topicGroup };
+  const variables = { age: String(profile.age), gender: profile.gender, topicGroup: profile.topicGroup };
   const block = promptText(LifePromptKey.ElderProfile, variables);
 
-  return `${block}\n${LIFE_NARRATOR_DIRECTIVE}`;
+  return block;
+}
+
+/** Chương và hồ sơ (nếu có) cần để biết "tôi" trong thân truyện là ai. */
+export interface FemaleFirstPersonInput {
+  /** Nội dung chương gốc. */
+  content: string;
+  /** Hồ sơ nhân vật chính; vắng thì chỉ dựa vào từ chỉ giới trong thân truyện. */
+  profile?: LifeElderProfile | null;
+}
+
+/**
+ * Thân truyện xưng "tôi" ngoài thoại mà "tôi" là nhân vật nữ: người dẫn chuyện của kênh là nam nên không đọc được chương này.
+ * Từ chỉ giới trong thân thắng hồ sơ; ngôi ba ("Bà Lài lặng lẽ…") và "tôi" nằm trong ngoặc thoại không tính.
+ * @param input - chương gốc và hồ sơ nhân vật chính (nếu có)
+ * @returns true khi chương cần viết lại sang ngôi ba trước khi dựng
+ */
+export function hasFemaleFirstPersonNarration({ content, profile }: FemaleFirstPersonInput): boolean {
+  const body = splitLifeTeaser(content).body.normalize(UNICODE_FORM);
+  const spoken = body.replace(LIFE_ELDER_QUOTED_SPEECH, " ");
+  const speaksAsI = LIFE_ELDER_FIRST_PERSON_NARRATION.test(spoken);
+  const gender = narratorGender(body) ?? profile?.gender;
+
+  return speaksAsI && gender === LIFE_ELDER_FEMALE;
 }
 
 /** Structured profile returned by the planner, with a deterministic fallback for old provider adapters. */

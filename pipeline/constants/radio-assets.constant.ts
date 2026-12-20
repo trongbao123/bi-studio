@@ -47,7 +47,6 @@ export const RADIO_PICTURE = {
   portrait: { width: 768, height: 1024, seed: 1 },
   scenery: { width: 1280, height: 768, seed: 2 },
   matte: "format=yuva444p,chromakey=0x00ff00:0.19:0.065,format=rgba,despill=type=green",
-  lookLimit: 500,
 } as const;
 
 /** Nền phòng thu trung tính khi nhà cung cấp ảnh cũng hết lượt sau khi đã vẽ người kể. */

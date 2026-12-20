@@ -3,34 +3,22 @@ import { PipelinePromptKey } from "@/lib/prompts/enums/PipelinePromptKey.enum";
 import { promptText } from "@/lib/prompts/store";
 import type { RadioScene } from "./enums/RadioScene.enum";
 import type { Cue } from "./text";
-import type { Script } from "./voice-cast";
 import {
-  DEFAULT_SCENERY, MAX_RADIO_SEGMENT_SECONDS, RADIO_PICTURE, RADIO_SCENERY, RADIO_SEGMENT_SECONDS,
+  DEFAULT_SCENERY, MAX_RADIO_SEGMENT_SECONDS, RADIO_SCENERY, RADIO_SEGMENT_SECONDS,
 } from "./constants/radio-assets.constant";
 
-/** Tuổi, giới và thông tin hình thể từ cùng truyện đang dựng. */
-export type PortraitContext = {
-  /** Lời kể gốc để nhận diện câu tự giới thiệu. */
+/** Truyện đang dựng: chỉ quyết định nền, không quyết định người dẫn chuyện trong ảnh. */
+export type RadioStoryContext = {
+  /** Lời kể gốc, làm hạt chọn clip nền stock. */
   story: string;
-  /** Dòng Người kể trong dàn ý cũ. */
-  outline: string;
-  /** Ngoại hình đã dùng bởi đạo diễn truyện. */
-  characterLook: string;
-  /** Giới tính giọng đã chọn để thu và tuổi người kể của truyện. */
-  narrator?: Script["narrator"];
 };
 
-/** Ưu tiên tuổi và giới từ phân vai TTS. Truyện cũ lấy vai từ dàn ý và tuổi tự giới thiệu. */
-export function radioPortraitPrompt(context: PortraitContext): string {
-  const role = context.outline.normalize().match(/^[\s\-*•]*người kể\s*:\s*([^\n]+)/imu)?.[1]?.trim();
-  const speakerAge = context.story.match(/(?:^|[.!?\n]\s*)tôi\s+(?:(?:tên(?: là)?|là)\s+[\p{L} ]{1,45},\s*)?(?:năm nay\s+)?(\d{1,3})\s*tuổi/iu)?.[1];
-  const inferredAge = speakerAge ? `${speakerAge} tuổi` : "";
-  const inferred = [role, inferredAge].filter(Boolean).join(", ");
-  const casting = context.narrator;
-  const identity = casting ? LIFE_NARRATOR_PORTRAIT : inferred;
-  const look = context.characterLook.slice(0, RADIO_PICTURE.lookLimit);
-
-  return promptText(PipelinePromptKey.ImageRadioPortrait, { narrator: identity, look });
+/**
+ * Ảnh người dẫn chuyện là một vai cố định (ông trung niên), không ghép giới/tuổi/ngoại hình nhân vật chính.
+ * @returns prompt chân dung cho khung radio
+ */
+export function radioPortraitPrompt(): string {
+  return promptText(PipelinePromptKey.ImageRadioPortrait, { narrator: LIFE_NARRATOR_PORTRAIT, look: "" });
 }
 
 /** Cùng địa điểm dùng nền riêng; một ảnh phủ nhiều địa điểm dùng bối cảnh phòng thu. */
