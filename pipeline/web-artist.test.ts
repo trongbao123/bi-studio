@@ -10,14 +10,14 @@ const mocks = vi.hoisted(() => ({
   register: vi.fn(),
   listDone: vi.fn(),
   download: vi.fn(),
-  routing: vi.fn(),
+  isPrimary: vi.fn(),
   notify: vi.fn(),
   dbSet: vi.fn(),
 }));
 
 vi.mock("@/lib/web-artist/queue", () => ({ registerWebImages: mocks.register, listDoneWebImages: mocks.listDone }));
 vi.mock("./release", () => ({ downloadReleaseAsset: mocks.download }));
-vi.mock("./images", () => ({ imageRouting: mocks.routing }));
+vi.mock("@/lib/web-artist/routing", () => ({ isWebArtistPrimary: mocks.isPrimary }));
 vi.mock("@/lib/notify", () => ({ notify: mocks.notify, WEB_URL: "https://studio.test" }));
 vi.mock("@/db", () => ({
   db: () => ({
@@ -53,10 +53,10 @@ describe("pipeline/web-artist", () => {
   const requestOf = (index: number): WebImageRequest => ({ file: path.join(dir, `long-img-${index}.jpg`), prompt: `cảnh ${index}`, width: 1280, height: 768 });
 
   describe("webArtistPrimary", () => {
-    it("route đầu là web → true; route đầu khác → false", async () => {
-      mocks.routing.mockResolvedValueOnce([{ provider: "web", model: "" }, { provider: "grok", model: "" }]);
+    it("theo đúng isWebArtistPrimary của DB (cùng nguồn với UI, /next, hàng đợi)", async () => {
+      mocks.isPrimary.mockResolvedValueOnce(true);
       expect(await webArtistPrimary()).toBe(true);
-      mocks.routing.mockResolvedValueOnce([{ provider: "grok", model: "" }, { provider: "web", model: "" }]);
+      mocks.isPrimary.mockResolvedValueOnce(false);
       expect(await webArtistPrimary()).toBe(false);
     });
   });

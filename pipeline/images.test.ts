@@ -86,10 +86,10 @@ describe("AI vẽ trên trình duyệt (AC-8)", () => {
     const { imageRouting } = await import("./images");
     expect((await imageRouting()).some((r) => r.provider === "codex")).toBe(false);
   });
-  it("danh sách rỗng sau lọc → mặc định web", async () => {
+  it("danh sách rỗng sau lọc → lỗi rõ kiểm Cài đặt AI, KHÔNG lùi về web", async () => {
     dbState.rows = [];
     const { imageRouting } = await import("./images");
-    expect((await imageRouting()).map((r) => r.provider)).toEqual(["web"]);
+    await expect(imageRouting()).rejects.toThrow(/Không AI vẽ nào sẵn sàng/);
   });
   it("preferRoute chèn grok lên đầu khi có key dù grok không nằm trong danh sách", async () => {
     vi.stubEnv("GROK_AUTH_JSON", "{}");
@@ -153,5 +153,60 @@ describe("drawImage ngoài renderVideo (đổi ảnh theo ghi chú, vẽ lại c
     expect(error).not.toBeInstanceOf(WebArtistPendingError);
     expect((error as Error).message).toMatch(/AI vẽ khác/);
     vi.doUnmock("./codex-draw-accounts");
+  });
+});
+
+describe("một nguồn sự thật cho web là nguồn chính (WEB-ARTIST finding 1)", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.stubEnv("DATABASE_URL", "postgres://test");
+    vi.stubEnv("GROK_AUTH_JSON", "");
+    vi.stubEnv("IMAGE_ALLOW_FLUX", "");
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.doUnmock("./codex-draw-accounts");
+    vi.doUnmock("@/lib/ai/grok-auth");
+  });
+
+  /** Gọi drawImage trong ngữ cảnh gom ảnh và trả lỗi nhận được. */
+  async function gatherDraw(): Promise<unknown> {
+    const { drawImage } = await import("./images");
+    const { gatherWebImages } = await import("./web-artist-context");
+    const outFile = path.join(mkdtempSync(path.join(tmpdir(), "web-art-")), "long-img-0.jpg");
+
+    return gatherWebImages(() => drawImage("a prompt", outFile, { width: 1280, height: 768, seed: 1 })).catch((e: unknown) => e);
+  }
+
+  it("[codex] chưa sẵn sàng trong ngữ cảnh gom: lỗi thường, không sentinel chờ vẽ", async () => {
+    dbState.rows = [{ value: [{ provider: "codex" }] }];
+    vi.doMock("./codex-draw-accounts", async (original) => ({ ...(await original<typeof import("./codex-draw-accounts")>()), hasCodexAccount: () => false }));
+    const { WebArtistPendingError } = await import("@/lib/web-artist/web-artist");
+    const error = await gatherDraw();
+    expect(error).not.toBeInstanceOf(WebArtistPendingError);
+    expect((error as Error).message).toMatch(/Không AI vẽ nào sẵn sàng/);
+  });
+
+  it("[grok, web] grok hết lượt trong ngữ cảnh gom: hết lượt thường, không sentinel chờ vẽ", async () => {
+    dbState.rows = [{ value: [{ provider: "grok" }, { provider: "web" }] }];
+    vi.stubEnv("GROK_AUTH_JSON", "{}");
+    const { QuotaExhaustedError } = await import("@/lib/ai");
+    vi.doMock("@/lib/ai/grok-auth", async (original) => ({
+      ...(await original<typeof import("@/lib/ai/grok-auth")>()),
+      withGrokAuth: async () => {
+        throw new QuotaExhaustedError("grok hết lượt");
+      },
+    }));
+    const { WebArtistPendingError } = await import("@/lib/web-artist/web-artist");
+    const error = await gatherDraw();
+    expect(error).not.toBeInstanceOf(WebArtistPendingError);
+    expect(error).toBeInstanceOf(QuotaExhaustedError);
+  });
+
+  it("[web] một mình trong ngữ cảnh gom: vẫn gom ảnh như cũ", async () => {
+    dbState.rows = [{ value: [{ provider: "web" }] }];
+    const { WebArtistPendingError } = await import("@/lib/web-artist/web-artist");
+    const error = await gatherDraw();
+    expect(error).toBeInstanceOf(WebArtistPendingError);
   });
 });
