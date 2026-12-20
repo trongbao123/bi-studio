@@ -8,6 +8,7 @@ import type { StoryboardIndex } from "@/lib/storyboard/storyboard.types";
 import { OwnerActionKind } from "../enums/OwnerActionKind.enum";
 import { OwnerTone } from "../enums/OwnerTone.enum";
 import type { OwnerBox } from "../video-detail";
+import { OwnerBoxView } from "../owner-box";
 import { runningFraction, runningLine, stepStrip } from "./step-strip";
 import { playFromSegmentStart } from "./segment-panel";
 import { TimelineView, type TimelineViewProps } from "./timeline-view";
@@ -15,6 +16,8 @@ import { buildTimelineModel, collectSegmentNotes } from "./timeline-data";
 import { LIVE_REFRESH_MS, startLiveRefresh } from "./use-live-progress";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("@/app/studio/actions", () => ({ approveVideo: vi.fn(), returnVideo: vi.fn(), returnVideoWithNotes: vi.fn() }));
+vi.mock("@/app/actions", () => ({ rerenderAction: vi.fn(), retryPublishAction: vi.fn() }));
 
 const LONG_ASSET_ID = 501;
 const SPRITE_ASSET_ID = 777;
@@ -242,5 +245,36 @@ describe("trang chính video", () => {
     expect(overview).not.toContain("FlowStudio");
     expect(overview).toContain("TimelineView");
     expect(advanced).toContain("FlowStudio");
+  });
+});
+
+describe("ghi chú đoạn chỉ hiện khi Trả về dùng được", () => {
+  it("canReturn false: ẩn ô ghi chú, có một dòng giải thích", () => {
+    const html = htmlOf({ box: { ...OWNER_BOX, canReturn: false } });
+    expect(html).not.toContain("Ghi chú cho đoạn này");
+    expect(html).toContain("Ghi chú đoạn dùng được khi video chờ bạn duyệt.");
+  });
+
+  it("canReturn true: có ô ghi chú, không có dòng giải thích", () => {
+    const html = htmlOf({});
+    expect(html).toContain("Ghi chú cho đoạn này");
+    expect(html).not.toContain("Ghi chú đoạn dùng được khi");
+  });
+});
+
+describe("OwnerBoxView với ghi chú theo đoạn", () => {
+  const notes = [{ at: 0, until: 20, note: "ảnh lệch" }, { at: 41, until: 70, note: "câu đọc sai" }];
+
+  it("có ghi chú: tự mở form, nhãn nút nêu số ghi chú, có bản xem trước và bộ đếm", () => {
+    const html = renderToStaticMarkup(createElement(OwnerBoxView, { box: OWNER_BOX, videoId: 1, assetId: 5, notes }));
+    expect(html).toContain("Trả về kèm 2 ghi chú");
+    expect(html).toContain("[00:00–00:20] ảnh lệch");
+    expect(html).toContain("ký tự");
+  });
+
+  it("không có ghi chú: form chưa mở, chỉ có liên kết nhỏ", () => {
+    const html = renderToStaticMarkup(createElement(OwnerBoxView, { box: OWNER_BOX, videoId: 1, assetId: 5, notes: [] }));
+    expect(html).toContain("Trả về kèm ghi chú");
+    expect(html).not.toContain("ký tự");
   });
 });
