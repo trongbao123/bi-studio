@@ -111,14 +111,47 @@ describe("drawImage route web → chờ extension vẽ (AC-1)", () => {
   });
   afterEach(() => vi.unstubAllEnvs());
 
-  it("ảnh chưa có → ném WebArtistPendingError 1 mục, không thử AI sau", async () => {
+  it("trong ngữ cảnh renderVideo: ảnh chưa có → ném WebArtistPendingError 1 mục, không thử AI sau", async () => {
     dbState.rows = [{ value: [{ provider: "web" }, { provider: "grok" }] }];
     vi.stubEnv("GROK_AUTH_JSON", "{}");
     const { drawImage } = await import("./images");
+    const { runWithWebArtistGather } = await import("./web-artist-context");
     const { WebArtistPendingError } = await import("@/lib/web-artist/web-artist");
     const outFile = path.join(mkdtempSync(path.join(tmpdir(), "web-art-")), "long-img-0.jpg");
-    const error = await drawImage("a prompt", outFile, { width: 1280, height: 768, seed: 1 }).catch((e: unknown) => e);
+    const error = await runWithWebArtistGather(() => drawImage("a prompt", outFile, { width: 1280, height: 768, seed: 1 })).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(WebArtistPendingError);
     expect((error as InstanceType<typeof WebArtistPendingError>).requests).toEqual([{ file: outFile, prompt: "a prompt", width: 1280, height: 768 }]);
+  });
+});
+
+describe("drawImage ngoài renderVideo (đổi ảnh theo ghi chú, vẽ lại chân dung radio) không bao giờ ném sentinel chờ vẽ", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.stubEnv("DATABASE_URL", "postgres://test");
+    vi.stubEnv("GROK_AUTH_JSON", "");
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("routesForImmediateDraw: bỏ web, giữ thứ tự các AI còn lại", async () => {
+    const { routesForImmediateDraw } = await import("./images");
+    const list = [{ provider: "web" as const, model: "" }, { provider: "grok" as const, model: "" }, { provider: "gemini" as const, model: "" }];
+    expect(routesForImmediateDraw(list).map((route) => route.provider)).toEqual(["grok", "gemini"]);
+  });
+
+  it("chỉ còn web mà máy có Codex → lùi về Codex như trước khi có route web", async () => {
+    const { routesForImmediateDraw } = await import("./images");
+    expect(routesForImmediateDraw([{ provider: "web" as const, model: "" }]).map((route) => route.provider)).toEqual(["codex"]);
+  });
+
+  it("chỉ còn web và không AI nào khác → lỗi thường nói rõ cần AI vẽ khác, không phải sentinel", async () => {
+    dbState.rows = [{ value: [{ provider: "web" }] }];
+    vi.doMock("./codex-draw-accounts", async (original) => ({ ...(await original<typeof import("./codex-draw-accounts")>()), hasCodexAccount: () => false }));
+    const { drawImage } = await import("./images");
+    const { WebArtistPendingError } = await import("@/lib/web-artist/web-artist");
+    const outFile = path.join(mkdtempSync(path.join(tmpdir(), "web-art-")), "swap.jpg");
+    const error = await drawImage("a prompt", outFile, { width: 1280, height: 768, seed: 1 }).catch((e: unknown) => e);
+    expect(error).not.toBeInstanceOf(WebArtistPendingError);
+    expect((error as Error).message).toMatch(/AI vẽ khác/);
+    vi.doUnmock("./codex-draw-accounts");
   });
 });

@@ -57,14 +57,30 @@ describe("uploadWebImage (AC-4)", () => {
     expect(String(fetchMock.mock.calls[2][0])).toContain("/releases/12/assets?name=long-img-3.jpg");
   });
 
-  it("đã có asset cũ cùng tên → xoá trước khi upload", async () => {
+  it("đã có asset cũ cùng tên → upload tên tạm, ghi DB, SAU ĐÓ mới xoá bản cũ và đổi tên bản mới", async () => {
     mocks.assets = { "long-img-3.jpg": 42 };
-    fetchMock.mockResolvedValueOnce(reply(200, { id: 11 })).mockResolvedValueOnce(new Response(null, { status: 204 })).mockResolvedValueOnce(reply(201, { id: 101 }));
+    fetchMock.mockResolvedValueOnce(reply(200, { id: 11 })).mockResolvedValueOnce(reply(201, { id: 101 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 })).mockResolvedValueOnce(reply(200, { id: 101 }));
     const { uploadWebImage } = await import("./release-upload");
-    await uploadWebImage({ videoId: 7, name: "long-img-3.jpg", bytes: Buffer.alloc(20_000), contentType: "image/jpeg" });
-    const [deleteUrl, deleteInit] = fetchMock.mock.calls[1];
+    const id = await uploadWebImage({ videoId: 7, name: "long-img-3.jpg", bytes: Buffer.alloc(20_000), contentType: "image/jpeg" });
+    expect(id).toBe(101);
+    expect(String(fetchMock.mock.calls[1][0])).toMatch(/assets\?name=long-img-3\.new-\d+\.jpg$/);
+    const [deleteUrl, deleteInit] = fetchMock.mock.calls[2];
     expect(String(deleteUrl)).toBe("https://api.github.com/repos/owner/repo/releases/assets/42");
     expect((deleteInit as RequestInit).method).toBe("DELETE");
+    const [renameUrl, renameInit] = fetchMock.mock.calls[3];
+    expect(String(renameUrl)).toBe("https://api.github.com/repos/owner/repo/releases/assets/101");
+    expect(JSON.parse(String((renameInit as RequestInit).body))).toEqual({ name: "long-img-3.jpg" });
+    expect(mocks.merged).toHaveBeenCalledTimes(1);
+  });
+
+  it("upload bản mới lỗi khi đã có asset cũ → KHÔNG xoá bản cũ, videos.assets vẫn trỏ asset cũ", async () => {
+    mocks.assets = { "long-img-3.jpg": 42 };
+    fetchMock.mockResolvedValueOnce(reply(200, { id: 11 })).mockResolvedValueOnce(reply(502, { message: "bad gateway" }));
+    const { uploadWebImage } = await import("./release-upload");
+    await expect(uploadWebImage({ videoId: 7, name: "long-img-3.jpg", bytes: Buffer.alloc(20_000), contentType: "image/jpeg" })).rejects.toThrow(/502/);
+    expect(fetchMock.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === "DELETE")).toBe(false);
+    expect(mocks.merged).not.toHaveBeenCalled();
   });
 
   it("GitHub từ chối upload → ném lỗi, không ghi videos.assets", async () => {

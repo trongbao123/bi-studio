@@ -1,3 +1,4 @@
+import { WEB_ARTIST_USER_HINT } from "@/lib/web-artist/constants/web-artist.constant";
 import { describe, expect, it } from "vitest";
 import { StageState } from "./enums/StageState.enum";
 import { StoryStage } from "./enums/StoryStage.enum";
@@ -196,7 +197,7 @@ describe("story flow — chờ vẽ ảnh trên trình duyệt", () => {
     expect(flow.stage).toBe(StoryStage.Render);
     expect(flow.stateLabel).toBe("Chờ vẽ ảnh");
     expect(flow.reason).toContain("Chờ vẽ ảnh trên trình duyệt: đã có 12/70");
-    expect(flow.reason).toContain("extension");
+    expect(flow.reason).toContain(WEB_ARTIST_USER_HINT);
     expect(flow.urgency).toBe(Urgency.Yours);
   });
 
