@@ -2,19 +2,17 @@ import { assetUrl } from "@/lib/asset-url";
 import { describeQcHold } from "@/lib/video-review";
 import { videoTitle } from "@/components/studio-cards";
 import { VideoPhase } from "@/lib/story-flow/enums/VideoPhase.enum";
-import { StageState } from "@/lib/story-flow/enums/StageState.enum";
 import { QcVerdict } from "./enums/QcVerdict.enum";
-import { OwnerBoxView } from "./owner-box";
 import { PosterImage } from "./poster-image";
-import { QcPlayer } from "./qc-player";
 import { ReviewExtras } from "./review-extras";
 import type { VideoDetail } from "./load-video-detail";
-import { describeOwnerBox, describeQcRows, describeStageStrip, qcMarkers, type QcRow } from "./video-detail";
+import { describeOwnerBox, describeQcRows, qcMarkers, type QcRow } from "./video-detail";
 import { VideoHeader } from "./video-header";
-import { StageStrip, VideoTabs } from "./video-tabs";
-
-/** Ô thông tin khi chưa có gì để hiện. */
-const EMPTY_BOX_CLASS = "rounded-2xl border border-dashed border-border-strong bg-panel p-6";
+import { VideoTabs } from "./video-tabs";
+import { RenderStatus } from "./timeline/enums/RenderStatus.enum";
+import { pipelineRefreshMs, runningFraction, runningLine, stepStrip } from "./timeline/step-strip";
+import { buildTimelineModel } from "./timeline/timeline-data";
+import { TimelineView, type PlayerSource } from "./timeline/timeline-view";
 
 /** Thẻ nền đặc chứa một nhóm thông tin. */
 const CARD_CLASS = "rounded-2xl border border-border-strong bg-panel p-5";
@@ -80,28 +78,21 @@ function QcCard({ rows, aiNote, emptyText }: { rows: QcRow[]; aiNote: string | n
 }
 
 /**
- * Chỗ xem video: player khi đã có bản xuất, ô chữ khi chưa.
- * @param props - dữ liệu video, ảnh bìa, câu giải thích khi chưa có video
- * @returns player hoặc ô chữ
+ * Nguồn trình phát khi đã có bản xuất.
+ * @param detail - dữ liệu video
+ * @param poster - ảnh bìa
+ * @returns nguồn phát, null khi chưa có bản xuất
  */
-function VideoStage({ detail, poster, emptyMessage }: { detail: VideoDetail; poster: string | undefined; emptyMessage: string }) {
-  const { panel, qc } = detail;
-  const { card, longAssetId } = panel;
+function playerSourceOf(detail: VideoDetail, poster: string | undefined): PlayerSource | null {
+  const { card, longAssetId } = detail.panel;
   if (!longAssetId) {
-    return (
-      <div className={`${EMPTY_BOX_CLASS} grid min-h-[320px] place-items-center text-center`}>
-        <div className="space-y-2">
-          <p className="text-[26px] font-bold">Chưa có video để xem</p>
-          <p className="text-base text-muted">{emptyMessage}</p>
-        </div>
-      </div>
-    );
+    return null;
   }
 
-  const issues = qc?.issues ?? [];
+  const issues = detail.qc?.issues ?? [];
   const markers = qcMarkers({ issues, durationSec: card.durationSec });
 
-  return <QcPlayer src={`/api/videos/${card.id}/long.mp4?v=${longAssetId}`} poster={poster} markers={markers} />;
+  return { src: `/api/videos/${card.id}/long.mp4?v=${longAssetId}`, poster, markers };
 }
 
 /**
@@ -129,8 +120,8 @@ function TitleCard({ title, poster }: { title: string; poster: string | undefine
  * @param hasExport - đã có bản dựng
  * @returns câu giải thích
  */
-function qcEmptyText(hasExport: boolean): string {
-  return hasExport ? "Máy QC chưa chấm video này." : "Chưa kiểm tra vì video chưa dựng xong.";
+export function qcEmptyText(hasExport: boolean): string {
+  return hasExport ? "Chưa có nhận xét QC cho bản này." : "Chưa kiểm tra vì video chưa dựng xong.";
 }
 
 /**
@@ -153,22 +144,20 @@ export function VideoOverview({ detail }: { detail: VideoDetail }) {
   const poster = card.ytThumb ?? (card.hasThumb ? assetUrl(card.id, card.thumbFile, card.thumbVersion) : undefined);
   const title = detail.title ?? videoTitle(card);
 
+  const status = card.status;
+  const model = buildTimelineModel({ videoId: card.id, index: detail.storyboard, longAssetId, progress: detail.progress });
+  const refreshMs = pipelineRefreshMs({ progress: detail.progress, status, updatedAt: detail.panel.updatedAt, nowMs: now.getTime() });
+
   return (
     <div className="page-wrap space-y-6">
       <VideoHeader card={card} now={now} />
-      <StageStrip steps={describeStageStrip(flow)} isBlocked={flow.state === StageState.Blocked} />
       <VideoTabs videoId={card.id} active="overview" />
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(360px,460px)]">
-        <div className="space-y-6">
-          <VideoStage detail={detail} poster={poster} emptyMessage={box.body} />
-          <TitleCard title={title} poster={poster} />
-        </div>
-        <div className="space-y-6">
-          <OwnerBoxView box={box} videoId={card.id} assetId={longAssetId} />
-          <ReviewExtras detail={detail} hold={hold} />
-          <QcCard rows={rows} aiNote={detail.phase === VideoPhase.Published || detail.canApprove ? null : hold.aiNote} emptyText={qcEmptyText(Boolean(longAssetId))} />
-        </div>
-      </div>
+      <TimelineView videoId={card.id} steps={stepStrip(detail.progress, status)} runningLine={runningLine(detail.progress)} runningFraction={runningFraction(detail.progress)} refreshMs={refreshMs}
+        model={model} player={playerSourceOf(detail, poster)} emptyPlayerText={box.body} box={box} assetId={longAssetId}>
+        <ReviewExtras detail={detail} hold={hold} />
+        <QcCard rows={rows} aiNote={detail.phase === VideoPhase.Published || detail.canApprove ? null : hold.aiNote} emptyText={qcEmptyText(Boolean(longAssetId))} />
+        <TitleCard title={title} poster={poster} />
+      </TimelineView>
     </div>
   );
 }

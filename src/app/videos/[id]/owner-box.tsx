@@ -5,9 +5,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { rerenderAction, retryPublishAction, type ActionState } from "@/app/actions";
-import { approveVideo, returnVideo } from "@/app/studio/actions";
+import { approveVideo, returnVideo, returnVideoWithNotes } from "@/app/studio/actions";
+import { composeReturnNote, returnNoteTooLong } from "@/lib/storyboard/return-notes";
+import { MAX_RETURN_NOTE_CHARS } from "@/lib/storyboard/constants/storyboard.constant";
 import { OwnerActionKind } from "./enums/OwnerActionKind.enum";
 import { OwnerTone } from "./enums/OwnerTone.enum";
+import type { SegmentNote } from "./timeline/timeline-data";
 import type { OwnerBox, OwnerButton } from "./video-detail";
 
 /** Viền và nhãn của hộp theo tình huống. */
@@ -35,6 +38,8 @@ interface OwnerBoxViewProps {
   videoId: number;
   /** Bản xuất đang duyệt (long.mp4), null khi chưa có. */
   assetId: number | null;
+  /** Ghi chú theo đoạn đã gõ ở dải thời gian; có ghi chú thì Trả về gửi kèm mốc giờ. */
+  notes?: SegmentNote[];
 }
 
 /**
@@ -52,17 +57,51 @@ function LinkButton({ button, className }: { button: OwnerButton; className: str
   return <Link href={href} className={className}>{button.label}</Link>;
 }
 
+/** Props của khối trả về kèm ghi chú theo đoạn. */
+interface NotesReturnFormProps {
+  /** Ghi chú các đoạn, theo thứ tự thời gian. */
+  notes: SegmentNote[];
+  /** Đang gửi một việc. */
+  isPending: boolean;
+  /** Gửi trả về. */
+  onSubmit: () => void;
+}
+
+/**
+ * Tóm tắt các ghi chú theo đoạn sắp gửi, đếm ký tự và chặn gửi khi vượt giới hạn.
+ *
+ * @param props - ghi chú, trạng thái gửi, hàm gửi
+ * @returns khối tóm tắt kèm nút gửi
+ */
+function NotesReturnForm({ notes, isPending, onSubmit }: NotesReturnFormProps) {
+  const composed = composeReturnNote(notes);
+  const isTooLong = returnNoteTooLong(composed);
+
+  return (
+    <div className="space-y-2">
+      <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-black/30 p-3 text-sm">{composed}</pre>
+      <p className={`text-sm tabular-nums ${isTooLong ? "text-danger" : "text-muted"}`}>
+        {composed.length}/{MAX_RETURN_NOTE_CHARS} ký tự{isTooLong ? ". Quá dài, hãy rút gọn bớt ghi chú." : ""}
+      </p>
+      <button type="button" onClick={onSubmit} disabled={isPending || isTooLong} className="rounded-lg border border-border-strong px-3 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-60">
+        Trả về kèm {notes.length} ghi chú
+      </button>
+    </div>
+  );
+}
+
 /**
  * Hộp "Việc của bạn": nút chính, nút phụ, lối trả về. Nút khoá luôn kèm lý do ngay dưới.
  * @param props - nội dung hộp và video
  * @returns hộp
  */
-export function OwnerBoxView({ box, videoId, assetId }: OwnerBoxViewProps) {
+export function OwnerBoxView({ box, videoId, assetId, notes = [] }: OwnerBoxViewProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [result, setResult] = useState<ActionState>({});
   const [isReturning, setIsReturning] = useState(false);
   const style = TONE_STYLE[box.tone];
+  const hasNotes = notes.length > 0;
 
   const run = (action: () => Promise<ActionState>) => startTransition(async () => {
     const next = await action();
@@ -107,12 +146,13 @@ export function OwnerBoxView({ box, videoId, assetId }: OwnerBoxViewProps) {
       </div>
       {box.canReturn && (
         <div className="space-y-2">
-          <button type="button" aria-expanded={isReturning} onClick={() => setIsReturning((open) => !open)} disabled={isPending} className="text-sm text-muted underline underline-offset-4">
+          {!hasNotes && <button type="button" aria-expanded={isReturning} onClick={() => setIsReturning((open) => !open)} disabled={isPending} className="text-sm text-muted underline underline-offset-4">
             Trả về kèm ghi chú
-          </button>
-          {isReturning && (
+          </button>}
+          {hasNotes && <NotesReturnForm notes={notes} isPending={isPending} onSubmit={() => run(() => returnVideoWithNotes(videoId, notes, assetId))} />}
+          {isReturning && !hasNotes && (
             <form className="flex gap-2" action={(form) => run(() => returnVideo(videoId, String(form.get("note") ?? ""), assetId))}>
-              <input type="text" name="note" aria-label="Lý do trả lại" placeholder="Lý do trả lại" required disabled={isPending} />
+              <input type="text" name="note" aria-label="Lý do trả lại" placeholder="Lý do trả lại, hoặc ghi chú từng đoạn ở dải thời gian" required disabled={isPending} />
               <button type="submit" disabled={isPending} className="shrink-0 rounded-lg border border-border-strong px-3 text-sm">Gửi</button>
             </form>
           )}

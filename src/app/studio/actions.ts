@@ -14,6 +14,8 @@ import { isCrewRoleId, roleById } from "@/lib/crew/roster";
 import { QC_CRITERIA, type QcCriterion, type QcIssue } from "@/lib/crew/qc-types";
 import { isHistoryStory } from "@/lib/story/history";
 import { dispatchPublish } from "@/lib/story/videos";
+import { composeReturnNote, returnNoteTooLong } from "@/lib/storyboard/return-notes";
+import { MAX_RETURN_NOTE_CHARS } from "@/lib/storyboard/constants/storyboard.constant";
 
 /**
  * Đầu vào `saveCrewOverrideAction`. `role` là `string` (không phải `CrewRoleId`) vì đây là biên server action —
@@ -61,8 +63,6 @@ export async function saveCrewOverrideAction(override: SaveCrewOverrideInput): P
     return "Đã lưu.";
   });
 }
-
-const MAX_RETURN_NOTE_CHARS = 2000;
 
 /** Status Studio cho người xem tay (§8.4) — `approveVideo`/`returnVideo` chỉ nhận video đang ở đây. */
 function reviewableVideo() {
@@ -142,38 +142,144 @@ export async function approveVideo(videoId: number, reviewedAssetId: number | nu
   });
 }
 
+/** Đầu vào chung của đường trả lại video: ghi chú theo đoạn và bản xuất chủ kênh đã xem. */
+type ReturnVideoRequest = {
+  /** ID video cần trả lại. */
+  videoId: number;
+  /** Các ghi chú chưa làm sạch từ chủ kênh. */
+  notes: ReturnNoteInput[];
+  /** ID `long.mp4` chủ kênh đã xem. */
+  reviewedAssetId: number | null;
+};
+
+/** Ghi chú trả lại gắn mốc giây `at`–`until` trong video (`until = 0` khi không định vị được). */
+type ReturnNoteInput = {
+  /** Giây bắt đầu đoạn được ghi chú. */
+  at: number;
+  /** Giây kết thúc đoạn được ghi chú. */
+  until: number;
+  /** Nội dung ghi chú. */
+  note: string;
+};
+
+/** Trạng thái đăng sau khi trả lại: không còn lượt đăng nào đang chờ. */
+const UPLOAD_STATUS_NONE = "none" as const;
+
 /**
- * Chủ kênh trả lại một video đang `awaiting_approval`/`held` (§8.4) kèm ghi chú: ghi chú thành một lỗi QC
- * `major` (tiêu chí `pacing` — không định vị được giây/shot cụ thể từ ghi chú tay, chỉ Film Editor mới suy
- * được), đưa video về `queued` kèm `meta.qcReturn` để lượt render tới (`revise:<id>`, `pipeline/render.ts`)
- * đọc lại và nhắc QC AI chú ý đúng chỗ bị trả.
+ * Cắt khoảng trắng và bỏ các ghi chú trắng.
+ *
+ * @param notes - Ghi chú thô qua biên server action (kiểu chạy thật có thể sai).
+ * @returns Ghi chú còn nội dung, giữ thứ tự.
  */
-export async function returnVideo(videoId: number, note: string, reviewedAssetId: number | null): Promise<ActionState> {
+function keepNonBlankNotes(notes: ReturnNoteInput[]): ReturnNoteInput[] {
+  const rawNotes = Array.isArray(notes) ? notes : [];
+  const trimmedNotes = rawNotes.map(({ at, until, note }) => ({ at, until, note: typeof note === "string" ? note.trim() : "" }));
+
+  return trimmedNotes.filter(({ note }) => note !== "");
+}
+
+/**
+ * Cho biết mốc giây của ghi chú hợp lệ: số hữu hạn, không âm, kết thúc không trước bắt đầu.
+ *
+ * @param note - Ghi chú đã làm sạch (kiểu chạy thật có thể sai).
+ * @returns `false` khi `at`/`until` là NaN, vô hạn, không phải số, âm hoặc `until < at`.
+ */
+function hasValidTimeRange({ at, until }: ReturnNoteInput): boolean {
+  const areFiniteNumbers = Number.isFinite(at) && Number.isFinite(until);
+
+  return areFiniteNumbers && at >= 0 && until >= at;
+}
+
+/**
+ * Dựng chuỗi lưu vào `meta.qcReturn.note`.
+ *
+ * @param notes - Ghi chú đã làm sạch, không rỗng.
+ * @returns Chữ nguyên văn khi chỉ có một ghi chú chung (mốc 0/0, đường `returnVideo` cũ); ngược lại các dòng có mốc.
+ */
+function buildReturnNoteText(notes: ReturnNoteInput[]): string {
+  const [firstNote] = notes;
+  const isSingleUntimedNote = notes.length === 1 && firstNote.at === 0 && firstNote.until === 0;
+
+  return isSingleUntimedNote ? firstNote.note : composeReturnNote(notes);
+}
+
+/**
+ * Trả một video đang `awaiting_approval`/`held` về hàng sửa kèm các ghi chú theo đoạn (§8.4).
+ *
+ * @param request - Video, các ghi chú và `long.mp4` mà chủ kênh đã xem.
+ * @returns Thông báo thành công; ghi chú rỗng bị bỏ, không còn ghi chú hoặc chuỗi ghép vượt giới hạn thì lỗi.
+ *
+ * @remarks Mỗi ghi chú thành một `QcIssue` `major`/`pacing`; `meta.qcReturn.note` chứa chuỗi ghép nhiều dòng vì
+ * vòng sửa (`pipeline/render.ts`) chỉ đọc trường này. Điều kiện cập nhật giống nhau cho mọi đường trả lại.
+ */
+async function applyVideoReturn({ videoId, notes, reviewedAssetId }: ReturnVideoRequest): Promise<ActionState> {
   if (!(await isStudioAuthorized())) return { error: "Cần đăng nhập." };
+
   return attempt(async () => {
     if (!Number.isSafeInteger(videoId) || videoId < 1) throw new Error("ID video không hợp lệ.");
-    const trimmed = typeof note === "string" ? note.trim() : "";
-    if (!trimmed) throw new Error("Cần ghi chú lý do trả lại.");
-    if (trimmed.length > MAX_RETURN_NOTE_CHARS) throw new Error(`Ghi chú tối đa ${MAX_RETURN_NOTE_CHARS} ký tự.`);
+
+    const trimmedNotes = keepNonBlankNotes(notes);
+    if (!trimmedNotes.length) throw new Error("Cần ghi chú lý do trả lại.");
+    if (!trimmedNotes.every(hasValidTimeRange)) throw new Error("Mốc giờ của ghi chú không hợp lệ.");
+
+    const returnNote = buildReturnNoteText(trimmedNotes);
+    if (returnNoteTooLong(returnNote)) throw new Error(`Ghi chú tối đa ${MAX_RETURN_NOTE_CHARS} ký tự.`);
+
     const [v] = await db().select({ qc: videos.qc, assets: videos.assets, meta: videos.meta }).from(videos).where(eq(videos.id, videoId));
     if (!v) throw new Error(`Không có video #${videoId}.`);
+
     const sourceAssetId = v.assets?.["long.mp4"];
-    if ((sourceAssetId ?? null) !== reviewedAssetId) throw new Error("Bản xuất đã đổi. Hãy mở lại video trước khi trả lại.");
-    const issue: QcIssue = { at: 0, until: 0, criterion: "pacing", severity: "major", note: trimmed, suggestion: trimmed };
+    const isReviewedAssetCurrent = (sourceAssetId ?? null) === reviewedAssetId;
+    if (!isReviewedAssetCurrent) throw new Error("Bản xuất đã đổi. Hãy mở lại video trước khi trả lại.");
+
+    const issues: QcIssue[] = trimmedNotes.map(({ at, until, note }) => ({ at, until, criterion: "pacing", severity: "major", note, suggestion: note }));
     const isCompilation = Boolean(v.meta?.compilation);
     const base = v.qc ?? emptyQc();
-    const qc: VideoQc = { ...base, issues: [...base.issues, issue] };
-    const meta = sql`coalesce(${videos.meta}, '{}'::jsonb) || ${JSON.stringify({ qcReturn: { note: trimmed, sourceAssetId } })}::jsonb`;
+    const qc: VideoQc = { ...base, issues: [...base.issues, ...issues] };
+    const meta = sql`coalesce(${videos.meta}, '{}'::jsonb) || ${JSON.stringify({ qcReturn: { note: returnNote, sourceAssetId } })}::jsonb`;
+    const nextStatus = isCompilation ? "held" : "queued";
+    const nextError = isCompilation ? `Bản gộp cần sửa chương nguồn rồi ghép lại. ${returnNote}` : null;
+    const sourceAssetText = sourceAssetId === undefined ? null : String(sourceAssetId);
     const claimed = await db()
       .update(videos)
-      .set({ status: isCompilation ? "held" : "queued", qc, meta, error: isCompilation ? `Bản gộp cần sửa chương nguồn rồi ghép lại. ${trimmed}` : null, uploadStatus: "none", uploadError: null, updatedAt: new Date() })
-      .where(and(eq(videos.id, videoId), reviewableVideo(), isNull(videos.youtubeVideoId), inArray(videos.uploadStatus, ["none", "failed"]),
-        sql`${videos.assets}->>'long.mp4' is not distinct from ${sourceAssetId === undefined ? null : String(sourceAssetId)}::text`))
+      .set({ status: nextStatus, qc, meta, error: nextError, uploadStatus: UPLOAD_STATUS_NONE, uploadError: null, updatedAt: new Date() })
+      .where(and(eq(videos.id, videoId), reviewableVideo(), isNull(videos.youtubeVideoId), inArray(videos.uploadStatus, [UPLOAD_STATUS_NONE, "failed"]),
+        sql`${videos.assets}->>'long.mp4' is not distinct from ${sourceAssetText}::text`))
       .returning({ id: videos.id });
     if (!claimed.length) throw new Error("Không trả lại được: video không ở hàng chờ duyệt/giữ lại.");
+
     revalidatePath("/videos", "layout");
     revalidatePath("/studio");
     revalidatePath("/studio/inbox");
-    return isCompilation ? "Đã giữ bản gộp và ghi lý do để khâu sản xuất sửa các chương nguồn." : "Đã trả lại — vòng sửa tiếp theo sẽ chạy lại với ghi chú này.";
+
+    const successMessage = isCompilation ? "Đã giữ bản gộp và ghi lý do để khâu sản xuất sửa các chương nguồn." : "Đã trả lại — vòng sửa tiếp theo sẽ chạy lại với ghi chú này.";
+
+    return successMessage;
   });
+}
+
+/**
+ * Chủ kênh trả lại một video đang `awaiting_approval`/`held` (§8.4) kèm một ghi chú chung: thành một lỗi QC
+ * `major` (tiêu chí `pacing`, `at`/`until` = 0 vì ghi chú tay không định vị được giây), đưa video về `queued`
+ * kèm `meta.qcReturn` để lượt render tới (`revise:<id>`) nhắc QC AI chú ý đúng chỗ bị trả.
+ *
+ * @param videoId - ID video cần trả lại.
+ * @param note - Lý do trả lại; được cắt khoảng trắng hai đầu.
+ * @param reviewedAssetId - ID `long.mp4` chủ kênh đã xem; lệch bản hiện tại thì từ chối.
+ * @returns Thông báo thành công hoặc lỗi.
+ */
+export async function returnVideo(videoId: number, note: string, reviewedAssetId: number | null): Promise<ActionState> {
+  return applyVideoReturn({ videoId, notes: [{ at: 0, until: 0, note }], reviewedAssetId });
+}
+
+/**
+ * Trả lại video kèm nhiều ghi chú, mỗi ghi chú gắn một đoạn thời gian trên timeline trang video.
+ *
+ * @param videoId - ID video cần trả lại.
+ * @param notes - Ghi chú với mốc giây `at`/`until`; ghi chú trắng bị bỏ.
+ * @param reviewedAssetId - ID `long.mp4` chủ kênh đã xem; lệch bản hiện tại thì từ chối.
+ * @returns Thông báo thành công hoặc lỗi (không có ghi chú, chuỗi ghép quá dài, bản xuất đã đổi…).
+ */
+export async function returnVideoWithNotes(videoId: number, notes: ReturnNoteInput[], reviewedAssetId: number | null): Promise<ActionState> {
+  return applyVideoReturn({ videoId, notes, reviewedAssetId });
 }

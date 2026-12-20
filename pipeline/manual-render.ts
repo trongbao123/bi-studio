@@ -28,6 +28,7 @@ import { autoPublishEligible } from "./youtube";
 import { publishFromRelease } from "./publish";
 import { OwnerReturnSourceUnavailableError, OwnerReturnUnresolvedError } from "./owner-return-edl";
 import { ensureRelease, uploadAsset } from "./release";
+import { buildManualStoryboard } from "./storyboard";
 
 const RENDER_HEARTBEAT_MS = 360_000;
 
@@ -154,6 +155,8 @@ async function persistManualRender({ videoId, jobId, exportName, saved, source, 
     }).where(eq(crewJobs.id, jobId));
   });
   await saveManualSource(videoId, { ...newSource, bundle }).catch((error: unknown) => console.warn(error));
+  const shotBounds = newSource.shots.map(({ start, end }) => ({ start, end }));
+  await buildManualStoryboard({ isLifeStory: historyCredits === undefined, videoId, releaseId, videoFile: rendered.revision.file, sourceAssetId: assetId, cues: newSource.cues, bounds: shotBounds });
   if (finishHistory) {
     await buildHistoryVideo(videoId, Boolean(returnLease)).catch((error: unknown) => {
       console.warn("Bản dựng đã lưu, bước ghi công sẽ thử lại:", error);

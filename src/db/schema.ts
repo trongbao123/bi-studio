@@ -5,6 +5,7 @@ import { RadioClipSource } from "@/lib/enums/RadioClipSource.enum";
 import type { RadioEditorChange } from "@/lib/radio-editor/storage-types";
 import { sql } from "drizzle-orm";
 import type { RadioTimeline } from "@/lib/radio-editor/types";
+import type { StoryboardIndex } from "@/lib/storyboard/storyboard.types";
 import type { RadioScene } from "../../pipeline/enums/RadioScene.enum";
 import { RadioImportStatus } from "@/lib/radio-library-types";
 import type { VisualFormat } from "@/lib/story/enums/VisualFormat.enum";
@@ -202,6 +203,8 @@ export type VideoMeta = {
   shortScript?: string;
   /** Mốc và ID nền do chính lượt xuất RADIO ghi cùng assetId. */
   radioTimeline?: RadioTimeline;
+  /** Chỉ mục storyboard (ảnh lưới + đoạn) của video dài; chỉ dùng khi `sourceAssetId` khớp bản dài hiện tại. */
+  storyboard?: StoryboardIndex;
   exportCaptions?: { assetId: number; cues: { start: number; end: number; text: string }[] };
   companionShort?: {
     tags?: string[];

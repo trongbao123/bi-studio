@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { VideoQc } from "@/db/schema";
 import { HISTORY_GENRE } from "@/lib/story/history";
 import { autoPublishEligible } from "@/../pipeline/youtube";
-import { approveVideo, returnVideo, saveCrewOverrideAction } from "./actions";
+import { approveVideo, returnVideo, returnVideoWithNotes, saveCrewOverrideAction } from "./actions";
 
 const mocks = vi.hoisted(() => ({
   authorized: vi.fn(async () => true),
@@ -145,4 +145,73 @@ it("autoPublishEligible respects a hold on this asset even with a new passing QC
   expect(await autoPublishEligible(1, qc)).toBe(false);
   mocks.selectRows.mockResolvedValue([{ ...base, meta: { editorApprovalAssetId: 20 } }]);
   expect(await autoPublishEligible(1, qc)).toBe(true);
+});
+
+/** Lấy chuỗi JSON `qcReturn` mà `returnVideo*` ghép vào `meta` (một SQL template của drizzle). */
+function readQcReturnNote(values: { meta: { queryChunks: unknown[] } }): string {
+  const json = values.meta.queryChunks.find((chunk) => typeof chunk === "string" && chunk.includes("qcReturn")) as string;
+
+  return (JSON.parse(json) as { qcReturn: { note: string } }).qcReturn.note;
+}
+
+describe("returnVideoWithNotes", () => {
+  const rows = [{ qc: null, assets: { "long.mp4": 21 }, meta: null }];
+
+  it("hai ghi chú → qcReturn.note hai dòng có mốc và hai QcIssue đúng at/until", async () => {
+    mocks.selectRows.mockResolvedValue(rows);
+    mocks.returning.mockResolvedValue([{ id: 1 }]);
+
+    const notes = [{ at: 65, until: 80, note: "Âm thanh lặp" }, { at: 130, until: 150, note: " Ảnh mờ " }];
+    expect((await returnVideoWithNotes(1, notes, 21)).error).toBeUndefined();
+
+    const values = mocks.set.mock.calls[0][0];
+    expect(readQcReturnNote(values)).toBe("[01:05–01:20] Âm thanh lặp\n[02:10–02:30] Ảnh mờ");
+    expect(values.qc.issues).toEqual([
+      { at: 65, until: 80, criterion: "pacing", severity: "major", note: "Âm thanh lặp", suggestion: "Âm thanh lặp" },
+      { at: 130, until: 150, criterion: "pacing", severity: "major", note: "Ảnh mờ", suggestion: "Ảnh mờ" },
+    ]);
+    expect(values.status).toBe("queued");
+  });
+
+  it("tổng chuỗi ghép 2001 ký tự → lỗi, DB không đổi", async () => {
+    mocks.selectRows.mockResolvedValue(rows);
+    const result = await returnVideoWithNotes(1, [{ at: 0, until: 5, note: "x".repeat(2001) }], 21);
+
+    expect(result.error).toContain("2000");
+    expect(mocks.set).not.toHaveBeenCalled();
+  });
+
+  it("chỉ ghi chú trắng → lỗi cần ghi chú, DB không đổi", async () => {
+    const result = await returnVideoWithNotes(1, [{ at: 0, until: 5, note: "   " }], 21);
+
+    expect(result.error).toContain("Cần ghi chú lý do trả lại.");
+    expect(mocks.set).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["at NaN", { at: Number.NaN, until: 5, note: "a" }],
+    ["at âm", { at: -1, until: 5, note: "a" }],
+    ["until nhỏ hơn at", { at: 10, until: 5, note: "a" }],
+    ["until vô hạn", { at: 0, until: Number.POSITIVE_INFINITY, note: "a" }],
+    ["at là chuỗi", { at: "3" as unknown as number, until: 5, note: "a" }],
+  ])("mốc giờ sai (%s) → lỗi, DB không đổi", async (_label, badNote) => {
+    mocks.selectRows.mockResolvedValue(rows);
+    const result = await returnVideoWithNotes(1, [badNote], 21);
+
+    expect(result.error).toContain("Mốc giờ");
+    expect(mocks.set).not.toHaveBeenCalled();
+  });
+
+  it("returnVideo cũ vẫn tạo đúng một issue at 0 until 0 và ghi chú nguyên văn", async () => {
+    mocks.selectRows.mockResolvedValue(rows);
+    mocks.returning.mockResolvedValue([{ id: 1 }]);
+
+    expect((await returnVideo(1, " Sửa âm thanh ", 21)).error).toBeUndefined();
+
+    const values = mocks.set.mock.calls[0][0];
+    expect(values.qc.issues).toEqual([
+      { at: 0, until: 0, criterion: "pacing", severity: "major", note: "Sửa âm thanh", suggestion: "Sửa âm thanh" },
+    ]);
+    expect(readQcReturnNote(values)).toBe("Sửa âm thanh");
+  });
 });

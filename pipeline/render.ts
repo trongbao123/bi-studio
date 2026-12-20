@@ -19,6 +19,8 @@ import { parseLifeNewCount } from "./life-new-arg";
 import { setWriteProgressCommand } from "@/lib/story/write-progress";
 import { parseDoctorFixArg } from "./doctor-score-arg";
 import { parseLifeThumbsArg } from "./life-rethumb-arg";
+import { buildSegments } from "@/lib/storyboard/segments";
+import { buildStoryboard, parseStoryboardArg, storyboardForVideo } from "./storyboard";
 import { z } from "zod";
 import { openingVariantScripts } from "./life-dialogue-hook";
 import { chooseVideoTitle, directedOpeningFor, lifeHookSecondsFor } from "./life-opening-render";
@@ -2664,6 +2666,12 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
     if (assetId && !editableSceneEdl) {
       meta.exportCaptions = { assetId, cues: fullCues };
     }
+    if (assetId) {
+      const sceneBounds = longScenes.map(({ start, end }) => ({ start, end }));
+      const storyboardSegments = buildSegments({ cues: fullCues, bounds: sceneBounds });
+      const storyboardIndex = await buildStoryboard({ videoId, releaseId, videoFile: exportFile, sourceAssetId: assetId, dir, segments: storyboardSegments });
+      if (storyboardIndex) meta.storyboard = storyboardIndex;
+    }
     console.log(`⏱ fitForRelease+upload long.mp4 ${secondsSince(uploadStart)}s`);
     for (const f of [thumb, metaFile, ...lifeThumbs.map((t) => t.file)]) await uploadAsset(videoId, releaseId, f);
     track.finish("video");
@@ -2872,6 +2880,7 @@ if (process.argv[1]?.endsWith("render.ts")) {
     if (arg.startsWith("thumbs:")) return import("./rethumb").then((x) => x.rethumb(Number(arg.slice(7))));
     // lifethumbs:<id> = chuyện đời: AI viết lại chữ + 3 prompt ảnh thumbnail từ truyện, vẽ lại, thay thumb-a/b/c + thumbnail.jpg (đã lên YouTube thì đặt luôn).
     if (arg.startsWith("lifethumbs:")) return import("./life-rethumb").then((x) => x.lifeRethumb(parseLifeThumbsArg(arg)));
+    if (arg.startsWith("storyboard:")) return storyboardForVideo(parseStoryboardArg(arg));
     if (arg === "lifereference" || arg.startsWith("lifereference:")) return import("./life-reference").then((x) => x.collectLifeReferences(arg));
     if (arg === "trends") return import("./trends").then((x) => Promise.all([x.scanTrends("chuyen-doi"), x.scanTrends("lich-su")]));
     // Lệnh về bộ truyện: newseries:, newlife[:kênh], newhistory[:kênh], historyscript:<id>, historyauto:<id>, pov:, series — xem new-series.ts.
