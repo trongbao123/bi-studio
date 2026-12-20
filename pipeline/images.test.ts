@@ -135,17 +135,17 @@ describe("drawImage ngoài renderVideo (đổi ảnh theo ghi chú, vẽ lại c
   it("routesForImmediateDraw: bỏ web, giữ thứ tự các AI còn lại", async () => {
     const { routesForImmediateDraw } = await import("./web-artist-context");
     const list = [{ provider: "web" as const, model: "" }, { provider: "grok" as const, model: "" }, { provider: "gemini" as const, model: "" }];
-    expect(routesForImmediateDraw(list, true).map((route) => route.provider)).toEqual(["grok", "gemini"]);
+    expect(routesForImmediateDraw(list).map((route) => route.provider)).toEqual(["grok", "gemini"]);
   });
 
-  it("chỉ còn web mà máy có Codex → lùi về Codex như trước khi có route web", async () => {
+  it("chỉ còn web → không có AI vẽ ngay, không lùi về Codex dù máy có Codex", async () => {
     const { routesForImmediateDraw } = await import("./web-artist-context");
-    expect(routesForImmediateDraw([{ provider: "web" as const, model: "" }], true).map((route) => route.provider)).toEqual(["codex"]);
+    expect(routesForImmediateDraw([{ provider: "web" as const, model: "" }])).toEqual([]);
   });
 
   it("chỉ còn web và không AI nào khác → lỗi thường nói rõ cần AI vẽ khác, không phải sentinel", async () => {
     dbState.rows = [{ value: [{ provider: "web" }] }];
-    vi.doMock("./codex-draw-accounts", async (original) => ({ ...(await original<typeof import("./codex-draw-accounts")>()), hasCodexAccount: () => false }));
+    vi.doMock("./codex-draw-accounts", async (original) => ({ ...(await original<typeof import("./codex-draw-accounts")>()), hasCodexAccount: () => true }));
     const { drawImage } = await import("./images");
     const { WebArtistPendingError } = await import("@/lib/web-artist/web-artist");
     const outFile = path.join(mkdtempSync(path.join(tmpdir(), "web-art-")), "swap.jpg");
