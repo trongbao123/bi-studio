@@ -9,6 +9,7 @@ import { chapters, series, videos, type OpeningGateState, type Series } from "@/
 import { LIFE_GENRE } from "@/lib/story/life";
 import { setWriteProgressCommand } from "@/lib/story/write-progress";
 import { QuotaExhaustedError, textProvider } from "@/lib/ai";
+import { webWritesSeries } from "@/lib/story/web-writer";
 import { VoiceGiveUpError, VoiceUnavailableError } from "./voice-engines-policy";
 import { exitWhenUsageSettled } from "@/lib/ai/job-usage";
 import type { ChannelId } from "@/lib/crew/channel-style";
@@ -87,6 +88,7 @@ async function writeNext(
     return writeNext(seriesId, targetWords);
   }
   if (await automaticAiPaused()) return null;
+  if (await webWritesSeries(seriesId)) return null;
 
   const next = await pickChapterWithinQuota(list);
   if (!next) return null;

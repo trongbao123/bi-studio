@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<title>BI Studio Web Writer</title>
+<style>
+  body { font: 15px system-ui; max-width: 560px; margin: 32px auto; color: #e5e7eb; background: #111827; }
+  label { display: block; margin-top: 16px; font-weight: 600; }
+  input { width: 100%; padding: 8px; margin-top: 6px; border-radius: 8px; border: 1px solid #374151; background: #1f2937; color: inherit; }
+  small { color: #9ca3af; }
+  button { margin-top: 20px; padding: 10px 18px; border-radius: 8px; border: 0; background: #6366f1; color: white; font-weight: 600; }
+</style>
+<h1>BI Studio Web Writer</h1>
+<label>Link Gemini (acc phụ)
+  <input id="geminiUrl" type="url" placeholder="https://gemini.google.com/u/6/app">
+  <small>Mở Gemini bằng acc phụ (/u/6). Có Gem riêng cho truyện thì dán link Gem vào đây.</small>
+</label>
+<label>Model Gemini
+  <input id="geminiModel" type="text" placeholder="neon medium">
+  <small>Các chữ phải có trong tên model trên menu chọn model của Gemini.</small>
+</label>
+<label>Link Project ChatGPT
+  <input id="chatgptUrl" type="url" placeholder="https://chatgpt.com/g/g-p-.../project">
+  <small>Tạo một Project "BI Studio viết truyện" trên ChatGPT rồi dán link vào đây. Để trống = chat thường.</small>
+</label>
+<button id="save">Lưu</button>
+<p id="status"></p>
+<script src="options.js"></script>
+</html>

@@ -2,7 +2,7 @@
 
 import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
-import { attempt, type ActionState } from "@/app/actions";
+import { attempt, setApprovedAction, type ActionState } from "@/app/actions";
 import { db } from "@/db";
 import { chapters, series } from "@/db/schema";
 import { studioAiPaused } from "@/lib/ai/studio-pause";
@@ -10,6 +10,10 @@ import { isStudioAuthorized } from "@/lib/studio-auth";
 import { chapterToolCommand, type ChapterToolRequest } from "@/lib/story/chapter-commands";
 import { isLifeStory } from "@/lib/story/life";
 import { dispatchCommand } from "@/lib/story/videos";
+import { saveOwnerChapterDraft } from "@/lib/story/chapter-edits";
+import { ChapterDraftField } from "@/lib/story/enums/ChapterDraftField.enum";
+import { parsePastedStory } from "@/lib/story/pasted-story";
+import { getChapter } from "@/lib/story/service";
 
 const PAUSED_MESSAGE = "AI đang tạm dừng. Bật lại AI để thực hiện thao tác này.";
 const UNAUTHORIZED_MESSAGE = "Cần đăng nhập.";
@@ -47,4 +51,25 @@ export async function architectDryAction(chapterId: number): Promise<ActionState
     await sendCommand({ tool: "architectdry", chapterId });
     return "Đã gửi lệnh chạy thử Story Architect — kết quả hiện ở nhật ký lượt chạy.";
   });
+}
+
+/**
+ * Save a story pasted from a web AI, then approve it so the render starts.
+ * @param chapterId - Unapproved chapter receiving the story
+ * @param _ - Prior submission
+ * @param form - Pasted plain text or JSON
+ * @returns Approval message or error
+ */
+export async function pasteStoryAction(chapterId: number, _: ActionState, form: FormData): Promise<ActionState> {
+  if (!(await isStudioAuthorized())) return { error: UNAUTHORIZED_MESSAGE };
+
+  const saved = await attempt(async () => {
+    const story = parsePastedStory(String(form.get(ChapterDraftField.Paste) ?? ""));
+    const chapter = await getChapter(chapterId);
+    const title = story.title ?? chapter.title;
+    await saveOwnerChapterDraft({ chapterId, title, outline: chapter.outline, content: story.content });
+  });
+  if (saved.error) return saved;
+
+  return setApprovedAction(chapterId, true);
 }
