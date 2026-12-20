@@ -115,10 +115,10 @@ describe("drawImage route web → chờ extension vẽ (AC-1)", () => {
     dbState.rows = [{ value: [{ provider: "web" }, { provider: "grok" }] }];
     vi.stubEnv("GROK_AUTH_JSON", "{}");
     const { drawImage } = await import("./images");
-    const { runWithWebArtistGather } = await import("./web-artist-context");
+    const { gatherWebImages } = await import("./web-artist-context");
     const { WebArtistPendingError } = await import("@/lib/web-artist/web-artist");
     const outFile = path.join(mkdtempSync(path.join(tmpdir(), "web-art-")), "long-img-0.jpg");
-    const error = await runWithWebArtistGather(() => drawImage("a prompt", outFile, { width: 1280, height: 768, seed: 1 })).catch((e: unknown) => e);
+    const error = await gatherWebImages(() => drawImage("a prompt", outFile, { width: 1280, height: 768, seed: 1 })).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(WebArtistPendingError);
     expect((error as InstanceType<typeof WebArtistPendingError>).requests).toEqual([{ file: outFile, prompt: "a prompt", width: 1280, height: 768 }]);
   });
@@ -133,14 +133,14 @@ describe("drawImage ngoài renderVideo (đổi ảnh theo ghi chú, vẽ lại c
   afterEach(() => vi.unstubAllEnvs());
 
   it("routesForImmediateDraw: bỏ web, giữ thứ tự các AI còn lại", async () => {
-    const { routesForImmediateDraw } = await import("./images");
+    const { routesForImmediateDraw } = await import("./web-artist-context");
     const list = [{ provider: "web" as const, model: "" }, { provider: "grok" as const, model: "" }, { provider: "gemini" as const, model: "" }];
-    expect(routesForImmediateDraw(list).map((route) => route.provider)).toEqual(["grok", "gemini"]);
+    expect(routesForImmediateDraw(list, true).map((route) => route.provider)).toEqual(["grok", "gemini"]);
   });
 
   it("chỉ còn web mà máy có Codex → lùi về Codex như trước khi có route web", async () => {
-    const { routesForImmediateDraw } = await import("./images");
-    expect(routesForImmediateDraw([{ provider: "web" as const, model: "" }]).map((route) => route.provider)).toEqual(["codex"]);
+    const { routesForImmediateDraw } = await import("./web-artist-context");
+    expect(routesForImmediateDraw([{ provider: "web" as const, model: "" }], true).map((route) => route.provider)).toEqual(["codex"]);
   });
 
   it("chỉ còn web và không AI nào khác → lỗi thường nói rõ cần AI vẽ khác, không phải sentinel", async () => {

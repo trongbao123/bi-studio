@@ -1,6 +1,7 @@
 import { classifyVideoError } from "@/app/videos/video-error";
 import type { Chapter, Video } from "@/db/schema";
 import { QC_REVIEW_ERROR } from "@/lib/video-review";
+import { WEB_ARTIST_USER_HINT } from "@/lib/web-artist/constants/web-artist.constant";
 import type { WebArtProgress } from "@/lib/web-artist/web-artist";
 import { StageState } from "./enums/StageState.enum";
 import { StoryStage } from "./enums/StoryStage.enum";
@@ -244,7 +245,7 @@ function flowForRendering(video: StoryFlowVideo): FlowCore {
     return RENDERING_FLOW;
   }
 
-  const reason = `Chờ vẽ ảnh trên trình duyệt: đã có ${progress.done}/${progress.total}. Mở extension Web Artist trên Chrome (đã đăng nhập chatgpt.com) rồi bấm Bắt đầu.`;
+  const reason = `Chờ vẽ ảnh trên trình duyệt: đã có ${progress.done}/${progress.total}. ${WEB_ARTIST_USER_HINT}`;
   const action = { label: "Xem tiến độ vẽ", href: videoHref(video.id) };
 
   return { stage: StoryStage.Render, state: StageState.Waiting, stateLabel: "Chờ vẽ ảnh", reason, action, urgency: Urgency.Yours };

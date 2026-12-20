@@ -2,14 +2,17 @@ import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
-import { videos } from "@/db/schema";
+import { videos, type Video } from "@/db/schema";
 import { WEB_URL, notify } from "@/lib/notify";
 import { WEB_ARTIST_PENDING_MESSAGE, WEB_ARTIST_QUEUED_STATUS, WEB_ARTIST_USER_HINT, WEB_IMAGE_PROVIDER } from "@/lib/web-artist/constants/web-artist.constant";
-import { listDoneWebImages, registerWebImages } from "@/lib/web-artist/queue";
+import { clearWebArtistQueue, listDoneWebImages, registerWebImages } from "@/lib/web-artist/queue";
 import { WebArtistPendingError, isValidImageBytes, type WebImageRequest } from "@/lib/web-artist/web-artist";
 import { imageRouting } from "./images";
 import type { Tracker } from "./progress";
 import { downloadReleaseAsset } from "./release";
+
+/** Trạng thái video lỗi thật, không còn chờ vẽ. */
+const WEB_ARTIST_FAILED_STATUS = "failed";
 
 /** Dấu phân cách đường dẫn trong tên file lưu ở hàng vẽ. */
 const POSIX_SEPARATOR = "/";
@@ -199,4 +202,16 @@ export async function deferForWebArtist(deferral: WebArtistDeferral): Promise<vo
   await track.pause(message);
   await db().update(videos).set({ status: WEB_ARTIST_QUEUED_STATUS, error: message, updatedAt: new Date() }).where(eq(videos.id, videoId));
   await notify(`🎨 <b>Video #${videoId} chờ vẽ ${registered} ảnh trên trình duyệt</b> — chương ${chapterNumber}\n${runUrl ?? ""}\n👉 ${WEB_URL}/videos/${videoId}`);
+}
+
+/**
+ * Dọn hàng vẽ khi lượt render kết thúc ở trạng thái failed: không để các dòng `web_artist:*` và khoá dispatch nằm mãi.
+ * Video quay lại hàng đợi (hết lượt, chờ lượt sau) giữ nguyên để không vẽ lại ảnh đã có.
+ * @param videoId - video vừa kết thúc lượt render
+ * @param status - trạng thái video sau lượt render
+ */
+export async function releaseWebArtistQueueAfterRender(videoId: number, status: Video["status"]): Promise<void> {
+  if (status === WEB_ARTIST_FAILED_STATUS) {
+    await clearWebArtistQueue(videoId);
+  }
 }

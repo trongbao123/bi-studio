@@ -18,8 +18,9 @@ import { recordUsage } from "@/lib/ai/usage";
 import { DEFAULT_IMAGE_MODEL, IMAGE_PROVIDERS, IMAGE_ROUTING_KEY, normalizeImageRouting, type ImageProviderId, type ImageRoute } from "@/lib/ai/routing";
 import { PipelinePromptKey } from "@/lib/prompts/enums/PipelinePromptKey.enum";
 import { promptText } from "@/lib/prompts/store";
-import { WEB_IMAGE_PROVIDER } from "@/lib/web-artist/constants/web-artist.constant";
+import { WEB_ARTIST_IMMEDIATE_DRAW_MESSAGE, WEB_IMAGE_PROVIDER } from "@/lib/web-artist/constants/web-artist.constant";
 import { WebArtistPendingError, isValidImageBytes } from "@/lib/web-artist/web-artist";
+import { isWebArtistGathering, routesForImmediateDraw } from "./web-artist-context";
 
 /** Pollinations free không key: 1 ảnh / 45 giây / IP → xếp hàng tuần tự. Chỉ dùng khi không cấu hình Cloudflare. */
 const GAP_MS = process.env.POLLINATIONS_TOKEN ? 0 : 46_000;
@@ -260,7 +261,9 @@ const exhaustedImageProviders = new Set<ImageProviderId>();
 async function drawOnce(prompt: string, outFile: string, opts: DrawOpts): Promise<string | undefined> {
   if (await validImage(outFile)) return undefined;
   await rm(outFile, { force: true });
-  const allRoutes = preferRoute(await imageRouting(), opts.prefer);
+  const configuredRoutes = preferRoute(await imageRouting(), opts.prefer);
+  const allRoutes = isWebArtistGathering() ? configuredRoutes : routesForImmediateDraw(configuredRoutes, hasKey(CODEX_IMAGE_PROVIDER));
+  if (!allRoutes.length) throw new Error(WEB_ARTIST_IMMEDIATE_DRAW_MESSAGE);
   const drawRoutes = allRoutes.filter((route) => !exhaustedImageProviders.has(route.provider));
   if (!drawRoutes.length) throw new QuotaExhaustedError(`Mọi AI vẽ đã hết lượt: ${allRoutes.map((route) => route.provider).join(", ")}`);
   let quota = 0;

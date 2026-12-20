@@ -45,7 +45,8 @@ import { snapshotLifeInput } from "./manual-life-input";
 import { drawImage, imagesReady } from "./images";
 import { WebArtistPendingError, type WebImageRequest } from "@/lib/web-artist/web-artist";
 import { clearWebArtistQueue, webArtistQueueState } from "@/lib/web-artist/queue";
-import { deferForWebArtist, holdForWebArtist, prepareOrGatherWebImages, restoreWebArtistImages, webArtistPrimary } from "./web-artist";
+import { deferForWebArtist, holdForWebArtist, prepareOrGatherWebImages, releaseWebArtistQueueAfterRender, restoreWebArtistImages, webArtistPrimary } from "./web-artist";
+import { gatherWebImages } from "./web-artist-context";
 import { directLifeStory, lifePacingVersion, lifePlanTag, lifeSceneTarget, lifeScenesFromDirection, type LifeDirection, type LifePacingVersion } from "@/lib/story/life-director";
 import { lifeTitleOptions } from "@/lib/story/life-title";
 
@@ -2025,7 +2026,17 @@ async function isWaitingForWebArtist(videoId: number): Promise<boolean> {
   return state.pending > 0;
 }
 
-export async function renderVideo(videoId: number, admission: RenderAdmission = {}) { // clean-scan-allow: hàm điều phối render có từ trước (354 dòng); tách là việc riêng
+/**
+ * Dựng một video; chạy trong ngữ cảnh gom ảnh chờ extension vẽ (chỉ lượt này mới được ném sentinel chờ vẽ).
+ * @param videoId - video
+ * @param admission - điều kiện nhận video
+ * @returns kết quả của lượt dựng
+ */
+export function renderVideo(videoId: number, admission: RenderAdmission = {}) {
+  return gatherWebImages(() => renderVideoGathering(videoId, admission));
+}
+
+async function renderVideoGathering(videoId: number, admission: RenderAdmission) { // clean-scan-allow: hàm điều phối render có từ trước (354 dòng); tách là việc riêng
   // Key dán trên trang Cài đặt AI (lưu DB) — dùng được ngay mà không cần thêm GitHub Secrets.
   await loadSecrets(true);
   if (admission.waitIfPaused) await waitForStudioAi();
@@ -2713,6 +2724,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     const metaPatch = lifePass?.metaPatch ?? voiceFail?.metaPatch;
     await (status === "queued" ? track.pause(msg) : track.fail(msg));
     await db().update(videos).set({ status, error: msg.slice(0, 2000), updatedAt: new Date(), ...(metaPatch ? { meta: metaPatchSql(metaPatch) } : {}) }).where(eq(videos.id, videoId));
+    await releaseWebArtistQueueAfterRender(videoId, status);
     if (lifePass) await afterLifePass({ videoId, giveUp: lifePass.giveUp, chapterNumber: c.number, runUrl });
     else if (voiceFail?.notifyOwner) {
       await notify(`🔇 <b>Giọng đọc hỏng ${voiceFail.streak} lượt liên tiếp</b> — video #${videoId}, chương ${c.number}. Dừng chờ, cần xem VieNeu.\n${escapeHtml(msg.slice(0, 300))}\n${runUrl ?? ""}\n👉 ${WEB_URL}/videos/${videoId}`);
