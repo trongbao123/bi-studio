@@ -8,6 +8,7 @@ import { RadioImportStatus } from "@/lib/radio-library-types";
 import { WebArtistPendingError } from "@/lib/web-artist/web-artist";
 import { ffmpeg } from "./ffmpeg";
 import { drawImage } from "./images";
+import { LIFE_NARRATOR_PORTRAIT } from "@/lib/story/constants/visual-format.constant";
 import { planRadioSegments, prepareRadioAssets, radioPortraitPrompt, resolveRadioStock, selectRadioClip } from "./radio-assets";
 
 vi.mock("./images", async (original) => ({ ...(await original<typeof import("./images")>()), drawImage: vi.fn() }));
@@ -113,12 +114,14 @@ it("AC-2 lấy mẫu nền và bối cảnh phòng thu từ pack đã nạp", ()
   expect(radioSceneryPrompt(new Set(["street market", "river landscape"]))).toBe("[image.radio_scenery] [image.radio_studio_setting]");
 });
 
-it("AC-1 uses the recorded narrator for a third-person account about another character", () => {
+it.each(["female", "male"] as const)("VOICE-NORTH AC-2 always portrays a middle-aged man narrator for a %s elder profile", gender => {
   const portrait = radioPortraitPrompt({
     story: "Quang, người cha 41 tuổi, trở về nhà.", outline: "Người kể: ngôi thứ ba, kể về người cha",
-    characterLook: "", narrator: { gender: "female", age: 63 },
+    characterLook: "", narrator: { gender, age: 63 },
   });
-  expect(portrait).toContain("63 years old, female");
+  expect(portrait).toContain(LIFE_NARRATOR_PORTRAIT);
+  expect(portrait).not.toContain("female");
+  expect(portrait).not.toContain("63");
   expect(portrait).not.toContain("41");
 });
 

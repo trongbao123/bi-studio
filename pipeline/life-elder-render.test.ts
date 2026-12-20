@@ -3,6 +3,8 @@ import { lifeThumbnailOverlaySvg } from "./life-thumb-lettering";
 import { lifeThumbnailPhotoBrief } from "./life-thumb-photo";
 import { IVOI_VOICES } from "./tts-ivoi";
 import { narratorEngines } from "./render";
+import { DEFAULT_NARRATORS } from "@/lib/tts/vieneu-voices";
+import { ELDER_NARRATION_TEMPO } from "@/lib/story/constants/visual-format.constant";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -21,15 +23,16 @@ it("AC-4 draws the actual channel name as escaped text alongside the publication
   expect(svg).toContain("MỘT CHUYẾN XE");
 });
 
-it.each([
-  ["male", "Thiền Tâm Đức"],
-  ["female", "Kim Thanh"],
-] as const)("AC-4 selects an elderly VieNeu voice matching the recorded %s narrator", (gender, expected) => {
+it.each(["male", "female"] as const)("VOICE-NORTH AC-1 always narrates with the default male VieNeu voice regardless of the %s elder profile", gender => {
   vi.stubEnv("TTS_ENGINE", "vieneu");
   const elderNarrator = { age: 68, gender };
   const engines = narratorEngines({ life: true, history: false, voice: "", elderNarrator });
 
-  expect(engines[0]).toMatchObject({ name: "VieNeu", narrator: expected });
+  expect(engines[0]).toMatchObject({ name: "VieNeu", narrator: DEFAULT_NARRATORS.male });
+});
+
+it("VOICE-NORTH AC-4 speeds the elder narration up to 1.1", () => {
+  expect(ELDER_NARRATION_TEMPO).toBe(1.1);
 });
 
 it("AC-4 uses the elderly voice of the explicitly selected ivoi engine", () => {
@@ -41,8 +44,8 @@ it("AC-4 uses the elderly voice of the explicitly selected ivoi engine", () => {
   expect(engines.map(engine => [engine.name, engine.narrator])).toEqual([["ivoi", IVOI_VOICES.male.old[0]]]);
 });
 
-it("AC-4 respects the series VieNeu narrator selected for the elder's gender", () => {
+it.each(["male", "female"] as const)("VOICE-NORTH AC-1 respects the series male narrator slot for a %s elder profile", gender => {
   vi.stubEnv("TTS_ENGINE", "vieneu");
-  const engines = narratorEngines({ life: true, history: false, voice: "", elderNarrator: { age: 70, gender: "male" }, narrators: { male: "Thái Sơn" } });
-  expect(engines[0]).toMatchObject({ name: "VieNeu", narrator: "Thái Sơn" });
+  const engines = narratorEngines({ life: true, history: false, voice: "", elderNarrator: { age: 70, gender }, narrators: { male: "Thiện Minh", female: "Thục Đoan" } });
+  expect(engines[0]).toMatchObject({ name: "VieNeu", narrator: "Thiện Minh" });
 });
