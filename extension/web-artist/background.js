@@ -1,24 +1,58 @@
-import { clampMessage, progressLabel } from "./lib.mjs";
+import { clampMessage, interpretNextReply, isAllowedImageHost, planActiveDraw, progressLabel } from "./lib.mjs";
 
 /** Tuỳ chọn mặc định (giữ khớp options.js). */
 const DEFAULTS = { studioUrl: "https://bistudio.vercel.app" };
 
 const CHATGPT_HOME = "https://chatgpt.com/";
 const STATE_KEY = "webArtistState";
+/** Việc đang vẽ dở (videoId, file, tabId, token, bắt đầu lúc nào) — worker mới dậy tiếp tục chờ đúng việc này. */
+const ACTIVE_KEY = "webArtistActiveDraw";
+/** Tên port giữ worker sống (khớp chatgpt.js). */
+const KEEPALIVE_PORT = "web-artist-keepalive";
 const TICK_ALARM = "web-artist-tick";
 const MAX_CONSECUTIVE_FAILURES = 3;
 const WAIT_TAB_MS = 60_000;
 const WAIT_DRAW_MS = 8 * 60_000;
 const PING_TRIES = 20;
+const POLL_STATUS_MS = 5_000;
+const NEXT_ERROR_RETRIES = 3;
+const NEXT_ERROR_BACKOFF_MS = 10_000;
+const SLEEP_CHUNK_MS = 10_000;
+const CHAT_WINDOW = { width: 520, height: 720, left: 40, top: 40 };
 const IDLE_STATE = { status: "stopped", done: 0, total: 0, lastError: "", failures: 0, windowId: null, tabId: null };
 
 /** Vòng lặp đang chạy trong worker này (worker bị tắt thì alarm dựng lại). */
 let isLooping = false;
 
-/** Lời hứa chờ kết quả vẽ theo token. */
-const pendingDraws = new Map();
+/** Số lần liên tiếp /next trả lỗi (lỗi máy chủ không được hiểu là hết việc). */
+let nextErrorStreak = 0;
 
 class StopLoop extends Error {}
+
+/** Đợi ms mili giây nhưng gọi API extension mỗi SLEEP_CHUNK_MS để worker không bị tắt; dừng sớm khi người dùng bấm Dừng. */
+async function keepAwakeSleep(ms) {
+  const deadline = Date.now() + ms;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, Math.min(SLEEP_CHUNK_MS, deadline - Date.now())));
+    if ((await readState()).status !== "running") {
+      return;
+    }
+  }
+}
+
+async function readActive() {
+  const stored = await chrome.storage.local.get(ACTIVE_KEY);
+
+  return stored[ACTIVE_KEY] ?? null;
+}
+
+async function writeActive(active) {
+  await chrome.storage.local.set({ [ACTIVE_KEY]: active });
+}
+
+async function clearActive() {
+  await chrome.storage.local.remove(ACTIVE_KEY);
+}
 
 async function readState() {
   const stored = await chrome.storage.local.get(STATE_KEY);
@@ -97,18 +131,24 @@ function bytesToBase64(bytes) {
   return btoa(binary);
 }
 
-/** Cửa sổ thu nhỏ + tab chatgpt.com; tái dùng nếu còn, tạo lại nếu bị đóng. */
+/**
+ * Cửa sổ thường (nhỏ, không giành focus) + tab chatgpt.com; tái dùng nếu còn, tạo lại nếu bị đóng.
+ * Không thu nhỏ cửa sổ: Chrome bóp timer trang ẩn tới ~1 lần/phút; tab đặt autoDiscardable=false để Memory Saver không bỏ.
+ */
 async function ensureChatTab() {
   const state = await readState();
   if (state.tabId) {
     const tab = await chrome.tabs.get(state.tabId).catch(() => null);
     if (tab) {
+      await chrome.tabs.update(tab.id, { autoDiscardable: false });
+
       return tab.id;
     }
   }
 
-  const created = await chrome.windows.create({ url: CHATGPT_HOME, state: "minimized", focused: false });
+  const created = await chrome.windows.create({ url: CHATGPT_HOME, state: "normal", focused: false, ...CHAT_WINDOW });
   const tabId = created.tabs[0].id;
+  await chrome.tabs.update(tabId, { autoDiscardable: false });
   await patchState({ windowId: created.id, tabId });
 
   return tabId;
@@ -146,7 +186,39 @@ async function openFreshChat(tabId) {
 }
 
 /**
- * Vẽ một mục trong tab chatgpt.
+ * Chờ kết quả lượt vẽ bằng cách hỏi content script mỗi POLL_STATUS_MS (mỗi lần hỏi là một lời gọi API nên worker không bị tắt).
+ * Kết quả nằm ở content script; worker bị tắt giữa chừng thì worker mới tiếp tục hỏi theo việc lưu trong storage.
+ * @param active - việc đang vẽ lưu trong storage
+ * @returns outcome { ok, base64 } | { ok: false, kind, message }
+ */
+async function awaitActiveOutcome(active) {
+  while (true) {
+    const plan = planActiveDraw(active, Date.now(), WAIT_DRAW_MS);
+    if (plan.action === "expired") {
+      await clearActive();
+
+      return { ok: false, kind: "failed", message: "Hết hạn chờ ảnh (8 phút)" };
+    }
+
+    const reply = await chrome.tabs.sendMessage(active.tabId, { type: "status", token: active.token }).catch(() => null);
+    if (reply?.state === "done") {
+      await clearActive();
+
+      return reply.outcome;
+    }
+
+    if (reply?.state !== "running") {
+      await clearActive();
+
+      return { ok: false, kind: "failed", message: "Tab chatgpt bị tải lại hoặc đóng khi đang vẽ" };
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, Math.min(POLL_STATUS_MS, plan.remainingMs)));
+  }
+}
+
+/**
+ * Vẽ một mục trong tab chatgpt: lưu việc đang vẽ vào storage rồi chờ kết quả.
  * @param job - mục từ /next
  * @returns outcome { ok, base64 } | { ok: false, kind, message }
  */
@@ -154,26 +226,18 @@ async function drawInTab(job) {
   const tabId = await ensureChatTab();
   await openFreshChat(tabId);
   const token = `${job.videoId}:${job.file}:${Date.now()}`;
-  const outcome = new Promise((resolve) => {
-    const timer = setTimeout(() => {
-      pendingDraws.delete(token);
-      resolve({ ok: false, kind: "failed", message: "Hết hạn chờ ảnh (8 phút)" });
-    }, WAIT_DRAW_MS);
-    pendingDraws.set(token, (result) => {
-      clearTimeout(timer);
-      resolve(result);
-    });
-  });
+  const active = { videoId: job.videoId, file: job.file, token, tabId, startedAt: Date.now(), job };
+  await writeActive(active);
   const ack = await chrome.tabs.sendMessage(tabId, { type: "draw", token, job });
   if (!ack?.ok) {
-    pendingDraws.delete(token);
+    await clearActive();
 
     const refusal = ack?.busy ? "Tab chatgpt đang bận" : "Content script từ chối";
 
     return { ok: false, kind: "failed", message: refusal };
   }
 
-  return outcome;
+  return awaitActiveOutcome(active);
 }
 
 /** Đẩy ảnh JPEG lên Studio. @returns true nếu Studio nhận (hoặc đã có ảnh) */
@@ -209,18 +273,53 @@ async function recordFailure(job, kind, message) {
   }
 }
 
-/** Một vòng: xin mục → vẽ → đẩy ảnh. @returns false khi hết việc */
-async function runOneItem() {
-  const { data } = await studioCall("/api/web-artist/next");
-  const job = data.job;
-  if (!job) {
-    await stopWith("idle", "");
+/**
+ * Xử lý trả lời /next không có việc: lỗi máy chủ thử lại có giới hạn rồi báo lỗi (không hiểu là hết việc),
+ * còn mục bị giữ chỗ thì chờ rồi hỏi lại, hết việc thật thì dừng với "idle".
+ * @param reply - kết quả của interpretNextReply (kind khác "job")
+ */
+async function waitOrStopAfterNoJob(reply) {
+  if (reply.kind === "error") {
+    nextErrorStreak += 1;
+    if (nextErrorStreak >= NEXT_ERROR_RETRIES) {
+      nextErrorStreak = 0;
+      throw new StopLoop(`Studio lỗi, đã thử ${NEXT_ERROR_RETRIES} lần: ${reply.message}`);
+    }
 
-    return false;
+    await patchState({ lastError: `${reply.message} — thử lại` });
+    await keepAwakeSleep(NEXT_ERROR_BACKOFF_MS);
+  } else if (reply.kind === "wait") {
+    await patchState({ lastError: "Còn ảnh đang được giữ chỗ — chờ rồi hỏi lại" });
+    await keepAwakeSleep(reply.ms);
+  } else {
+    await stopWith("idle", "");
+  }
+}
+
+/**
+ * Xin mục kế tiếp từ Studio.
+ * @returns mục cần vẽ, hoặc null khi đã chờ/đã dừng (vòng lặp kiểm trạng thái rồi hỏi lại)
+ */
+async function requestNextJob() {
+  const { status, data } = await studioCall("/api/web-artist/next");
+  const reply = interpretNextReply(status, data);
+  if (reply.kind === "job") {
+    nextErrorStreak = 0;
+
+    return reply.job;
   }
 
-  await patchState({ done: job.done, total: job.total });
-  const outcome = await drawInTab(job);
+  if (reply.kind !== "error") {
+    nextErrorStreak = 0;
+  }
+
+  await waitOrStopAfterNoJob(reply);
+
+  return null;
+}
+
+/** Xong việc vẽ: đẩy ảnh hoặc ghi lỗi. @returns true để vòng lặp chạy tiếp */
+async function finishItem(job, outcome) {
   if (!outcome.ok && outcome.kind === "limit") {
     await reportEvent(job, "limit", outcome.message);
     throw new StopLoop(`Hết hạn mức ChatGPT: ${outcome.message}`);
@@ -244,6 +343,29 @@ async function runOneItem() {
   await patchState({ failures: 0, lastError: "", done, total });
 
   return true;
+}
+
+/** Một vòng: tiếp tục việc đang vẽ dở (nếu có) hoặc xin mục mới → vẽ → đẩy ảnh. @returns false khi hết việc */
+async function runOneItem() {
+  const active = await readActive();
+  if (active) {
+    const outcome = await awaitActiveOutcome(active);
+
+    return finishItem(active.job, outcome);
+  }
+
+  const job = await requestNextJob();
+  if (!job) {
+    const state = await readState();
+    const isStillRunning = state.status === "running";
+
+    return isStillRunning;
+  }
+
+  await patchState({ done: job.done, total: job.total });
+  const outcome = await drawInTab(job);
+
+  return finishItem(job, outcome);
 }
 
 async function loop() {
@@ -311,14 +433,13 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return true;
   }
 
-  if (message?.type === "drawResult") {
-    pendingDraws.get(message.token)?.(message.outcome);
-    pendingDraws.delete(message.token);
-
-    return false;
-  }
-
   if (message?.type === "fetchImage") {
+    if (!isAllowedImageHost(message.url)) {
+      sendResponse({ ok: false, error: "Host ảnh không được phép" });
+
+      return false;
+    }
+
     fetch(message.url, { credentials: "include" })
       .then(async (response) => {
         if (!response.ok) {
@@ -338,6 +459,14 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
 
   return false;
+});
+
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== KEEPALIVE_PORT) {
+    return;
+  }
+
+  port.onMessage.addListener(() => {});
 });
 
 chrome.runtime.onStartup.addListener(async () => {

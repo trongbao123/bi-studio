@@ -1,10 +1,6 @@
 /** Cạnh ngắn nhất (px) để một ảnh trong trang được coi là ảnh vẽ, loại avatar/biểu tượng. */
 export const MIN_ARTWORK_SIDE = 256;
 
-/** Ngưỡng tỉ lệ để gọi là ngang / dọc. */
-const WIDE_RATIO = 1.15;
-const TALL_RATIO = 0.87;
-
 /** Mẫu câu báo hết hạn mức tạo ảnh (tiếng Anh + tiếng Việt). */
 const LIMIT_PATTERNS = [
   /reached (?:the |your )?(?:image )?(?:generation )?(?:limit|cap)/i,
@@ -25,39 +21,175 @@ const REFUSAL_PATTERNS = [
   /vi phạm chính sách/i,
 ];
 
+/** Nhãn khung hình theo tỉ lệ khung server giao (server là nguồn duy nhất của câu chỉ thị khung trong prompt). */
+const FRAME_LABELS = { "16:9": "ngang 16:9", "9:16": "dọc 9:16", "1:1": "vuông 1:1" };
+
+/** Hạn chờ tối thiểu / tối đa / mặc định (ms) trước khi hỏi lại /next khi còn mục bị giữ chỗ. */
+const MIN_RETRY_MS = 5_000;
+const MAX_RETRY_MS = 300_000;
+const DEFAULT_RETRY_MS = 60_000;
+
+const SERVER_ERROR_STATUS = 500;
+
+const IMAGE_HOSTS = ["chatgpt.com", "oaiusercontent.com", "openai.com"];
+
 /**
- * Nhãn khung hình theo kích thước.
- * @param width - rộng px
- * @param height - cao px
- * @returns "ngang 16:9" | "dọc 9:16" | "vuông 1:1"
+ * Nhãn khung hình theo tỉ lệ server giao.
+ * @param aspect - "16:9" | "9:16" | "1:1"
+ * @returns nhãn tiếng Việt, hoặc null khi tỉ lệ lạ
  */
-export function aspectLabel(width, height) {
-  const ratio = width / height;
-  if (ratio >= WIDE_RATIO) {
-    return "ngang 16:9";
-  }
-
-  if (ratio <= TALL_RATIO) {
-    return "dọc 9:16";
-  }
-
-  return "vuông 1:1";
+export function frameLabel(aspect) {
+  return FRAME_LABELS[aspect] ?? null;
 }
 
 /**
- * Dựng câu lệnh dán vào ChatGPT: prompt của Studio + yêu cầu khung hình, một ảnh, không chữ.
- * @param job - mục nhận từ /next (prompt, width, height)
+ * Câu khung hình "khung <nhãn> (<rộng>x<cao>), " — rỗng khi thiếu kích thước hoặc tỉ lệ, để không chèn chỉ thị trái với prompt của server.
+ * @param job - mục nhận từ /next
+ * @returns đoạn chèn vào câu yêu cầu (có thể rỗng)
+ */
+function frameClause(job) {
+  const label = frameLabel(job.aspect);
+  const hasSize = Number.isFinite(job.width) && Number.isFinite(job.height) && job.width > 0 && job.height > 0;
+  if (!label || !hasSize) {
+    return "";
+  }
+
+  return `khung ${label} (${job.width}x${job.height}), `;
+}
+
+/**
+ * Dựng câu lệnh dán vào ChatGPT: prompt của Studio + yêu cầu một ảnh, không chữ (kèm khung nếu server giao đủ tỉ lệ và kích thước).
+ * @param job - mục nhận từ /next (prompt, width, height, aspect)
  * @returns chuỗi dán vào ô chat
  */
 export function buildDrawPrompt(job) {
-  const frame = aspectLabel(job.width, job.height);
   const lines = [
     String(job.prompt).trim(),
     "",
-    `Yêu cầu: vẽ đúng 1 ảnh, khung ${frame} (${job.width}x${job.height}), không chữ, không logo, không chú thích. Vẽ ngay, đừng hỏi lại.`,
+    `Yêu cầu: vẽ đúng 1 ảnh, ${frameClause(job)}không chữ, không logo, không chú thích. Vẽ ngay, đừng hỏi lại.`,
   ];
 
   return lines.join("\n");
+}
+
+/**
+ * Trả lời /next có phải lỗi không: lỗi máy chủ, thân rỗng, hoặc mã khác 200 mà không có việc.
+ * @param status - mã HTTP
+ * @param replyBody - JSON trả về
+ * @returns true nếu là lỗi
+ */
+function isFailedReply(status, replyBody) {
+  const isServerError = status >= SERVER_ERROR_STATUS;
+  const isUnreadable = !replyBody;
+  const isRejected = status !== 200 && !replyBody?.job;
+
+  return isServerError || isUnreadable || isRejected;
+}
+
+/**
+ * Thời gian chờ trước khi hỏi lại /next, kẹp trong khoảng cho phép.
+ * @param retryAfterMs - gợi ý của server
+ * @returns mili giây
+ */
+function retryDelayMs(retryAfterMs) {
+  const requested = Number.isFinite(retryAfterMs) ? retryAfterMs : DEFAULT_RETRY_MS;
+
+  return Math.min(MAX_RETRY_MS, Math.max(MIN_RETRY_MS, requested));
+}
+
+/**
+ * Hiểu trả lời hợp lệ của /next: có việc, còn mục bị giữ chỗ, hoặc hết việc thật.
+ * @param replyBody - JSON trả về
+ * @returns { kind: "job", job } | { kind: "wait", ms } | { kind: "idle" }
+ */
+function interpretServedReply(replyBody) {
+  if (replyBody.job) {
+    return { kind: "job", job: replyBody.job };
+  }
+
+  const isHeldBack = Number(replyBody.waiting) > 0;
+
+  return isHeldBack ? { kind: "wait", ms: retryDelayMs(replyBody.retryAfterMs) } : { kind: "idle" };
+}
+
+/**
+ * Hiểu trả lời của /next.
+ * @param status - mã HTTP
+ * @param replyBody - JSON trả về
+ * @returns { kind: "job", job } | { kind: "wait", ms } (còn mục bị giữ chỗ, hỏi lại sau) | { kind: "idle" } (hết việc thật) | { kind: "error", message }
+ */
+export function interpretNextReply(status, replyBody) {
+  if (!isFailedReply(status, replyBody)) {
+    return interpretServedReply(replyBody);
+  }
+
+  const errorText = replyBody?.error ?? "";
+  const detail = errorText ? `: ${errorText}` : "";
+
+  return { kind: "error", message: `Studio trả HTTP ${status}${detail}` };
+}
+
+/**
+ * Quyết định làm gì với việc đang vẽ dở lưu trong storage khi worker mới dậy.
+ * @param active - { videoId, file, token, tabId, startedAt } hoặc null
+ * @param now - Date.now()
+ * @param waitMs - hạn chờ ảnh tối đa
+ * @returns { action: "none" } | { action: "wait", remainingMs } | { action: "expired" }
+ */
+export function planActiveDraw(active, now, waitMs) {
+  if (!active) {
+    return { action: "none" };
+  }
+
+  const remainingMs = waitMs - (now - active.startedAt);
+  if (remainingMs <= 0) {
+    return { action: "expired" };
+  }
+
+  return { action: "wait", remainingMs };
+}
+
+/**
+ * URL ảnh có thuộc host ChatGPT/OpenAI (https) không.
+ * @param url - địa chỉ ảnh
+ * @returns true nếu được phép tải
+ */
+export function isAllowedImageHost(url) {
+  try {
+    const parsed = new URL(url);
+    const isSecure = parsed.protocol === "https:";
+    const isKnownHost = IMAGE_HOSTS.some((host) => parsed.hostname === host || parsed.hostname.endsWith(`.${host}`));
+
+    return isSecure && isKnownHost;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Ghi nhận một quan sát để đo "giữ nguyên bao lâu" theo thời gian thực (trang ẩn bị bóp timer thì đếm lượt poll sẽ sai).
+ * @param tracker - { key, since } trước đó hoặc null
+ * @param key - giá trị quan sát hiện tại
+ * @param now - Date.now()
+ * @returns tracker mới; giữ `since` khi key không đổi
+ */
+export function trackStable(tracker, key, now) {
+  if (tracker && tracker.key === key) {
+    return tracker;
+  }
+
+  return { key, since: now };
+}
+
+/**
+ * Giá trị đã giữ nguyên đủ lâu chưa.
+ * @param tracker - { key, since } hoặc null
+ * @param now - Date.now()
+ * @param holdMs - thời gian cần giữ
+ * @returns true nếu đã giữ ≥ holdMs
+ */
+export function hasHeldFor(tracker, now, holdMs) {
+  return Boolean(tracker) && now - tracker.since >= holdMs;
 }
 
 /**

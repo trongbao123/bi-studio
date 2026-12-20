@@ -52,12 +52,11 @@ test("interpretNextReply: thời gian chờ bị kẹp 5 giây..5 phút, thiếu
   assert.equal(interpretNextReply(200, { job: null, waiting: 1 }).ms, 60000);
 });
 
-test("planActiveDraw: không có việc dở, đang chờ, đã có kết quả, hết hạn", () => {
+test("planActiveDraw: không có việc dở, đang chờ, hết hạn", () => {
   const waitMs = 8 * 60000;
   const active = { videoId: 1, file: "a.jpg", token: "t", tabId: 3, startedAt: 1000 };
   assert.deepEqual(planActiveDraw(null, 5000, waitMs), { action: "none" });
   assert.deepEqual(planActiveDraw(active, 5000, waitMs), { action: "wait", remainingMs: waitMs - 4000 });
-  assert.equal(planActiveDraw({ ...active, outcome: { ok: true } }, 5000, waitMs).action, "finish");
   assert.equal(planActiveDraw(active, 1000 + waitMs + 1, waitMs).action, "expired");
 });
 

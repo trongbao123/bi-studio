@@ -20,8 +20,14 @@ const POLL_MS = 1500;
 const WAIT_COMPOSER_MS = 30_000;
 const WAIT_SEND_MS = 10_000;
 const WAIT_IMAGE_MS = 6 * 60_000;
-const STABLE_POLLS = 3;
-const TEXT_ONLY_POLLS = 6;
+/** Ảnh phải giữ nguyên ngần này ms (thời gian thực) mới coi là ổn định; trang ẩn bị bóp timer thì đếm lượt poll sẽ sai. */
+const STABLE_MS = 4_500;
+/** Chỉ có chữ, không ảnh, không đang tạo, kéo dài ngần này ms thì coi là ChatGPT từ chối. */
+const TEXT_ONLY_MS = 9_000;
+/** Nhịp gửi qua port để Chrome không tắt service worker (ngưỡng rảnh 30 giây). */
+const HEARTBEAT_MS = 20_000;
+/** Tên port giữ service worker sống (khớp background.js). */
+const KEEPALIVE_PORT = "web-artist-keepalive";
 const JPEG_STEPS = [{ quality: 0.92, scale: 1 }, { quality: 0.85, scale: 1 }, { quality: 0.8, scale: 0.75 }];
 const MAX_UPLOAD_BYTES = 4_000_000;
 
@@ -124,9 +130,8 @@ function loadedImages(turn) {
  */
 async function waitForResult(previousTurns, lib) {
   const deadline = Date.now() + WAIT_IMAGE_MS;
-  let lastKey = "";
-  let stableCount = 0;
-  let textOnlyCount = 0;
+  let imageTracker = null;
+  let textOnlyTracker = null;
   while (Date.now() < deadline) {
     await sleep(POLL_MS);
     const turns = assistantTurns();
@@ -146,19 +151,20 @@ async function waitForResult(previousTurns, lib) {
       return { problem: { kind: "limit", message: limitMessage } };
     }
 
+    const now = Date.now();
     if (picked && !isGenerating) {
-      const key = `${picked.src}|${picked.width}x${picked.height}`;
-      stableCount = key === lastKey ? stableCount + 1 : 1;
-      lastKey = key;
-      if (stableCount >= STABLE_POLLS) {
+      textOnlyTracker = null;
+      imageTracker = lib.trackStable(imageTracker, `${picked.src}|${picked.width}x${picked.height}`, now);
+      if (lib.hasHeldFor(imageTracker, now, STABLE_MS)) {
         return { image: picked };
       }
 
       continue;
     }
 
-    textOnlyCount = !picked && !isGenerating ? textOnlyCount + 1 : 0;
-    if (textOnlyCount >= TEXT_ONLY_POLLS) {
+    imageTracker = null;
+    textOnlyTracker = !picked && !isGenerating ? lib.trackStable(textOnlyTracker, "text-only", now) : null;
+    if (lib.hasHeldFor(textOnlyTracker, now, TEXT_ONLY_MS)) {
       const kind = verdict === "limit" ? "limit" : "failed";
       const message = text.trim().slice(0, 300) || "ChatGPT trả lời nhưng không có ảnh";
 
@@ -267,7 +273,74 @@ async function drawOnce(job) {
   return { ok: true, base64: bytesToBase64(bytes) };
 }
 
-let isBusy = false;
+/** Lượt vẽ hiện tại: kết quả nằm ở đây tới khi background lấy (worker bị tắt giữa chừng vẫn lấy được khi dậy lại). */
+let currentRun = null;
+
+/**
+ * Giữ service worker sống trong lúc vẽ: port lâu dài, gửi nhịp mỗi HEARTBEAT_MS, tự nối lại khi worker bị tắt.
+ * @returns hàm dừng nhịp
+ */
+function startKeepAlive() {
+  let port = null;
+  const beat = () => {
+    try {
+      if (!port) {
+        port = chrome.runtime.connect({ name: KEEPALIVE_PORT });
+        port.onDisconnect.addListener(() => {
+          port = null;
+        });
+      }
+
+      port.postMessage({ type: "heartbeat", at: Date.now() });
+    } catch (error) {
+      port = null;
+      console.warn("Web Artist: không gửi được nhịp giữ worker", error);
+    }
+  };
+  beat();
+  const timer = setInterval(beat, HEARTBEAT_MS);
+
+  return () => {
+    clearInterval(timer);
+    port?.disconnect();
+  };
+}
+
+/**
+ * Chạy lượt vẽ nền: giữ kết quả trong currentRun cho background lấy bằng "status".
+ * @param job - mục cần vẽ
+ * @param token - mã lượt vẽ
+ */
+async function runDraw(job, token) {
+  const stopKeepAlive = startKeepAlive();
+  try {
+    const outcome = await drawOnce(job).catch((error) => ({ ok: false, kind: "failed", message: String(error?.message ?? error) }));
+    currentRun = { token, outcome };
+  } finally {
+    stopKeepAlive();
+  }
+}
+
+/**
+ * Trả lời background hỏi kết quả lượt vẽ.
+ * @param token - mã lượt vẽ background đang chờ
+ * @returns { state: "running" } | { state: "done", outcome } | { state: "none" }
+ */
+function statusFor(token) {
+  if (!currentRun || currentRun.token !== token) {
+    return { state: "none" };
+  }
+
+  if (!currentRun.outcome) {
+    return { state: "running" };
+  }
+
+  const reply = { state: "done", outcome: currentRun.outcome };
+
+  currentRun = null;
+
+  return reply;
+}
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type === "ping") {
@@ -276,25 +349,25 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return false;
   }
 
+  if (message?.type === "status") {
+    sendResponse(statusFor(message.token));
+
+    return false;
+  }
+
   if (message?.type !== "draw") {
     return false;
   }
 
-  if (isBusy) {
+  if (currentRun && !currentRun.outcome) {
     sendResponse({ ok: false, busy: true });
 
     return false;
   }
 
-  isBusy = true;
+  currentRun = { token: message.token, outcome: null };
   sendResponse({ ok: true });
-  drawOnce(message.job)
-    .catch((error) => ({ ok: false, kind: "failed", message: String(error?.message ?? error) }))
-    .then((outcome) => chrome.runtime.sendMessage({ type: "drawResult", token: message.token, outcome }))
-    .catch((error) => console.warn("Web Artist: không gửi được kết quả", error))
-    .finally(() => {
-      isBusy = false;
-    });
+  runDraw(message.job, message.token).catch((error) => console.warn("Web Artist: lượt vẽ lỗi", error));
 
   return false;
 });
