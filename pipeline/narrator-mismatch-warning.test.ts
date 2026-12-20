@@ -41,4 +41,11 @@ describe("VOICE-NORTH AC-7 [YC-5] cảnh báo không chặn khi chương ngôi t
     expect(mocks.set).not.toHaveBeenCalled();
     expect(mocks.notify).not.toHaveBeenCalled();
   });
+
+  it("hàng chương thiếu nội dung (mô phỏng fixture cũ của render): cảnh báo là phụ, không làm hỏng lượt dựng", async () => {
+    const missingContent = undefined as unknown as string;
+
+    await expect(warnFemaleFirstPersonNarration({ videoId: 7, chapterNumber: 12, content: missingContent })).resolves.toBe(false);
+    expect(mocks.notify).not.toHaveBeenCalled();
+  });
 });
