@@ -1,6 +1,6 @@
 import type { NodeId, StepState } from "@/lib/flow/model";
 import type { StepProgress, VideoProgress } from "@/lib/flow/progress";
-import { MIN_PARTS_FOR_ETA, MS_PER_MINUTE, PERCENT } from "./constants/timeline.constant";
+import { LIVE_STALE_MINUTES, MIN_PARTS_FOR_ETA, MS_PER_MINUTE, PERCENT } from "./constants/timeline.constant";
 import { RenderStatus } from "./enums/RenderStatus.enum";
 import { StripState } from "./enums/StripState.enum";
 
@@ -148,6 +148,44 @@ function findRunningStep(progress: VideoProgress): { id: NodeId; step: StepProgr
   const id = RUNNING_ORDER.find((nodeId) => isRunning(progress.steps[nodeId]));
 
   return id ? { id, step: progress.steps[id] as StepProgress } : undefined;
+}
+
+/**
+ * Lấy mốc giờ mới nhất mà pipeline ghi ở bất kỳ bước nào.
+ *
+ * @param progress - Tiến độ pipeline.
+ * @returns Mili giây của mốc mới nhất; null khi không bước nào có mốc giờ hợp lệ.
+ */
+function latestProgressMs(progress: VideoProgress): number | null {
+  const steps = Object.values(progress.steps).filter((step): step is StepProgress => step !== undefined);
+  const stamps = steps.flatMap((step) => [step.startedAt, step.tickAt, step.finishedAt, step.log.at(-1)?.at]);
+  const times = stamps.filter((stamp): stamp is string => stamp !== undefined).map((stamp) => Date.parse(stamp));
+  const validTimes = times.filter((time) => Number.isFinite(time));
+
+  if (validTimes.length === 0) return null;
+
+  const latestMs = Math.max(...validTimes);
+
+  return latestMs;
+}
+
+/**
+ * Cho biết trang có nên tự làm mới: máy còn dựng và tiến độ vừa nhích gần đây.
+ * Video xếp hàng chưa có bước nào chạy, hoặc kẹt `rendering` quá `LIVE_STALE_MINUTES` phút, thì không làm mới.
+ *
+ * @param progress - Tiến độ pipeline.
+ * @param status - Trạng thái video.
+ * @param nowMs - Mili giây hiện tại.
+ * @returns `true` khi cần làm mới đều đặn.
+ */
+export function isPipelineLive(progress: VideoProgress, status: string, nowMs: number): boolean {
+  if (!MACHINE_BUSY_STATUSES.includes(status)) return false;
+
+  const hasRunningStep = RUNNING_ORDER.some((nodeId) => isRunning(progress.steps[nodeId]));
+  const latestMs = latestProgressMs(progress);
+  const isFresh = latestMs === null ? hasRunningStep : nowMs - latestMs <= LIVE_STALE_MINUTES * MS_PER_MINUTE;
+
+  return isFresh && (hasRunningStep || status === RenderStatus.Rendering);
 }
 
 /**

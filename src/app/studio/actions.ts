@@ -179,6 +179,18 @@ function keepNonBlankNotes(notes: ReturnNoteInput[]): ReturnNoteInput[] {
 }
 
 /**
+ * Cho biết mốc giây của ghi chú hợp lệ: số hữu hạn, không âm, kết thúc không trước bắt đầu.
+ *
+ * @param note - Ghi chú đã làm sạch (kiểu chạy thật có thể sai).
+ * @returns `false` khi `at`/`until` là NaN, vô hạn, không phải số, âm hoặc `until < at`.
+ */
+function hasValidTimeRange({ at, until }: ReturnNoteInput): boolean {
+  const areFiniteNumbers = Number.isFinite(at) && Number.isFinite(until);
+
+  return areFiniteNumbers && at >= 0 && until >= at;
+}
+
+/**
  * Dựng chuỗi lưu vào `meta.qcReturn.note`.
  *
  * @param notes - Ghi chú đã làm sạch, không rỗng.
@@ -208,6 +220,7 @@ async function applyVideoReturn({ videoId, notes, reviewedAssetId }: ReturnVideo
 
     const trimmedNotes = keepNonBlankNotes(notes);
     if (!trimmedNotes.length) throw new Error("Cần ghi chú lý do trả lại.");
+    if (!trimmedNotes.every(hasValidTimeRange)) throw new Error("Mốc giờ của ghi chú không hợp lệ.");
 
     const returnNote = buildReturnNoteText(trimmedNotes);
     if (returnNoteTooLong(returnNote)) throw new Error(`Ghi chú tối đa ${MAX_RETURN_NOTE_CHARS} ký tự.`);

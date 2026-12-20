@@ -75,27 +75,24 @@ function pickFallbackSegments(progress: VideoProgress): StoryboardSegment[] {
  * Suy tiến độ đọc giọng để tô trạng thái các ô ước lượng.
  *
  * @param progress - Tiến độ pipeline.
- * @param segmentCount - Số đoạn ước lượng.
- * @returns `null` khi bước đọc giọng chưa chạy; tất cả xong khi bước đã xong.
+ * @returns Tiến độ khi bước đọc giọng đang chạy; `null` khi chưa chạy hoặc đã xong (ô ước lượng không còn đại diện cho đoạn đã có khung hình, nên hiện sọc).
  */
-function resolveTtsPart(progress: VideoProgress, segmentCount: number): { done: number; total: number } | null {
+function resolveTtsPart(progress: VideoProgress): { done: number; total: number } | null {
   const step = progress.steps.tts;
   const ttsState = step ? STRIP_STATE_BY_STEP_STATE[step.state] : null;
-  if (ttsState === StripState.Run && step?.long) return step.long;
-  if (ttsState === StripState.Done) return { done: segmentCount, total: segmentCount };
 
-  return null;
+  return ttsState === StripState.Run && step?.long ? step.long : null;
 }
 
 /**
  * Dựng dữ liệu dải đoạn của trang video.
  *
  * @param input - Video, chỉ mục storyboard, bản dựng hiện tại và tiến độ.
- * @returns Chỉ mục khớp `longAssetId` thì ô có khung hình và `sprite`; lệch hoặc chưa có thì ô ước lượng và `sprite: null`.
+ * @returns Chỉ mục khớp `longAssetId` thì ô có khung hình và `sprite`; lệch hoặc chưa có thì ô ước lượng và `sprite: null`; đọc giọng đã xong mà thiếu chỉ mục thì mọi ô sọc (`Wait`).
  */
 export function buildTimelineModel({ videoId, index, longAssetId, progress }: TimelineModelInput): TimelineModel {
   const fallback = pickFallbackSegments(progress);
-  const ttsPart = resolveTtsPart(progress, fallback.length);
+  const ttsPart = resolveTtsPart(progress);
   const cells = timelineCells({ index, longAssetId, ttsPart, fallback });
   const isIndexCurrent = index !== null && index.sourceAssetId === longAssetId;
   if (!isIndexCurrent) return { cells, sprite: null };

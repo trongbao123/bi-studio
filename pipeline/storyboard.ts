@@ -293,8 +293,9 @@ export async function storyboardForVideo(videoId: number): Promise<void> {
     const videoFile = path.join(dir, RadioMediaFile.Long);
     await downloadReleaseAsset(longAssetId, videoFile);
     const index = await buildStoryboard({ videoId, releaseId, videoFile, sourceAssetId: longAssetId, segments, dir });
-    const outcome = index ? `✅ Storyboard video #${videoId}: ${segments.length} đoạn.` : `❌ Storyboard video #${videoId} không tạo được (xem cảnh báo phía trên).`;
-    console.log(outcome);
+    if (!index) throw new Error(`Storyboard video #${videoId} không tạo được ảnh lưới (xem cảnh báo phía trên).`);
+
+    console.log(`✅ Storyboard video #${videoId}: ${segments.length} đoạn.`);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

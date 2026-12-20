@@ -10,7 +10,7 @@ import { describeOwnerBox, describeQcRows, qcMarkers, type QcRow } from "./video
 import { VideoHeader } from "./video-header";
 import { VideoTabs } from "./video-tabs";
 import { RenderStatus } from "./timeline/enums/RenderStatus.enum";
-import { runningFraction, runningLine, stepStrip } from "./timeline/step-strip";
+import { isPipelineLive, runningFraction, runningLine, stepStrip } from "./timeline/step-strip";
 import { buildTimelineModel } from "./timeline/timeline-data";
 import { TimelineView, type PlayerSource } from "./timeline/timeline-view";
 
@@ -146,7 +146,7 @@ export function VideoOverview({ detail }: { detail: VideoDetail }) {
 
   const status = card.status;
   const model = buildTimelineModel({ videoId: card.id, index: detail.storyboard, longAssetId, progress: detail.progress });
-  const isLive = status === RenderStatus.Rendering || status === RenderStatus.Queued;
+  const isLive = isPipelineLive(detail.progress, status, now.getTime());
 
   return (
     <div className="page-wrap space-y-6">

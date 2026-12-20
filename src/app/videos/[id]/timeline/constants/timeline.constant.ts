@@ -1,6 +1,9 @@
 /** Chu kỳ tự làm mới trang khi video còn đang dựng, tính bằng mili giây. */
 export const LIVE_REFRESH_MS = 5000;
 
+/** Quá số phút này không có tiến độ mới thì coi video kẹt và ngừng tự làm mới. */
+export const LIVE_STALE_MINUTES = 10;
+
 /** Chiều rộng một ô đoạn trên dải thời gian, pixel. */
 export const CELL_WIDTH_PX = 96;
 
