@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   buildDrawPrompt, pickLargestImage, classifyReplyText, clampMessage, progressLabel, interpretNextReply, planActiveDraw, isAllowedImageHost,
-  trackStable, hasHeldFor, frameLabel, isTransientStatus, runStatusFor, settleRun, nextErrorStreakAfter,
+  trackStable, hasHeldFor, frameLabel, isTransientStatus, runStatusFor, settleRun, nextErrorStreakAfter, pickNewArtwork, newReplyText,
 } from "./lib.mjs";
 
 test("frameLabel: nhãn theo tỉ lệ server giao, tỉ lệ lạ -> null", () => {
@@ -149,4 +149,21 @@ test("nextErrorStreakAfter: lỗi cộng dồn, trả lời khác lỗi xoá đ�
   assert.equal(nextErrorStreakAfter(2, { kind: "error", message: "x" }), 3);
   assert.equal(nextErrorStreakAfter(2, { kind: "wait", ms: 1 }), 0);
   assert.equal(nextErrorStreakAfter(2, { kind: "idle" }), 0);
+});
+
+test("pickNewArtwork: bỏ ảnh đã có trước khi gửi prompt, lấy ảnh mới lớn nhất (trang không có khung lượt, ảnh blob)", () => {
+  const known = new Set(["blob:https://chatgpt.com/cu"]);
+  const picked = pickNewArtwork([
+    { src: "blob:https://chatgpt.com/cu", width: 2000, height: 2000 },
+    { src: "blob:https://chatgpt.com/moi", width: 1672, height: 941 },
+    { src: "https://chatgpt.com/avatar.png", width: 64, height: 64 },
+  ], known);
+  assert.equal(picked.src, "blob:https://chatgpt.com/moi");
+  assert.equal(pickNewArtwork([{ src: "blob:https://chatgpt.com/cu", width: 2000, height: 2000 }], known), null);
+});
+
+test("newReplyText: phần chữ mới sau khi gửi; trang đổi hẳn thì lấy đuôi", () => {
+  assert.equal(newReplyText("cu", "cu va moi"), " va moi");
+  assert.equal(newReplyText("abc", "xyz").length <= 600, true);
+  assert.equal(newReplyText("abc", "x".repeat(900)).length, 600);
 });

@@ -4,15 +4,13 @@
  */
 
 /**
- * Selector DOM chatgpt.com — khảo sát 2026-12-20 theo cấu trúc đã biết, CHƯA kiểm trên trang thật.
- * ChatGPT đổi DOM thì chỉ sửa chỗ này.
+ * Selector DOM chatgpt.com. Trang thật 20/12/2026: ô chat là `div.ProseMirror[contenteditable]`, không còn id `prompt-textarea`.
+ * Mỗi selector gồm nhiều phương án (cũ lẫn mới) để ChatGPT đổi DOM nhẹ vẫn chạy; đổi lớn thì chỉ sửa chỗ này.
  */
 const SELECTORS = {
-  composer: "#prompt-textarea",
-  sendButton: '[data-testid="send-button"]',
-  stopButton: '[data-testid="stop-button"]',
-  turn: 'article[data-testid^="conversation-turn"]',
-  assistantMessage: '[data-message-author-role="assistant"]',
+  composer: '#prompt-textarea, div.ProseMirror[contenteditable="true"]',
+  sendButton: '[data-testid="send-button"], #composer-submit-button, button[aria-label*="Send" i], button[aria-label*="Gửi" i]',
+  stopButton: '[data-testid="stop-button"], button[aria-label*="Stop" i], button[aria-label*="Dừng" i]',
   turnImage: "img",
 };
 
@@ -20,9 +18,9 @@ const POLL_MS = 1500;
 const WAIT_COMPOSER_MS = 30_000;
 const WAIT_SEND_MS = 10_000;
 const WAIT_IMAGE_MS = 6 * 60_000;
-/** Ảnh phải giữ nguyên ngần này ms (thời gian thực) mới coi là ổn định; trang ẩn bị bóp timer thì đếm lượt poll sẽ sai. */
-const STABLE_MS = 4_500;
-/** Chỉ có chữ, không ảnh, không đang tạo, kéo dài ngần này ms thì coi là ChatGPT từ chối. */
+/** Ảnh mới phải giữ nguyên (src + kích thước) ngần này ms (thời gian thực) mới coi là ổn định; trang ẩn bị bóp timer thì đếm lượt poll sẽ sai. */
+const STABLE_MS = 10_000;
+/** Chữ báo hạn mức/từ chối, không ảnh mới, không đang tạo, kéo dài ngần này ms thì dừng sớm. */
 const TEXT_ONLY_MS = 9_000;
 /** Nhịp gửi qua port để Chrome không tắt service worker (ngưỡng rảnh 30 giây). */
 const HEARTBEAT_MS = 20_000;
@@ -61,13 +59,6 @@ async function waitFor(probe, timeoutMs) {
   }
 
   return null;
-}
-
-/** Các lượt trả lời của assistant, theo thứ tự trên trang. */
-function assistantTurns() {
-  const turns = [...document.querySelectorAll(SELECTORS.turn)];
-
-  return turns.filter((turn) => turn.querySelector(SELECTORS.assistantMessage));
 }
 
 /**
@@ -112,9 +103,9 @@ function describeImage(image) {
   return { src, width: image.naturalWidth, height: image.naturalHeight };
 }
 
-/** Ảnh đã tải xong trong lượt trả lời, kèm kích thước gốc. */
-function loadedImages(turn) {
-  const images = [...turn.querySelectorAll(SELECTORS.turnImage)];
+/** Mọi ảnh đã tải xong trên trang, kèm kích thước gốc. */
+function loadedImages() {
+  const images = [...document.querySelectorAll(SELECTORS.turnImage)];
 
   const loaded = images.filter((image) => image.complete && image.naturalWidth > 0);
   const described = loaded.map(describeImage);
@@ -122,38 +113,41 @@ function loadedImages(turn) {
   return described;
 }
 
+/** Chữ đang hiện trong vùng chat (main), để tách phần chữ ChatGPT trả lời sau khi gửi. */
+function pageText() {
+  const area = document.querySelector("main") ?? document.body;
+
+  return area?.innerText ?? "";
+}
+
+/** Ảnh và chữ có sẵn trước khi gửi prompt — mốc để nhận ra ảnh/chữ mới. */
+function snapshotPage() {
+  const existingSrcs = loadedImages().map((image) => image.src);
+  const knownSrcs = new Set(existingSrcs);
+
+  return { knownSrcs, text: pageText() };
+}
+
 /**
- * Chờ lượt trả lời MỚI có ảnh ổn định, hoặc câu báo hạn mức/từ chối.
- * @param previousTurns - số lượt assistant trước khi gửi
+ * Chờ ảnh MỚI đứng yên (không còn đang tạo), hoặc câu báo hạn mức/từ chối. Không dựa khung lượt trả lời.
+ * @param before - mốc snapshotPage() trước khi gửi
  * @param lib - hàm thuần
  * @returns { image } | { problem: { kind, message } }
  */
-async function waitForResult(previousTurns, lib) {
+async function waitForResult(before, lib) {
   const deadline = Date.now() + WAIT_IMAGE_MS;
   let imageTracker = null;
-  let textOnlyTracker = null;
+  let refusalTracker = null;
   while (Date.now() < deadline) {
     await sleep(POLL_MS);
-    const turns = assistantTurns();
-    const latest = turns.length > previousTurns ? turns[turns.length - 1] : null;
-    if (!latest) {
-      continue;
-    }
-
-    const text = latest.textContent ?? "";
+    const text = lib.newReplyText(before.text, pageText());
     const verdict = lib.classifyReplyText(text);
-    const picked = lib.pickLargestImage(loadedImages(latest));
+    const picked = lib.pickNewArtwork(loadedImages(), before.knownSrcs);
     const isGenerating = Boolean(document.querySelector(SELECTORS.stopButton));
-
-    if (verdict === "limit" && !picked) {
-      const limitMessage = text.slice(0, 300);
-
-      return { problem: { kind: "limit", message: limitMessage } };
-    }
-
     const now = Date.now();
+
     if (picked && !isGenerating) {
-      textOnlyTracker = null;
+      refusalTracker = null;
       imageTracker = lib.trackStable(imageTracker, `${picked.src}|${picked.width}x${picked.height}`, now);
       if (lib.hasHeldFor(imageTracker, now, STABLE_MS)) {
         return { image: picked };
@@ -163,12 +157,12 @@ async function waitForResult(previousTurns, lib) {
     }
 
     imageTracker = null;
-    textOnlyTracker = !picked && !isGenerating ? lib.trackStable(textOnlyTracker, "text-only", now) : null;
-    if (lib.hasHeldFor(textOnlyTracker, now, TEXT_ONLY_MS)) {
-      const kind = verdict === "limit" ? "limit" : "failed";
+    const isRefusal = !picked && !isGenerating && verdict !== null;
+    refusalTracker = isRefusal ? lib.trackStable(refusalTracker, verdict, now) : null;
+    if (lib.hasHeldFor(refusalTracker, now, TEXT_ONLY_MS)) {
       const message = text.trim().slice(0, 300) || "ChatGPT trả lời nhưng không có ảnh";
 
-      return { problem: { kind, message } };
+      return { problem: { kind: verdict, message } };
     }
   }
 
@@ -255,14 +249,14 @@ async function drawOnce(job) {
     return { ok: false, kind: "failed", message: "Không thấy ô chat (chưa đăng nhập chatgpt.com hoặc DOM đổi)" };
   }
 
-  const previousTurns = assistantTurns().length;
+  const before = snapshotPage();
   const drawPrompt = lib.buildDrawPrompt(job);
   if (!typePrompt(drawPrompt)) {
     return { ok: false, kind: "failed", message: "Không dán được prompt vào ô chat" };
   }
 
   await submitPrompt();
-  const result = await waitForResult(previousTurns, lib);
+  const result = await waitForResult(before, lib);
   if (result.problem) {
     return { ok: false, ...result.problem };
   }
