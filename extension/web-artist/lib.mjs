@@ -149,6 +149,16 @@ export function interpretNextReply(status, replyBody) {
 }
 
 /**
+ * Số lần /next lỗi liên tiếp sau một trả lời: lỗi cộng thêm một, trả lời khác xoá đếm.
+ * @param streak - số lỗi liên tiếp trước đó
+ * @param reply - kết quả của interpretNextReply
+ * @returns số lỗi liên tiếp mới
+ */
+export function nextErrorStreakAfter(streak, reply) {
+  return reply.kind === "error" ? streak + 1 : 0;
+}
+
+/**
  * Trạng thái lượt vẽ theo mã background hỏi; chỉ đọc, không xoá kết quả (xoá bằng settleRun sau khi background xác nhận đã nhận).
  * @param run - { token, outcome } hiện tại của content script, hoặc null
  * @param token - mã lượt vẽ background đang chờ

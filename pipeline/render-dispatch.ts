@@ -13,7 +13,7 @@ import { studioAiPaused } from "@/lib/ai/studio-pause";
 import { HISTORY_GENRE, isHistoryStory } from "@/lib/story/history";
 import { WEB_ARTIST_ITEM_PREFIX } from "@/lib/web-artist/constants/web-artist.constant";
 import { WebArtistItemStatus } from "@/lib/web-artist/enums/WebArtistItemStatus.enum";
-import { webArtistPrimary } from "./web-artist";
+import { isWebArtistPrimary } from "@/lib/web-artist/routing";
 
 const DEFAULT_MAX_RENDER_JOBS = 3;
 /** Quá ngần này mili giây GitHub chưa trả lời thì bỏ dispatch (rơi về dựng tại chỗ) thay vì treo daily. */
@@ -142,7 +142,7 @@ export const notSlimRewriting = () => sql`${videos.meta}->>'slimRewriting' is di
  * Video không còn mục nào chờ extension vẽ ảnh (hàng vẽ `web_artist:<id>:*`). `renderVideo` thoát ngay khi còn mục chờ vẽ
  * và web đứng đầu routing, nên video đó đứng đầu hàng (đã xong nhiều bước) sẽ chiếm suất của kênh mỗi lượt mà không dựng được gì —
  * loại khỏi hàng đợi cho tới khi vẽ đủ. Web không còn đứng đầu (đổi sang AI khác) thì mục pending không chặn, video quay lại hàng dựng.
- * @param webPrimary - web đang là nguồn vẽ chính (`webArtistPrimary`)
+ * @param webPrimary - web đang là nguồn vẽ chính (`isWebArtistPrimary`)
  * @returns điều kiện SQL trên bảng `videos`
  */
 export const notWaitingForWebArtist = (webPrimary: boolean) => {
@@ -239,7 +239,7 @@ function queuedRenderRows({ tx, now, webPrimary, channel, id, includeCompilation
 
 /** Đặt lịch và giữ dung lượng trước khi gửi workflow. Không giữ transaction trong lúc gọi GitHub. */
 export async function reserveRenderJobs({ channel, resumeId }: RenderReservation = {}): Promise<number[]> {
-  const webPrimary = await webArtistPrimary();
+  const webPrimary = await isWebArtistPrimary();
 
   return withReservedTransaction(async tx => {
     await lockRenderCapacity(tx);
@@ -342,7 +342,7 @@ type RenderClaim = {
  * @returns Claim status and publication reservation if acquired.
  */
 export async function claimRenderJob({ heldRevision, videoId, seriesId, channel, episodeChapters, runUrl }: RenderClaim) {
-  const webPrimary = await webArtistPrimary();
+  const webPrimary = await isWebArtistPrimary();
 
   return withReservedTransaction(async tx => {
     await lockRenderCapacity(tx);

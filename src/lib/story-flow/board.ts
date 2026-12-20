@@ -3,7 +3,7 @@ import { db } from "@/db";
 import { appSettings, chapters, series, videos, type Video } from "@/db/schema";
 import { channelName } from "@/lib/channel-filter";
 import { coverOf } from "@/lib/studio";
-import { webArtProgress } from "@/lib/web-artist/queue";
+import { webArtProgressForDisplay } from "@/lib/web-artist/queue";
 import { describeStoryFlow, type StoryFlow, type StoryFlowVideo } from "./flow";
 import { Urgency } from "./enums/Urgency.enum";
 
@@ -137,7 +137,7 @@ async function latestVideos(chapterIds: number[]): Promise<Map<number, LatestVid
     ))
     .orderBy(videos.chapterId, desc(videos.id));
   const videoIds = rows.map((row) => row.id);
-  const webArtByVideo = await webArtProgress(videoIds);
+  const webArtByVideo = await webArtProgressForDisplay(videoIds);
   const entries = rows.map((row) => [row.chapterId, { ...row, hasExport: Boolean(row.assets[LONG_EXPORT_ASSET]), webArt: webArtByVideo.get(row.id) ?? null }] as const);
 
   return new Map(entries);

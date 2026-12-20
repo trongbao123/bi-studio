@@ -1,4 +1,4 @@
-import { NETWORK_ERROR_STATUS, clampMessage, interpretNextReply, isAllowedImageHost, isTransientStatus, planActiveDraw, progressLabel } from "./lib.mjs";
+import { NETWORK_ERROR_STATUS, clampMessage, interpretNextReply, isAllowedImageHost, nextErrorStreakAfter, isTransientStatus, planActiveDraw, progressLabel } from "./lib.mjs";
 
 /** Tuỳ chọn mặc định (giữ khớp options.js). */
 const DEFAULTS = { studioUrl: "https://bistudio.vercel.app" };
@@ -304,21 +304,11 @@ async function fetchNextReply() {
 }
 
 /**
- * Đếm lỗi /next liên tiếp: lỗi máy chủ/mạng thử lại có giới hạn rồi dừng báo lỗi (không hiểu là hết việc); trả lời khác thì xoá đếm.
+ * Ghi nhận một trả lời của /next vào đếm lỗi liên tiếp: lỗi máy chủ/mạng cộng thêm một (thử lại có giới hạn), trả lời khác xoá đếm. Không dừng vòng lặp.
  * @param reply - kết quả của interpretNextReply
  */
-function countNextErrors(reply) {
-  if (reply.kind !== "error") {
-    nextErrorStreak = 0;
-
-    return;
-  }
-
-  nextErrorStreak += 1;
-  if (nextErrorStreak >= NEXT_ERROR_RETRIES) {
-    nextErrorStreak = 0;
-    throw new StopLoop(`Studio lỗi, đã thử ${NEXT_ERROR_RETRIES} lần: ${reply.message}`);
-  }
+function trackNextErrorStreak(reply) {
+  nextErrorStreak = nextErrorStreakAfter(nextErrorStreak, reply);
 }
 
 /**
@@ -374,7 +364,13 @@ async function runOneItem() {
   }
 
   const reply = await fetchNextReply();
-  countNextErrors(reply);
+  trackNextErrorStreak(reply);
+  const isRetryLimitReached = nextErrorStreak >= NEXT_ERROR_RETRIES;
+  if (isRetryLimitReached) {
+    nextErrorStreak = 0;
+    throw new StopLoop(`Studio lỗi, đã thử ${NEXT_ERROR_RETRIES} lần: ${reply.message}`);
+  }
+
   if (reply.kind === "idle") {
     await stopWith("idle", "");
 

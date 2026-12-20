@@ -245,7 +245,7 @@ function flowForRendering(video: StoryFlowVideo): FlowCore {
     return RENDERING_FLOW;
   }
 
-  const reason = `Chờ vẽ ảnh trên trình duyệt: đã có ${progress.done}/${progress.total}. ${WEB_ARTIST_USER_HINT}`;
+  const reason = `Đã có ${progress.done}/${progress.total} ảnh. ${WEB_ARTIST_USER_HINT}`;
   const action = { label: "Xem tiến độ vẽ", href: videoHref(video.id) };
 
   return { stage: StoryStage.Render, state: StageState.Waiting, stateLabel: WEB_ARTIST_STATE_LABEL, reason, action, urgency: Urgency.Yours };

@@ -544,8 +544,10 @@ function buttonsOf(facts: OwnerBoxInput): Pick<OwnerBox, "primary" | "secondary"
   if (isOwnerStepBeforeReview && flow.action) {
     const canOfferRerender = flow.stage === StoryStage.Render && !facts.editChapterHref;
     const secondary = canOfferRerender ? rerenderButton(facts.canRerender, RERENDER_LOCKED_BY_STATE) : null;
+    const isWaitingForWebArtist = flow.stateLabel === WEB_ARTIST_STATE_LABEL;
+    const primary = isWaitingForWebArtist ? null : linkButton(flow.action, facts.videoId);
 
-    return { primary: linkButton(flow.action, facts.videoId), secondary };
+    return { primary, secondary };
   }
 
   if (phase === VideoPhase.Review) {

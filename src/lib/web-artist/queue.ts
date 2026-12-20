@@ -3,6 +3,7 @@ import { WEB_ARTIST_MESSAGE_MAX, WEB_ARTIST_RETRY_AFTER_MS, WEB_IMAGE_MAX_BYTES 
 import { WebArtistItemStatus } from "./enums/WebArtistItemStatus.enum";
 import { dispatchStudioRender } from "./dispatch-render";
 import { databaseWebArtistStore } from "./queue-store";
+import { isWebArtistPrimary } from "./routing";
 import type {
   CompleteWebImageInput, CompleteWebImageResult, WebArtistEventInput, WebArtistQueueDeps, WebArtistQueueState,
 } from "./queue.types";
@@ -218,6 +219,21 @@ export async function webArtProgress(videoIds: number[], deps: WebArtistQueueDep
   }
 
   return progress;
+}
+
+/**
+ * Tiến độ vẽ để hiện trên UI: chỉ khi web còn đứng đầu cài đặt AI vẽ (đổi sang AI khác thì máy dựng lại bằng AI đó, không còn chờ extension).
+ * @param videoIds - video cần xem
+ * @param deps - phụ thuộc
+ * @returns tiến độ theo video; rỗng khi web không đứng đầu
+ */
+export async function webArtProgressForDisplay(videoIds: number[], deps: WebArtistQueueDeps = defaultWebArtistDeps): Promise<Map<number, WebArtProgress>> {
+  const isPrimary = await isWebArtistPrimary();
+  if (!isPrimary) {
+    return new Map();
+  }
+
+  return webArtProgress(videoIds, deps);
 }
 
 /**
