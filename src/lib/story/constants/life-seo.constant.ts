@@ -1,0 +1,52 @@
+/**
+ * Bộ thẻ thể loại của kênh chuyện đời do chủ kênh chọn theo điểm vidIQ, xếp theo thứ tự ưu tiên:
+ * sáu thẻ đầu sinh hashtag, cả bộ vào mô tả và vào tags của mọi video.
+ */
+export const LIFE_GENRE_TAGS = [
+  "truyện tuổi già",
+  "kể chuyện đêm khuya",
+  "chuyện gia đình",
+  "tâm sự tuổi già",
+  "tuổi xế chiều",
+  "đọc truyện ngủ ngon",
+  "truyện đêm khuya",
+  "chuyện đời thường",
+  "tuổi già",
+  "tâm sự người già",
+  "chuyện tuổi xế chiều",
+] as const;
+
+/** Số hashtag cuối cùng; đối thủ dùng 5–8 và YouTube bỏ qua toàn bộ khi quá 15. */
+export const LIFE_HASHTAG_COUNT = 6;
+/** Số từ tối thiểu của một cụm tìm kiếm riêng của truyện. */
+export const LIFE_STORY_TAG_MIN_WORDS = 2;
+/** Số từ tối đa của một cụm tìm kiếm riêng của truyện. */
+export const LIFE_STORY_TAG_MAX_WORDS = 5;
+/** Số từ ngoài vốn từ chủ đề mà một cụm còn được chứa; quá mức này cụm là chi tiết vật dụng hoặc địa điểm. */
+export const LIFE_STORY_TAG_MAX_UNKNOWN_WORDS = 1;
+/** Số từ thuộc vốn từ chủ đề tối thiểu để cụm là chủ đề thay vì chi tiết rời. */
+export const LIFE_STORY_TAG_MIN_KNOWN_WORDS = 2;
+
+/** Vốn từ quan hệ gia đình và tình huống mà người xem gõ khi tìm truyện; chuẩn hoá chữ thường có dấu. */
+export const LIFE_THEME_WORDS: ReadonlySet<string> = new Set([
+  "mẹ", "má", "cha", "bố", "ba", "con", "cháu", "ông", "bà", "cụ", "dâu", "rể", "chồng", "vợ", "anh", "chị", "em",
+  "nàng", "nội", "ngoại", "gia", "đình", "nhà", "cũ", "già", "trẻ", "ruột", "nuôi", "kế", "ghẻ", "dì", "người", "trai", "gái",
+  "bất", "hiếu", "thảo", "bội", "bạc", "phản", "tình", "ly", "hôn", "dị", "thừa", "di", "chúc", "tài", "sản",
+  "đuổi", "bỏ", "rơi", "bị", "hối", "hận", "tha", "thứ", "dưỡng", "lão", "viện", "cô", "đơn", "đoàn", "tụ", "sum", "họp",
+  "hy", "sinh", "báo", "ơn", "nghĩa", "nghèo", "giàu", "trắng", "tay", "trở", "về", "tuổi", "xế", "chiều", "không", "nhận",
+  "khổ", "cực", "lòng", "đời", "thương", "giận", "khinh", "ép", "hắt", "hủi", "vô", "tham", "lam", "ích", "kỷ",
+]);
+
+/** Câu mở đầu đoạn giới thiệu kênh, đứng trước tên kênh. */
+export const LIFE_INTRO_LEAD = "Kênh";
+/** Phần nối giữa tên kênh và danh sách cụm thể loại. */
+export const LIFE_INTRO_BRIDGE = "mang đến";
+/** Câu khép đoạn giới thiệu kênh. */
+export const LIFE_INTRO_CLOSING = "Mỗi đêm một câu chuyện đời lắng đọng, để cô bác nghe cho lòng nhẹ lại và dễ ngủ.";
+
+/** Nhãn mốc thời gian chỉ là số thứ tự, không nói gì về cảnh. */
+export const LIFE_NEUTRAL_CHAPTER_LABEL = /^Phần\s+\d+$/u;
+/** YouTube chỉ nhận mục lục khi có ít nhất ba mốc. */
+export const LIFE_MIN_CHAPTERS = 3;
+/** Byte dự phòng cho ghi công nhạc và ảnh nối vào mô tả sau khi ghép. */
+export const LIFE_DESCRIPTION_CREDIT_RESERVE_BYTES = 700;

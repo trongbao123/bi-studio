@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { LIFE_GENRE_TAGS, LIFE_HASHTAG_COUNT } from "./constants/life-seo.constant";
-import { hashtagOf, isSearchableStoryTag, lifeChannelIntro, lifeHashtags, lifeSummaryHookProblem } from "./life-seo";
+import { lifeHashtagOf, isSearchableStoryTag, lifeChannelIntro, lifeHashtags, lifeSummaryHookProblem } from "./life-seo";
 
 /** Thẻ rác của video #10100: chi tiết vật dụng, con số và tên món. */
 const JUNK_TAGS_10100 = ["lạt tre xương cá", "chái bếp bỏ trống", "170 đơn cận Tết", "Bánh Tét Nhà Má"];
@@ -13,7 +13,7 @@ describe("SEO-RIVAL AC-3 hashtag không dấu suy ra từ thẻ thể loại", (
     ["Đọc truyện ngủ ngon", "#doctruyenngungon"],
     ["kể chuyện đêm khuya", "#kechuyendemkhuya"],
   ])("%s -> %s", (phrase, expected) => {
-    expect(hashtagOf(phrase)).toBe(expected);
+    expect(lifeHashtagOf(phrase)).toBe(expected);
   });
 
   it("chọn 5–8 hashtag chữ thường liền nhau, không trùng, lấy theo thứ tự ưu tiên của bộ thẻ", () => {

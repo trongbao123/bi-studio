@@ -14,8 +14,8 @@ const series = { title: "Kênh", genre: "Chuyện đời", channel: "main" } as 
 const chapter = { title: "Mẹ ép con bán nhà lấy 20 tỷ", outline: "Mẹ chết vì con giấu sổ đỏ", summary: "Con bán quán", content: story } as Chapter;
 const title = "10 năm sau, con trai đóng sầm cổng hỏi tôi: “Ông là ai?”";
 const draft = {
-  title, description: "Các cô bác ạ, Quang trắng tay trở về làng sau 10 năm. Vừa đến cổng, anh đã bị con trai hỏi một câu khiến mình khựng lại. Liên vẫn đứng bên nồi bún riêu, chẳng buồn nhìn anh.",
-  tags: ["vợ nghèo", "con trai đóng sầm cổng", "nồi bún riêu"], titleAlternatives: [], shortTitle: "short", shortDescription: "short", shortScript: "script",
+  title, description: "Các cô bác ạ, Quang trắng tay trở về làng sau 10 năm. Vừa đến cổng, anh đã bị con trai hỏi một câu khiến mình khựng lại. Liệu Liên có chịu nhìn anh?",
+  tags: ["vợ nghèo", "chồng bỏ vợ", "người chồng bội bạc"], titleAlternatives: [], shortTitle: "short", shortDescription: "short", shortScript: "script",
   thumbnailText: "Con trai đóng sầm cổng", thumbnailTextConfront: "Tôi trắng tay trở về", thumbnailTextReversal: "Vợ đứng bên nồi bún riêu",
   thumbnailPrompt: "p", thumbnailPromptConfront: "p", thumbnailPromptReversal: "p", thumbnailCast: "cast", characterLook: "look",
 };
@@ -63,6 +63,21 @@ describe("LIFE-META-FROM-RIVALS AC5 independent final copy audit", () => {
     expect(generateJson.mock.calls[2][0].prompt).toContain("Không có việc Liên bán quán");
   });
 
+  it("SEO-RIVAL AC-1 viết lại khi lời dẫn không kết bằng câu hỏi bỏ lửng", async () => {
+    const flat = { ...draft, description: draft.description.replace("Liệu Liên có chịu nhìn anh?", "Liên không nhìn anh.") };
+    generateJson.mockResolvedValueOnce(flat).mockResolvedValueOnce(passed).mockResolvedValueOnce(draft).mockResolvedValueOnce(passed);
+    const result = await videoMeta({ series, chapter, publication });
+    expect(generateJson.mock.calls[2][0].prompt).toContain("câu hỏi bỏ lửng");
+    expect(result.description).toContain(draft.description);
+  });
+
+  it("SEO-RIVAL AC-1 giữ nguyên bản chủ kênh đã duyệt dù lời dẫn không kết bằng câu hỏi", async () => {
+    const reviewedCopy = { title, description: "Liên không nhìn anh.", thumbnailText: "CON ĐÓNG CỔNG", thumbnailTextConfront: "CHA TRỞ VỀ", thumbnailTextReversal: "TÔI TRẮNG TAY" };
+    generateJson.mockResolvedValueOnce(draft).mockResolvedValueOnce(passed);
+    const result = await videoMeta({ series, chapter, publication: { ...publication, reviewedCopy } });
+    expect(result.description).toContain(reviewedCopy.description);
+  });
+
   it.each(["10 NĂM CỔNG SẮT QUÁN VỢ ĐÓNG SẦM", "MẸ CHỒNG SỔ ĐỎ CĂN NHÀ", "CHỒNG TIN NHẮN ĐIỆN THOẠI"])("rewrites a noun stack rejected by the independent editor: %s", async caption => {
     const finding = "Các cụm danh từ đứng cạnh nhau chưa thành câu.";
     generateJson.mockResolvedValueOnce({ ...draft, thumbnailText: caption }).mockResolvedValueOnce({ ...passed, thumbnailText: [finding] }).mockResolvedValueOnce(draft).mockResolvedValueOnce(passed);
@@ -101,12 +116,13 @@ describe("LIFE-META-FROM-RIVALS AC5 independent final copy audit", () => {
     expect(generateJson.mock.calls[2][0].prompt).toContain("Người cha đạp xe về làng");
     const finalAudit = JSON.parse(generateJson.mock.calls[4][0].prompt);
     expect(finalAudit.finalPublication.timestampLabels).toContain("0:00 Phần 1");
-    expect(result.description).toContain("2:58 Phần 2");
+    expect(result.description).not.toMatch(/Phần \d/);
+    expect(result.description).not.toMatch(/\d:\d\d/);
     expect(result.description).not.toContain("Người cha đạp xe về làng");
   });
 
   it("N22 prose-only corrections retain valid scene labels and exclude machine timestamps from rewrite copy", async () => {
-    const existing = { ...draft, description: draft.description + "\n\n00:00 Người cha trở về làng\n02:58 Đứa con đóng cổng" };
+    const existing = { ...draft, description: draft.description + "\n\n00:00 Người cha trở về làng\n02:58 Đứa con đóng cổng\n05:10 Người vợ cũ nhìn theo" };
     generateJson.mockResolvedValueOnce(passed).mockResolvedValueOnce(draft).mockResolvedValueOnce({ ...passed, timestampLabels: [], description: ["Câu giới thiệu cần ngắn hơn"] }).mockResolvedValueOnce(draft).mockResolvedValueOnce({ ...passed, timestampLabels: [] });
     const result = await refreshLifeMetadata({ series, chapter, existing });
     expect(result.description).toContain("02:58 Đứa con đóng cổng");

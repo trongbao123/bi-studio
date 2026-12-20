@@ -186,7 +186,7 @@ describe("SEO-RIVAL mô tả khớp thẻ SEO theo mẫu đối thủ (fixture #
   });
 
   it("AC-6 giữ mục lục khi mọi mốc có tên thật", () => {
-    expect(meta.description).toContain("0:00 Mở đầu\n3:20 Mẹ chồng đuổi khỏi bếp\n6:50 Con dâu ra đi");
+    expect(meta.description).toContain("00:00 Mở đầu\n03:20 Mẹ chồng đuổi khỏi bếp\n06:50 Con dâu ra đi");
   });
 
   it.each([

@@ -35,7 +35,7 @@ describe("mô tả YouTube", () => {
   });
 });
 
-it("giữ mốc đo và công bố AI khi đặt tên mốc truyện đời thất bại", async () => {
+it("bỏ mục lục nhãn thứ tự nhưng giữ công bố AI khi đặt tên mốc truyện đời thất bại", async () => {
   const ai = await import("@/lib/ai");
   const generate = vi.spyOn(ai, "textProvider").mockImplementation(() => { throw new Error("quota"); });
   const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -43,9 +43,9 @@ it("giữ mốc đo và công bố AI khi đặt tên mốc truyện đời th�
     const meta = { title: "10 năm sau", description: "10 năm sau\n\n" + AI_NOTE, tags: [], shortTitle: "", shortDescription: "" };
     const segments = [{ start: 0, text: "Ông trở về nhà." }, { start: 178, text: "Đứa con đóng cổng." }];
     const result = await enrichDescription(meta, { segments, seriesId: 1, chapterNumber: 3, standaloneLife: true });
-    expect(result.description).toContain("00:00");
-    expect(result.description).toContain("02:58");
-    expect(result.description.indexOf("02:58")).toBeLessThan(result.description.indexOf(AI_NOTE));
+    expect(result.description).not.toMatch(/\d:\d\d/);
+    expect(result.description).not.toContain("Phần");
+    expect(result.description).toContain(AI_NOTE);
     expect(warning).toHaveBeenCalled();
   } finally {
     generate.mockRestore();
