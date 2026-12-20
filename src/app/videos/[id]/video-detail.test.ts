@@ -268,6 +268,13 @@ describe("hộp Việc của bạn — chưa có video để xem", () => {
     expect(box.heading).toBe("Sửa chương rồi dựng lại");
   });
 
+  it("AC-7 video chờ extension vẽ ảnh: tiêu đề nói chờ vẽ ảnh, không bảo sửa chương", () => {
+    const flow = flowOf({ status: "queued", hasExport: false, webArt: { done: 1, total: 3 } });
+    const box = describeOwnerBox(boxInput({ flow, phase: VideoPhase.Rendering, hasExport: false, canApprove: false, canRerender: false }));
+
+    expect(box.heading).toBe("Chờ vẽ ảnh trên trình duyệt");
+  });
+
   it("AC-2 video giữ chưa dựng, chương sửa được: không có nút phụ Dựng lại bị khoá", () => {
     const box = describeOwnerBox(boxInput({ flow: flowOf({ hasExport: false }), hasExport: false, canApprove: false, canRerender: false, editChapterHref: "/chapters/38#edit-held" }));
 
