@@ -31,8 +31,8 @@ it.each([LIFE_TTS_VOICE, LIFE_TTS_VOICE_FEMALE, ""])("VOICE-NORTH AC-1 [YC-4][YC
   expect(engines[0]).toMatchObject({ name: "VieNeu", narrator: DEFAULT_NARRATORS.male });
 });
 
-it("VOICE-NORTH AC-4 [YC-1][YC-2][YC-3] speeds the life narration up to 1.1", () => {
-  expect(LIFE_NARRATION_TEMPO).toBe(1.1);
+it("VOICE-NORTH AC-4 [YC-1][YC-2][YC-3] reads the life narration at original speed (no atempo)", () => {
+  expect(LIFE_NARRATION_TEMPO).toBe(1);
 });
 
 it("AC-4 uses the elderly voice of the explicitly selected ivoi engine", () => {
