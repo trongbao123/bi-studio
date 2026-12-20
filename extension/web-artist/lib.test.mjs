@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   buildDrawPrompt, pickLargestImage, classifyReplyText, clampMessage, progressLabel, interpretNextReply, planActiveDraw, isAllowedImageHost,
-  trackStable, hasHeldFor, frameLabel,
+  trackStable, hasHeldFor, frameLabel, isTransientStatus, runStatusFor, settleRun,
 } from "./lib.mjs";
 
 test("frameLabel: nhãn theo tỉ lệ server giao, tỉ lệ lạ -> null", () => {
@@ -111,4 +111,35 @@ test("clampMessage và progressLabel", () => {
   assert.equal(clampMessage("x".repeat(600)).length, 500);
   assert.equal(progressLabel(3, 70), "3/70");
   assert.equal(progressLabel(0, 0), "");
+});
+
+test("isTransientStatus: lỗi mạng (0) và 5xx thử lại được, 4xx thì không", () => {
+  assert.equal(isTransientStatus(0), true);
+  assert.equal(isTransientStatus(500), true);
+  assert.equal(isTransientStatus(503), true);
+  assert.equal(isTransientStatus(200), false);
+  assert.equal(isTransientStatus(409), false);
+  assert.equal(isTransientStatus(401), false);
+});
+
+test("interpretNextReply: lỗi mạng (status 0) là error nói rõ không kết nối được, không phải hết việc", () => {
+  const reply = interpretNextReply(0, null);
+  assert.equal(reply.kind, "error");
+  assert.match(reply.message, /kết nối/);
+});
+
+test("interpretNextReply: 200 mà thân không phải JSON (null) là error, không phải idle", () => {
+  assert.equal(interpretNextReply(200, null).kind, "error");
+  assert.equal(interpretNextReply(200, {}).kind, "idle");
+});
+
+test("runStatusFor: chỉ đọc, gọi hai lần vẫn thấy kết quả; settleRun mới xoá và chỉ đúng token", () => {
+  const run = { token: "t1", outcome: { ok: true, base64: "x" } };
+  assert.deepEqual(runStatusFor(run, "t1"), { state: "done", outcome: run.outcome });
+  assert.deepEqual(runStatusFor(run, "t1"), { state: "done", outcome: run.outcome });
+  assert.deepEqual(runStatusFor(run, "other"), { state: "none" });
+  assert.deepEqual(runStatusFor(null, "t1"), { state: "none" });
+  assert.deepEqual(runStatusFor({ token: "t1", outcome: null }, "t1"), { state: "running" });
+  assert.equal(settleRun(run, "t1"), null);
+  assert.equal(settleRun(run, "other"), run);
 });
