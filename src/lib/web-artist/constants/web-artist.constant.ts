@@ -94,6 +94,9 @@ export const WEB_IMAGE_CONTENT_TYPES: readonly string[] = ["image/jpeg", "image/
 /** Trạng thái video giữ lại khi chờ vẽ ảnh (như hàng đợi dựng, không phải lỗi). */
 export const WEB_ARTIST_QUEUED_STATUS = "queued";
 
+/** Lỗi khi mọi AI vẽ trong Cài đặt AI đều chưa sẵn sàng trên máy chạy này. */
+export const NO_IMAGE_ROUTE_MESSAGE = "Không AI vẽ nào sẵn sàng — kiểm Cài đặt AI";
+
 /** Thông điệp khi công cụ cần ảnh ngay mà cài đặt chỉ có "Vẽ trên trình duyệt". */
 export const WEB_ARTIST_IMMEDIATE_DRAW_MESSAGE = "Công cụ này cần vẽ ảnh ngay nên không dùng được 'Vẽ trên trình duyệt' — thêm AI vẽ khác ở Cài đặt AI.";
 

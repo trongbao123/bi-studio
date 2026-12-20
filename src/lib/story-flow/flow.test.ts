@@ -200,6 +200,7 @@ describe("story flow — chờ vẽ ảnh trên trình duyệt", () => {
     expect(flow.reason).not.toContain("Chờ vẽ ảnh trên trình duyệt");
     expect(flow.reason).toContain(WEB_ARTIST_USER_HINT);
     expect(flow.urgency).toBe(Urgency.Yours);
+    expect(flow.waitingForWebArt).toBe(true);
   });
 
   it("AC-7 không có hàng vẽ (null) hoặc đã đủ ảnh → vẫn là 'Đang dựng' như cũ", () => {
@@ -209,6 +210,8 @@ describe("story flow — chờ vẽ ảnh trên trình duyệt", () => {
     expect(withoutQueue.stateLabel).toBe("Đang dựng");
     expect(complete.stateLabel).toBe("Đang dựng");
     expect(complete.urgency).toBe(Urgency.Machine);
+    expect(withoutQueue.waitingForWebArt).toBe(false);
+    expect(complete.waitingForWebArt).toBe(false);
   });
 
   it("AC-7 video đã đăng thì hàng vẽ còn sót không đổi trạng thái", () => {

@@ -18,9 +18,9 @@ import { recordUsage } from "@/lib/ai/usage";
 import { DEFAULT_IMAGE_MODEL, IMAGE_PROVIDERS, IMAGE_ROUTING_KEY, normalizeImageRouting, type ImageProviderId, type ImageRoute } from "@/lib/ai/routing";
 import { PipelinePromptKey } from "@/lib/prompts/enums/PipelinePromptKey.enum";
 import { promptText } from "@/lib/prompts/store";
-import { WEB_ARTIST_IMMEDIATE_DRAW_MESSAGE, WEB_IMAGE_PROVIDER } from "@/lib/web-artist/constants/web-artist.constant";
+import { NO_IMAGE_ROUTE_MESSAGE, WEB_ARTIST_IMMEDIATE_DRAW_MESSAGE, WEB_IMAGE_PROVIDER } from "@/lib/web-artist/constants/web-artist.constant";
 import { WebArtistPendingError, isValidImageBytes } from "@/lib/web-artist/web-artist";
-import { isWebArtistGathering, routesForImmediateDraw } from "./web-artist-context";
+import { routesForCurrentDraw } from "./web-artist-context";
 
 /** Pollinations free không key: 1 ảnh / 45 giây / IP → xếp hàng tuần tự. Chỉ dùng khi không cấu hình Cloudflare. */
 const GAP_MS = process.env.POLLINATIONS_TOKEN ? 0 : 46_000;
@@ -114,7 +114,9 @@ export async function imageRouting(): Promise<ImageRoute[]> {
   // Grok KHÔNG tự chèn (8/12/2026 chủ kênh chốt: chỉ Codex Pro vẽ, hết lượt thì video chờ). Muốn dùng: xếp Grok trong Cài đặt AI.
   // Có key DeepInfra mà chưa xếp vào danh sách → tự thêm cuối làm dự phòng (Cloudflare free hết quota thì vẽ tiếp, khỏi chờ 7h sáng).
   if (allowFlux && hasKey("deepinfra") && !list.some((r) => r.provider === "deepinfra")) list.push({ provider: "deepinfra", model: "" });
-  routes = list.length ? list : [{ provider: allowFlux ? "cloudflare" : WEB_IMAGE_PROVIDER, model: "" }];
+  if (!list.length && !allowFlux) throw new Error(NO_IMAGE_ROUTE_MESSAGE);
+
+  routes = list.length ? list : [{ provider: "cloudflare", model: "" }];
   return routes;
 }
 
@@ -262,7 +264,7 @@ async function drawOnce(prompt: string, outFile: string, opts: DrawOpts): Promis
   if (await validImage(outFile)) return undefined;
   await rm(outFile, { force: true });
   const configuredRoutes = preferRoute(await imageRouting(), opts.prefer);
-  const allRoutes = isWebArtistGathering() ? configuredRoutes : routesForImmediateDraw(configuredRoutes);
+  const allRoutes = await routesForCurrentDraw(configuredRoutes);
   if (!allRoutes.length) throw new Error(WEB_ARTIST_IMMEDIATE_DRAW_MESSAGE);
   const drawRoutes = allRoutes.filter((route) => !exhaustedImageProviders.has(route.provider));
   if (!drawRoutes.length) throw new QuotaExhaustedError(`Mọi AI vẽ đã hết lượt: ${allRoutes.map((route) => route.provider).join(", ")}`);

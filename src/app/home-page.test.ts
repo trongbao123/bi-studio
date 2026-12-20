@@ -20,7 +20,7 @@ const NOW = new Date("2026-12-19T13:00:00Z");
 function rowOf(flow: Partial<StoryFlow>, title: string): StoryRow {
   const baseFlow: StoryFlow = {
     stage: StoryStage.ReviewVideo, state: StageState.Waiting, stateLabel: "Chờ duyệt", reason: "Video đã dựng xong, chờ bạn xem và duyệt.",
-    action: { label: "Xem và duyệt", href: "/videos/7" }, urgency: Urgency.Yours, isOverdue: false, doneStages: [], publishAt: null,
+    action: { label: "Xem và duyệt", href: "/videos/7" }, urgency: Urgency.Yours, isOverdue: false, doneStages: [], waitingForWebArt: false, publishAt: null,
   };
 
   return {

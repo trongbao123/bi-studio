@@ -17,7 +17,7 @@ const NOON_VN = new Date("2026-12-19T05:00:00Z");
 function rowOf(flow: Partial<StoryFlow>): StoryRow {
   const baseFlow: StoryFlow = {
     stage: StoryStage.ReviewVideo, state: StageState.Waiting, stateLabel: "Chờ duyệt", reason: "lý do", action: { label: "Xem và duyệt", href: "/videos/1" },
-    urgency: Urgency.Yours, isOverdue: false, doneStages: [], publishAt: null,
+    urgency: Urgency.Yours, isOverdue: false, doneStages: [], waitingForWebArt: false, publishAt: null,
   };
 
   return {

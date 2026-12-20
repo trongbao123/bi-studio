@@ -3,7 +3,7 @@ import { QC_CRITERIA, REQUIRED_EDITORIAL_SCORES, type QcCriterion, type QcIssue 
 import { StageState } from "@/lib/story-flow/enums/StageState.enum";
 import { StoryStage } from "@/lib/story-flow/enums/StoryStage.enum";
 import { VideoPhase } from "@/lib/story-flow/enums/VideoPhase.enum";
-import { WEB_ARTIST_PENDING_MESSAGE, WEB_ARTIST_STATE_LABEL } from "@/lib/web-artist/constants/web-artist.constant";
+import { WEB_ARTIST_PENDING_MESSAGE } from "@/lib/web-artist/constants/web-artist.constant";
 import { STAGE_LABELS, STORY_STAGES, videoHref, type StoryAction, type StoryFlow } from "@/lib/story-flow/flow";
 import type { Video } from "@/db/schema";
 import { formatQcTime, REVIEW_STATUSES } from "@/lib/video-review";
@@ -544,8 +544,7 @@ function buttonsOf(facts: OwnerBoxInput): Pick<OwnerBox, "primary" | "secondary"
   if (isOwnerStepBeforeReview && flow.action) {
     const canOfferRerender = flow.stage === StoryStage.Render && !facts.editChapterHref;
     const secondary = canOfferRerender ? rerenderButton(facts.canRerender, RERENDER_LOCKED_BY_STATE) : null;
-    const isWaitingForWebArtist = flow.stateLabel === WEB_ARTIST_STATE_LABEL;
-    const primary = isWaitingForWebArtist ? null : linkButton(flow.action, facts.videoId);
+    const primary = flow.waitingForWebArt ? null : linkButton(flow.action, facts.videoId);
 
     return { primary, secondary };
   }
@@ -594,7 +593,7 @@ function headingOf(facts: OwnerBoxInput): string {
     return loginHeading(flow.action.label);
   }
 
-  if (flow.stateLabel === WEB_ARTIST_STATE_LABEL) {
+  if (flow.waitingForWebArt) {
     return WEB_ARTIST_PENDING_MESSAGE;
   }
 

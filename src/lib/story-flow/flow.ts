@@ -102,12 +102,14 @@ export interface StoryFlow {
   isOverdue: boolean;
   /** Các bước đã xong trước bước đang dừng. */
   doneStages: StoryStage[];
+  /** Video đang chờ extension vẽ ảnh trên trình duyệt. */
+  waitingForWebArt: boolean;
   /** Giờ hẹn đăng, null khi chưa hẹn. */
   publishAt: Date | null;
 }
 
 /** Phần riêng của từng trường hợp; phần chung (bước đã xong, quá hẹn) tính sau. */
-type FlowCore = Pick<StoryFlow, "stage" | "state" | "stateLabel" | "reason" | "action" | "urgency">;
+type FlowCore = Pick<StoryFlow, "stage" | "state" | "stateLabel" | "reason" | "action" | "urgency"> & Partial<Pick<StoryFlow, "waitingForWebArt">>;
 
 /**
  * Trang một video.
@@ -248,7 +250,7 @@ function flowForRendering(video: StoryFlowVideo): FlowCore {
   const reason = `Đã có ${progress.done}/${progress.total} ảnh. ${WEB_ARTIST_USER_HINT}`;
   const action = { label: "Xem tiến độ vẽ", href: videoHref(video.id) };
 
-  return { stage: StoryStage.Render, state: StageState.Waiting, stateLabel: WEB_ARTIST_STATE_LABEL, reason, action, urgency: Urgency.Yours };
+  return { stage: StoryStage.Render, state: StageState.Waiting, stateLabel: WEB_ARTIST_STATE_LABEL, reason, action, urgency: Urgency.Yours, waitingForWebArt: true };
 }
 
 /** Bước khi máy đang dựng. */
@@ -316,5 +318,7 @@ export function describeStoryFlow(chapterFlow: StoryFlowInput): StoryFlow {
   const doneCount = core.state === StageState.Done ? STORY_STAGES.length : stageIndex;
   const doneStages = STORY_STAGES.slice(0, doneCount);
 
-  return { ...core, isOverdue, doneStages, publishAt };
+  const waitingForWebArt = core.waitingForWebArt === true;
+
+  return { ...core, isOverdue, doneStages, publishAt, waitingForWebArt };
 }

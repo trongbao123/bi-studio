@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { ImageRoute } from "@/lib/ai/routing";
 import { WEB_IMAGE_PROVIDER } from "@/lib/web-artist/constants/web-artist.constant";
+import { isWebArtistPrimary } from "@/lib/web-artist/routing";
 
 /** Cờ "đang trong lượt renderVideo": chỉ lượt đó biết gom ảnh thiếu vào hàng vẽ. */
 const gatherStorage = new AsyncLocalStorage<boolean>();
@@ -36,4 +37,16 @@ export function routesForImmediateDraw(list: ImageRoute[]): ImageRoute[] {
   const immediate = list.filter((route) => route.provider !== WEB_IMAGE_PROVIDER);
 
   return immediate;
+}
+
+/**
+ * AI vẽ cho lần vẽ này: giữ route web chỉ khi đang gom ảnh VÀ web đứng đầu cài đặt trong DB (cùng predicate với UI, /next và hàng đợi);
+ * còn lại bỏ web để route khác hết lượt hay lỗi thì lỗi thường, không ném sentinel chờ vẽ mà không ai phục vụ.
+ * @param list - danh sách theo cài đặt
+ * @returns danh sách dùng để vẽ (có thể rỗng)
+ */
+export async function routesForCurrentDraw(list: ImageRoute[]): Promise<ImageRoute[]> {
+  const keepsWebRoute = isWebArtistGathering() && (await isWebArtistPrimary());
+
+  return keepsWebRoute ? list : routesForImmediateDraw(list);
 }

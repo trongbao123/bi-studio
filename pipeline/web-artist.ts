@@ -4,10 +4,10 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { videos, type Video } from "@/db/schema";
 import { WEB_URL, notify } from "@/lib/notify";
-import { WEB_ARTIST_PENDING_MESSAGE, WEB_ARTIST_QUEUED_STATUS, WEB_ARTIST_USER_HINT, WEB_IMAGE_PROVIDER } from "@/lib/web-artist/constants/web-artist.constant";
+import { WEB_ARTIST_PENDING_MESSAGE, WEB_ARTIST_QUEUED_STATUS, WEB_ARTIST_USER_HINT } from "@/lib/web-artist/constants/web-artist.constant";
+import { isWebArtistPrimary } from "@/lib/web-artist/routing";
 import { clearWebArtistQueue, listDoneWebImages, registerWebImages } from "@/lib/web-artist/queue";
 import { WebArtistPendingError, isValidImageBytes, type WebImageRequest } from "@/lib/web-artist/web-artist";
-import { imageRouting } from "./images";
 import type { Tracker } from "./progress";
 import { downloadReleaseAsset } from "./release";
 
@@ -27,13 +27,13 @@ const MISSING_FILE_CODE = "ENOENT";
 const PARENT_SEGMENT = "..";
 
 /**
- * Chế độ vẽ web: AI vẽ đứng đầu danh sách là "Vẽ trên trình duyệt".
- * @returns true nếu route đầu tiên là web
+ * Chế độ vẽ web: cùng predicate với hàng đợi, UI và /next để runner không ghi hàng vẽ mà phía Vercel ẩn.
+ * @returns true nếu route đầu tiên trong cài đặt là web
  */
 export async function webArtistPrimary(): Promise<boolean> {
-  const routes = await imageRouting();
+  const isPrimary = await isWebArtistPrimary();
 
-  return routes[0]?.provider === WEB_IMAGE_PROVIDER;
+  return isPrimary;
 }
 
 /**
