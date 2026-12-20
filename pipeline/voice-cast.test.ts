@@ -185,6 +185,13 @@ it("bỏ file phân vai ghi dở hoặc sai cấu trúc, kể cả khi lời đ�
   expect(cachedVoiceScript(JSON.stringify({ turns: [{ speaker: "An", style: "", text: "Xin chào." }] }), "Xin chào.")).toBeNull();
 });
 
-it("VOICE-NORTH AC-5 giữ khoảng lặng đổi người nói không quá 0,3 giây", () => {
-  expect(TURN_GAP).toBeLessThanOrEqual(0.3);
+it("VOICE-NORTH AC-5 [YC-1] khoảng lặng khi đổi người nói đúng 0,3 giây và chỉ áp ở chỗ đổi người", () => {
+  const cast = { [NARRATOR]: "Đức Trí", Lan: "Ngọc Linh" };
+  const pauses = ivoiSegments([
+    { speaker: NARRATOR, style: "", text: "Bà Lài nhìn ra sân." },
+    { speaker: NARRATOR, style: "", text: "Gió thổi qua hiên." },
+    { speaker: "Lan", style: "", text: "Mẹ ơi." },
+  ], cast, 4000).map(segment => segment.pauseAfter);
+  expect(TURN_GAP).toBe(0.3);
+  expect(pauses).toEqual([0, TURN_GAP, 0]);
 });

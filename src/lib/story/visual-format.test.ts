@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newVideoFormat, radioNarratorVoice, usesRadioFormat, VisualFormat } from "./visual-format";
+import { lifeNarratorVoice, newVideoFormat, usesRadioFormat, VisualFormat } from "./visual-format";
 import { LIFE_GENRE, LIFE_TTS_VOICE, LIFE_TTS_VOICE_FEMALE } from "./life";
 
 describe("AC-1 định dạng hình khi xếp hàng video mới", () => {
@@ -24,7 +24,8 @@ it("AC-1 phát lại theo định dạng đã lưu, chỉ cho phép RADIO trên 
   expect(usesRadioFormat({ visualFormat: VisualFormat.RADIO, series: { ...series, channel: "main" } })).toBe(false);
 });
 
-it("dùng cùng thông tin phân vai cho giọng đọc và chân dung radio", () => {
-  expect(radioNarratorVoice({ gender: "female", age: 63 })).toBe(LIFE_TTS_VOICE_FEMALE);
-  expect(radioNarratorVoice({ gender: "male", age: 41 })).toBe(LIFE_TTS_VOICE);
+it("VOICE-NORTH AC-1 [YC-4] giọng người dẫn đã ghi được dùng lại, bản chưa ghi dùng ô male cố định (không đoán theo giới)", () => {
+  expect(lifeNarratorVoice(LIFE_TTS_VOICE)).toBe(LIFE_TTS_VOICE);
+  expect(lifeNarratorVoice(undefined)).toBe(LIFE_TTS_VOICE);
+  expect(lifeNarratorVoice(undefined)).not.toBe(LIFE_TTS_VOICE_FEMALE);
 });

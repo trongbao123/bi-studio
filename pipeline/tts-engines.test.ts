@@ -6,21 +6,21 @@ const load = () => import("./render");
 describe("chọn bộ máy đọc", { timeout: 30_000 }, () => {
   afterEach(() => vi.unstubAllEnvs());
 
-  it("chuyện đời: chỉ VieNeu (không ivoi dù có khoá); người kể theo giới tính", async () => {
+  it("chuyện đời: chỉ VieNeu (không ivoi dù có khoá); người dẫn luôn là ô male dù giọng cũ là nữ", async () => {
     vi.stubEnv("IVOI_API_KEY", "x");
     const { narratorEngines } = await load();
     const { LIFE_TTS_VOICE_FEMALE } = await import("@/lib/story/life");
     const male = narratorEngines({ life: true, history: false, voice: "Algenib" });
     expect(male.map((e) => e.name)).toEqual(["VieNeu"]);
     expect(male[0].narrator).toBe("Đức Trí");
-    expect(narratorEngines({ life: true, history: false, voice: LIFE_TTS_VOICE_FEMALE })[0].narrator).toBe("Thục Đoan");
+    expect(narratorEngines({ life: true, history: false, voice: LIFE_TTS_VOICE_FEMALE })[0].narrator).toBe("Đức Trí");
   });
 
   it("người kể bộ đã chọn thắng hằng mặc định; ô không chọn giữ mặc định", async () => {
     const { narratorEngines } = await load();
     const narrators = { male: "Thái Sơn", history: "Đức Trí" };
     expect(narratorEngines({ life: true, history: false, voice: "Algenib", narrators })[0].narrator).toBe("Thái Sơn");
-    expect(narratorEngines({ life: true, history: false, voice: "Gacrux", narrators })[0].narrator).toBe("Thục Đoan");
+    expect(narratorEngines({ life: false, history: false, voice: "Gacrux", narrators })[0].narrator).toBe("Thục Đoan");
     expect(narratorEngines({ life: false, history: true, voice: "", narrators })[0].narrator).toBe("Đức Trí");
   });
 

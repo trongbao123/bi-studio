@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Chapter, Series } from "@/db/schema";
 import { lifeChapterPrompt, lifeOpeningCheck, lifeOutlinePrompt, lifeScriptRules, lifeWriterSystem } from "./life";
-import { lifeElderProfileBlock, lifeElderRule, LifeElderTopicGroup } from "./life-elder";
-import { LIFE_NARRATOR_DIRECTIVE, LIFE_NARRATOR_GENDER } from "./constants/life-elder.constant";
+import { lifeElderIssueCodes, lifeElderProfileBlock, lifeElderRule, LifeElderTopicGroup } from "./life-elder";
+import { LifeElderIssue } from "./enums/LifeElderIssue.enum";
 import { LifePromptKey } from "@/lib/prompts/enums/LifePromptKey.enum";
 import { promptText } from "@/lib/prompts/store";
 import { LIFE_TITLE_MAX_CHARS, LIFE_TITLE_HOOK_CHARS, lifeTitleRule } from "./life-title";
@@ -33,25 +33,24 @@ describe("LIFE-ELDER-AUDIENCE prompt plumbing", () => {
     const chapter = { title: "Tiêu đề thử", outline: "Dàn ý thử", number: 1, elderProfile: PROFILE } as Chapter;
     const request = lifeChapterPrompt(SERIES, chapter);
     expect(request.prompt).toContain("68");
-    expect(request.prompt).not.toContain("female");
-    expect(request.prompt).toContain(LIFE_NARRATOR_GENDER);
+    expect(request.prompt).toContain("female");
     expect(request.prompt).toContain(LifeElderTopicGroup.InheritanceConflict);
     const architect = architectContext({ title: chapter.title, outline: chapter.outline, number: chapter.number, elderProfile: PROFILE });
     expect(architect).toContain(lifeElderRule());
     expect(architect).toContain("68");
   });
 
-  it("VOICE-NORTH AC-3 Writer, rewrite and Architect prompts fix a male third-person narrator with consistent Southern wording", () => {
+  it("VOICE-NORTH AC-3 [YC-5] hồ sơ nhân vật chính giữ nguyên giới/tuổi; chỉ dẫn người dẫn chuyện chỉ đến từ bộ prompt private", () => {
     const chapter = { title: "Tiêu đề thử", outline: "Dàn ý thử", number: 1, elderProfile: PROFILE } as Chapter;
-    const block = lifeElderProfileBlock(PROFILE);
-    expect(block).toContain(LIFE_NARRATOR_DIRECTIVE);
-    expect(block).not.toContain("female");
-    expect(lifeChapterPrompt(SERIES, chapter).prompt).toContain(LIFE_NARRATOR_DIRECTIVE);
-    expect(architectContext({ title: chapter.title, outline: chapter.outline, number: chapter.number, elderProfile: PROFILE })).toContain(LIFE_NARRATOR_DIRECTIVE);
-    expect(LIFE_NARRATOR_DIRECTIVE).toMatch(/ngôi thứ ba/iu);
-    expect(LIFE_NARRATOR_DIRECTIVE).toMatch(/miền Nam/u);
-    expect(LIFE_NARRATOR_DIRECTIVE).toMatch(/má/u);
-    expect(LIFE_NARRATOR_DIRECTIVE).toMatch(/ráng/u);
+    const expected = promptText(LifePromptKey.ElderProfile, { age: "68", gender: "female", topicGroup: LifeElderTopicGroup.InheritanceConflict });
+    expect(lifeElderProfileBlock(PROFILE)).toBe(expected);
+    expect(lifeChapterPrompt(SERIES, chapter).prompt).toContain(expected);
+    expect(architectContext({ title: chapter.title, outline: chapter.outline, number: chapter.number, elderProfile: PROFILE })).toContain(expected);
+  });
+
+  it("VOICE-NORTH AC-3 [YC-5] hồ sơ nữ không làm Doctor/máy kiểm gắn NarratorGender khi thân truyện ngôi ba về bà cụ", () => {
+    const body = "Bà Lài, năm nay 68 tuổi, lặng lẽ ngồi bên hiên. Con trai bà đã bán mảnh đất.";
+    expect(lifeElderIssueCodes({ profile: PROFILE, content: body })).not.toContain(LifeElderIssue.NarratorGender);
   });
 
   it("AC-3 title rules include an optional priority frame from the private pack", () => {

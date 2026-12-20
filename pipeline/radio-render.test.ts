@@ -1,22 +1,24 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { chapters, series, videos } from "@/db/schema";
 import { defaultEdl, type DirectorShot } from "@/lib/crew/edl";
 import { assembleLifeTeaser } from "@/lib/story/life-teaser";
 import { installPromptPack } from "@/lib/prompts/store";
 import { fixturePlaybook } from "../tests/fixtures/life-meta-playbook";
 import { buildFixturePack } from "../tests/fixtures/prompt-pack";
-import { LIFE_TTS_VOICE_FEMALE } from "@/lib/story/life";
+import { LIFE_TTS_VOICE } from "@/lib/story/life";
+import { LifeElderTopicGroup } from "@/lib/story/enums/LifeElderTopicGroup.enum";
 import { VisualFormat } from "@/lib/story/enums/VisualFormat.enum";
 import * as ffmpegTools from "./ffmpeg";
 import * as tts from "./tts-vieneu";
 import { renderVideo } from "./render";
-import { VIENEU_VOICE_FEMALE, VIENEU_VOICE_MALE } from "./tts-vieneu";
+import { VIENEU_VOICE_MALE } from "./tts-vieneu";
 
 const fixture = vi.hoisted(() => ({
   heldEdit: {} as Record<string, string>,
+  profile: null as { age: number; gender: string; topicGroup: string } | null, body: null as string | null,
   elderRewriteHeld: false, videoId: -process.pid, assetId: 517, episodeChapters: 0, format: null as VisualFormat | null,
   voice: { gender: "female", age: 63 }, text: "Tôi trở về ngôi nhà cũ.",
   cues: [
@@ -32,7 +34,7 @@ vi.mock("@/db", () => ({
   db: () => ({
     select: () => ({ from: (table: unknown) => ({ where: async () => {
       if (table === videos) return [{ id: fixture.videoId, chapterId: 2, createdAt: new Date(), visualFormat: fixture.format, radioClipIds: [71, 71], meta: { title: "Bản cũ", elderRewriteState: "approved", ...fixture.heldEdit }, youtubeVideoId: "uploaded" }];
-      if (table === chapters) return [{ elderRewriteHeld: fixture.elderRewriteHeld, id: 2, seriesId: 3, number: 1, title: "Người Cha Nghèo Đến Dự Đám Cưới Con Gái", outline: "Tôi trở về", content: assembleLifeTeaser(fixture.cues[0].text, fixture.cues[1].text, fixture.text) }];
+      if (table === chapters) return [{ elderRewriteHeld: fixture.elderRewriteHeld, id: 2, seriesId: 3, number: 1, title: "Người Cha Nghèo Đến Dự Đám Cưới Con Gái", outline: "Tôi trở về", elderProfile: fixture.profile, content: assembleLifeTeaser(fixture.cues[0].text, fixture.cues[1].text, fixture.body ?? fixture.text) }];
       if (table === series) return [{ id: 3, channel: "chuyen-doi", genre: "Chuyện đời", title: "Bộ truyện", episodeChapters: fixture.episodeChapters, ttsVoice: "male" }];
       return [];
     } }) }),
@@ -99,6 +101,8 @@ vi.mock("./release", async (original) => ({
 let work: string;
 beforeEach(async () => {
   fixture.heldEdit = {};
+  fixture.profile = null;
+  fixture.body = null;
   fixture.elderRewriteHeld = false;
   vi.clearAllMocks();
   fixture.episodeChapters = 0;
@@ -130,11 +134,13 @@ afterEach(async () => {
   if (work) await rm(work, { recursive: true, force: true });
 });
 
-it("AC-1 radio binds the script narrator, stock attribution and original captions to the exported asset", async () => {
+it("AC-1 radio binds the fixed male narrator, stock attribution and original captions to the exported asset", async () => {
   fixture.format = VisualFormat.RADIO;
   await renderVideo(fixture.videoId);
-  expect(fixture.assets).toHaveBeenCalledWith(expect.objectContaining({ narrator: fixture.voice, cues: fixture.cues }));
-  expect(fixture.voiceEngine).toHaveBeenCalledWith(expect.objectContaining({ engines: expect.arrayContaining([expect.objectContaining({ narrator: VIENEU_VOICE_FEMALE })]) }));
+  expect(fixture.assets).toHaveBeenCalledWith(expect.objectContaining({ cues: fixture.cues }));
+  expect(fixture.assets.mock.calls[0][0]).not.toHaveProperty("characterLook");
+  expect(fixture.assets.mock.calls[0][0]).not.toHaveProperty("narrator");
+  expect(fixture.voiceEngine).toHaveBeenCalledWith(expect.objectContaining({ engines: expect.arrayContaining([expect.objectContaining({ narrator: VIENEU_VOICE_MALE })]) }));
   expect(fixture.compositor).toHaveBeenCalledWith(expect.objectContaining({
     portrait: "host.png", channel: "Chuyện Đời Lắng Đọng", backgrounds: [{ seconds: 3, file: "rice.mp4" }],
     narration: { audio: "voice.wav", seconds: 3, cues: fixture.cues },
@@ -142,7 +148,7 @@ it("AC-1 radio binds the script narrator, stock attribution and original caption
   expect(await readFile(path.join(work, "youtube.txt"), "utf8")).toContain(fixture.credit);
   expect(fixture.persist).toHaveBeenCalledWith(expect.objectContaining({ status: "published",
     meta: expect.objectContaining({ elderRewriteState: "approved", lifeMetadataVersion: fixturePlaybook.version, exportCaptions: { assetId: fixture.assetId, cues: fixture.cues },
-      radioTimeline: expect.objectContaining({ assetId: fixture.assetId, narratorVoice: LIFE_TTS_VOICE_FEMALE }),
+      radioTimeline: expect.objectContaining({ assetId: fixture.assetId, narratorVoice: LIFE_TTS_VOICE }),
     }),
   }));
   const usageWrites = fixture.persist.mock.calls.map(([patch]) => patch).filter(patch => "radioClipIds" in patch);
@@ -214,4 +220,30 @@ it("keeps the original held revision and consent after publication metadata is r
   expect(fixture.persist).toHaveBeenCalledWith(expect.objectContaining({
     status: "published", meta: expect.objectContaining(fixture.heldEdit),
   }));
+});
+
+describe.each([
+  ["không có hồ sơ người kể", null],
+  ["hồ sơ bà cụ 68 tuổi", { age: 68, gender: "female", topicGroup: LifeElderTopicGroup.InheritanceConflict }],
+])("VOICE-NORTH chương chuyện đời %s", (_name, profile) => {
+  it("AC-1 [YC-4][YC-5] dù cast TTS đoán người kể là nữ, bản dựng vẫn đọc ô male và ghi cùng giọng đó vào meta", async () => {
+    fixture.format = VisualFormat.RADIO;
+    fixture.profile = profile;
+    fixture.body = "Bà Lài lặng lẽ ngồi bên hiên. Năm nay bà 68 tuổi. Con trai bà đòi sổ đỏ.";
+    await renderVideo(fixture.videoId);
+    expect(fixture.voiceEngine).toHaveBeenCalledWith(expect.objectContaining({ engines: [expect.objectContaining({ narrator: VIENEU_VOICE_MALE })] }));
+    expect(fixture.persist).toHaveBeenCalledWith(expect.objectContaining({
+      meta: expect.objectContaining({ radioTimeline: expect.objectContaining({ narratorVoice: LIFE_TTS_VOICE }) }),
+    }));
+  });
+
+  it("AC-7 [YC-5] chương xưng tôi của bà cụ: giữ lại, không đọc bằng giọng nam, báo chủ kênh qua trạng thái held", async () => {
+    fixture.format = VisualFormat.RADIO;
+    fixture.profile = profile;
+    fixture.body = "Tôi là bà Lài, 68 tuổi. Chồng tôi mất sớm. Con trai tôi đòi sổ đỏ.";
+    await renderVideo(fixture.videoId);
+    expect(fixture.voiceEngine).not.toHaveBeenCalled();
+    expect(fixture.assets).not.toHaveBeenCalled();
+    expect(fixture.persist).toHaveBeenCalledWith(expect.objectContaining({ status: "held", error: expect.stringContaining("ngôi thứ ba") }));
+  });
 });
