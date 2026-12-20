@@ -4,10 +4,14 @@ import { WebArtistEventKind } from "./enums/WebArtistEventKind.enum";
 import { WebArtistItemStatus } from "./enums/WebArtistItemStatus.enum";
 import {
   WebArtistInputError, claimNextWebImage, clearWebArtistQueue, completeWebImage, dispatchReadyWebArt, listDoneWebImages,
-  recordWebImageEvent, registerWebImages, webArtProgress, webArtistQueueState,
+  recordWebImageEvent, registerWebImages, webArtProgress, webArtProgressForDisplay, webArtistQueueState,
 } from "./queue";
 import type { WebArtistQueueDeps, WebArtistStore } from "./queue.types";
 import { webArtistDispatchKey, webArtistItemKey, webArtistLeaseKey, type WebArtistItem, type WebImageRequest } from "./web-artist";
+
+const routingMock = vi.hoisted(() => ({ isPrimary: vi.fn() }));
+
+vi.mock("./routing", () => ({ isWebArtistPrimary: routingMock.isPrimary }));
 
 /** Bộ nhớ giả thay `app_settings` — giữ đúng ngữ nghĩa lease/khoá/đánh dấu xong của store thật. */
 function memoryStore(): WebArtistStore & { items: Map<string, WebArtistItem>; leases: Map<string, number>; locks: Set<string> } {
@@ -298,5 +302,27 @@ describe("hàng vẽ", () => {
     expect(await webArtistQueueState(7, deps)).toEqual({ pending: 1, total: 2 });
     await clearWebArtistQueue(7, deps);
     expect(await webArtistQueueState(7, deps)).toEqual({ pending: 0, total: 0 });
+  });
+});
+
+describe("webArtProgressForDisplay: UI chỉ thấy tiến độ vẽ khi web đứng đầu routing", () => {
+  const displayDeps = async (): Promise<WebArtistQueueDeps> => {
+    const store = memoryStore();
+    const deps: WebArtistQueueDeps = { store, upload: vi.fn(), dispatch: vi.fn(), now: () => new Date() };
+    await registerWebImages(7, [request("long-img-0.jpg")], deps);
+
+    return deps;
+  };
+
+  it("web đứng đầu → trả tiến độ như webArtProgress", async () => {
+    routingMock.isPrimary.mockResolvedValue(true);
+
+    expect((await webArtProgressForDisplay([7], await displayDeps())).get(7)).toEqual({ done: 0, total: 1 });
+  });
+
+  it("web không đứng đầu → không có tiến độ nào (UI không báo mở extension)", async () => {
+    routingMock.isPrimary.mockResolvedValue(false);
+
+    expect((await webArtProgressForDisplay([7], await displayDeps())).size).toBe(0);
   });
 });

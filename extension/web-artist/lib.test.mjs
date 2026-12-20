@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   buildDrawPrompt, pickLargestImage, classifyReplyText, clampMessage, progressLabel, interpretNextReply, planActiveDraw, isAllowedImageHost,
-  trackStable, hasHeldFor, frameLabel, isTransientStatus, runStatusFor, settleRun,
+  trackStable, hasHeldFor, frameLabel, isTransientStatus, runStatusFor, settleRun, nextErrorStreakAfter,
 } from "./lib.mjs";
 
 test("frameLabel: nhãn theo tỉ lệ server giao, tỉ lệ lạ -> null", () => {
@@ -142,4 +142,11 @@ test("runStatusFor: chỉ đọc, gọi hai lần vẫn thấy kết quả; sett
   assert.deepEqual(runStatusFor({ token: "t1", outcome: null }, "t1"), { state: "running" });
   assert.equal(settleRun(run, "t1"), null);
   assert.equal(settleRun(run, "other"), run);
+});
+
+test("nextErrorStreakAfter: lỗi cộng dồn, trả lời khác lỗi xoá đếm", () => {
+  assert.equal(nextErrorStreakAfter(0, { kind: "error", message: "x" }), 1);
+  assert.equal(nextErrorStreakAfter(2, { kind: "error", message: "x" }), 3);
+  assert.equal(nextErrorStreakAfter(2, { kind: "wait", ms: 1 }), 0);
+  assert.equal(nextErrorStreakAfter(2, { kind: "idle" }), 0);
 });

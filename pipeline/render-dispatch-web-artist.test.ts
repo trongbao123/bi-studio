@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const captured = vi.hoisted(() => ({ conditions: [] as unknown[], webPrimary: true }));
 
-vi.mock("./web-artist", () => ({ webArtistPrimary: async () => captured.webPrimary }));
+vi.mock("@/lib/web-artist/routing", () => ({ isWebArtistPrimary: async () => captured.webPrimary }));
 
 vi.mock("@/lib/ai/studio-pause", () => ({ studioAiPaused: vi.fn().mockResolvedValue(false) }));
 vi.mock("@/db/transaction", () => ({

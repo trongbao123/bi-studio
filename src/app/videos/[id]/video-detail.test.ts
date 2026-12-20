@@ -273,6 +273,14 @@ describe("hộp Việc của bạn — chưa có video để xem", () => {
     const box = describeOwnerBox(boxInput({ flow, phase: VideoPhase.Rendering, hasExport: false, canApprove: false, canRerender: false }));
 
     expect(box.heading).toBe("Chờ vẽ ảnh trên trình duyệt");
+    expect(box.body).not.toContain("Chờ vẽ ảnh trên trình duyệt");
+  });
+
+  it("AC-7 chờ vẽ ảnh ở trang chi tiết: không có nút chính trỏ về chính trang đang xem", () => {
+    const flow = flowOf({ status: "queued", hasExport: false, webArt: { done: 1, total: 3 } });
+    const box = describeOwnerBox(boxInput({ flow, phase: VideoPhase.Rendering, hasExport: false, canApprove: false, canRerender: false }));
+
+    expect(box.primary).toBeNull();
   });
 
   it("AC-2 video giữ chưa dựng, chương sửa được: không có nút phụ Dựng lại bị khoá", () => {

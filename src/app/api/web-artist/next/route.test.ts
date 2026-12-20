@@ -1,10 +1,13 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "./route";
 
-const mocks = vi.hoisted(() => ({ claim: vi.fn(), dispatchReady: vi.fn() }));
+const mocks = vi.hoisted(() => ({ claim: vi.fn(), dispatchReady: vi.fn(), isPrimary: vi.fn() }));
 
 vi.mock("@/lib/web-artist/queue", () => ({ claimNextWebImage: mocks.claim, dispatchReadyWebArt: mocks.dispatchReady }));
 
+vi.mock("@/lib/web-artist/routing", () => ({ isWebArtistPrimary: mocks.isPrimary }));
+
+beforeEach(() => mocks.isPrimary.mockResolvedValue(true));
 afterEach(() => vi.resetAllMocks());
 
 describe("POST /api/web-artist/next (AC-3)", () => {
@@ -32,6 +35,14 @@ describe("POST /api/web-artist/next (AC-3)", () => {
   it("thử dispatch video đã đủ ảnh trước khi giao việc (tách khỏi hàm lấy việc)", async () => {
     mocks.claim.mockResolvedValue({ job: null, waiting: 0, retryAfterMs: 60_000 });
     await POST();
+    expect(mocks.dispatchReady).toHaveBeenCalledTimes(1);
+  });
+
+  it("web không đứng đầu routing → idle, không giao mục, vẫn dispatch video đã đủ ảnh", async () => {
+    mocks.isPrimary.mockResolvedValue(false);
+    const body = await (await POST()).json();
+    expect(body).toMatchObject({ job: null, waiting: 0 });
+    expect(mocks.claim).not.toHaveBeenCalled();
     expect(mocks.dispatchReady).toHaveBeenCalledTimes(1);
   });
 
