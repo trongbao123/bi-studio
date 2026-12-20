@@ -26,7 +26,10 @@ export interface NarratorMismatchWarningInput {
  */
 export async function warnFemaleFirstPersonNarration(chapterToRender: NarratorMismatchWarningInput): Promise<boolean> {
   const { videoId, chapterNumber, content, previousWarning } = chapterToRender;
-  if (previousWarning || !hasFemaleFirstPersonNarration({ content })) {
+  const alreadyWarned = Boolean(previousWarning);
+  const hasNoContent = !content;
+  const isSkipped = alreadyWarned || hasNoContent;
+  if (isSkipped || !hasFemaleFirstPersonNarration({ content })) {
     return false;
   }
 
