@@ -240,7 +240,10 @@ export async function warmMusicLibrary(): Promise<void> {
     const engines = new Map([...wavs.keys()].map(key => [key, "kaggle" as "kaggle" | "cpu"]));
     const missing = jobs.filter(job => !wavs.has(job.key));
     if (missing.length) {
-      const cpuWavs = await runMusicOnCpu({ dir, jobs: missing }).catch(() => new Map<string, string>());
+      const cpuWavs = await runMusicOnCpu({ dir, jobs: missing }).catch((error: unknown) => {
+        console.error(`❌ Nhạc AI: sinh bằng CPU hỏng: ${error instanceof Error ? error.message : String(error)}`);
+        return new Map<string, string>();
+      });
       for (const [key, file] of cpuWavs) {
         wavs.set(key, file);
         engines.set(key, "cpu");
