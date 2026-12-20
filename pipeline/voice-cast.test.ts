@@ -184,3 +184,7 @@ it("bỏ file phân vai ghi dở hoặc sai cấu trúc, kể cả khi lời đ�
   expect(cachedVoiceScript("{", "Xin chào.")).toBeNull();
   expect(cachedVoiceScript(JSON.stringify({ turns: [{ speaker: "An", style: "", text: "Xin chào." }] }), "Xin chào.")).toBeNull();
 });
+
+it("VOICE-NORTH AC-5 giữ khoảng lặng đổi người nói không quá 0,3 giây", () => {
+  expect(TURN_GAP).toBeLessThanOrEqual(0.3);
+});

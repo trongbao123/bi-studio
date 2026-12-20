@@ -7,6 +7,10 @@ import type { LifeOutlineEnding } from "../life-outline-rounds";
 export const LIFE_ELDER_MIN_AGE = 60;
 /** Inclusive upper age bound for newly generated narrators. */
 export const LIFE_ELDER_MAX_AGE = 75;
+/** Người kể chuyện đời luôn là nam (giọng Đức Trí), bất kể giới của nhân vật chính. */
+export const LIFE_NARRATOR_GENDER = "male";
+/** Chỉ dẫn người kể và vùng miền gắn vào mọi prompt viết/lập dàn ý có hồ sơ người kể. */
+export const LIFE_NARRATOR_DIRECTIVE = "NGƯỜI KỂ: một ông trung niên (khoảng 50 tuổi), hiền, trầm, kể bằng NGÔI THỨ BA về nhân vật chính; không dùng \"tôi\" làm người kể. Từ ngữ miền Nam nhất quán trong lời kể và lời thoại (má, ráng, nha...), không trộn từ miền Bắc (mẹ ơi, cố lên, nhé...) trong cùng truyện.";
 /** Deterministic age used when old source has no eligible narrator. */
 export const LIFE_ELDER_DEFAULT_AGE = 68;
 /** Discovery terms extend the current reference collector. */

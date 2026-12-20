@@ -1,3 +1,4 @@
+import { LIFE_NARRATOR_PORTRAIT } from "@/lib/story/constants/visual-format.constant";
 import { PipelinePromptKey } from "@/lib/prompts/enums/PipelinePromptKey.enum";
 import { promptText } from "@/lib/prompts/store";
 import type { RadioScene } from "./enums/RadioScene.enum";
@@ -26,7 +27,7 @@ export function radioPortraitPrompt(context: PortraitContext): string {
   const inferredAge = speakerAge ? `${speakerAge} tuổi` : "";
   const inferred = [role, inferredAge].filter(Boolean).join(", ");
   const casting = context.narrator;
-  const identity = casting ? `${casting.age} years old, ${casting.gender}` : inferred;
+  const identity = casting ? LIFE_NARRATOR_PORTRAIT : inferred;
   const look = context.characterLook.slice(0, RADIO_PICTURE.lookLimit);
 
   return promptText(PipelinePromptKey.ImageRadioPortrait, { narrator: identity, look });

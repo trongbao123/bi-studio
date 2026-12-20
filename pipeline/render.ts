@@ -8,7 +8,7 @@ import { LIFE_ELDER_REWRITE_HOLD_STATUS, LIFE_ELDER_UNCLAIMED_STATUS } from "@/l
 import { LifeElderRewriteState } from "@/lib/story/enums/LifeElderRewriteState.enum";
 import { renderBlockingIssues } from "@/lib/story/held-chapter";
 import { lifeElderNarrator } from "@/lib/story/life-elder";
-import { ELDER_NARRATORS } from "@/lib/tts/vieneu-voices";
+import { LIFE_NARRATOR_GENDER } from "@/lib/story/constants/life-elder.constant";
 import { ELDER_NARRATION_TEMPO } from "@/lib/story/constants/visual-format.constant";
 import { radioNarratorVoice, usesRadioFormat } from "@/lib/story/visual-format";
 import { prepareRadioAssets } from "./radio-assets";
@@ -336,7 +336,7 @@ export function narratorEngines({ history, voice, narrators, elderNarrator }: Na
   const female = selectedVoice === LIFE_TTS_VOICE_FEMALE;
   const engines: TtsEngine[] = [];
   if (vieneuEnabled()) {
-    const narrator = elderNarrator ? narratorFor(elderNarrator.gender, narrators, ELDER_NARRATORS[elderNarrator.gender]) : pickNarrator(history, female, {
+    const narrator = elderNarrator ? narratorFor(LIFE_NARRATOR_GENDER, narrators) : pickNarrator(history, female, {
       history: narratorFor("history", narrators, VIENEU_VOICE_HISTORY),
       female: narratorFor("female", narrators, VIENEU_VOICE_FEMALE),
       male: narratorFor("male", narrators, VIENEU_VOICE_MALE),
@@ -346,7 +346,7 @@ export function narratorEngines({ history, voice, narrators, elderNarrator }: Na
   const useConfiguredIvoi = ivoiReady() && process.env.TTS_ENGINE === "ivoi";
   if (useConfiguredIvoi) {
     console.warn("⚠ TTS_ENGINE=ivoi: giọng ivoi trả tiền theo ký tự, chỉ dùng khi chủ kênh chọn tường minh.");
-    const narrator = elderNarrator ? IVOI_VOICES[elderNarrator.gender].old[0] : pickNarrator(history, female, { history: HISTORY_IVOI_VOICE, female: IVOI_VOICE_FEMALE, male: IVOI_VOICE_MALE });
+    const narrator = elderNarrator ? IVOI_VOICES[LIFE_NARRATOR_GENDER].old[0] : pickNarrator(history, female, { history: HISTORY_IVOI_VOICE, female: IVOI_VOICE_FEMALE, male: IVOI_VOICE_MALE });
     engines.push({ name: "ivoi", prefix: IVOI_PREFIX, narrator, voices: IVOI_VOICES, maxChars: IVOI_SEGMENT_CHARS });
   }
   return engines;

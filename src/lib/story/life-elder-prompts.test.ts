@@ -48,7 +48,7 @@ describe("LIFE-ELDER-AUDIENCE prompt plumbing", () => {
     expect(block).not.toContain("female");
     expect(lifeChapterPrompt(SERIES, chapter).prompt).toContain(LIFE_NARRATOR_DIRECTIVE);
     expect(architectContext({ title: chapter.title, outline: chapter.outline, number: chapter.number, elderProfile: PROFILE })).toContain(LIFE_NARRATOR_DIRECTIVE);
-    expect(LIFE_NARRATOR_DIRECTIVE).toMatch(/ngôi thứ ba/u);
+    expect(LIFE_NARRATOR_DIRECTIVE).toMatch(/ngôi thứ ba/iu);
     expect(LIFE_NARRATOR_DIRECTIVE).toMatch(/miền Nam/u);
     expect(LIFE_NARRATOR_DIRECTIVE).toMatch(/má/u);
     expect(LIFE_NARRATOR_DIRECTIVE).toMatch(/ráng/u);
