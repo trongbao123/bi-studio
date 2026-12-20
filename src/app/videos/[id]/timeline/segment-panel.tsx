@@ -1,0 +1,104 @@
+"use client";
+
+import { SegmentState } from "@/lib/storyboard/enums/SegmentState.enum";
+import type { TimelineCell } from "@/lib/storyboard/storyboard.types";
+import { buildFrameStyle, formatClock, hasTimecode, type TimelineSprite } from "./timeline-data";
+
+/** Chữ trạng thái của đoạn. */
+const STATE_LABEL: Record<SegmentState, string> = {
+  [SegmentState.Done]: "Đã xong",
+  [SegmentState.Run]: "Đang làm",
+  [SegmentState.Wait]: "Chưa tới",
+};
+
+/** Số dòng của ô ghi chú theo đoạn. */
+const NOTE_ROWS = 3;
+
+/** Câu hiện khi đoạn chưa có chữ. */
+const NO_TEXT = "Chưa có chữ của đoạn này.";
+
+/** Câu giải thích khi chưa phát được đoạn. */
+const CANNOT_PLAY_REASON = "Phát được khi video đã dựng xong và đoạn có mốc giờ.";
+
+/**
+ * Đưa trình phát tới mốc bắt đầu đoạn rồi phát.
+ *
+ * @param player - Thẻ video của trình phát, null khi chưa có.
+ * @param startSec - Giây bắt đầu đoạn.
+ * @remarks Trình duyệt có thể từ chối phát (nguồn đổi giữa chừng, bị chặn tự phát); khi đó trình phát đứng ở mốc đã nhảy tới và lỗi chỉ được ghi cảnh báo, không chặn trang.
+ */
+export async function playFromSegmentStart(player: HTMLVideoElement | null, startSec: number): Promise<void> {
+  if (!player) return;
+
+  player.currentTime = startSec;
+  try {
+    await player.play();
+  } catch (error) {
+    console.warn("Không phát được đoạn", error);
+  }
+}
+
+/** Props của khối đoạn đang chọn. */
+interface SegmentPanelProps {
+  /** Đoạn đang chọn, null khi chưa có đoạn nào. */
+  cell: TimelineCell | null;
+  /** Ảnh lưới, null khi chưa có khung hình thật. */
+  sprite: TimelineSprite | null;
+  /** Trình phát có sẵn để nhảy tới mốc. */
+  canPlay: boolean;
+  /** Ghi chú đang gõ cho đoạn này. */
+  note: string;
+  /** Gọi khi gõ ghi chú. */
+  onNoteChange: (note: string) => void;
+  /** Gọi khi bấm Phát đoạn này. */
+  onPlay: (startSec: number) => void;
+}
+
+/**
+ * Dòng mô tả đoạn: số thứ tự, mốc giờ, trạng thái.
+ *
+ * @param cell - Đoạn đang chọn.
+ * @returns Chữ ngăn bằng dấu chấm giữa.
+ */
+function describeSegment(cell: TimelineCell): string {
+  const range = hasTimecode(cell) ? `${formatClock(cell.start)}–${formatClock(cell.end)}` : "chưa có mốc giờ";
+
+  const description = `Đoạn ${cell.i + 1} · ${range} · ${STATE_LABEL[cell.state]}`;
+
+  return description;
+}
+
+/**
+ * Khối đoạn đang chọn: khung to, mốc giờ, chữ truyện, nút phát và ô ghi chú gửi kèm khi Trả về.
+ *
+ * @param props - đoạn, ảnh lưới, ghi chú và hai hàm gọi lại
+ * @returns khối đoạn, null khi chưa có đoạn
+ */
+export function SegmentPanel({ cell, sprite, canPlay, note, onNoteChange, onPlay }: SegmentPanelProps) {
+  if (!cell) return null;
+
+  const frameStyle = buildFrameStyle(cell, sprite);
+  const isPlayable = canPlay && hasTimecode(cell);
+
+  return (
+    <section aria-label="Đoạn đang chọn" className="grid gap-4 rounded-2xl border border-border-strong bg-panel p-5 md:grid-cols-[minmax(0,280px)_1fr]">
+      <div style={frameStyle} className={`aspect-video w-full rounded-lg bg-cover ${frameStyle ? "" : "bg-panel-2"}`} role="img" aria-label={frameStyle ? `Khung hình đoạn ${cell.i + 1}` : "Chưa có khung hình"} />
+      <div className="min-w-0 space-y-4">
+        <p className="text-sm text-muted">{describeSegment(cell)}</p>
+        <p className={`text-base leading-relaxed ${cell.text ? "" : "text-muted"}`}>{cell.text || NO_TEXT}</p>
+        <div className="space-y-1">
+          <button type="button" disabled={!isPlayable} onClick={() => onPlay(cell.start)} className="inline-flex min-h-11 items-center rounded-xl border border-border-strong px-4 text-base font-semibold hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-60">
+            ▶ Phát đoạn này
+          </button>
+          {!isPlayable && <p className="text-sm text-muted">{CANNOT_PLAY_REASON}</p>}
+        </div>
+        {hasTimecode(cell) && (
+          <label className="block space-y-1">
+            <span className="text-sm text-muted">Ghi chú cho đoạn này (gửi kèm mốc giờ khi bấm Trả về)</span>
+            <textarea value={note} onChange={(event) => onNoteChange(event.target.value)} rows={NOTE_ROWS} placeholder="Ví dụ: ảnh lệch, câu đọc sai…" className="w-full rounded-lg border border-border-strong bg-panel-2 p-3 text-base" />
+          </label>
+        )}
+      </div>
+    </section>
+  );
+}

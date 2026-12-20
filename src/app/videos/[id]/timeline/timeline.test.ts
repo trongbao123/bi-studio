@@ -9,7 +9,7 @@ import { OwnerActionKind } from "../enums/OwnerActionKind.enum";
 import { OwnerTone } from "../enums/OwnerTone.enum";
 import type { OwnerBox } from "../video-detail";
 import { runningFraction, runningLine, stepStrip } from "./step-strip";
-import { seekAndPlay } from "./segment-panel";
+import { playFromSegmentStart } from "./segment-panel";
 import { TimelineView, type TimelineViewProps } from "./timeline-view";
 import { buildTimelineModel, collectSegmentNotes } from "./timeline-data";
 import { LIVE_REFRESH_MS, startLiveRefresh } from "./use-live-progress";
@@ -145,7 +145,8 @@ describe("buildTimelineModel", () => {
     const model = buildTimelineModel({ videoId: 10100, index: indexOf({ sourceAssetId: 999 }), longAssetId: LONG_ASSET_ID, progress: ttsRunning() });
     expect(model.sprite).toBeNull();
     expect(model.cells).toHaveLength(272);
-    expect(model.cells[167].state).toBe(SegmentState.Run);
+    expect(model.cells[167].state).toBe(SegmentState.Done);
+    expect(model.cells[168].state).toBe(SegmentState.Run);
     expect(model.cells[0].state).toBe(SegmentState.Done);
     expect(model.cells[271].state).toBe(SegmentState.Wait);
   });
@@ -198,17 +199,17 @@ describe("TimelineView", () => {
   });
 });
 
-describe("seekAndPlay", () => {
+describe("playFromSegmentStart", () => {
   it("đặt currentTime đúng mốc bắt đầu đoạn rồi phát", () => {
     const play = vi.fn().mockResolvedValue(undefined);
     const player = { currentTime: 0, play } as unknown as HTMLVideoElement;
-    seekAndPlay(player, 2470);
+    playFromSegmentStart(player, 2470);
     expect(player.currentTime).toBe(2470);
     expect(play).toHaveBeenCalledTimes(1);
   });
 
   it("không có trình phát thì không ném lỗi", () => {
-    expect(() => seekAndPlay(null, 10)).not.toThrow();
+    expect(() => playFromSegmentStart(null, 10)).not.toThrow();
   });
 });
 
