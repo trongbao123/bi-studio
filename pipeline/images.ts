@@ -262,7 +262,7 @@ async function drawOnce(prompt: string, outFile: string, opts: DrawOpts): Promis
   if (await validImage(outFile)) return undefined;
   await rm(outFile, { force: true });
   const configuredRoutes = preferRoute(await imageRouting(), opts.prefer);
-  const allRoutes = isWebArtistGathering() ? configuredRoutes : routesForImmediateDraw(configuredRoutes, hasKey(CODEX_IMAGE_PROVIDER));
+  const allRoutes = isWebArtistGathering() ? configuredRoutes : routesForImmediateDraw(configuredRoutes);
   if (!allRoutes.length) throw new Error(WEB_ARTIST_IMMEDIATE_DRAW_MESSAGE);
   const drawRoutes = allRoutes.filter((route) => !exhaustedImageProviders.has(route.provider));
   if (!drawRoutes.length) throw new QuotaExhaustedError(`Mọi AI vẽ đã hết lượt: ${allRoutes.map((route) => route.provider).join(", ")}`);

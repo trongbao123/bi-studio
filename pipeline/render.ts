@@ -2027,16 +2027,13 @@ async function isWaitingForWebArtist(videoId: number): Promise<boolean> {
 }
 
 /**
- * Dựng một video; chạy trong ngữ cảnh gom ảnh chờ extension vẽ (chỉ lượt này mới được ném sentinel chờ vẽ).
+ * Dựng một video. Chỉ nhánh truyện đời (`renderLifeVideo`) chạy trong ngữ cảnh gom ảnh chờ extension vẽ vì chỉ nơi đó hứng sentinel
+ * chờ vẽ; nhánh lịch sử và nhánh trả về của chủ kênh vẽ ảnh ngay như công cụ phụ.
  * @param videoId - video
  * @param admission - điều kiện nhận video
  * @returns kết quả của lượt dựng
  */
-export function renderVideo(videoId: number, admission: RenderAdmission = {}) {
-  return gatherWebImages(() => renderVideoGathering(videoId, admission));
-}
-
-async function renderVideoGathering(videoId: number, admission: RenderAdmission) { // clean-scan-allow: hàm điều phối render có từ trước (354 dòng); tách là việc riêng
+export async function renderVideo(videoId: number, admission: RenderAdmission = {}) {
   // Key dán trên trang Cài đặt AI (lưu DB) — dùng được ngay mà không cần thêm GitHub Secrets.
   await loadSecrets(true);
   if (admission.waitIfPaused) await waitForStudioAi();
@@ -2076,6 +2073,26 @@ async function renderVideoGathering(videoId: number, admission: RenderAdmission)
     return;
   }
   if (v.meta?.qcReturn?.note && await (await import("./manual-render")).runOwnerReturn(videoId, v.meta.qcReturn.sourceAssetId)) return;
+
+  return gatherWebImages(() => renderLifeVideo({ videoId, v, c, s, renderStartedAt }));
+}
+
+/** Dữ liệu `renderVideo` đã đọc để nhánh truyện đời dựng tiếp. */
+type LifeRenderInput = {
+  /** Video đang dựng. */
+  videoId: number;
+  /** Hàng video đã đọc. */
+  v: typeof videos.$inferSelect;
+  /** Chương của video. */
+  c: typeof chapters.$inferSelect;
+  /** Bộ truyện của chương. */
+  s: typeof series.$inferSelect;
+  /** Mốc bắt đầu lượt dựng (ms), để đo thời lượng. */
+  renderStartedAt: number;
+};
+
+/** Nhánh truyện đời của `renderVideo`: claim, vẽ/gom ảnh chờ extension, dựng và đăng. */
+async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRenderInput) { // clean-scan-allow: hàm điều phối render có từ trước (354 dòng); tách là việc riêng
   if (shouldDeferLifeClaim({ life: isLifeStory(s), startedAt: RENDER_PROCESS_STARTED_AT, now: Date.now() })) {
     console.log(`⏱ Video #${videoId}: job này đã hết ngân sách dựng — để nguyên hàng đợi, lượt kế (job riêng) dựng tiếp.`);
     return LIFE_CLAIM_DEFERRED;
