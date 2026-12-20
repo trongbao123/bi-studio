@@ -1,3 +1,4 @@
+import { WEB_ARTIST_USER_HINT } from "@/lib/web-artist/constants/web-artist.constant";
 import { describe, expect, it } from "vitest";
 import { StageState } from "./enums/StageState.enum";
 import { StoryStage } from "./enums/StoryStage.enum";
@@ -184,5 +185,38 @@ describe("story flow — có video", () => {
 
     expect(flow.state).toBe(StageState.Done);
     expect(flow.action).toBeNull();
+  });
+});
+
+describe("story flow — chờ vẽ ảnh trên trình duyệt", () => {
+  const approved = (patch: Partial<NonNullable<StoryFlowInput["video"]>>) => chapter({ chapterStatus: "approved", hasContent: true, video: video(patch) });
+
+  it("AC-7 video đang chờ extension vẽ → bước Dựng, 'Chờ vẽ ảnh', hiện x/N và hướng dẫn mở extension", () => {
+    const flow = describeStoryFlow(approved({ hasExport: false, webArt: { done: 12, total: 70 } }));
+
+    expect(flow.stage).toBe(StoryStage.Render);
+    expect(flow.stateLabel).toBe("Chờ vẽ ảnh");
+    expect(flow.reason).toContain("Đã có 12/70 ảnh");
+    expect(flow.reason).not.toContain("Chờ vẽ ảnh trên trình duyệt");
+    expect(flow.reason).toContain(WEB_ARTIST_USER_HINT);
+    expect(flow.urgency).toBe(Urgency.Yours);
+    expect(flow.waitingForWebArt).toBe(true);
+  });
+
+  it("AC-7 không có hàng vẽ (null) hoặc đã đủ ảnh → vẫn là 'Đang dựng' như cũ", () => {
+    const withoutQueue = describeStoryFlow(approved({ hasExport: false, webArt: null }));
+    const complete = describeStoryFlow(approved({ hasExport: false, webArt: { done: 70, total: 70 } }));
+
+    expect(withoutQueue.stateLabel).toBe("Đang dựng");
+    expect(complete.stateLabel).toBe("Đang dựng");
+    expect(complete.urgency).toBe(Urgency.Machine);
+    expect(withoutQueue.waitingForWebArt).toBe(false);
+    expect(complete.waitingForWebArt).toBe(false);
+  });
+
+  it("AC-7 video đã đăng thì hàng vẽ còn sót không đổi trạng thái", () => {
+    const flow = describeStoryFlow(approved({ status: "published", youtubeVideoId: "abc", webArt: { done: 1, total: 2 } }));
+
+    expect(flow.stateLabel).toBe("Đã đăng");
   });
 });

@@ -1,6 +1,8 @@
 import { classifyVideoError } from "@/app/videos/video-error";
 import type { Chapter, Video } from "@/db/schema";
 import { QC_REVIEW_ERROR } from "@/lib/video-review";
+import { WEB_ARTIST_STATE_LABEL, WEB_ARTIST_USER_HINT } from "@/lib/web-artist/constants/web-artist.constant";
+import type { WebArtProgress } from "@/lib/web-artist/web-artist";
 import { StageState } from "./enums/StageState.enum";
 import { StoryStage } from "./enums/StoryStage.enum";
 import { Urgency } from "./enums/Urgency.enum";
@@ -54,6 +56,8 @@ const YOUTUBE_WATCH = "https://www.youtube.com/watch?v=";
 export type StoryFlowVideo = Pick<Video, "id" | "status" | "uploadStatus" | "error" | "uploadError" | "youtubeVideoId" | "publishAt"> & {
   /** Đã có file video dài dựng xong (`assets["long.mp4"]`). */
   hasExport: boolean;
+  /** Tiến độ vẽ ảnh trên trình duyệt; null hoặc vắng khi video không có hàng vẽ. */
+  webArt?: WebArtProgress | null;
 };
 
 /** Đầu vào để suy ra chương đang ở bước nào. */
@@ -98,12 +102,14 @@ export interface StoryFlow {
   isOverdue: boolean;
   /** Các bước đã xong trước bước đang dừng. */
   doneStages: StoryStage[];
+  /** Video đang chờ extension vẽ ảnh trên trình duyệt. */
+  waitingForWebArt: boolean;
   /** Giờ hẹn đăng, null khi chưa hẹn. */
   publishAt: Date | null;
 }
 
 /** Phần riêng của từng trường hợp; phần chung (bước đã xong, quá hẹn) tính sau. */
-type FlowCore = Pick<StoryFlow, "stage" | "state" | "stateLabel" | "reason" | "action" | "urgency">;
+type FlowCore = Pick<StoryFlow, "stage" | "state" | "stateLabel" | "reason" | "action" | "urgency"> & Partial<Pick<StoryFlow, "waitingForWebArt">>;
 
 /**
  * Trang một video.
@@ -230,6 +236,23 @@ function flowForHeldWithoutExport(chapterId: number, urgency: Urgency): FlowCore
   return { stage: StoryStage.Render, state: StageState.Waiting, stateLabel: "Cần sửa", reason, action, urgency };
 }
 
+/**
+ * Bước khi video đang xếp hàng dựng: còn ảnh chờ extension vẽ thì việc nằm ở chủ kênh (mở extension), còn lại là việc của máy.
+ * @param video - video đang dựng
+ * @returns phần riêng của trường hợp
+ */
+function flowForRendering(video: StoryFlowVideo): FlowCore {
+  const progress = video.webArt;
+  if (!progress || progress.done >= progress.total) {
+    return RENDERING_FLOW;
+  }
+
+  const reason = `Đã có ${progress.done}/${progress.total} ảnh. ${WEB_ARTIST_USER_HINT}`;
+  const action = { label: "Xem tiến độ vẽ", href: videoHref(video.id) };
+
+  return { stage: StoryStage.Render, state: StageState.Waiting, stateLabel: WEB_ARTIST_STATE_LABEL, reason, action, urgency: Urgency.Yours, waitingForWebArt: true };
+}
+
 /** Bước khi máy đang dựng. */
 const RENDERING_FLOW: FlowCore = {
   stage: StoryStage.Render, state: StageState.Running, stateLabel: "Đang dựng", reason: "Máy đang dựng video (ảnh, giọng, ghép).", action: null, urgency: Urgency.Machine,
@@ -272,7 +295,7 @@ function flowWithVideo(video: StoryFlowVideo, isOverdue: boolean, chapterId: num
     [VideoPhase.Failed]: () => flowForFailedRender(video),
     [VideoPhase.Review]: () => flowForReview(video, isOverdue, chapterId),
     [VideoPhase.Scheduled]: () => SCHEDULED_FLOW,
-    [VideoPhase.Rendering]: () => RENDERING_FLOW,
+    [VideoPhase.Rendering]: () => flowForRendering(video),
   };
 
   return flowByPhase[phase]();
@@ -295,5 +318,7 @@ export function describeStoryFlow(chapterFlow: StoryFlowInput): StoryFlow {
   const doneCount = core.state === StageState.Done ? STORY_STAGES.length : stageIndex;
   const doneStages = STORY_STAGES.slice(0, doneCount);
 
-  return { ...core, isOverdue, doneStages, publishAt };
+  const waitingForWebArt = core.waitingForWebArt === true;
+
+  return { ...core, isOverdue, doneStages, publishAt, waitingForWebArt };
 }

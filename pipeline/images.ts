@@ -18,6 +18,9 @@ import { recordUsage } from "@/lib/ai/usage";
 import { DEFAULT_IMAGE_MODEL, IMAGE_PROVIDERS, IMAGE_ROUTING_KEY, normalizeImageRouting, type ImageProviderId, type ImageRoute } from "@/lib/ai/routing";
 import { PipelinePromptKey } from "@/lib/prompts/enums/PipelinePromptKey.enum";
 import { promptText } from "@/lib/prompts/store";
+import { NO_IMAGE_ROUTE_MESSAGE, WEB_ARTIST_IMMEDIATE_DRAW_MESSAGE, WEB_IMAGE_PROVIDER } from "@/lib/web-artist/constants/web-artist.constant";
+import { WebArtistPendingError, isValidImageBytes } from "@/lib/web-artist/web-artist";
+import { routesForCurrentDraw } from "./web-artist-context";
 
 /** Pollinations free không key: 1 ảnh / 45 giây / IP → xếp hàng tuần tự. Chỉ dùng khi không cấu hình Cloudflare. */
 const GAP_MS = process.env.POLLINATIONS_TOKEN ? 0 : 46_000;
@@ -47,11 +50,8 @@ export async function cloudflareReady() {
 /** File ảnh hợp lệ (JPEG/PNG/WebP, > 10KB) — chặn file lỗi/HTML bị lưu nhầm làm hỏng ffmpeg ở lần sau. */
 async function validImage(file: string) {
   const buf = await readFile(file).catch(() => null);
-  if (!buf || buf.length < 10_000) return false;
-  const jpg = buf[0] === 0xff && buf[1] === 0xd8;
-  const png = buf.subarray(1, 4).toString("ascii") === "PNG";
-  const webp = buf.subarray(8, 12).toString("ascii") === "WEBP";
-  return jpg || png || webp;
+
+  return buf !== null && isValidImageBytes(buf);
 }
 
 async function saveImage(file: string, buf: Buffer) {
@@ -68,15 +68,23 @@ async function saveImage(file: string, buf: Buffer) {
  */
 type DrawOpts = { width: number; height: number; seed: number; refs?: string[]; prefer?: ImageProviderId };
 
-/** Đưa AI vẽ `prefer` lên đầu danh sách (nếu có trong danh sách); không có thì giữ nguyên. */
+/**
+ * Đưa AI vẽ `prefer` lên đầu; chưa có trong danh sách mà đã có key thì thêm vào đầu (kênh lịch sử giữ Grok khi cài đặt chỉ có web).
+ * @param list - danh sách theo cài đặt
+ * @param prefer - AI vẽ ưu tiên của ảnh này
+ * @returns danh sách đã sắp
+ */
 export function preferRoute(list: ImageRoute[], prefer: ImageProviderId | undefined): ImageRoute[] {
   const first = list.find((r) => r.provider === prefer);
-  return first ? [first, ...list.filter((r) => r !== first)] : list;
+  if (first) return [first, ...list.filter((r) => r !== first)];
+  if (prefer && hasKey(prefer)) return [{ provider: prefer, model: "" }, ...list];
+
+  return list;
 }
 
 /** Có key cho AI vẽ này không (Cloudflare không token thì vẫn chạy bằng Pollinations; Codex cần Pro hoặc Plus + CLI). */
 const hasKey = (p: ImageProviderId) => {
-  if (p === CLOUDFLARE_IMAGE_PROVIDER) return true;
+  if (p === CLOUDFLARE_IMAGE_PROVIDER || p === WEB_IMAGE_PROVIDER) return true;
 
   if (p === CODEX_IMAGE_PROVIDER) {
     const codexReady = hasCodexAccount() && cliReady(CODEX_CLI_KIND);
@@ -103,12 +111,12 @@ export async function imageRouting(): Promise<ImageRoute[]> {
   const allowFlux = process.env.IMAGE_ALLOW_FLUX === "1";
   const isFlux = (p: ImageProviderId) => p === "cloudflare" || p === "deepinfra";
   const list = normalizeImageRouting(raw).filter((r) => hasKey(r.provider) && (allowFlux || !isFlux(r.provider)));
-  // Có gói ChatGPT Plus (Codex) mà chưa xếp → đưa lên đầu: ảnh đẹp nhất, không tốn tiền; hết lượt gói thì sang AI sau.
-  if (hasKey("codex") && !list.some((r) => r.provider === "codex")) list.unshift({ provider: "codex", model: "" });
   // Grok KHÔNG tự chèn (8/12/2026 chủ kênh chốt: chỉ Codex Pro vẽ, hết lượt thì video chờ). Muốn dùng: xếp Grok trong Cài đặt AI.
   // Có key DeepInfra mà chưa xếp vào danh sách → tự thêm cuối làm dự phòng (Cloudflare free hết quota thì vẽ tiếp, khỏi chờ 7h sáng).
   if (allowFlux && hasKey("deepinfra") && !list.some((r) => r.provider === "deepinfra")) list.push({ provider: "deepinfra", model: "" });
-  routes = list.length ? list : [{ provider: allowFlux ? "cloudflare" : "codex", model: "" }];
+  if (!list.length && !allowFlux) throw new Error(NO_IMAGE_ROUTE_MESSAGE);
+
+  routes = list.length ? list : [{ provider: "cloudflare", model: "" }];
   return routes;
 }
 
@@ -255,7 +263,9 @@ const exhaustedImageProviders = new Set<ImageProviderId>();
 async function drawOnce(prompt: string, outFile: string, opts: DrawOpts): Promise<string | undefined> {
   if (await validImage(outFile)) return undefined;
   await rm(outFile, { force: true });
-  const allRoutes = preferRoute(await imageRouting(), opts.prefer);
+  const configuredRoutes = preferRoute(await imageRouting(), opts.prefer);
+  const allRoutes = await routesForCurrentDraw(configuredRoutes);
+  if (!allRoutes.length) throw new Error(WEB_ARTIST_IMMEDIATE_DRAW_MESSAGE);
   const drawRoutes = allRoutes.filter((route) => !exhaustedImageProviders.has(route.provider));
   if (!drawRoutes.length) throw new QuotaExhaustedError(`Mọi AI vẽ đã hết lượt: ${allRoutes.map((route) => route.provider).join(", ")}`);
   let quota = 0;
@@ -263,6 +273,12 @@ async function drawOnce(prompt: string, outFile: string, opts: DrawOpts): Promis
   for (const r of drawRoutes) {
     try {
       const model = r.model || DEFAULT_IMAGE_MODEL[r.provider];
+
+      if (r.provider === WEB_IMAGE_PROVIDER) {
+        const webRequest = { file: outFile, prompt, width: opts.width, height: opts.height };
+
+        throw new WebArtistPendingError([webRequest]);
+      }
       if (r.provider === CODEX_IMAGE_PROVIDER) {
         const drawOnAccount = (account: CodexAccount, accountModel: string) => codexDraw({ account, prompt, outFile, model: accountModel, opts });
         const codexModel = await drawOnCodexAccounts({ proModel: model, draw: drawOnAccount, errorSpendsQuota: isModerationBlock });
@@ -280,6 +296,10 @@ async function drawOnce(prompt: string, outFile: string, opts: DrawOpts): Promis
       }
       return r.provider === "cloudflare" ? r.model || CF_MODEL : model;
     } catch (e) {
+      if (e instanceof WebArtistPendingError) {
+        throw e;
+      }
+
       last = e;
       if (e instanceof QuotaExhaustedError) {
         quota++;

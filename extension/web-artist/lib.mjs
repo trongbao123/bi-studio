@@ -1,0 +1,318 @@
+/** Cạnh ngắn nhất (px) để một ảnh trong trang được coi là ảnh vẽ, loại avatar/biểu tượng. */
+export const MIN_ARTWORK_SIDE = 256;
+
+/** Mẫu câu báo hết hạn mức tạo ảnh (tiếng Anh + tiếng Việt). */
+const LIMIT_PATTERNS = [
+  /reached (?:the |your )?(?:image )?(?:generation )?(?:limit|cap)/i,
+  /hit (?:the |your )?(?:image )?(?:generation )?limit/i,
+  /(?:image generation|image creation) limit/i,
+  /(?:can'?t|cannot|unable to) (?:create|generate) (?:more )?images? (?:right now|until|for)/i,
+  /try again (?:in|after|later|tomorrow)/i,
+  /(?:đạt|hết|chạm) (?:giới hạn|hạn mức)/i,
+  /(?:giới hạn|hạn mức) (?:tạo|vẽ) ảnh/i,
+  /thử lại (?:sau|vào|lúc)/i,
+];
+
+/** Mẫu câu từ chối / không vẽ được. */
+const REFUSAL_PATTERNS = [
+  /(?:can'?t|cannot|unable to) (?:create|generate|make) (?:that|this|the) image/i,
+  /content policy|violates? (?:our|the) (?:content )?policies/i,
+  /không thể (?:tạo|vẽ)/i,
+  /vi phạm chính sách/i,
+];
+
+/** Nhãn khung hình theo tỉ lệ khung server giao (server là nguồn duy nhất của câu chỉ thị khung trong prompt). */
+const FRAME_LABELS = { "16:9": "ngang 16:9", "9:16": "dọc 9:16", "1:1": "vuông 1:1" };
+
+/** Hạn chờ tối thiểu / tối đa / mặc định (ms) trước khi hỏi lại /next khi còn mục bị giữ chỗ. */
+const MIN_RETRY_MS = 5_000;
+const MAX_RETRY_MS = 300_000;
+const DEFAULT_RETRY_MS = 60_000;
+
+const SERVER_ERROR_STATUS = 500;
+
+/** Mã giả báo không có trả lời HTTP nào (fetch bị reject vì lỗi mạng). */
+export const NETWORK_ERROR_STATUS = 0;
+
+const IMAGE_HOSTS = ["chatgpt.com", "oaiusercontent.com", "openai.com"];
+
+/**
+ * Nhãn khung hình theo tỉ lệ server giao.
+ * @param aspect - "16:9" | "9:16" | "1:1"
+ * @returns nhãn tiếng Việt, hoặc null khi tỉ lệ lạ
+ */
+export function frameLabel(aspect) {
+  return FRAME_LABELS[aspect] ?? null;
+}
+
+/**
+ * Câu khung hình "khung <nhãn> (<rộng>x<cao>), " — rỗng khi thiếu kích thước hoặc tỉ lệ, để không chèn chỉ thị trái với prompt của server.
+ * @param job - mục nhận từ /next
+ * @returns đoạn chèn vào câu yêu cầu (có thể rỗng)
+ */
+function frameClause(job) {
+  const label = frameLabel(job.aspect);
+  const hasSize = Number.isFinite(job.width) && Number.isFinite(job.height) && job.width > 0 && job.height > 0;
+  if (!label || !hasSize) {
+    return "";
+  }
+
+  return `khung ${label} (${job.width}x${job.height}), `;
+}
+
+/**
+ * Dựng câu lệnh dán vào ChatGPT: prompt của Studio + yêu cầu một ảnh, không chữ (kèm khung nếu server giao đủ tỉ lệ và kích thước).
+ * @param job - mục nhận từ /next (prompt, width, height, aspect)
+ * @returns chuỗi dán vào ô chat
+ */
+export function buildDrawPrompt(job) {
+  const lines = [
+    String(job.prompt).trim(),
+    "",
+    `Yêu cầu: vẽ đúng 1 ảnh, ${frameClause(job)}không chữ, không logo, không chú thích. Vẽ ngay, đừng hỏi lại.`,
+  ];
+
+  return lines.join("\n");
+}
+
+/**
+ * Mã trả lời có đáng thử lại không: lỗi mạng hoặc lỗi máy chủ (4xx là lỗi của yêu cầu, thử lại cũng vậy).
+ * @param status - mã HTTP, hoặc NETWORK_ERROR_STATUS khi không có trả lời
+ * @returns true nếu thử lại có thể thành công
+ */
+export function isTransientStatus(status) {
+  const isNetworkError = status === NETWORK_ERROR_STATUS;
+  const isServerError = status >= SERVER_ERROR_STATUS;
+
+  return isNetworkError || isServerError;
+}
+
+/**
+ * Trả lời /next có phải lỗi không: lỗi mạng/máy chủ, thân không đọc được (không phải JSON), hoặc mã khác 200 mà không có việc.
+ * @param status - mã HTTP
+ * @param replyBody - JSON trả về, null khi không đọc được
+ * @returns true nếu là lỗi
+ */
+function isFailedReply(status, replyBody) {
+  const isTransient = isTransientStatus(status);
+  const isUnreadable = !replyBody;
+  const isRejected = status !== 200 && !replyBody?.job;
+
+  return isTransient || isUnreadable || isRejected;
+}
+
+/**
+ * Thời gian chờ trước khi hỏi lại /next, kẹp trong khoảng cho phép.
+ * @param retryAfterMs - gợi ý của server
+ * @returns mili giây
+ */
+function retryDelayMs(retryAfterMs) {
+  const requested = Number.isFinite(retryAfterMs) ? retryAfterMs : DEFAULT_RETRY_MS;
+
+  return Math.min(MAX_RETRY_MS, Math.max(MIN_RETRY_MS, requested));
+}
+
+/**
+ * Hiểu trả lời hợp lệ của /next: có việc, còn mục bị giữ chỗ, hoặc hết việc thật.
+ * @param replyBody - JSON trả về
+ * @returns { kind: "job", job } | { kind: "wait", ms } | { kind: "idle" }
+ */
+function interpretServedReply(replyBody) {
+  if (replyBody.job) {
+    return { kind: "job", job: replyBody.job };
+  }
+
+  const isHeldBack = Number(replyBody.waiting) > 0;
+
+  return isHeldBack ? { kind: "wait", ms: retryDelayMs(replyBody.retryAfterMs) } : { kind: "idle" };
+}
+
+/**
+ * Hiểu trả lời của /next.
+ * @param status - mã HTTP
+ * @param replyBody - JSON trả về
+ * @returns { kind: "job", job } | { kind: "wait", ms } (còn mục bị giữ chỗ, hỏi lại sau) | { kind: "idle" } (hết việc thật) | { kind: "error", message }
+ */
+export function interpretNextReply(status, replyBody) {
+  if (!isFailedReply(status, replyBody)) {
+    return interpretServedReply(replyBody);
+  }
+
+  if (status === NETWORK_ERROR_STATUS) {
+    return { kind: "error", message: "Không kết nối được Studio (lỗi mạng)" };
+  }
+
+  const errorText = replyBody?.error ?? "";
+  const detail = errorText ? `: ${errorText}` : "";
+
+  return { kind: "error", message: `Studio trả HTTP ${status}${detail}` };
+}
+
+/**
+ * Số lần /next lỗi liên tiếp sau một trả lời: lỗi cộng thêm một, trả lời khác xoá đếm.
+ * @param streak - số lỗi liên tiếp trước đó
+ * @param reply - kết quả của interpretNextReply
+ * @returns số lỗi liên tiếp mới
+ */
+export function nextErrorStreakAfter(streak, reply) {
+  return reply.kind === "error" ? streak + 1 : 0;
+}
+
+/**
+ * Trạng thái lượt vẽ theo mã background hỏi; chỉ đọc, không xoá kết quả (xoá bằng settleRun sau khi background xác nhận đã nhận).
+ * @param run - { token, outcome } hiện tại của content script, hoặc null
+ * @param token - mã lượt vẽ background đang chờ
+ * @returns { state: "running" } | { state: "done", outcome } | { state: "none" }
+ */
+export function runStatusFor(run, token) {
+  if (!run || run.token !== token) {
+    return { state: "none" };
+  }
+
+  if (!run.outcome) {
+    return { state: "running" };
+  }
+
+  return { state: "done", outcome: run.outcome };
+}
+
+/**
+ * Lượt vẽ còn lại sau khi background xác nhận đã nhận kết quả của `token`.
+ * @param run - { token, outcome } hiện tại, hoặc null
+ * @param token - mã lượt vẽ đã được nhận
+ * @returns null khi đúng lượt đó (xoá), còn lại giữ nguyên
+ */
+export function settleRun(run, token) {
+  if (run?.token === token) {
+    return null;
+  }
+
+  return run;
+}
+
+/**
+ * Quyết định làm gì với việc đang vẽ dở lưu trong storage khi worker mới dậy.
+ * @param active - { videoId, file, token, tabId, startedAt } hoặc null
+ * @param now - Date.now()
+ * @param waitMs - hạn chờ ảnh tối đa
+ * @returns { action: "none" } | { action: "wait", remainingMs } | { action: "expired" }
+ */
+export function planActiveDraw(active, now, waitMs) {
+  if (!active) {
+    return { action: "none" };
+  }
+
+  const remainingMs = waitMs - (now - active.startedAt);
+  if (remainingMs <= 0) {
+    return { action: "expired" };
+  }
+
+  return { action: "wait", remainingMs };
+}
+
+/**
+ * URL ảnh có thuộc host ChatGPT/OpenAI (https) không.
+ * @param url - địa chỉ ảnh
+ * @returns true nếu được phép tải
+ */
+export function isAllowedImageHost(url) {
+  try {
+    const parsed = new URL(url);
+    const isSecure = parsed.protocol === "https:";
+    const isKnownHost = IMAGE_HOSTS.some((host) => parsed.hostname === host || parsed.hostname.endsWith(`.${host}`));
+
+    return isSecure && isKnownHost;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Ghi nhận một quan sát để đo "giữ nguyên bao lâu" theo thời gian thực (trang ẩn bị bóp timer thì đếm lượt poll sẽ sai).
+ * @param tracker - { key, since } trước đó hoặc null
+ * @param key - giá trị quan sát hiện tại
+ * @param now - Date.now()
+ * @returns tracker mới; giữ `since` khi key không đổi
+ */
+export function trackStable(tracker, key, now) {
+  if (tracker && tracker.key === key) {
+    return tracker;
+  }
+
+  return { key, since: now };
+}
+
+/**
+ * Giá trị đã giữ nguyên đủ lâu chưa.
+ * @param tracker - { key, since } hoặc null
+ * @param now - Date.now()
+ * @param holdMs - thời gian cần giữ
+ * @returns true nếu đã giữ ≥ holdMs
+ */
+export function hasHeldFor(tracker, now, holdMs) {
+  return Boolean(tracker) && now - tracker.since >= holdMs;
+}
+
+/**
+ * Chọn ảnh lớn nhất (theo diện tích gốc) trong danh sách ứng viên của lượt trả lời mới nhất.
+ * @param candidates - [{ src, width, height }]
+ * @returns ứng viên lớn nhất đủ cạnh tối thiểu, hoặc null
+ */
+export function pickLargestImage(candidates) {
+  let best = null;
+  for (const candidate of candidates ?? []) {
+    const shortSide = Math.min(candidate.width, candidate.height);
+    if (!candidate.src || shortSide < MIN_ARTWORK_SIDE) {
+      continue;
+    }
+
+    const area = candidate.width * candidate.height;
+    if (!best || area > best.width * best.height) {
+      best = candidate;
+    }
+  }
+
+  return best;
+}
+
+/**
+ * Phân loại chữ trong lượt trả lời khi chưa có ảnh.
+ * @param text - nội dung lượt trả lời
+ * @returns "limit" (hết hạn mức) | "failed" (từ chối/không vẽ được) | null (chưa rõ)
+ */
+export function classifyReplyText(text) {
+  const content = String(text ?? "");
+  if (LIMIT_PATTERNS.some((pattern) => pattern.test(content))) {
+    return "limit";
+  }
+
+  if (REFUSAL_PATTERNS.some((pattern) => pattern.test(content))) {
+    return "failed";
+  }
+
+  return null;
+}
+
+/**
+ * Cắt thông điệp lỗi theo trần của /event.
+ * @param message - thông điệp
+ * @param max - trần ký tự
+ * @returns chuỗi đã cắt
+ */
+export function clampMessage(message, max = 500) {
+  return String(message ?? "").slice(0, max);
+}
+
+/**
+ * Tiến độ hiển thị trên huy hiệu.
+ * @param done - đã xong
+ * @param total - tổng
+ * @returns "x/N" hoặc rỗng khi chưa biết
+ */
+export function progressLabel(done, total) {
+  if (!Number.isFinite(total) || total <= 0) {
+    return "";
+  }
+
+  return `${done}/${total}`;
+}

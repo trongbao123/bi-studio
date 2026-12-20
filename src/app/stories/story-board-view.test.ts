@@ -15,7 +15,7 @@ const CHANNELS = ["chuyen-doi", "lich-su"];
 function row(patch: { id: number; urgency: Urgency; channel?: string; title?: string }): StoryRow {
   const flow = {
     stage: StoryStage.Write, state: StageState.Todo, stateLabel: "Chưa viết", reason: "", action: null, urgency: patch.urgency,
-    isOverdue: false, doneStages: [], publishAt: null,
+    isOverdue: false, doneStages: [], waitingForWebArt: false, publishAt: null,
   };
 
   return {

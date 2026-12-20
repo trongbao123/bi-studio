@@ -3,6 +3,7 @@ import { QC_CRITERIA, REQUIRED_EDITORIAL_SCORES, type QcCriterion, type QcIssue 
 import { StageState } from "@/lib/story-flow/enums/StageState.enum";
 import { StoryStage } from "@/lib/story-flow/enums/StoryStage.enum";
 import { VideoPhase } from "@/lib/story-flow/enums/VideoPhase.enum";
+import { WEB_ARTIST_PENDING_MESSAGE } from "@/lib/web-artist/constants/web-artist.constant";
 import { STAGE_LABELS, STORY_STAGES, videoHref, type StoryAction, type StoryFlow } from "@/lib/story-flow/flow";
 import type { Video } from "@/db/schema";
 import { formatQcTime, REVIEW_STATUSES } from "@/lib/video-review";
@@ -543,8 +544,9 @@ function buttonsOf(facts: OwnerBoxInput): Pick<OwnerBox, "primary" | "secondary"
   if (isOwnerStepBeforeReview && flow.action) {
     const canOfferRerender = flow.stage === StoryStage.Render && !facts.editChapterHref;
     const secondary = canOfferRerender ? rerenderButton(facts.canRerender, RERENDER_LOCKED_BY_STATE) : null;
+    const primary = flow.waitingForWebArt ? null : linkButton(flow.action, facts.videoId);
 
-    return { primary: linkButton(flow.action, facts.videoId), secondary };
+    return { primary, secondary };
   }
 
   if (phase === VideoPhase.Review) {
@@ -581,7 +583,7 @@ function bodyOf(facts: OwnerBoxInput, isReview: boolean): string {
 }
 
 /**
- * Tiêu đề hộp: lỗi đăng nhập nêu việc đăng nhập; việc chờ chủ kênh ở chương nêu đúng việc đó; còn lại theo trạng thái.
+ * Tiêu đề hộp: lỗi đăng nhập nêu việc đăng nhập; video chờ extension vẽ ảnh nêu chờ vẽ; việc chờ chủ kênh ở chương nêu đúng việc đó; còn lại theo trạng thái.
  * @param facts - đầu vào hộp
  * @returns tiêu đề
  */
@@ -589,6 +591,10 @@ function headingOf(facts: OwnerBoxInput): string {
   const { flow } = facts;
   if (facts.isLoginExpired && flow.action) {
     return loginHeading(flow.action.label);
+  }
+
+  if (flow.waitingForWebArt) {
+    return WEB_ARTIST_PENDING_MESSAGE;
   }
 
   const chapterStepHeading = CHAPTER_STEP_HEADING[flow.stage];

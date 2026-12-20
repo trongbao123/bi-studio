@@ -31,6 +31,7 @@ vi.mock("@/lib/ai/cli", () => ({
     return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.alloc(20_000, 1)]);
   },
 }));
+vi.mock("@/db", () => ({ db: () => ({ select: () => ({ from: () => ({ where: async () => [{ value: [{ provider: "codex" }] }] }) }) }) }));
 vi.mock("@/lib/secrets", () => ({
   saveSecret: async (env: string, value: string | null) => {
     ctl.savedSecrets.push([env, value]);
@@ -58,6 +59,7 @@ const OPTS = { width: 1280, height: 768, seed: 1 };
 
 async function load() {
   vi.resetModules();
+  vi.stubEnv("DATABASE_URL", "postgres://test");
   const images = await import("./images");
   const { QuotaExhaustedError } = await import("@/lib/ai/gemini");
   const { CODEX_ACCOUNTS } = await import("@/lib/constants/codex-account.constant");

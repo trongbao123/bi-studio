@@ -43,6 +43,10 @@ import { saveManualSource, type ManualSource } from "@/lib/crew/edl-draft";
 import { escapeHtml, notify, WEB_URL } from "@/lib/notify";
 import { snapshotLifeInput } from "./manual-life-input";
 import { drawImage, imagesReady } from "./images";
+import { WebArtistPendingError, type WebImageRequest } from "@/lib/web-artist/web-artist";
+import { clearWebArtistQueue, webArtistQueueState } from "@/lib/web-artist/queue";
+import { deferForWebArtist, holdForWebArtist, prepareOrGatherWebImages, releaseWebArtistQueueAfterRender, restoreWebArtistImages, webArtistPrimary } from "./web-artist";
+import { gatherWebImages } from "./web-artist-context";
 import { directLifeStory, lifePacingVersion, lifePlanTag, lifeSceneTarget, lifeScenesFromDirection, type LifeDirection, type LifePacingVersion } from "@/lib/story/life-director";
 import { lifeTitleOptions } from "@/lib/story/life-title";
 
@@ -523,13 +527,13 @@ async function drawSceneSafe(o: { i: number; total: number; prompt: string; imgO
   try {
     return await draw(1000 + o.i * 7);
   } catch (e) {
-    if (e instanceof QuotaExhaustedError) throw e;
+    if (e instanceof QuotaExhaustedError || e instanceof WebArtistPendingError) throw e;
     console.warn(`  ⚠ Cảnh ${o.i} vẽ lỗi — thử lại: ${e instanceof Error ? e.message.slice(-200) : e}`);
   }
   try {
     return await draw(1000 + o.i * 7 + 1);
   } catch (e) {
-    if (e instanceof QuotaExhaustedError) throw e;
+    if (e instanceof QuotaExhaustedError || e instanceof WebArtistPendingError) throw e;
     const order = [...Array(o.total).keys()].filter((j) => j !== o.i).sort((a, b) => Math.abs(a - o.i) - Math.abs(b - o.i));
     for (const j of order) {
       if (!(await access(o.imgOf(j)).then(() => true, () => false))) continue;
@@ -974,7 +978,7 @@ export async function buildVideo(opts: { // clean-scan-allow: hàm điều phố
     try {
       return await buildOnKaggle({ opts, q, shots, draw });
     } catch (e) {
-      if (e instanceof QuotaExhaustedError) throw e;
+      if (e instanceof QuotaExhaustedError || e instanceof WebArtistPendingError) throw e;
       const reason = e instanceof Error ? e.message : String(e);
       if (!renderFallbackLocal()) throw new QuotaExhaustedError(`Dựng video trên Kaggle chưa được (${reason}) — chờ lượt sau, ảnh + giọng đã giữ trong cache.`);
       console.warn(`⚠ Dựng trên Kaggle lỗi (${reason}) — dựng bằng ffmpeg tại chỗ`);
@@ -1581,17 +1585,30 @@ export type ThumbnailVariant = {
 };
 
 /**
+ * File ảnh nền thumbnail: truyện đời gắn mã băm prompt để đổi prompt thì vẽ lại.
+ * @param dir - thư mục render
+ * @param name - tên thumbnail (không đuôi)
+ * @param prompt - prompt ảnh nền
+ * @param isLifeCaption - thumbnail truyện đời có chữ
+ * @returns đường dẫn ảnh nền
+ */
+function thumbnailSourceFile(dir: string, name: string, prompt: string, isLifeCaption: boolean): string {
+  const backgroundKey = isLifeCaption ? `-${createHash(RENDER_DIGEST_ALGORITHM).update(prompt).digest(RENDER_DIGEST_ENCODING)}` : "";
+
+  return path.join(dir, `${name}${backgroundKey}-src.jpg`);
+}
+
+/**
  * Thumbnail kiểu "chữ nổ" (thumb-blast.ts): mặt nhân vật nửa trái, 2–3 từ cực to nửa phải; không nhãn/số tập
  * (bản chủ kênh làm tay không nhãn được vidIQ chấm 98). Trả đường dẫn file jpg 1280×720.
  */
 export async function thumbnail(dir: string, prompt: string, text: string, variant: ThumbnailVariant = {}) {
   const name = variant.name ?? "thumbnail";
-  const backgroundKey = variant.lifeCaption ? `-${createHash(RENDER_DIGEST_ALGORITHM).update(prompt).digest(RENDER_DIGEST_ENCODING)}` : "";
-  const img = variant.src ?? path.join(dir, `${name}${backgroundKey}-src.jpg`);
+  const img = variant.src ?? thumbnailSourceFile(dir, name, prompt, Boolean(variant.lifeCaption));
   if (!variant.src) {
     const artBrief = variant.lifeCaption ? prompt : `${prompt}, YouTube thumbnail, 16:9`;
     const seed = variant.seed ?? DEFAULT_THUMB_SEED;
-    await drawImage(artBrief, img, { width: 1280, height: 720, seed, refs: variant.refs });
+    await drawImage(artBrief, img, { width: THUMBNAIL_WIDTH, height: THUMBNAIL_HEIGHT, seed, refs: variant.refs });
   }
   const out = path.join(dir, `${name}.jpg`);
   const colorGrade = variant.lifeCaption ? LIFE_THUMB_DAYLIGHT_GRADE : DEFAULT_THUMB_GRADE;
@@ -1613,6 +1630,10 @@ export async function thumbnail(dir: string, prompt: string, text: string, varia
 
 /** Seed dùng khi caller không chỉ định bố cục riêng. */
 const DEFAULT_THUMB_SEED = 42;
+/** Chiều rộng ảnh nền thumbnail. */
+const THUMBNAIL_WIDTH = 1280;
+/** Chiều cao ảnh nền thumbnail. */
+const THUMBNAIL_HEIGHT = 720;
 /** Seed gốc cho bộ ba ảnh truyện đời. */
 const LIFE_THUMB_SEED = 55;
 /** Tăng sáng trung gian và giữ sắc da khi ảnh đã có ánh sáng ban ngày. */
@@ -1638,15 +1659,36 @@ export type LifeThumbnailsInput = {
   backgrounds?: Partial<Record<ThumbId, string>>;
 };
 
-/** Vẽ ba phương án từ tiêu đề cuối và bản học của kênh. Trả file để caller chọn, lưu hoặc so sánh. */
-export async function lifeThumbnails(o: LifeThumbnailsInput): Promise<{ id: ThumbId; file: string; caption: string }[]> {
+/** Kế hoạch vẽ một phương án thumbnail truyện đời. */
+type LifeThumbnailPlan = {
+  /** Phương án A/B/C. */
+  id: ThumbId;
+  /** Tên file thumbnail (không đuôi). */
+  name: string;
+  /** Prompt ảnh nền. */
+  imagePrompt: string;
+  /** Chữ in lên thumbnail, từng dòng. */
+  caption: string[];
+  /** Seed vẽ. */
+  seed: number;
+  /** Ảnh nền có sẵn; có thì không vẽ. */
+  background?: string;
+};
+
+/**
+ * Lập kế hoạch ba phương án thumbnail từ tiêu đề cuối và bản học của kênh; phương án lập lỗi bị ghi log và bỏ.
+ * @param thumbnailInput - dữ liệu dựng thumbnail
+ * @returns kế hoạch từng phương án
+ */
+async function planLifeThumbnails(thumbnailInput: LifeThumbnailsInput): Promise<LifeThumbnailPlan[]> {
+  const o = thumbnailInput;
   const rules = o.thumbnailRules ?? (await getLifeMetaPlaybook()).thumbnailRules;
   const suggestedTexts: Record<ThumbId, string> = {
     a: o.m.thumbnailTextConfront || o.m.thumbnailText,
     b: o.m.thumbnailText,
     c: o.m.thumbnailTextReversal || o.m.thumbnailText,
   };
-  const out: { id: ThumbId; file: string; caption: string }[] = [];
+  const plans: LifeThumbnailPlan[] = [];
   const cast = o.m.thumbnailCast ?? o.m.characterLook;
   const scenes = lifeThumbPrompts(o.m);
   const styles = lifeThumbStyle();
@@ -1657,18 +1699,64 @@ export async function lifeThumbnails(o: LifeThumbnailsInput): Promise<{ id: Thum
       const imagePrompt = lifeThumbnailPhotoBrief({ id, title: o.title, cast, scene: scenes[id], rules, narrator: o.narrator, style: styles[id] });
       const name = thumbFile(id).replace(/\.jpg$/, "");
       const seed = thumbSeed(storySeed, index);
-      const lettering = caption.join(" ");
-      const src = o.backgrounds?.[id];
-      const file = await thumbnail(o.dir, imagePrompt, lettering, { name, seed, lifeCaption: caption, channelName: o.channelName, src });
-      out.push({ id, file, caption: lettering });
+      const background = o.backgrounds?.[id];
+      plans.push({ id, name, imagePrompt, caption, seed, background });
     } catch (e) {
+      o.log(`Thumbnail ${id.toUpperCase()} lỗi: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  return plans;
+}
+
+/**
+ * Ảnh nền ba thumbnail truyện đời còn phải vẽ (phương án đã có ảnh nền sẵn thì bỏ) — cùng nguồn tên file với `lifeThumbnails`.
+ * @param thumbnailInput - dữ liệu dựng thumbnail
+ * @returns yêu cầu vẽ ảnh nền 1280×720
+ */
+async function lifeThumbnailRequests(thumbnailInput: LifeThumbnailsInput): Promise<WebImageRequest[]> {
+  const plans = await planLifeThumbnails(thumbnailInput);
+  const drawable = plans.filter((plan) => !plan.background);
+
+  return drawable.map((plan) => ({
+    file: thumbnailSourceFile(thumbnailInput.dir, plan.name, plan.imagePrompt, true),
+    prompt: plan.imagePrompt,
+    width: THUMBNAIL_WIDTH,
+    height: THUMBNAIL_HEIGHT,
+  }));
+}
+
+/**
+ * Vẽ ba phương án từ tiêu đề cuối và bản học của kênh. Ảnh nền chờ extension vẽ thì gom đủ ba rồi ném một sentinel.
+ * @param o - dữ liệu dựng thumbnail
+ * @returns file từng phương án để caller chọn, lưu hoặc so sánh
+ */
+export async function lifeThumbnails(o: LifeThumbnailsInput): Promise<{ id: ThumbId; file: string; caption: string }[]> {
+  const plans = await planLifeThumbnails(o);
+  const out: { id: ThumbId; file: string; caption: string }[] = [];
+  const pendingRequests: WebImageRequest[] = [];
+  for (const plan of plans) {
+    try {
+      const lettering = plan.caption.join(" ");
+      const file = await thumbnail(o.dir, plan.imagePrompt, lettering, { name: plan.name, seed: plan.seed, lifeCaption: plan.caption, channelName: o.channelName, src: plan.background });
+      out.push({ id: plan.id, file, caption: lettering });
+    } catch (e) {
+      if (e instanceof WebArtistPendingError) {
+        pendingRequests.push(...e.requests);
+        continue;
+      }
+
       if (e instanceof QuotaExhaustedError) {
         throw e;
       }
 
-      o.log(`Thumbnail ${id.toUpperCase()} lỗi: ${e instanceof Error ? e.message : String(e)}`);
+      o.log(`Thumbnail ${plan.id.toUpperCase()} lỗi: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
+  if (pendingRequests.length > 0) {
+    throw new WebArtistPendingError(pendingRequests);
+  }
+
   const renderedIds = out.map(thumb => thumb.id);
   const completedIds = new Set(renderedIds);
   const completeSet = THUMB_IDS.every(id => completedIds.has(id));
@@ -1923,7 +2011,29 @@ async function startNextInChannel(videoId: number): Promise<void> {
   }
 }
 
-export async function renderVideo(videoId: number, admission: RenderAdmission = {}) { // clean-scan-allow: hàm điều phối render có từ trước (354 dòng); tách là việc riêng
+/**
+ * Video còn mục chờ extension vẽ trong chế độ vẽ web: không claim, không đốt LLM/giọng lặp lại.
+ * @param videoId - video
+ * @returns true nếu phải chờ
+ */
+async function isWaitingForWebArtist(videoId: number): Promise<boolean> {
+  if (!(await webArtistPrimary())) {
+    return false;
+  }
+
+  const state = await webArtistQueueState(videoId);
+
+  return state.pending > 0;
+}
+
+/**
+ * Dựng một video. Chỉ nhánh truyện đời (`renderLifeVideo`) chạy trong ngữ cảnh gom ảnh chờ extension vẽ vì chỉ nơi đó hứng sentinel
+ * chờ vẽ; nhánh lịch sử và nhánh trả về của chủ kênh vẽ ảnh ngay như công cụ phụ.
+ * @param videoId - video
+ * @param admission - điều kiện nhận video
+ * @returns kết quả của lượt dựng
+ */
+export async function renderVideo(videoId: number, admission: RenderAdmission = {}) {
   // Key dán trên trang Cài đặt AI (lưu DB) — dùng được ngay mà không cần thêm GitHub Secrets.
   await loadSecrets(true);
   if (admission.waitIfPaused) await waitForStudioAi();
@@ -1963,8 +2073,32 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     return;
   }
   if (v.meta?.qcReturn?.note && await (await import("./manual-render")).runOwnerReturn(videoId, v.meta.qcReturn.sourceAssetId)) return;
+
+  return gatherWebImages(() => renderLifeVideo({ videoId, v, c, s, renderStartedAt }));
+}
+
+/** Dữ liệu `renderVideo` đã đọc để nhánh truyện đời dựng tiếp. */
+type LifeRenderInput = {
+  /** Video đang dựng. */
+  videoId: number;
+  /** Hàng video đã đọc. */
+  v: typeof videos.$inferSelect;
+  /** Chương của video. */
+  c: typeof chapters.$inferSelect;
+  /** Bộ truyện của chương. */
+  s: typeof series.$inferSelect;
+  /** Mốc bắt đầu lượt dựng (ms), để đo thời lượng. */
+  renderStartedAt: number;
+};
+
+/** Nhánh truyện đời của `renderVideo`: claim, vẽ/gom ảnh chờ extension, dựng và đăng. */
+async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRenderInput) { // clean-scan-allow: hàm điều phối render có từ trước (354 dòng); tách là việc riêng
   if (shouldDeferLifeClaim({ life: isLifeStory(s), startedAt: RENDER_PROCESS_STARTED_AT, now: Date.now() })) {
     console.log(`⏱ Video #${videoId}: job này đã hết ngân sách dựng — để nguyên hàng đợi, lượt kế (job riêng) dựng tiếp.`);
+    return LIFE_CLAIM_DEFERRED;
+  }
+  if (await isWaitingForWebArtist(videoId)) {
+    console.log(`🎨 Video #${videoId}: còn ảnh chờ extension vẽ — để nguyên hàng đợi, vẽ đủ sẽ tự dựng.`);
     return LIFE_CLAIM_DEFERRED;
   }
   const runUrl = crewRunUrl() ?? null;
@@ -2011,13 +2145,16 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     // release (job bị cắt giờ không kịp lưu cache), chỉ tin cache thì mất các ảnh vẽ sau lần lưu cache cuối.
     const totalImages = await restoreImages(videoId, dir, shortDir);
     if (totalImages > localImages) console.log(`  Lấy lại ${totalImages - localImages} ảnh có sẵn từ release — không vẽ lại`);
+    const webImagesRestored = await restoreWebArtistImages(videoId, dir);
+    if (webImagesRestored > 0) console.log(`  Lấy lại ${webImagesRestored} ảnh extension đã vẽ từ release`);
     const hasImages = totalImages > 0 || localImages > 0;
     if (!hasImages && !(await imagesReady())) throw new QuotaExhaustedError("Hết lượt vẽ ảnh (GPT gói Plus) — chờ lượt sau.");
     // Giọng đã trả tiền nằm trên release (saveTts) mà cache mất → tải về trước khi ensureRelease xoá release.
     const restoredTts = await restoreTts(videoId, dir);
     if (restoredTts) console.log(`  Lấy lại ${restoredTts} file giọng đã đọc từ release — không đọc lại (không tốn tiền)`);
     // Video đã lên YouTube thì giữ release cũ (thay dần từng file); chưa thì làm sạch để xem tiến độ từ đầu.
-    const releaseId = await ensureRelease(videoId, !v.youtubeVideoId);
+    const hasWebArtQueue = (await webArtistQueueState(videoId)).total > 0;
+    const releaseId = await ensureRelease(videoId, !v.youtubeVideoId && !hasWebArtQueue);
     ttsRelease = releaseId;
     if (s.episodeChapters > 0) {
       // QC đòi render lại từ đầu: bỏ video/đoạn/kế hoạch cảnh cũ (giọng TTS cache vẫn dùng lại) rồi dựng theo cách mới.
@@ -2212,10 +2349,14 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
       track.start(IMAGE_PROGRESS_NODE);
       await startCrewJob(IMAGE_ARTIST_ROLE);
     }
-    const radio = renderRadio ? await prepareRadioAssets({
+    const backdropChannelName = elderNarrator ? publicationContext?.channel.name : undefined;
+    const backdropRules = publicationContext?.playbook.thumbnailRules;
+    const backdropInput = { dir, m, narrator: elderNarrator, channelName: backdropChannelName, number: c.number, title: meta.title, thumbnailRules: backdropRules, log: (t: string) => track.warn("images", t) };
+    const loadWebBackdrops = async () => (life ? lifeThumbnailRequests(backdropInput) : []);
+    const radio = renderRadio ? await prepareOrGatherWebImages(() => prepareRadioAssets({
       dir, story: narratedStory, outline: c.outline, characterLook: m.characterLook, narrator: radioNarrator,
       seconds: long.seconds, cues: long.cues, log: (message) => track.log(IMAGE_PROGRESS_NODE, message),
-    }) : undefined;
+    }), loadWebBackdrops) : undefined;
     if (radio && releaseId) {
       const portraitId = await uploadPreview(videoId, releaseId, radio.portrait);
       if (portraitId) {
@@ -2351,6 +2492,16 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
           recordedRadioMedia[name] = stemId;
         }
       }
+    }
+    if (await webArtistPrimary()) {
+      const sceneRequests = radio ? [] : longPrompts.map((scenePrompt, index) => ({
+        file: path.join(dir, `long-img-${index}.jpg`),
+        prompt: withCrewLessons({ text: scenePrompt.prompt, lessons: imageLessons }),
+        width: sceneBody.imgW,
+        height: sceneBody.imgH,
+      }));
+      const thumbnailBackdrops = await loadWebBackdrops();
+      await holdForWebArtist([...sceneRequests, ...thumbnailBackdrops]);
     }
     const longVideo = radio ? await renderRadioBody({
       dir, assets: radio, channel, narration: long, music, musicGain: 1, duck: true, noMusic: !music, sfx,
@@ -2561,6 +2712,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
         .catch(error => console.warn("⚠ Chưa chốt lịch đăng theo hàng đợi:", error));
     } else if (publish && upload) await upload();
     if (process.env.GITHUB_ACTIONS) await rm(dir, { recursive: true, force: true });
+    await clearWebArtistQueue(videoId);
     console.log(`✔ Xong video #${videoId} (${Math.round(long.seconds / 60)} phút)`);
     recordLocalDuration({ job: "render", model: "ffmpeg" }, renderStartedAt);
   } catch (e) {
@@ -2577,6 +2729,11 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     // Hết quota thì trả về hàng đợi — job 3 tiếng/lần sẽ làm tiếp từ phần đã cache.
     // Lỗi giữa chừng (hết credit/lượt, mạng…) → giữ phần giọng đã trả tiền trên release.
     await saveTts(videoId, ttsRelease, dir).catch(() => {});
+    if (e instanceof WebArtistPendingError) {
+      await deferForWebArtist({ videoId, dir, pending: e, chapterNumber: c.number, runUrl, track });
+
+      return LIFE_CLAIM_DEFERRED;
+    }
     const lifePass = e instanceof LifeScenesPendingError ? lifePassVerdict({ done: e.done, before: lifeRenderStateOf(v.meta) }) : null;
     const voiceFail = e instanceof VoiceUnavailableError ? planVoiceFailure(v.meta?.voiceFailStreak) : null;
     const retryable = (e instanceof QuotaExhaustedError || lifePass || voiceFail?.status === "queued") && !lifePass?.giveUp;
@@ -2584,6 +2741,7 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
     const metaPatch = lifePass?.metaPatch ?? voiceFail?.metaPatch;
     await (status === "queued" ? track.pause(msg) : track.fail(msg));
     await db().update(videos).set({ status, error: msg.slice(0, 2000), updatedAt: new Date(), ...(metaPatch ? { meta: metaPatchSql(metaPatch) } : {}) }).where(eq(videos.id, videoId));
+    await releaseWebArtistQueueAfterRender(videoId, status);
     if (lifePass) await afterLifePass({ videoId, giveUp: lifePass.giveUp, chapterNumber: c.number, runUrl });
     else if (voiceFail?.notifyOwner) {
       await notify(`🔇 <b>Giọng đọc hỏng ${voiceFail.streak} lượt liên tiếp</b> — video #${videoId}, chương ${c.number}. Dừng chờ, cần xem VieNeu.\n${escapeHtml(msg.slice(0, 300))}\n${runUrl ?? ""}\n👉 ${WEB_URL}/videos/${videoId}`);

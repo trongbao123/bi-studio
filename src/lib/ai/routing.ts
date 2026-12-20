@@ -1,4 +1,5 @@
 /** Định tuyến AI theo việc — thuần, dùng được cả ở server lẫn trang cài đặt. */
+import { WEB_IMAGE_MODEL, WEB_IMAGE_PROVIDER } from "@/lib/web-artist/constants/web-artist.constant";
 
 /** API (trả theo lượng dùng) và CLI đăng nhập bằng gói Pro/Plus (không tốn credit API, chỉ chạy trên GitHub Actions). */
 export type ProviderId = "anthropic" | "openai" | "gemini" | "claude-cli" | "codex-cli" | "gemini-cli" | "openrouter";
@@ -75,7 +76,9 @@ export function normalizeRouteList(raw: unknown): Route[] {
 
 // ── Vẽ ảnh
 
-export type ImageProviderId = "codex" | "grok" | "cloudflare" | "deepinfra" | "gemini" | "openai";
+/** Id các AI vẽ ảnh trong cài đặt (lưu trong DB nên giữ dạng chuỗi). */
+// clean-scan-allow: id đã lưu trong DB và dùng khắp repo, đổi sang enum là đổi dữ liệu
+export type ImageProviderId = "codex" | "grok" | "cloudflare" | "deepinfra" | "gemini" | "openai" | typeof WEB_IMAGE_PROVIDER;
 export type ImageRoute = { provider: ImageProviderId; model: string };
 
 export const IMAGE_PROVIDERS: { id: ImageProviderId; label: string; env: string; models: string[]; note: string }[] = [
@@ -97,6 +100,13 @@ export const IMAGE_PROVIDERS: { id: ImageProviderId; label: string; env: string;
   },
   { id: "gemini", label: "Gemini (Nano Banana)", env: "GEMINI_API_KEY", models: ["gemini-nano-banana-2.1", "gemini-3.1-flash-lite-image", "gemini-3-pro-image"], note: "trả phí theo ảnh" },
   { id: "openai", label: "ChatGPT (GPT Image)", env: "OPENAI_API_KEY", models: ["gpt-image-2"], note: "trả phí theo ảnh" },
+  {
+    id: WEB_IMAGE_PROVIDER,
+    label: "Vẽ trên trình duyệt (ChatGPT)",
+    env: "",
+    models: [WEB_IMAGE_MODEL],
+    note: "extension Web Artist trên Chrome đã đăng nhập chatgpt.com vẽ; render chờ đủ ảnh rồi tự dựng tiếp",
+  },
 ];
 
 export const DEFAULT_IMAGE_MODEL: Record<ImageProviderId, string> = {
@@ -106,6 +116,7 @@ export const DEFAULT_IMAGE_MODEL: Record<ImageProviderId, string> = {
   deepinfra: "black-forest-labs/FLUX-1-schnell",
   gemini: "gemini-nano-banana-2.1",
   openai: "gpt-image-2",
+  [WEB_IMAGE_PROVIDER]: WEB_IMAGE_MODEL,
 };
 
 /** Mặc định chỉ Cloudflare free (hết quota thì video chờ hôm sau) — AI vẽ trả phí do người dùng tự thêm. */

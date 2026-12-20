@@ -72,7 +72,8 @@ vi.mock("./crew/pre-render", () => ({ refineEdlForRetention: ({ edl }: { edl: un
 vi.mock("./music-tracks", () => ({ approvedTracksByMood: () => ({}), isAiMusicFile: () => false }));
 vi.mock("./life-score", () => ({ scoreLifeHook: () => [], renderLifeScore: () => null, lifeMusicPlan: () => [] }));
 vi.mock("./sfx-release", () => ({ generatedSfxTrack: () => null }));
-vi.mock("./images", () => ({ imagesReady: () => true, drawImage: async () => "fixture" }));
+vi.mock("./images", () => ({ imagesReady: () => true, drawImage: async () => "fixture", imageRouting: async () => [{ provider: "cloudflare", model: "" }] }));
+vi.mock("@/lib/web-artist/queue", () => ({ webArtistQueueState: async () => ({ pending: 0, total: 0 }), clearWebArtistQueue: async () => undefined, registerWebImages: async () => undefined, listDoneWebImages: async () => [] }));
 vi.mock("./ffmpeg", async (original) => ({ ...await original<typeof import("./ffmpeg")>(),
   ffmpeg: async (args: string[]) => writeFile(args[args.length - 1], "encoded"),
 }));
