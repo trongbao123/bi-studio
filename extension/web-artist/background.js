@@ -1,4 +1,4 @@
-import { clampMessage, interpretNextReply, isAllowedImageHost, planActiveDraw, progressLabel } from "./lib.mjs";
+import { NETWORK_ERROR_STATUS, clampMessage, interpretNextReply, isAllowedImageHost, isTransientStatus, planActiveDraw, progressLabel } from "./lib.mjs";
 
 /** Tuỳ chọn mặc định (giữ khớp options.js). */
 const DEFAULTS = { studioUrl: "https://bistudio.vercel.app" };
@@ -17,6 +17,9 @@ const PING_TRIES = 20;
 const POLL_STATUS_MS = 5_000;
 const NEXT_ERROR_RETRIES = 3;
 const NEXT_ERROR_BACKOFF_MS = 10_000;
+/** Số lần đẩy ảnh tối đa khi lỗi mạng/máy chủ trước khi bỏ ảnh. */
+const UPLOAD_TRIES = 3;
+const UPLOAD_BACKOFF_MS = 5_000;
 const SLEEP_CHUNK_MS = 10_000;
 const CHAT_WINDOW = { width: 520, height: 720, left: 40, top: 40 };
 const IDLE_STATE = { status: "stopped", done: 0, total: 0, lastError: "", failures: 0, windowId: null, tabId: null };
@@ -83,19 +86,23 @@ async function studioOrigin() {
  * Gọi Studio bằng cookie phiên sẵn có.
  * @param path - đường dẫn API (có thể kèm query)
  * @param init - { json } hoặc { bytes, contentType }
- * @returns { status, data }
+ * @returns { status, data } — status NETWORK_ERROR_STATUS khi fetch bị reject (lỗi mạng); data null khi thân không phải JSON
  */
 async function studioCall(path, init) {
   const origin = await studioOrigin();
   const isBinary = Boolean(init?.bytes);
   const headers = isBinary ? { "Content-Type": init.contentType } : { "Content-Type": "application/json" };
   const body = isBinary ? init.bytes : JSON.stringify(init?.json ?? {});
-  const studioReply = await fetch(`${origin}${path}`, { method: "POST", credentials: "include", headers, body });
+  const studioReply = await fetch(`${origin}${path}`, { method: "POST", credentials: "include", headers, body }).catch(() => null);
+  if (!studioReply) {
+    return { status: NETWORK_ERROR_STATUS, data: null };
+  }
+
   if (studioReply.status === 401) {
     throw new StopLoop("Đăng nhập Studio trước");
   }
 
-  const data = await studioReply.json().catch(() => ({}));
+  const data = await studioReply.json().catch(() => null);
 
   return { status: studioReply.status, data };
 }
@@ -203,6 +210,7 @@ async function awaitActiveOutcome(active) {
     const reply = await chrome.tabs.sendMessage(active.tabId, { type: "status", token: active.token }).catch(() => null);
     if (reply?.state === "done") {
       await clearActive();
+      await chrome.tabs.sendMessage(active.tabId, { type: "ack", token: active.token }).catch(() => null);
 
       return reply.outcome;
     }
@@ -240,21 +248,33 @@ async function drawInTab(job) {
   return awaitActiveOutcome(active);
 }
 
-/** Đẩy ảnh JPEG lên Studio. @returns true nếu Studio nhận (hoặc đã có ảnh) */
-async function uploadImage(job, base64) {
+/** Đẩy ảnh JPEG lên Studio, một lần. @returns { ok, done, total } nếu Studio nhận (hoặc đã có ảnh), { ok: false, status, message } nếu không */
+async function uploadImageOnce(job, base64) {
   const query = `videoId=${job.videoId}&file=${encodeURIComponent(job.file)}`;
   const { status, data } = await studioCall(`/api/web-artist/image?${query}`, {
     bytes: base64ToBytes(base64),
     contentType: "image/jpeg",
   });
   if (status === 200 || status === 409) {
-    return { ok: true, done: data.done, total: data.total };
+    return { ok: true, done: data?.done, total: data?.total };
   }
 
-  const detail = data.error ?? "";
-  const message = `Studio từ chối ảnh: HTTP ${status} ${detail}`.trim();
+  const detail = data?.error ?? "";
+  const reason = status === NETWORK_ERROR_STATUS ? "Không kết nối được Studio (lỗi mạng)" : `Studio từ chối ảnh: HTTP ${status} ${detail}`;
 
-  return { ok: false, message };
+  return { ok: false, status, message: reason.trim() };
+}
+
+/** Đẩy ảnh; lỗi mạng/máy chủ thì thử lại có giới hạn trước khi bỏ ảnh (ảnh đã vẽ tốn một lượt ChatGPT). */
+async function uploadImage(job, base64) {
+  let upload = await uploadImageOnce(job, base64);
+  for (let attempt = 1; attempt < UPLOAD_TRIES && !upload.ok && isTransientStatus(upload.status); attempt += 1) {
+    await patchState({ lastError: `${upload.message} — thử đẩy ảnh lại` });
+    await keepAwakeSleep(UPLOAD_BACKOFF_MS);
+    upload = await uploadImageOnce(job, base64);
+  }
+
+  return upload;
 }
 
 async function stopWith(status, message) {
@@ -274,48 +294,47 @@ async function recordFailure(job, kind, message) {
 }
 
 /**
- * Xử lý trả lời /next không có việc: lỗi máy chủ thử lại có giới hạn rồi báo lỗi (không hiểu là hết việc),
- * còn mục bị giữ chỗ thì chờ rồi hỏi lại, hết việc thật thì dừng với "idle".
- * @param reply - kết quả của interpretNextReply (kind khác "job")
+ * Hỏi Studio mục kế tiếp.
+ * @returns kết quả của interpretNextReply
  */
-async function waitOrStopAfterNoJob(reply) {
-  if (reply.kind === "error") {
-    nextErrorStreak += 1;
-    if (nextErrorStreak >= NEXT_ERROR_RETRIES) {
-      nextErrorStreak = 0;
-      throw new StopLoop(`Studio lỗi, đã thử ${NEXT_ERROR_RETRIES} lần: ${reply.message}`);
-    }
+async function fetchNextReply() {
+  const { status, data } = await studioCall("/api/web-artist/next");
 
-    await patchState({ lastError: `${reply.message} — thử lại` });
-    await keepAwakeSleep(NEXT_ERROR_BACKOFF_MS);
-  } else if (reply.kind === "wait") {
-    await patchState({ lastError: "Còn ảnh đang được giữ chỗ — chờ rồi hỏi lại" });
-    await keepAwakeSleep(reply.ms);
-  } else {
-    await stopWith("idle", "");
+  return interpretNextReply(status, data);
+}
+
+/**
+ * Đếm lỗi /next liên tiếp: lỗi máy chủ/mạng thử lại có giới hạn rồi dừng báo lỗi (không hiểu là hết việc); trả lời khác thì xoá đếm.
+ * @param reply - kết quả của interpretNextReply
+ */
+function countNextErrors(reply) {
+  if (reply.kind !== "error") {
+    nextErrorStreak = 0;
+
+    return;
+  }
+
+  nextErrorStreak += 1;
+  if (nextErrorStreak >= NEXT_ERROR_RETRIES) {
+    nextErrorStreak = 0;
+    throw new StopLoop(`Studio lỗi, đã thử ${NEXT_ERROR_RETRIES} lần: ${reply.message}`);
   }
 }
 
 /**
- * Xin mục kế tiếp từ Studio.
- * @returns mục cần vẽ, hoặc null khi đã chờ/đã dừng (vòng lặp kiểm trạng thái rồi hỏi lại)
+ * Chờ trước khi hỏi lại /next: lỗi thì lùi nhịp, còn mục bị giữ chỗ thì chờ theo gợi ý của server.
+ * @param reply - kết quả của interpretNextReply, kind "error" hoặc "wait"
  */
-async function requestNextJob() {
-  const { status, data } = await studioCall("/api/web-artist/next");
-  const reply = interpretNextReply(status, data);
-  if (reply.kind === "job") {
-    nextErrorStreak = 0;
+async function sleepBeforeAsking(reply) {
+  if (reply.kind === "error") {
+    await patchState({ lastError: `${reply.message} — thử lại` });
+    await keepAwakeSleep(NEXT_ERROR_BACKOFF_MS);
 
-    return reply.job;
+    return;
   }
 
-  if (reply.kind !== "error") {
-    nextErrorStreak = 0;
-  }
-
-  await waitOrStopAfterNoJob(reply);
-
-  return null;
+  await patchState({ lastError: "Còn ảnh đang được giữ chỗ — chờ rồi hỏi lại" });
+  await keepAwakeSleep(reply.ms);
 }
 
 /** Xong việc vẽ: đẩy ảnh hoặc ghi lỗi. @returns true để vòng lặp chạy tiếp */
@@ -354,18 +373,26 @@ async function runOneItem() {
     return finishItem(active.job, outcome);
   }
 
-  const job = await requestNextJob();
-  if (!job) {
+  const reply = await fetchNextReply();
+  countNextErrors(reply);
+  if (reply.kind === "idle") {
+    await stopWith("idle", "");
+
+    return false;
+  }
+
+  if (reply.kind !== "job") {
+    await sleepBeforeAsking(reply);
     const state = await readState();
     const isStillRunning = state.status === "running";
 
     return isStillRunning;
   }
 
-  await patchState({ done: job.done, total: job.total });
-  const outcome = await drawInTab(job);
+  await patchState({ done: reply.job.done, total: reply.job.total });
+  const outcome = await drawInTab(reply.job);
 
-  return finishItem(job, outcome);
+  return finishItem(reply.job, outcome);
 }
 
 async function loop() {

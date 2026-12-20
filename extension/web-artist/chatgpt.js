@@ -321,27 +321,6 @@ async function runDraw(job, token) {
   }
 }
 
-/**
- * Trả lời background hỏi kết quả lượt vẽ.
- * @param token - mã lượt vẽ background đang chờ
- * @returns { state: "running" } | { state: "done", outcome } | { state: "none" }
- */
-function statusFor(token) {
-  if (!currentRun || currentRun.token !== token) {
-    return { state: "none" };
-  }
-
-  if (!currentRun.outcome) {
-    return { state: "running" };
-  }
-
-  const reply = { state: "done", outcome: currentRun.outcome };
-
-  currentRun = null;
-
-  return reply;
-}
-
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type === "ping") {
     sendResponse({ ok: true });
@@ -350,9 +329,18 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
 
   if (message?.type === "status") {
-    sendResponse(statusFor(message.token));
+    loadLib().then((lib) => sendResponse(lib.runStatusFor(currentRun, message.token)));
 
-    return false;
+    return true;
+  }
+
+  if (message?.type === "ack") {
+    loadLib().then((lib) => {
+      currentRun = lib.settleRun(currentRun, message.token);
+      sendResponse({ ok: true });
+    });
+
+    return true;
   }
 
   if (message?.type !== "draw") {

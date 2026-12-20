@@ -31,6 +31,9 @@ const DEFAULT_RETRY_MS = 60_000;
 
 const SERVER_ERROR_STATUS = 500;
 
+/** Mã giả báo không có trả lời HTTP nào (fetch bị reject vì lỗi mạng). */
+export const NETWORK_ERROR_STATUS = 0;
+
 const IMAGE_HOSTS = ["chatgpt.com", "oaiusercontent.com", "openai.com"];
 
 /**
@@ -73,17 +76,29 @@ export function buildDrawPrompt(job) {
 }
 
 /**
- * Trả lời /next có phải lỗi không: lỗi máy chủ, thân rỗng, hoặc mã khác 200 mà không có việc.
+ * Mã trả lời có đáng thử lại không: lỗi mạng hoặc lỗi máy chủ (4xx là lỗi của yêu cầu, thử lại cũng vậy).
+ * @param status - mã HTTP, hoặc NETWORK_ERROR_STATUS khi không có trả lời
+ * @returns true nếu thử lại có thể thành công
+ */
+export function isTransientStatus(status) {
+  const isNetworkError = status === NETWORK_ERROR_STATUS;
+  const isServerError = status >= SERVER_ERROR_STATUS;
+
+  return isNetworkError || isServerError;
+}
+
+/**
+ * Trả lời /next có phải lỗi không: lỗi mạng/máy chủ, thân không đọc được (không phải JSON), hoặc mã khác 200 mà không có việc.
  * @param status - mã HTTP
- * @param replyBody - JSON trả về
+ * @param replyBody - JSON trả về, null khi không đọc được
  * @returns true nếu là lỗi
  */
 function isFailedReply(status, replyBody) {
-  const isServerError = status >= SERVER_ERROR_STATUS;
+  const isTransient = isTransientStatus(status);
   const isUnreadable = !replyBody;
   const isRejected = status !== 200 && !replyBody?.job;
 
-  return isServerError || isUnreadable || isRejected;
+  return isTransient || isUnreadable || isRejected;
 }
 
 /**
@@ -123,10 +138,46 @@ export function interpretNextReply(status, replyBody) {
     return interpretServedReply(replyBody);
   }
 
+  if (status === NETWORK_ERROR_STATUS) {
+    return { kind: "error", message: "Không kết nối được Studio (lỗi mạng)" };
+  }
+
   const errorText = replyBody?.error ?? "";
   const detail = errorText ? `: ${errorText}` : "";
 
   return { kind: "error", message: `Studio trả HTTP ${status}${detail}` };
+}
+
+/**
+ * Trạng thái lượt vẽ theo mã background hỏi; chỉ đọc, không xoá kết quả (xoá bằng settleRun sau khi background xác nhận đã nhận).
+ * @param run - { token, outcome } hiện tại của content script, hoặc null
+ * @param token - mã lượt vẽ background đang chờ
+ * @returns { state: "running" } | { state: "done", outcome } | { state: "none" }
+ */
+export function runStatusFor(run, token) {
+  if (!run || run.token !== token) {
+    return { state: "none" };
+  }
+
+  if (!run.outcome) {
+    return { state: "running" };
+  }
+
+  return { state: "done", outcome: run.outcome };
+}
+
+/**
+ * Lượt vẽ còn lại sau khi background xác nhận đã nhận kết quả của `token`.
+ * @param run - { token, outcome } hiện tại, hoặc null
+ * @param token - mã lượt vẽ đã được nhận
+ * @returns null khi đúng lượt đó (xoá), còn lại giữ nguyên
+ */
+export function settleRun(run, token) {
+  if (run?.token === token) {
+    return null;
+  }
+
+  return run;
 }
 
 /**
