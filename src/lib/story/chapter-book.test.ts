@@ -61,10 +61,10 @@ describe("bookLayout: kích thước tính bằng pixel cố định từ khung 
     expect(Number.isFinite(bookLayout({ width: 0, height: 0 }).viewHeight)).toBe(true);
   });
 
-  it("cỡ chữ theo bề rộng trang: ≥470 → 17,5, ≥400 → 16, còn lại 15,5", () => {
+  it("cỡ chữ theo bề rộng trang: ≥340 → 17,5, ≥300 → 16, còn lại 15,5", () => {
     expect(SPREAD.fontSize).toBe(17.5);
-    expect(bookLayout({ width: 500, height: 700 }).fontSize).toBe(16);
-    expect(bookLayout({ width: 450, height: 700 }).fontSize).toBe(15.5);
+    expect(bookLayout({ width: 400, height: 700 }).fontSize).toBe(16);
+    expect(bookLayout({ width: 360, height: 700 }).fontSize).toBe(15.5);
   });
 });
 

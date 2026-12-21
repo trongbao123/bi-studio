@@ -299,3 +299,25 @@ export function writeJustSettled(wasRunning: boolean, items: readonly Pick<Chapt
 
   return wasRunning && !stillRunning;
 }
+
+/**
+ * Các lượt tiến độ nên hiện thẻ: khi `runningOnly` chỉ giữ lượt đang chạy và còn cập nhật trong ngưỡng treo.
+ * @param items - Các lượt tiến độ đã tải.
+ * @param now - Giờ hiện tại, mili giây.
+ * @param runningOnly - Chỉ hiện lượt đang chạy.
+ * @returns Các lượt cần hiện.
+ */
+export function visibleWriteProgress<T extends Pick<ChapterProgressSnapshot, "status" | "updatedAt">>(items: readonly T[], now: number, runningOnly: boolean): T[] {
+  if (!runningOnly) {
+    return [...items];
+  }
+
+  const isLive = (item: T): boolean => {
+    const updatedAtMs = Date.parse(item.updatedAt);
+    const running = item.status === WriteProgressStatus.Running;
+
+    return running && !Number.isNaN(updatedAtMs) && isProgressFresh(updatedAtMs, now);
+  };
+
+  return items.filter(isLive);
+}

@@ -299,10 +299,14 @@
   .ch[data-focus="true"] .ch-work { grid-template-columns: 0 minmax(0, 1fr) 0; }
   .ch[data-focus="true"] .ch-col { display: none; }
 }
+@media (min-width: 1280px) and (max-width: 1500px) {
+  .ch .ch-toolbar { flex-wrap: nowrap; }
+}
 @media (max-width: 1500px) {
   .ch { --ch-left-w: 224px; --ch-right-w: 316px; }
   .ch .ch-step { min-width: 0; padding: 0 var(--ch-s2); }
-  .ch .ch-toolbar { gap: var(--ch-s2); padding-inline: var(--ch-s3); }
+  .ch .ch-toolbar { gap: var(--ch-s1); padding-inline: var(--ch-s2); }
+  .ch .ch-toolbar .ch-btn.icon, .ch .ch-toolbar .ch-btn { padding: 0 var(--ch-s2); }
   .ch .ch-toolbar .lbl { display: none; }
   .ch .ch-toolbar .ch-seg button { padding: 0 var(--ch-s2); }
   .ch .ch-bar { padding-inline: var(--ch-s3); }

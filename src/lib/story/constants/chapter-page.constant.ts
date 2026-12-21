@@ -67,8 +67,11 @@ export const MS_PER_SECOND = 1000;
 /** Liên kết trang chi tiết video trên YouTube Studio; `{id}` là mã video YouTube. */
 export const YOUTUBE_STUDIO_VIDEO_URL = "https://studio.youtube.com/video/{id}/edit";
 
-/** Từ độ rộng khung này trở lên sách mở hai trang. */
-export const BOOK_SPREAD_MIN_WIDTH = 760;
+/** Từ độ rộng khung này trở lên sách mở hai trang (đủ để mỗi trang giữ chữ 17,5px). */
+export const BOOK_SPREAD_MIN_WIDTH = 1100;
+
+/** Bề rộng tối đa của một trang khi sách chỉ mở một trang, pixel; rộng hơn thì căn giữa. */
+export const BOOK_SINGLE_MAX_PAGE_WIDTH = 680;
 
 /** Số trang tối đa của sách; vượt thì dừng phân trang để bố cục lỗi không treo trình duyệt. */
 export const BOOK_MAX_PAGES = 400;
@@ -89,7 +92,7 @@ export const BOOK_MIN_VIEW_HEIGHT = 120;
 export const BOOK_MIN_PAGE_WIDTH = 120;
 
 /** Cỡ chữ theo bề rộng trang: từ ngưỡng `from` trở lên dùng `size`. */
-export const BOOK_FONT_STEPS = [{ from: 470, size: 17.5 }, { from: 400, size: 16 }] as const;
+export const BOOK_FONT_STEPS = [{ from: 340, size: 17.5 }, { from: 300, size: 16 }] as const;
 
 /** Cỡ chữ khi trang hẹp hơn mọi ngưỡng. */
 export const BOOK_FONT_MIN = 15.5;

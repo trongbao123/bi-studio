@@ -7,6 +7,7 @@ import {
   BOOK_PAD_X_RANGE,
   BOOK_PAD_X_RATIO,
   BOOK_PAD_Y,
+  BOOK_SINGLE_MAX_PAGE_WIDTH,
   BOOK_SINGLE_PAD_COUNT,
   BOOK_SPREAD_PAD_COUNT,
   BOOK_SPREAD_MIN_WIDTH,
@@ -120,9 +121,13 @@ export function bookLayout(frame: BookFrame): BookLayout {
   const spreadFree = frame.width - spreadPads;
   const spreadWidth = Math.floor(spreadFree / perView);
   const singleWidth = frame.width - singlePads;
-  const rawPageWidth = spread ? spreadWidth : singleWidth;
+  const cappedSingle = Math.min(BOOK_SINGLE_MAX_PAGE_WIDTH, singleWidth);
+  const rawPageWidth = spread ? spreadWidth : cappedSingle;
   const pageWidth = Math.max(BOOK_MIN_PAGE_WIDTH, rawPageWidth);
-  const gap = singlePads;
+  const freeWidth = frame.width - pageWidth;
+  const centeredPadX = Math.floor(freeWidth / BOOK_SINGLE_PAD_COUNT);
+  const sidePadX = spread ? padX : Math.max(padX, centeredPadX);
+  const gap = BOOK_SINGLE_PAD_COUNT * sidePadX;
   const betweenPages = (perView - 1) * gap;
   const viewWidth = perView * pageWidth + betweenPages;
   const verticalPads = BOOK_SINGLE_PAD_COUNT * BOOK_PAD_Y;
@@ -131,7 +136,7 @@ export function bookLayout(frame: BookFrame): BookLayout {
   const stride = pageWidth + gap;
   const fontSize = fontSizeFor(pageWidth);
 
-  return { perView, padX, padTop: BOOK_PAD_Y, pageWidth, gap, stride, viewWidth, viewHeight, fontSize };
+  return { perView, padX: sidePadX, padTop: BOOK_PAD_Y, pageWidth, gap, stride, viewWidth, viewHeight, fontSize };
 }
 
 /**

@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { WRITE_PROGRESS_POLL_MS, WRITE_PROGRESS_STALE_MS } from "@/lib/story/constants/write-progress.constant";
-import { writeJustSettled } from "@/lib/story/chapter-page-state";
+import { WRITE_PROGRESS_POLL_MS } from "@/lib/story/constants/write-progress.constant";
+import { visibleWriteProgress, writeJustSettled } from "@/lib/story/chapter-page-state";
 import { WriteProgressStatus } from "@/lib/story/enums/WriteProgressStatus.enum";
 import type { WriteProgressView } from "@/lib/story/write-progress-query";
 import { WriteProgressCard } from "./write-progress-card";
@@ -80,8 +80,7 @@ export function WriteProgressPanel({ chapterId, onSettled, runningOnly = false, 
     };
   }, [chapterId]);
 
-  const isLive = (item: WriteProgressView) => item.status === WriteProgressStatus.Running && now - Date.parse(item.updatedAt) <= WRITE_PROGRESS_STALE_MS;
-  const visible = runningOnly ? items.filter(isLive) : items;
+  const visible = visibleWriteProgress(items, now, runningOnly);
   const hasVisible = visible.length > 0;
   const visibleHandler = useRef(onVisibleChange);
 
