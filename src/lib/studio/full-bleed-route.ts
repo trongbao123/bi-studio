@@ -6,8 +6,21 @@ export interface FullBleedRouteQuery {
   tab: string | null;
 }
 
+/** Các tab của trang video dùng khung Studio thay vì xưởng. */
+const FULL_PAGE_TABS: ReadonlySet<string> = new Set(["advanced", "crew"]);
+
 /** Đường dẫn của xưởng phim: `/videos/<id>`; `/videos/<id>/edit` đã chuyển hướng về đây. */
 const WORKBENCH_PATH = /^\/videos\/\d+\/?$/u;
+
+/**
+ * Cho biết đường dẫn có thể là xưởng phim (cần xét thêm `?tab=`).
+ *
+ * @param path - Đường dẫn của trang.
+ * @returns `true` với `/videos/<id>`.
+ */
+export function isWorkbenchPath(path: string): boolean {
+  return WORKBENCH_PATH.test(path);
+}
 
 /**
  * Cho biết trang là xưởng phim, vẽ kín cả màn hình mà không bọc khung Studio.
@@ -16,5 +29,5 @@ const WORKBENCH_PATH = /^\/videos\/\d+\/?$/u;
  * @returns `true` khi là xưởng; tab Nâng cao và Đoàn phim vẫn dùng khung Studio.
  */
 export function isFullBleedRoute({ path, tab }: FullBleedRouteQuery): boolean {
-  return WORKBENCH_PATH.test(path) && tab === null;
+  return isWorkbenchPath(path) && (tab === null || !FULL_PAGE_TABS.has(tab));
 }

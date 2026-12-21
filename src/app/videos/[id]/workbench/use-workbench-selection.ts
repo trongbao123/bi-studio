@@ -11,6 +11,8 @@ export interface WorkbenchSelectionSource {
   segments: readonly SelectableSegment[];
   /** Câu theo thứ tự thời gian. */
   cues: readonly SelectableCue[];
+  /** Đoạn mở sẵn khi URL không có `seg` (đoạn đang dựng). */
+  defaultSegment?: number;
 }
 
 /**
@@ -34,9 +36,9 @@ function currentHref(): string {
  * @param source - Đoạn và câu của video.
  * @returns Đoạn/câu đang chọn, bộ lọc bối cảnh và các thao tác đổi lựa chọn.
  */
-export function useWorkbenchSelection({ segments, cues }: WorkbenchSelectionSource) {
+export function useWorkbenchSelection({ segments, cues, defaultSegment }: WorkbenchSelectionSource) {
   const params = useSearchParams();
-  const selection = useMemo(() => parseSelection({ params, segments, cues }), [params, segments, cues]);
+  const selection = useMemo(() => parseSelection({ params, segments, cues, defaultSegment }), [params, segments, cues, defaultSegment]);
   const scene = params.get(SCENE_PARAM);
 
   const select = useCallback((segmentIndex: number, cueIndex?: number) => {

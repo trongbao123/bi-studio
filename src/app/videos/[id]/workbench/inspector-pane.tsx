@@ -9,6 +9,7 @@ import { saveRadioEdit, undoRadioEdit } from "../edit/actions";
 import { EditHistory } from "../edit/history";
 import { RadioInspector, type RadioInspectorTab } from "../edit/inspector";
 import { useRadioDraft } from "../edit/use-radio-draft";
+import { OwnerActionKind } from "../enums/OwnerActionKind.enum";
 import { OwnerBoxView } from "../owner-box";
 import type { OwnerBox } from "../video-detail";
 import { NOTE_PLACEHOLDER, NOTE_ROWS } from "./constants/workbench.constant";
@@ -158,6 +159,19 @@ function SegmentTab({ props, tools }: { props: InspectorPaneProps; tools: Editor
 }
 
 /**
+ * Bỏ nút Duyệt khỏi hộp Việc: duyệt chỉ đi qua nút chính ở thanh trên (một đường duyệt).
+ *
+ * @param box - Hộp Việc của bạn.
+ * @returns Hộp Việc không còn nút Duyệt ở chỗ nút chính hoặc nút phụ.
+ */
+function withoutApprove(box: OwnerBox): OwnerBox {
+  const primary = box.primary?.kind === OwnerActionKind.Approve ? null : box.primary;
+  const secondary = box.secondary?.kind === OwnerActionKind.Approve ? null : box.secondary;
+
+  return { ...box, primary, secondary };
+}
+
+/**
  * Tab Cả video: hộp Việc, lịch sử chỉnh sửa khi mở, rồi QC, tiêu đề và công cụ.
  *
  * @param props - Dữ liệu của cột chi tiết và công cụ chỉnh sửa nếu có.
@@ -169,7 +183,7 @@ function VideoTab({ props, tools }: { props: InspectorPaneProps; tools: EditorTo
 
   return (
     <div className="wb-body">
-      <OwnerBoxView key={`wb-owner-${videoId}`} box={box} videoId={videoId} assetId={assetId} notes={segmentNotes} />
+      <OwnerBoxView key={`wb-owner-${videoId}`} box={withoutApprove(box)} videoId={videoId} assetId={assetId} notes={segmentNotes} />
       {tools && isHistoryOpen && (
         <EditHistory
           entries={tools.editor.history.entries} canUndo={!tools.editor.editRestriction && !tools.draft.busy && tools.draft.undoable}

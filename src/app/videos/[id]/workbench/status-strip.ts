@@ -29,6 +29,8 @@ export interface StatusStripInput {
   failureText: string | null;
   /** Lỗi của thao tác chủ kênh vừa bấm. */
   actionError: string | null;
+  /** Thông báo thành công của thao tác chủ kênh vừa bấm. */
+  actionOk: string | null;
 }
 
 /** Nội dung dải trạng thái; `tone` null nghĩa là không hiện dải. */
@@ -109,8 +111,9 @@ function jobView({ job, hasExportChanges }: StatusStripInput): StatusStripView |
  * @returns Nội dung dải; `tone` null khi không có gì đáng báo.
  */
 export function describeStatusStrip(facts: StatusStripInput): StatusStripView {
-  const { steps, runningLine, runningFraction, isLive, lockedReason, editRestriction, retell, failureText, actionError } = facts;
+  const { steps, runningLine, runningFraction, isLive, lockedReason, editRestriction, retell, failureText, actionError, actionOk } = facts;
   if (actionError) return { tone: WorkbenchTone.Bad, steps: null, message: actionError, fraction: null };
+  if (actionOk) return { tone: WorkbenchTone.Done, steps: null, message: actionOk, fraction: null };
   if (failureText) return { tone: WorkbenchTone.Bad, steps, message: failureText, fraction: null };
 
   const fromJob = jobView(facts);

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type PointerEvent, type RefObject } from "react";
-import { ChevronsLeft, ChevronsRight, Pause, Play, TriangleAlert, Video } from "lucide-react";
+import { ChevronsLeft, ChevronsRight, Maximize, Pause, Play, TriangleAlert, Video, Volume2, VolumeX } from "lucide-react";
 import { mediaClock } from "@/lib/radio-editor/timeline";
 import { StageKind } from "./enums/StageKind.enum";
 import { describeStage, markerPercent, scrubPercent, playSegmentAvailability, stageTag } from "./stage-model";
@@ -10,6 +10,9 @@ import type { WorkbenchSegment } from "./workbench-tracks";
 
 /** Cỡ biểu tượng trên điều khiển, pixel. */
 const ICON_SIZE = 16;
+
+/** Bước của thanh âm lượng, 0–1. */
+const VOLUME_STEP = 0.05;
 
 /** Cỡ biểu tượng lớn của khung trống, pixel. */
 const BIG_ICON_SIZE = 28;
@@ -70,7 +73,7 @@ function StageFrame({ props, onFailed }: { props: WorkbenchStageProps; onFailed:
 
   return (
     <div className="wb-frame">
-      {player && <video ref={mediaRef} className="wb-video" preload="metadata" poster={player.poster} src={player.src} onError={onFailed} onClick={onTogglePlay} {...mediaEvents} />}
+      {player && <video ref={mediaRef} data-qc-player="" className="wb-video" preload="metadata" poster={player.poster} src={player.src} onError={onFailed} onClick={onTogglePlay} {...mediaEvents} />}
       {tag && <span className="wb-tag">{tag}</span>}
       {isEmpty && (
         <div className="wb-blank"><div className="wb-blank-box"><Video size={BIG_ICON_SIZE} aria-hidden="true" /><b>{state.title}</b><span>{state.hint}</span></div></div>
@@ -124,6 +127,38 @@ function Scrubber({ player, time, duration, onSeek }: Pick<WorkbenchStageProps, 
 }
 
 /**
+ * Âm lượng, tắt tiếng và toàn màn hình của thẻ video.
+ *
+ * @param props - Ref của thẻ video.
+ * @returns Cụm nút và thanh âm lượng.
+ */
+function SoundControls({ mediaRef }: { mediaRef: RefObject<HTMLVideoElement | null> }) {
+  const [isMuted, setIsMuted] = useState(false);
+  const [volume, setVolume] = useState(1);
+  const toggleMute = () => {
+    const media = mediaRef.current;
+    if (media) media.muted = !isMuted;
+    setIsMuted(!isMuted);
+  };
+  const changeVolume = (value: number) => {
+    const media = mediaRef.current;
+    if (media) media.volume = value;
+    setVolume(value);
+  };
+  const enterFullscreen = () => void mediaRef.current?.parentElement?.requestFullscreen?.();
+
+  return (
+    <>
+      <button type="button" className="wb-btn wb-icon-btn wb-ghost" aria-label={isMuted ? "Bật tiếng" : "Tắt tiếng"} onClick={toggleMute}>
+        {isMuted ? <VolumeX size={ICON_SIZE} aria-hidden="true" /> : <Volume2 size={ICON_SIZE} aria-hidden="true" />}
+      </button>
+      <input type="range" className="wb-volume" aria-label="Âm lượng" min={0} max={1} step={VOLUME_STEP} value={volume} onChange={(event) => changeVolume(Number(event.target.value))} />
+      <button type="button" className="wb-btn wb-icon-btn wb-ghost" aria-label="Toàn màn hình" onClick={enterFullscreen}><Maximize size={ICON_SIZE} aria-hidden="true" /></button>
+    </>
+  );
+}
+
+/**
  * Trình phát 16:9 và thanh điều khiển: đoạn trước/sau, phát/dừng, đồng hồ, thanh tua và Phát đoạn này.
  *
  * @param props - Dữ liệu và việc của trình phát.
@@ -152,6 +187,7 @@ export function WorkbenchStage(props: WorkbenchStageProps) {
         <span className="wb-time">{mediaClock(time)} / {mediaClock(duration)}</span>
         <Scrubber player={player} time={time} duration={duration} onSeek={onSeek} />
         <button type="button" className="wb-btn" disabled={!availability.isEnabled} title={availability.reason ?? undefined} onClick={onPlaySegment}>Phát đoạn này</button>
+        <SoundControls mediaRef={props.mediaRef} />
         {message && <span className="wb-ctl-note" role="alert">{message}</span>}
       </div>
     </>

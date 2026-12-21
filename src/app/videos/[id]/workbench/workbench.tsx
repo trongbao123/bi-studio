@@ -1,7 +1,9 @@
 "use client";
 
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { InspectorPane } from "./inspector-pane";
+import { selectionStartTime } from "./selection-url";
+import { SegmentState } from "@/lib/storyboard/enums/SegmentState.enum";
 import { automaticScaleFor } from "./lane-layout";
 import { ResourcePane } from "./resource-pane";
 import { countScriptWords } from "./stage-model";
@@ -74,16 +76,30 @@ export function Workbench({ view, tracks, editor, narrationUrl, subtitle, review
   const [notes, setNotes] = useState<Record<number, string>>({});
 
   useLiveProgress(view.refreshMs);
-  const selection = useWorkbenchSelection({ segments: tracks.segments, cues: tracks.cues });
+  const defaultSegment = tracks.segments.find((segment) => segment.state === SegmentState.Run)?.index;
+  const selection = useWorkbenchSelection({ segments: tracks.segments, cues: tracks.cues, defaultSegment });
   const selectedSegment = tracks.segments.find((segment) => segment.index === selection.segmentIndex);
-  const initialTime = selectedSegment?.start ?? 0;
+  const followedSegment = useRef<number | undefined>(undefined);
+  const followPlayback = (segmentIndex: number) => {
+    followedSegment.current = segmentIndex;
+    selection.follow(segmentIndex);
+  };
+  const initialTime = selectionStartTime({ selection, segments: tracks.segments, cues: tracks.cues });
   const { duration, segments } = tracks;
   const hasVideo = view.player !== null;
   const { mediaRef, needleRef, mediaEvents, time, seek, togglePlay, playing, message } = useWorkbenchPlayback({
-    duration, segments, selectedSegment, hasVideo, initialTime, scale, onSegmentChange: selection.follow,
+    duration, segments, selectedSegment, hasVideo, initialTime, scale, onSegmentChange: followPlayback,
   });
+  useEffect(() => {
+    if (followedSegment.current === selection.segmentIndex) {
+      followedSegment.current = undefined;
+
+      return;
+    }
+    seek(initialTime);
+  }, [selection.segmentIndex, selection.cueIndex, selection.isCueExplicit, initialTime, seek]);
   const actions = useWorkbenchActions({ videoId: view.videoId, assetId: view.assetId, editor });
-  const chrome = useWorkbenchChrome({ view, tracks, editor, handlers: actions.handlers, isBusy: actions.isBusy, actionError: actions.error });
+  const chrome = useWorkbenchChrome({ view, tracks, editor, handlers: actions.handlers, isBusy: actions.isBusy, actionError: actions.error, actionOk: actions.ok });
   const downloadHref = editor?.desk.downloadUrl ?? null;
   const firstRetellCue = tracks.cues.find((cue) => cue.needsTts);
   const chooseSegment = (segmentIndex: number, cueIndex?: number) => {
@@ -128,6 +144,7 @@ export function Workbench({ view, tracks, editor, narrationUrl, subtitle, review
         <section className="wb-center" aria-label="Trình phát">
           {noSource ? <div className="wb-stage">{noSource}</div> : (
             <WorkbenchStage
+              key={view.player?.src}
               player={view.player} emptyText={view.box.body} mediaRef={mediaRef} mediaEvents={mediaEvents} time={time} duration={tracks.duration} isPlaying={playing}
               message={message} segment={selectedSegment} onSeek={seek} onStep={stepSegment} onTogglePlay={togglePlay} onPlaySegment={playSelectedSegment}
             />

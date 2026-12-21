@@ -23,6 +23,8 @@ export interface WorkbenchChromeSource {
   isBusy: boolean;
   /** Lỗi của thao tác vừa bấm, null khi không lỗi. */
   actionError: string | null;
+  /** Thông báo thành công của thao tác vừa bấm, null khi không có. */
+  actionOk: string | null;
 }
 
 /**
@@ -58,7 +60,7 @@ function lockedNotice(primary: PrimaryAction, unexported: string | null): string
  * @param source - Dữ liệu video, làn, biên tập, các việc và trạng thái bận.
  * @returns Nút chính, việc chạy khi bấm, chip, nội dung dải và việc đăng lại (null khi không có).
  */
-export function useWorkbenchChrome({ view, tracks, editor, handlers, isBusy, actionError }: WorkbenchChromeSource) {
+export function useWorkbenchChrome({ view, tracks, editor, handlers, isBusy, actionError, actionOk }: WorkbenchChromeSource) {
   const activeJob = editor?.activeJob ?? false;
   const hasExportChanges = editor?.hasExportChanges ?? false;
   const editRestriction = editor?.editRestriction ?? null;
@@ -69,7 +71,7 @@ export function useWorkbenchChrome({ view, tracks, editor, handlers, isBusy, act
   const lockedReason = lockedNotice(primary, unexportedReason(editor));
   const stripView = describeStatusStrip({
     steps: view.steps, runningLine: view.runningLine, runningFraction: view.runningFraction, isLive: view.refreshMs !== null,
-    hasExportChanges, job, lockedReason, editRestriction, retell: summarizeRetell(tracks), failureText: view.failureText, actionError,
+    hasExportChanges, job, lockedReason, editRestriction, retell: summarizeRetell(tracks), failureText: view.failureText, actionError, actionOk,
   });
   const jobStatus = job?.status ?? null;
   const chip = workbenchChip({ phase: view.phase, jobStatus, hasExportChanges });

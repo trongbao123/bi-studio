@@ -28,6 +28,8 @@ export interface ParseSelectionInput {
   segments: readonly SelectableSegment[];
   /** Câu theo thứ tự thời gian. */
   cues: readonly SelectableCue[];
+  /** Đoạn mở sẵn khi URL không có `seg` (đoạn đang dựng), undefined thì mở đoạn đầu. */
+  defaultSegment?: number;
 }
 
 /** Đoạn và câu đang chọn. */
@@ -73,11 +75,12 @@ function parseIndex(text: string | null): number | undefined {
  * @param input - Tham số URL, đoạn và câu của video.
  * @returns Lựa chọn hợp lệ; không có đoạn thì mọi trường undefined.
  */
-export function parseSelection({ params, segments, cues }: ParseSelectionInput): WorkbenchSelection {
+export function parseSelection({ params, segments, cues, defaultSegment }: ParseSelectionInput): WorkbenchSelection {
   if (segments.length === 0) return NO_SELECTION;
 
   const firstSegment = segments[0];
-  const requestedSegment = parseIndex(params.get(SEGMENT_PARAM));
+  const rawSegment = params.get(SEGMENT_PARAM);
+  const requestedSegment = rawSegment === null ? defaultSegment : parseIndex(rawSegment);
   const segment = segments.find((item) => item.index === requestedSegment) ?? firstSegment;
   const requestedCue = parseIndex(params.get(CUE_PARAM));
   const explicitCue = cues.find((cue) => cue.index === requestedCue && cue.segmentIndex === segment.index);
@@ -85,6 +88,31 @@ export function parseSelection({ params, segments, cues }: ParseSelectionInput):
   const cueIndex = (explicitCue ?? firstCue)?.index;
 
   return { segmentIndex: segment.index, cueIndex, isCueExplicit: explicitCue !== undefined };
+}
+
+/** Đoạn và câu đang chọn cùng mốc giờ của chúng. */
+export interface SelectionStartInput {
+  /** Lựa chọn đã đọc từ URL. */
+  selection: WorkbenchSelection;
+  /** Các đoạn kèm giây bắt đầu. */
+  segments: readonly (SelectableSegment & { start: number })[];
+  /** Các câu kèm giây bắt đầu. */
+  cues: readonly { index: number; start: number }[];
+}
+
+/**
+ * Giây mà kim phải đứng khi mở hoặc đổi lựa chọn.
+ *
+ * @param input - Lựa chọn, đoạn và câu.
+ * @returns Đầu câu khi URL chỉ rõ câu; không thì đầu đoạn; 0 khi không có đoạn.
+ */
+export function selectionStartTime({ selection, segments, cues }: SelectionStartInput): number {
+  const cue = selection.isCueExplicit ? cues.find((item) => item.index === selection.cueIndex) : undefined;
+  if (cue) return cue.start;
+
+  const segment = segments.find((item) => item.index === selection.segmentIndex);
+
+  return segment?.start ?? 0;
 }
 
 /**

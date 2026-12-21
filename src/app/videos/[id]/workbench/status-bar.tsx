@@ -48,7 +48,7 @@ export function WorkbenchStatusBar({ view, onJumpToRetell }: WorkbenchStatusBarP
   if (view.tone === null) return null;
 
   const percent = view.fraction === null ? null : Math.round(view.fraction * PERCENT);
-  const tone = view.tone === WorkbenchTone.Done ? WorkbenchTone.Run : view.tone;
+  const tone = view.tone;
 
   return (
     <div className={`wb-strip wb-${tone}`} role="status">
