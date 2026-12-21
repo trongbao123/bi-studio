@@ -434,7 +434,7 @@ export function needsImageReply(writeReply) {
  * (chỉ lỗi của việc vẽ, hoặc cả hai cùng lỗi, mới báo lỗi).
  * @param writeReply - kết quả interpretWriteNextReply
  * @param imageReply - kết quả interpretNextReply của việc vẽ, null khi chưa cần hỏi
- * @returns { kind: "write"|"image", job } | { kind: "error", message } | { kind: "wait", ms } | { kind: "idle" }
+ * @returns { kind: "write"|"image", job } | { kind: "error", message } | { kind: "wait", ms } | { kind: "idle" } (hai loại sau kèm `warning` khi việc viết lỗi, để popup hiện)
  */
 export function routeWork(writeReply, imageReply) {
   if (writeReply.kind === "job") {
@@ -450,7 +450,20 @@ export function routeWork(writeReply, imageReply) {
     return image;
   }
 
-  return image.kind === "wait" ? image : { kind: "idle" };
+  const outcome = image.kind === "wait" ? image : { kind: "idle" };
+
+  return writeReply.kind === "error" ? { ...outcome, warning: writeReply.message } : outcome;
+}
+
+/**
+ * Phần trạng thái ghi khi bắt đầu chạy. Người bấm Bắt đầu xoá mốc tạm ngưng viết; tự khởi động theo alarm thì giữ mốc.
+ * @param input - { isManual }: có phải người bấm không
+ * @returns phần trạng thái cần ghi
+ */
+export function startPatch({ isManual }) {
+  const base = { status: "running", failures: 0, lastError: "", stoppedByUser: false };
+
+  return isManual ? { ...base, writePausedUntil: 0 } : base;
 }
 
 /** Thời gian tạm ngưng việc viết khi mọi web hết lượt (mốc thử lại), ms. */

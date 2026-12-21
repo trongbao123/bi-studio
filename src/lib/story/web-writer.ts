@@ -65,6 +65,10 @@ interface WebWriteDraft {
   parts: number;
   /** Lượt vừa giao là hồi kết. */
   finalRequested: boolean;
+  /** Số thứ tự hồi cuối đã nhận (để gửi trùng không cộng thêm). */
+  lastPart?: number;
+  /** Prompt hồi kế đã giao cho hồi cuối đã nhận. */
+  nextPrompt?: string;
 }
 
 /**
@@ -358,6 +362,11 @@ export async function submitWebPart(webPart: WebWritePart): Promise<WebPartReply
   await assertChapterAcceptsWebWrite(chapter);
   const story = parseWebAnswer(webPart.answer);
   const previous = await draftBefore(webPart);
+  const isResent = webPart.part > 1 && (previous.lastPart ?? 0) >= webPart.part && Boolean(previous.nextPrompt);
+  if (isResent) {
+    return { done: false, prompt: previous.nextPrompt, words: wordCount(previous.content) };
+  }
+
   const fresh = dropRepeatedParagraphs(previous.content, story.content);
   const content = [previous.content, fresh].filter(Boolean).join("\n\n");
   const title = previous.title ?? story.title;
@@ -376,8 +385,9 @@ export async function submitWebPart(webPart: WebWritePart): Promise<WebPartReply
     return { done: true, videoId, words };
   }
 
-  await saveDraft(chapter.id, { ...draft, finalRequested: plan.finalPart });
   const prompt = `${lifeContinueTask(words, target)}\n\n${WEB_WRITE_PART_JSON_INSTRUCTION}`;
+
+  await saveDraft(chapter.id, { ...draft, finalRequested: plan.finalPart, lastPart: webPart.part, nextPrompt: prompt });
 
   return { done: false, prompt, words };
 }

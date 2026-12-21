@@ -1,6 +1,6 @@
 import {
   CHATGPT_HOME_URL, NETWORK_ERROR_STATUS, activeKindOf, clampMessage, interpretNextReply, interpretWriteNextReply, isAllowedImageHost, isTransientStatus,
-  needsImageReply, nextErrorStreakAfter, planActiveWait, planAfterWriteOutcome, routeWork, shouldAskWrite,
+  needsImageReply, nextErrorStreakAfter, planActiveWait, planAfterWriteOutcome, routeWork, shouldAskWrite, startPatch,
 } from "./lib.mjs";
 import {
   KEEPALIVE_PORT, MAX_CONSECUTIVE_FAILURES, StopLoop, TICK_ALARM, WATCH_ALARM, WATCH_PERIOD_MINUTES, clearActive, ensureChatTab, keepAwakeSleep,
@@ -281,6 +281,10 @@ async function runOneItem() {
 
   const work = await chooseWork();
   trackNextErrorStreak(work);
+  if (work.warning) {
+    await patchState({ lastError: `Việc viết lỗi: ${work.warning}` });
+  }
+
   const isRetryLimitReached = nextErrorStreak >= NEXT_ERROR_RETRIES;
   if (isRetryLimitReached) {
     nextErrorStreak = 0;
@@ -288,7 +292,8 @@ async function runOneItem() {
   }
 
   if (work.kind === "idle") {
-    await stopWith("idle", "");
+    const idleNotice = work.warning ? `Việc viết lỗi: ${work.warning}` : "";
+    await stopWith("idle", idleNotice);
 
     return false;
   }
@@ -343,8 +348,12 @@ function notify(message) {
   }).catch?.(() => null);
 }
 
-async function start() {
-  await patchState({ status: "running", failures: 0, lastError: "", stoppedByUser: false });
+/**
+ * Bắt đầu vòng lặp.
+ * @param isManual - true khi người bấm Bắt đầu (xoá mốc tạm ngưng viết)
+ */
+async function start(isManual = false) {
+  await patchState(startPatch({ isManual }));
   await chrome.alarms.create(TICK_ALARM, { periodInMinutes: 0.5 });
   loop().catch((error) => console.warn("BI Studio Web loop:", error));
 }
@@ -367,7 +376,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type === "start") {
-    start().then(() => sendResponse({ ok: true }));
+    start(true).then(() => sendResponse({ ok: true }));
 
     return true;
   }
