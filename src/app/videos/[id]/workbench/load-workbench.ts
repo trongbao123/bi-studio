@@ -10,7 +10,7 @@ import { loadRadioEditor } from "@/lib/radio-editor/read";
 import { readRadioHistory } from "@/lib/radio-editor/storage";
 import type { RadioEditorModel } from "@/lib/radio-editor/types";
 import { legacyEditorHref, videoEditorHref, type EditorSearch } from "@/lib/studio/editor-href";
-import type { RadioDesk } from "../edit/desk-bar";
+import type { RadioDesk } from "./desk-view";
 import type { RadioEditorProps } from "../edit/use-radio-draft";
 import { loadVideoDetail, type VideoDetail } from "../load-video-detail";
 import { buildTimelineModel } from "../timeline/timeline-data";

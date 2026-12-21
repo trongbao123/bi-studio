@@ -6,8 +6,8 @@ export interface FullBleedRouteQuery {
   tab: string | null;
 }
 
-/** Đường dẫn của xưởng phim: `/videos/<id>` hoặc màn xưởng cũ `/videos/<id>/edit`. */
-const WORKBENCH_PATH = /^\/videos\/\d+(?:\/edit)?\/?$/u;
+/** Đường dẫn của xưởng phim: `/videos/<id>`; `/videos/<id>/edit` đã chuyển hướng về đây. */
+const WORKBENCH_PATH = /^\/videos\/\d+\/?$/u;
 
 /**
  * Cho biết trang là xưởng phim, vẽ kín cả màn hình mà không bọc khung Studio.

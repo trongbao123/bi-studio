@@ -13,12 +13,12 @@ function workbenchSources(): { name: string; text: string }[] {
 }
 
 /** Các module `"use server"` mà BR-W2 cho phép xưởng gọi (trực tiếp hoặc qua owner-actions). */
-const ALLOWED_ACTION_MODULES = ["../edit/actions", "../edit/export-action", "../edit/publish-action", "@/app/actions", "@/app/studio/actions", "../owner-actions"];
+const ALLOWED_ACTION_MODULES = ["../edit/actions", "../edit/export-action", "../edit/publish-action", "@/app/actions", "@/app/studio/actions", "../owner-actions", "./use-workbench-actions"];
 
 describe("xưởng chỉ gọi action trong BR-W2", () => {
   it("AC-20 import module action của workbench/** nằm trong danh sách cho phép", () => {
-    const imported = workbenchSources().flatMap(({ text }) => [...text.matchAll(/from "([^"]*(?:actions?|export-action|publish-action)[^"]*)"/gu)].map((match) => match[1]));
-    const unknown = imported.filter((specifier) => !ALLOWED_ACTION_MODULES.includes(specifier) && !/use-workbench-actions|primary-handler|status-strip|workbench-actions/u.test(specifier));
+    const imported = workbenchSources().flatMap(({ text }) => [...text.matchAll(/from "([^"]*(?:\/actions|export-action|publish-action|owner-actions|use-workbench-actions)[^"]*)"/gu)].map((match) => match[1]));
+    const unknown = imported.filter((specifier) => !ALLOWED_ACTION_MODULES.includes(specifier));
 
     expect(unknown).toEqual([]);
   });

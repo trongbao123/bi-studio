@@ -6,8 +6,8 @@ import { describeQcHold } from "@/lib/video-review";
 import { VideoPhase } from "@/lib/story-flow/enums/VideoPhase.enum";
 import type { VideoDetail } from "../load-video-detail";
 import { pipelineRefreshMs, runningFraction, runningLine, stepStrip, type StripStep } from "../timeline/step-strip";
-import type { PlayerSource } from "../timeline/timeline-view";
-import { playerSourceOf } from "../video-overview";
+import type { PlayerSource } from "./player-source";
+import { playerSourceOf } from "./video-cards";
 import { describeOwnerBox, describeQcRows, type OwnerBox, type QcRow } from "../video-detail";
 
 /** Phần của trang video mà xưởng cần, đã chuyển thành dữ liệu thuần truyền được sang client. */

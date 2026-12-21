@@ -12,7 +12,7 @@ import type { EditorSearch } from "@/lib/studio/editor-href";
 import { loadVideoDetail } from "./load-video-detail";
 import { ReviewExtras } from "./review-extras";
 import { VideoAdvanced } from "./video-advanced";
-import { QcCard, qcEmptyText, TitleCard } from "./video-overview";
+import { QcCard, qcEmptyText, TitleCard } from "./workbench/video-cards";
 import { VideoPhase } from "@/lib/story-flow/enums/VideoPhase.enum";
 import { WorkbenchLoadKind } from "./workbench/enums/WorkbenchLoadKind.enum";
 import { loadWorkbench } from "./workbench/load-workbench";

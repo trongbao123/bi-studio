@@ -5,7 +5,7 @@ import { ChevronsLeft, ChevronsRight, Pause, Play, TriangleAlert, Video } from "
 import { mediaClock } from "@/lib/radio-editor/timeline";
 import { StageKind } from "./enums/StageKind.enum";
 import { describeStage, markerPercent, scrubPercent, playSegmentAvailability, stageTag } from "./stage-model";
-import type { PlayerSource } from "../timeline/timeline-view";
+import type { PlayerSource } from "./player-source";
 import type { WorkbenchSegment } from "./workbench-tracks";
 
 /** Cỡ biểu tượng trên điều khiển, pixel. */
