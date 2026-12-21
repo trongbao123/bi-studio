@@ -8,10 +8,12 @@
 import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { db } from "@/db";
 import { appSettings, chapters, series, videos } from "@/db/schema";
-import { sanitizeHealthHistory, type HealthHistory } from "./home/health-history";
+import { combinedHealth, COMBINED_CHANNEL } from "./channel-health";
+import { earlyViewsWindow, isEarlyViewsDue } from "./home/early-views";
+import { appendHealthHistory, sanitizeHealthHistory, type HealthHistory, type HealthMeasure } from "./home/health-history";
 import { durationForYoutubeId, saveRetentionCurve } from "./retention-store";
 import { retentionPercentAt } from "./retention-math";
-import { retentionCurve, videoStats } from "./youtube-analytics";
+import { retentionCurve, videoStats, videoViewsBetween } from "./youtube-analytics";
 
 export const INSIGHTS_SNAPSHOT_KEY = "yt_video_insights";
 /** Đủ cho mục "video đáng chú ý gần đây"; giới hạn số lượt gọi Analytics trong 1 lần chạy cron. */
@@ -253,4 +255,100 @@ export async function readFirstTwoDayViews(): Promise<Record<string, FirstTwoDay
   const valid = parsed.flatMap(([videoId, entry]) => (entry ? [[videoId, entry] as const] : []));
 
   return Object.fromEntries(valid);
+}
+
+/** Số video đọc lượt xem sớm tối đa mỗi lượt cron. */
+const EARLY_VIEWS_PER_RUN = 6;
+
+/** Các nhóm kênh ghi lịch sử health: cả hai kênh và từng kênh. */
+const HEALTH_GROUPS: readonly string[] = ["lich-su", "chuyen-doi"];
+
+/**
+ * Ghi CTR/giữ chân hôm nay vào lịch sử để so với 7 ngày trước; không bao giờ ném lỗi.
+ * @param now - bây giờ
+ * @returns một dòng log
+ */
+export async function syncHealthHistory(now: Date): Promise<string> {
+  try {
+    const snapshot = await readVideoInsightsSnapshot();
+    const history = await readHealthHistory();
+    const nowMs = now.getTime();
+    const measures: Record<string, HealthMeasure> = { [COMBINED_CHANNEL]: combinedHealth(snapshot, [...HEALTH_GROUPS], nowMs) };
+    for (const channel of HEALTH_GROUPS) {
+      measures[channel] = combinedHealth(snapshot, [channel], nowMs);
+    }
+
+    const next = appendHealthHistory(history, measures, nowMs);
+    await db().insert(appSettings).values({ key: HEALTH_HISTORY_KEY, value: next }).onConflictDoUpdate({ target: appSettings.key, set: { value: next, updatedAt: new Date() } });
+
+    const groupCount = Object.keys(measures).length;
+    const written = `lịch sử health: đã ghi ${groupCount} nhóm`;
+
+    return written;
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : error;
+    const failed = `lịch sử health: lỗi — ${reason}`;
+
+    return failed;
+  }
+}
+
+/**
+ * Đọc lượt xem 2 ngày lịch đầu của tối đa 6 video đã đủ hạn mà chưa có số; dừng im khi quá hạn chót; không bao giờ ném lỗi.
+ * @param deadlineAt - hạn chót (epoch ms)
+ * @returns một dòng log
+ */
+export async function syncEarlyViews(deadlineAt: number): Promise<string> {
+  try {
+    const stored = await readFirstTwoDayViews();
+    const now = new Date();
+    const rows = await db()
+      .select({ id: videos.youtubeVideoId, channel: series.channel, publishAt: videos.publishAt })
+      .from(videos)
+      .innerJoin(chapters, eq(chapters.id, videos.chapterId))
+      .innerJoin(series, eq(series.id, chapters.seriesId))
+      .where(and(isNotNull(videos.youtubeVideoId), isNotNull(videos.publishAt)))
+      .orderBy(desc(videos.publishAt))
+      .limit(SYNCED_VIDEO_COUNT * 2);
+    const isDue = (row: (typeof rows)[number]) => {
+      const hasIds = row.id !== null && row.publishAt !== null;
+
+      return hasIds && !stored[row.id ?? ""] && isEarlyViewsDue(row.publishAt ?? now, now);
+    };
+    const due = rows.filter(isDue);
+    let saved = 0;
+    for (const row of due.slice(0, EARLY_VIEWS_PER_RUN)) {
+      const isPastDeadline = Date.now() >= deadlineAt;
+      if (isPastDeadline) {
+        break;
+      }
+
+      if (row.id === null || row.publishAt === null) {
+        continue;
+      }
+
+      const window = earlyViewsWindow(row.publishAt);
+      const views = await videoViewsBetween(row.channel, row.id, window).catch((error: unknown) => {
+        console.warn(`lượt xem sớm · video ${row.id} lỗi`, error);
+
+        return null;
+      });
+      if (views !== null) {
+        stored[row.id] = { channel: row.channel, publishedAt: row.publishAt.getTime(), views, at: Date.now() };
+        saved += 1;
+      }
+    }
+
+    await db().insert(appSettings).values({ key: FIRST_TWO_DAYS_KEY, value: stored }).onConflictDoUpdate({ target: appSettings.key, set: { value: stored, updatedAt: new Date() } });
+
+    const attempted = Math.min(due.length, EARLY_VIEWS_PER_RUN);
+    const done = `lượt xem sớm: đã đọc ${saved}/${attempted} video`;
+
+    return done;
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : error;
+    const failed = `lượt xem sớm: lỗi — ${reason}`;
+
+    return failed;
+  }
 }

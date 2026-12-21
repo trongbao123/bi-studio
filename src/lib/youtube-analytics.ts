@@ -351,6 +351,33 @@ export async function videoStats(channel: string, videoId: string, days: number)
 }
 
 
+/** Khoảng ngày của báo cáo lượt xem, dạng yyyy-mm-dd, gồm cả hai đầu. */
+export interface ViewsDateRange {
+  /** Ngày đầu. */
+  startDate: string;
+  /** Ngày cuối. */
+  endDate: string;
+}
+
+/**
+ * Lượt xem của một video trong khoảng ngày (gồm cả hai đầu).
+ *
+ * @param channel - Khoá kênh.
+ * @param videoId - Id video YouTube.
+ * @param range - Ngày đầu và ngày cuối dạng yyyy-mm-dd.
+ * @returns Lượt xem; `null` khi token thiếu quyền Analytics.
+ */
+export async function videoViewsBetween(channel: string, videoId: string, range: ViewsDateRange): Promise<number | null> {
+  const report = await fetchReport(channel, { startDate: range.startDate, endDate: range.endDate, metrics: DailyViewsReportColumn.Views, filters: `video==${videoId}` });
+  if (!report) {
+    return null;
+  }
+
+  const row = report.rows?.[0] ?? [];
+
+  return columnValue(report, row, DailyViewsReportColumn.Views);
+}
+
 /**
  * Tổng phút xem CẢ KÊNH (không lọc video) trong `days` ngày gần nhất — 1 lượt gọi duy nhất, dùng cho
  * tiến độ tới mốc kiếm tiền (giờ xem 12 tháng), KHÔNG gọi lặp theo từng video. Token thiếu quyền Analytics

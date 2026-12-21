@@ -32,7 +32,7 @@ export function CardFrame({ label, title, icon, action, role, isBusy, className,
   return (
     <section className={`ui-card ${className ?? ""}`.trim()} aria-label={label} role={role} aria-busy={isBusy}>
       <header className="ui-card-head">
-        <h2><span className="ui-hi" aria-hidden="true">{icon}</span>{title}</h2>
+        <h2><span className="ui-hi" aria-hidden="true">{icon}</span><span className="ui-clamp1">{title}</span></h2>
         {action}
       </header>
       {children}
