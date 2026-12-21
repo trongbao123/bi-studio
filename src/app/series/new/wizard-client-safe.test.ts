@@ -12,6 +12,9 @@ const SERVER_ONLY_MODULES = ["@/db", "@/lib/prompts/store", "@/lib/story/life", 
 /** Câu import tĩnh trong một file. */
 const IMPORT_RE = /^(?:import|export)\s[^"']*?from\s+["']([^"']+)["']/gmu;
 
+/** File `"use server"`: trình duyệt chỉ nhận tham chiếu action, không bundle mã bên trong nên không đi tiếp. */
+const USE_SERVER_RE = /^\s*["']use server["']/u;
+
 /** Đuôi file thử khi giải đường dẫn import. */
 const EXTENSIONS = [".ts", ".tsx", "/index.ts", "/index.tsx"];
 
@@ -46,6 +49,9 @@ function collectImports(entry: string): Map<string, string> {
     }
     visited.add(file);
     const source = readFileSync(file, "utf-8");
+    if (USE_SERVER_RE.test(source)) {
+      continue;
+    }
     for (const match of source.matchAll(IMPORT_RE)) {
       const statement = match[0];
       if (statement.startsWith("import type")) {
