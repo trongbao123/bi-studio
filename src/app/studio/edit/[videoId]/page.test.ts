@@ -31,7 +31,7 @@ beforeEach(() => vi.resetAllMocks());
 describe("màn cũ /studio/edit/[videoId]", () => {
   it("AC-1 video Chuyện đời chuyển sang Xưởng phim, giữ v/asset/shot", async () => {
     vi.mocked(loadManualEditorVideo).mockResolvedValue(video("Chuyện đời") as never);
-    await expect(open("7", { v: "81", asset: "81", shot: "a" })).rejects.toThrow("REDIRECT:/videos/7/edit?v=81&asset=81&shot=a");
+    await expect(open("7", { v: "81", asset: "81", shot: "a" })).rejects.toThrow("REDIRECT:/videos/7?v=81&asset=81&shot=a");
   });
 
   it("AC-7 legacy=1 mở màn cũ cho Chuyện đời để xử lý nháp", async () => {

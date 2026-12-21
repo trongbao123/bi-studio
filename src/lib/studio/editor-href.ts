@@ -35,9 +35,14 @@ function queryString(query: EditorLinkQuery | undefined): string {
   return text ? `?${text}` : "";
 }
 
-/** Chuyện đời mở Xưởng phim; kênh khác giữ màn cũ. */
+/**
+ * Đích mở màn chỉnh video.
+ *
+ * @param link - Video, loại video và bản xuất/cảnh muốn mở sẵn.
+ * @returns Chuyện đời mở xưởng ngay tại `/videos/<id>`; kênh khác giữ `/studio/edit/<id>`; query theo thứ tự cố định, bỏ tham số trống.
+ */
 export function videoEditorHref({ videoId, life, query }: VideoEditorLink): string {
-  const base = life ? `/videos/${videoId}/edit` : `/studio/edit/${videoId}`;
+  const base = life ? `/videos/${videoId}` : `/studio/edit/${videoId}`;
 
   const path = `${base}${queryString(query)}`;
 

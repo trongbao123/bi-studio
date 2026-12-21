@@ -63,7 +63,7 @@ function ChannelTabs(props: FilterBarProps) {
   const totalNeeds = [...needsByChannel.values()].reduce((sum, count) => sum + count, 0);
 
   return (
-    <nav aria-label="Lọc theo kênh" className="flex gap-1 rounded-xl border border-border bg-[var(--panel,#12141f)] p-1">
+    <nav aria-label="Lọc theo kênh" className="flex gap-1 rounded-xl border border-border bg-[var(--panel,#12151c)] p-1">
       <ChannelChip query={query} channel={null} label="Cả 2 kênh" count={totalNeeds} />
       {ACTIVE_CHANNELS.map((channel) => (
         <ChannelChip key={channel} query={query} channel={channel} label={channelName(channel)} count={needsByChannel.get(channel) ?? 0} />
@@ -83,34 +83,28 @@ function SearchForm(props: { query: StoriesQuery }) {
   return (
     <form action={STORIES_PATH} className="relative ml-auto w-full max-w-sm">
       {query.channel && <input type="hidden" name={StoriesParam.Channel} value={query.channel} />}
-      {query.onlyMine && <input type="hidden" name={StoriesParam.Mine} value={FLAG_ON} />}
+      <input type="hidden" name={StoriesParam.Tab} value={query.tab} />
+      <input type="hidden" name={StoriesParam.View} value={query.view} />
+      <input type="hidden" name={StoriesParam.Shelf} value={query.shelf} />
       {query.paused && <input type="hidden" name={StoriesParam.Paused} value={FLAG_ON} />}
-      {query.showDone && <input type="hidden" name={StoriesParam.Done} value={FLAG_ON} />}
       <Search size={SEARCH_ICON_SIZE} aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" />
-      <input type="search" name={StoriesParam.Search} defaultValue={query.search} maxLength={MAX_SEARCH_LENGTH} placeholder="Tìm theo tên chương…" aria-label="Tìm theo tên chương"
-        className="min-h-10 w-full rounded-xl border border-border bg-[var(--panel,#12141f)] pr-3 pl-9 text-[14px] text-foreground placeholder:text-muted" />
+      <input type="search" name={StoriesParam.Search} defaultValue={query.search} maxLength={MAX_SEARCH_LENGTH} placeholder="Tìm theo tên…" aria-label="Tìm theo tên"
+        className="min-h-10 w-full rounded-xl border border-border bg-[var(--panel,#12151c)] pr-3 pl-9 text-[14px] text-foreground placeholder:text-muted" />
     </form>
   );
 }
 
 /**
- * Thanh lọc: kênh, "chỉ việc cần tôi", ô tìm tên.
+ * Thanh lọc: chọn kênh và ô tìm tên.
  * @param props - bộ lọc và số việc theo kênh
  * @returns thanh lọc
  */
 export function FilterBar(props: FilterBarProps) {
   const { query } = props;
-  const mineClass = query.onlyMine
-    ? "border-[var(--btn,#6a45f5)] bg-[var(--btn,#6a45f5)]/25 text-foreground"
-    : "border-[var(--border-strong,rgba(148,163,255,.24))] text-muted";
 
   return (
-    <div className="flex flex-wrap items-center gap-3">
+    <div className="flex flex-1 flex-wrap items-center gap-3">
       {!query.paused && <ChannelTabs {...props} />}
-      <Link href={storiesHref(query, { onlyMine: !query.onlyMine })} aria-pressed={query.onlyMine}
-        className={`inline-flex min-h-10 items-center rounded-xl border px-4 text-[14px] font-semibold ${mineClass}`}>
-        Chỉ việc cần tôi
-      </Link>
       <SearchForm query={query} />
     </div>
   );

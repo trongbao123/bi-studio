@@ -1,37 +1,69 @@
-import { and, eq, ne, sql } from "drizzle-orm";
-import { db } from "@/db";
-import { chapters, series, videos } from "@/db/schema";
-import { editableHeldChapter } from "@/lib/story/held-chapter-edit";
-import { ChapterStatus } from "@/lib/story/enums/ChapterStatus.enum";
-import { LIFE_GENRE } from "@/lib/story/life";
+import postgres from "postgres";
+import { insightsBySeries, type SeriesVideoRef } from "@/app/stories/shelf-view";
+import { INSIGHTS_SNAPSHOT_KEY } from "@/lib/video-insights-snapshot";
+import type { VideoInsightsSnapshot } from "@/lib/video-insights-snapshot";
 
-/** Mã thoát khi mọi trạng thái trang chương cần kiểm đều có chương thật. */
+/** Mã thoát khi có bộ truyện hiện được số liệu YouTube (reach đạt). */
 const EXIT_REACHED = 0;
 
-/** Mã thoát khi một trạng thái không có chương nào trên dữ liệu thật. */
+/** Mã thoát khi không bộ nào có số (reach trượt). */
 const EXIT_EMPTY = 1;
 
-/** Chương chuyện đời đã có chữ: hiện cây hồi, timeline và sách chia hồi. */
-const [{ lifeWithContent }] = await db().select({ lifeWithContent: sql<number>`count(*)::int` }).from(chapters)
-  .innerJoin(series, eq(series.id, chapters.seriesId)).where(and(eq(series.genre, LIFE_GENRE), sql`btrim(${chapters.content}, E' \t\r\n') <> ''`));
+/** Mã thoát BLOCKED theo quy ước reach-checks khi thiếu nguồn dữ liệu. */
+const EXIT_BLOCKED = 77;
 
-/** Chương không phải chuyện đời đã có chữ (lịch sử và các bộ khác): không có hồi, không có timeline. */
-const [{ otherWithContent }] = await db().select({ otherWithContent: sql<number>`count(*)::int` }).from(chapters)
-  .innerJoin(series, eq(series.id, chapters.seriesId)).where(and(ne(series.genre, LIFE_GENRE), sql`btrim(${chapters.content}, E' \t\r\n') <> ''`));
+/** Chuỗi kết nối cùng thứ tự ưu tiên với `src/db/index.ts`; chỉ đọc từ env, không in ra. */
+const connectionUrl = process.env.DB_URL ?? process.env.DATABASE_URL ?? "";
 
-/** Chương đang ở trạng thái Held: đã duyệt, video chưa xuất và sửa được kịch bản. */
-const [{ held }] = await db().select({ held: sql<number>`count(distinct ${chapters.id})::int` }).from(videos)
-  .innerJoin(chapters, eq(chapters.id, videos.chapterId)).innerJoin(series, eq(series.id, chapters.seriesId)).where(editableHeldChapter);
+if (!connectionUrl) {
+  console.log("BLOCKED: thiếu DB_URL/DATABASE_URL (DB prod chỉ đọc)");
+  process.exit(EXIT_BLOCKED);
+}
 
-/** Chương chỉ có dàn ý. */
-const [{ outlineOnly }] = await db().select({ outlineOnly: sql<number>`count(*)::int` }).from(chapters).where(eq(chapters.status, ChapterStatus.Outline));
+/** Kết nối một-kết-nối cho transaction READ ONLY (postgres-js chỉ cho `begin` khi `max: 1`). */
+const client = postgres(connectionUrl, { max: 1, prepare: false, ssl: "require" });
 
-/** Chương đã duyệt có video để hiện nút Xem video. */
-const [{ approvedWithVideo }] = await db().select({ approvedWithVideo: sql<number>`count(distinct ${chapters.id})::int` }).from(chapters)
-  .innerJoin(videos, eq(videos.chapterId, chapters.id)).where(eq(chapters.status, ChapterStatus.Approved));
+/** Video đã có id YouTube kèm bộ truyện, và snapshot insights; transaction READ ONLY nên DB từ chối mọi câu ghi. */
+const data = await client
+  .begin("read only", async transaction => {
+    const videoRows = await transaction<{ seriesId: number; youtubeVideoId: string }[]>`
+      select c.series_id as "seriesId", v.youtube_video_id as "youtubeVideoId"
+      from videos v join chapters c on c.id = v.chapter_id
+      where v.youtube_video_id is not null`;
+    const [snapshotRow] = await transaction<{ value: Record<string, Partial<VideoInsightsSnapshot[string]>> | null }[]>`
+      select value from app_settings where key = ${INSIGHTS_SNAPSHOT_KEY}`;
+    const totalSeries = await transaction<{ total: number }[]>`select count(*)::int as total from series`;
 
-/** Mã thoát theo kết quả đếm; Held = 0 là trượt vì điều kiện Held (đã duyệt + video giữ sửa được) không có chương thật nào để thử. */
-const exitCode = [lifeWithContent, otherWithContent, outlineOnly, approvedWithVideo, held].every((total) => total > 0) ? EXIT_REACHED : EXIT_EMPTY;
+    return { videoRows, snapshotValue: snapshotRow?.value ?? {}, total: totalSeries[0]?.total ?? 0 };
+  })
+  .finally(() => client.end());
 
-console.log(`REACH_COUNT=${lifeWithContent} TOTAL=${lifeWithContent + otherWithContent} LIFE_WITH_CONTENT=${lifeWithContent} OTHER_WITH_CONTENT=${otherWithContent} HELD=${held} OUTLINE=${outlineOnly} APPROVED_WITH_VIDEO=${approvedWithVideo} SOURCE=prod-ro`);
+/**
+ * Chuẩn hoá một entry snapshot: trường thiếu là null, giống bộ đọc `readVideoInsightsSnapshot`.
+ * @param raw - entry thô từ app_settings
+ * @returns entry đủ trường
+ */
+function normalizeInsight(raw: Partial<VideoInsightsSnapshot[string]>): VideoInsightsSnapshot[string] {
+  return {
+    channel: raw.channel ?? null, views: raw.views ?? null, impressions: raw.impressions ?? null, ctr: raw.ctr ?? null,
+    avgViewPct: raw.avgViewPct ?? null, min2: raw.min2 ?? null, min5: raw.min5 ?? null, at: raw.at ?? 0,
+  };
+}
+
+/** Cặp id YouTube và entry đã chuẩn hoá. */
+const normalizedEntries = Object.entries(data.snapshotValue).map(([youtubeId, raw]): [string, VideoInsightsSnapshot[string]] => [youtubeId, normalizeInsight(raw)]);
+
+/** Snapshot chuẩn hoá theo id YouTube. */
+const snapshot: VideoInsightsSnapshot = Object.fromEntries(normalizedEntries);
+
+/** Video đã đăng của từng bộ. */
+const refs: SeriesVideoRef[] = data.videoRows;
+
+/** Số bộ truyện có lượt xem trong snapshot. */
+const reached = insightsBySeries(refs, snapshot).size;
+
+/** Mã thoát theo kết quả đếm. */
+const exitCode = reached > 0 ? EXIT_REACHED : EXIT_EMPTY;
+
+console.log(`REACH_COUNT=${reached} TOTAL=${data.total} SOURCE=prod-ro`);
 process.exit(exitCode);

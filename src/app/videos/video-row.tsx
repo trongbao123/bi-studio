@@ -11,6 +11,10 @@ import { describePublishAt } from "@/lib/home-schedule";
 import type { ReviewScores } from "@/lib/home-queries";
 import type { VideoCard } from "@/lib/studio";
 import type { YtStatsMap } from "@/lib/live/types";
+import type { VideoInsight, VideoInsightsSnapshot } from "@/lib/video-insights-snapshot";
+import { MetricTone } from "@/lib/studio/enums/MetricTone.enum";
+import { TONE_COLOR } from "@/lib/studio/constants/metric-tone.constant";
+import { ctrTone, percentText, retentionTone } from "@/lib/studio/metric-tone";
 
 const REASON_ICON_SIZE = 12;
 const CLOCK_ICON_SIZE = 14;
@@ -98,6 +102,28 @@ function StageChip({ video, className }: { video: VideoCard; className: string }
   );
 }
 
+/**
+ * Một ô số liệu phần trăm tô theo ngưỡng; thiếu số hiện dấu gạch.
+ * @param props - giá trị, mức và nhãn
+ * @returns ô số liệu
+ */
+function MetricCell({ value, tone, label }: { value: number | null; tone: MetricTone; label: string }) {
+  const text = percentText(value);
+  return <span className="hidden w-16 shrink-0 text-right text-sm tabular-nums lg:block" style={{ color: TONE_COLOR[tone] }} title={label}><span className="sr-only">{label} </span>{text}</span>;
+}
+
+/**
+ * Hai cột CTR và giữ chân phút 2 của video đã đăng.
+ * @param props - bản ghi insights, null khi chưa có
+ * @returns hai ô
+ */
+function InsightCells({ insight }: { insight: VideoInsight | undefined }) {
+  const ctr = insight?.ctr ?? null;
+  const retention = insight?.min2 ?? null;
+
+  return <><MetricCell value={ctr} tone={ctrTone(ctr)} label="CTR" /><MetricCell value={retention} tone={retentionTone(retention)} label="Giữ chân" /></>;
+}
+
 const SCHEDULED_STATUSES: readonly VideoCard["status"][] = ["awaiting_approval", "held", "ready"];
 
 /** Giờ đăng hiện cho video chưa lên: chờ duyệt/chờ đăng hiện giờ hẹn hoặc "Chưa hẹn giờ". */
@@ -106,17 +132,38 @@ function PublishLabel({ video, now }: { video: VideoCard; now: Date }) {
   return <span className="inline-flex items-center gap-1 text-sm text-muted"><Clock3 size={CLOCK_ICON_SIZE} aria-hidden="true" /> {describePublishAt(video.publishAt ? new Date(video.publishAt) : null, now)}</span>;
 }
 
-type RowProps = { video: VideoCard; snapshot: YtStatsMap; active: boolean; opened: boolean; openHref: string; scores: ReviewScores | undefined; now: Date };
+/** Thuộc tính một dòng danh sách video. */
+interface RowProps {
+  /** Video của dòng. */
+  video: VideoCard;
+  /** Lượt xem đã đồng bộ. */
+  snapshot: YtStatsMap;
+  /** CTR và giữ chân đã đồng bộ. */
+  insights?: VideoInsightsSnapshot;
+  /** Dòng đang mở ở panel phải. */
+  active: boolean;
+  /** Dòng mở bằng địa chỉ. */
+  opened: boolean;
+  /** Địa chỉ mở dòng. */
+  openHref: string;
+  /** Điểm QC và Kịch bản. */
+  scores: ReviewScores | undefined;
+  /** Bây giờ. */
+  now: Date;
+}
 
 /**
  * Một dòng danh sách. Điện thoại: ảnh + tiêu đề 2 dòng + trạng thái, giờ đăng, điểm QC/Kịch bản; chạm cả dòng mở tờ duyệt.
- * Desktop giữ dòng gọn một hàng (ô chọn, tiến độ, lượt xem). `active` tô dòng mở sẵn ở panel phải; `opened` chỉ khi URL có `?v=`.
+ * Desktop giữ dòng gọn một hàng (ô chọn, tiến độ, lượt xem, CTR, giữ chân). `active` tô dòng mở sẵn ở panel phải; `opened` chỉ khi URL có `?v=`.
+ * @param props - video, số liệu đồng bộ, trạng thái mở
+ * @returns dòng danh sách
  */
-export function VideoRow({ video, snapshot, active, opened, openHref, scores, now }: RowProps) {
+export function VideoRow({ video, snapshot, insights, active, opened, openHref, scores, now }: RowProps) {
   const title = videoTitle(video);
   const channel = channelName(video.channel);
   const origin = channel === video.seriesTitle ? video.seriesTitle : `${video.seriesTitle} · ${channel}`;
   const highlight = active ? "lg:bg-accent-2/[.07] lg:shadow-[inset_2px_0_0_var(--accent-2)]" : "";
+
   return (
     <li data-video-row={video.id} aria-current={active ? "true" : undefined}
       className={`group relative flex items-start gap-3 px-3 py-3 active:bg-white/[.06] sm:px-4 lg:items-center lg:py-2 ${opened ? "max-lg:bg-accent-2/[.07]" : ""} ${highlight} ${active ? "" : "hover:bg-white/[.03]"}`}>
@@ -144,6 +191,7 @@ export function VideoRow({ video, snapshot, active, opened, openHref, scores, no
           <YtStats longId={video.youtubeVideoId} shortId={video.youtubeShortId} initial={{ long: video.youtubeVideoId ? snapshot[video.youtubeVideoId] : undefined, short: video.youtubeShortId ? snapshot[video.youtubeShortId] : undefined }} />
         </span>
       )}
+      <InsightCells insight={video.youtubeVideoId ? insights?.[video.youtubeVideoId] : undefined} />
       <StageChip video={video} className="hidden w-[92px] shrink-0 lg:block" />
     </li>
   );

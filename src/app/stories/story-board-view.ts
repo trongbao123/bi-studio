@@ -3,21 +3,26 @@ import { Urgency } from "@/lib/story-flow/enums/Urgency.enum";
 import type { StoryFlow } from "@/lib/story-flow/flow";
 import { describeDeadline, type DeadlineLabel } from "@/lib/story-flow/today";
 import { COMBINING_MARKS, D_STROKE, FLAG_ON, MINE_URGENCIES, STORIES_PATH } from "./constants/stories.constant";
-import { RowGroup } from "./enums/RowGroup.enum";
+import { tabOf } from "./shelf-view";
 import { StoriesParam } from "./enums/StoriesParam.enum";
+import { ShelfFilter } from "./enums/ShelfFilter.enum";
+import { StoriesView } from "./enums/StoriesView.enum";
+import { StoryTab } from "./enums/StoryTab.enum";
 
 /** Bộ lọc của trang Truyện, đọc từ địa chỉ. */
 export interface StoriesQuery {
   /** Một kênh đang chạy; null = cả hai. */
   channel: string | null;
-  /** Chỉ chương cần chủ kênh làm. */
-  onlyMine: boolean;
+  /** Tab bảng chương. */
+  tab: StoryTab;
+  /** Kiểu xem: kệ hoặc bảng. */
+  view: StoriesView;
+  /** Chip lọc của Kệ. */
+  shelf: ShelfFilter;
   /** Từ khoá tên chương (đã cắt khoảng trắng). */
   search: string;
   /** Xem các kênh đã dừng. */
   paused: boolean;
-  /** Mở nhóm Đã đăng. */
-  showDone: boolean;
 }
 
 /** Tham số địa chỉ thô của Next. */
@@ -37,6 +42,19 @@ function firstValue(raw: RawParams, key: StoriesParam): string {
 }
 
 /**
+ * Giá trị enum khớp chuỗi, không khớp thì dùng mặc định.
+ * @param enumObject - enum chuỗi
+ * @param value - chuỗi đọc từ địa chỉ
+ * @param fallback - giá trị mặc định
+ * @returns giá trị enum
+ */
+function enumValueOr<T extends string>(enumObject: Record<string, T>, value: string, fallback: T): T {
+  const match = Object.values(enumObject).find((item) => item === value);
+
+  return match ?? fallback;
+}
+
+/**
  * Đọc bộ lọc từ địa chỉ; kênh lạ hoặc đang xem kênh dừng thì bỏ lọc kênh.
  * @param raw - tham số địa chỉ
  * @param activeChannels - các kênh đang chạy
@@ -47,11 +65,12 @@ export function parseStoriesQuery(raw: RawParams, activeChannels: readonly strin
   const channelValue = firstValue(raw, StoriesParam.Channel);
   const isKnownChannel = !paused && activeChannels.includes(channelValue);
   const channel = isKnownChannel ? channelValue : null;
-  const onlyMine = firstValue(raw, StoriesParam.Mine) === FLAG_ON;
+  const tab = enumValueOr(StoryTab, firstValue(raw, StoriesParam.Tab), StoryTab.Mine);
+  const view = enumValueOr(StoriesView, firstValue(raw, StoriesParam.View), StoriesView.Shelf);
+  const shelf = enumValueOr(ShelfFilter, firstValue(raw, StoriesParam.Shelf), ShelfFilter.All);
   const search = firstValue(raw, StoriesParam.Search).trim();
-  const showDone = firstValue(raw, StoriesParam.Done) === FLAG_ON;
 
-  return { channel, onlyMine, search, paused, showDone };
+  return { channel, tab, view, shelf, search, paused };
 }
 
 /**
@@ -76,49 +95,47 @@ function isMine(row: StoryRow): boolean {
 }
 
 /**
+ * Tên có chứa từ khoá không, bỏ dấu và hoa thường; từ khoá rỗng khớp mọi tên.
+ * @param text - tên cần kiểm
+ * @param search - từ khoá
+ * @returns true khi khớp
+ */
+export function matchesSearch(text: string, search: string): boolean {
+  const needle = foldText(search);
+
+  return !needle || foldText(text).includes(needle);
+}
+
+/**
+ * Các kênh KPI tính trên: kênh đang chọn, hoặc các kênh đang chạy; xem kênh đã dừng thì không có.
+ * @param query - bộ lọc
+ * @param activeChannels - các kênh đang chạy
+ * @returns khoá kênh
+ */
+export function kpiChannels(query: StoriesQuery, activeChannels: readonly string[]): string[] {
+  if (query.paused) {
+    return [];
+  }
+
+  return query.channel ? [query.channel] : [...activeChannels];
+}
+
+/**
  * Lọc hàng theo kênh, "chỉ việc cần tôi" và tên chương.
  * @param rows - mọi hàng đang xem
  * @param query - bộ lọc
  * @returns hàng còn lại, giữ thứ tự
  */
 export function filterRows(rows: StoryRow[], query: StoriesQuery): StoryRow[] {
-  const needle = foldText(query.search);
   const matches = (row: StoryRow): boolean => {
     const isChannelMatch = !query.channel || row.channel === query.channel;
-    const isOwnerMatch = !query.onlyMine || isMine(row);
-    const isTitleMatch = !needle || foldText(row.title).includes(needle);
+    const isOwnerMatch = query.tab === StoryTab.All || tabOf(row) === query.tab;
+    const isTitleMatch = matchesSearch(row.title, query.search);
 
     return isChannelMatch && isOwnerMatch && isTitleMatch;
   };
 
   return rows.filter(matches);
-}
-
-/**
- * Nhóm của một hàng.
- * @param row - hàng bảng
- * @returns nhóm hiển thị
- */
-function groupOf(row: StoryRow): RowGroup {
-  if (isMine(row)) {
-    return RowGroup.Mine;
-  }
-
-  return row.flow.urgency === Urgency.Done ? RowGroup.Done : RowGroup.Machine;
-}
-
-/**
- * Chia hàng thành ba nhóm, giữ thứ tự.
- * @param rows - hàng đã lọc
- * @returns hàng theo nhóm
- */
-export function groupRows(rows: StoryRow[]): Record<RowGroup, StoryRow[]> {
-  const grouped: Record<RowGroup, StoryRow[]> = { [RowGroup.Mine]: [], [RowGroup.Machine]: [], [RowGroup.Done]: [] };
-  for (const row of rows) {
-    grouped[groupOf(row)].push(row);
-  }
-
-  return grouped;
 }
 
 /**
@@ -147,17 +164,20 @@ export function storiesHref(query: StoriesQuery, patch: Partial<StoriesQuery>): 
   if (next.channel) {
     params.set(StoriesParam.Channel, next.channel);
   }
-  if (next.onlyMine) {
-    params.set(StoriesParam.Mine, FLAG_ON);
+  if (next.tab !== StoryTab.Mine) {
+    params.set(StoriesParam.Tab, next.tab);
+  }
+  if (next.view !== StoriesView.Shelf) {
+    params.set(StoriesParam.View, next.view);
+  }
+  if (next.shelf !== ShelfFilter.All) {
+    params.set(StoriesParam.Shelf, next.shelf);
   }
   if (next.search) {
     params.set(StoriesParam.Search, next.search);
   }
   if (next.paused) {
     params.set(StoriesParam.Paused, FLAG_ON);
-  }
-  if (next.showDone) {
-    params.set(StoriesParam.Done, FLAG_ON);
   }
   const queryString = params.toString();
 

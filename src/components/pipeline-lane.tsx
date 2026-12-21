@@ -33,7 +33,7 @@ export function PipelineLane({ counts }: { counts: Counts }) {
   const r = status?.rendering ?? null;
   const stage = activeStage(r?.live) ?? (r || counts.rendering ? "render" : null);
   const stations: Station[] = [
-    { id: "write", label: "Viết", sub: "chương chờ duyệt", icon: BookOpenText, href: "/series", count: counts.drafts, stage: null },
+    { id: "write", label: "Viết", sub: "chương chờ duyệt", icon: BookOpenText, href: "/stories", count: counts.drafts, stage: null },
     { id: "voice", label: "Giọng", sub: "đọc truyện", icon: Mic, href: "/videos?loc=running", count: null, stage: "voice" },
     { id: "images", label: "Ảnh", sub: "vẽ cảnh", icon: ImageIcon, href: "/videos?loc=running", count: null, stage: "images" },
     { id: "render", label: "Dựng", sub: "video đang làm", icon: Video, href: "/videos?loc=running", count: counts.rendering, stage: "render" },
