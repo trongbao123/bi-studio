@@ -1,6 +1,6 @@
 import { connection } from "next/server";
 import { isStudioAuthorized } from "@/lib/studio-auth";
-import { liveStatus } from "@/lib/usage-data";
+import { readLive } from "@/app/_home/home-reads";
 import { SidebarMachine } from "./sidebar-machine";
 
 /**
@@ -28,7 +28,7 @@ export async function SidebarMachineSlot() {
  */
 async function loadInitialStatus() {
   try {
-    return await liveStatus();
+    return await readLive();
   } catch (error) {
     console.error("menu: không đọc được trạng thái máy", error);
 

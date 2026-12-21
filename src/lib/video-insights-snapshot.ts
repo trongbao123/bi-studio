@@ -5,7 +5,8 @@
 // CTR/% xem TB của vidIQ (vidiq-stats.ts) chỉ phủ kênh `series.channel == "main"` (đã dừng từ 21/11) — 2 kênh
 // đang chạy (lich-su, chuyen-doi) không có nguồn đó, nên đọc trực tiếp `videoStats()` (YouTube Analytics + Reporting
 // của CHÍNH kênh) cho 2 kênh này thay vì phụ thuộc vidIQ.
-import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { ACTIVE_CHANNELS } from "./story-flow/channels";
 import { db } from "@/db";
 import { appSettings, chapters, series, videos } from "@/db/schema";
 import { combinedHealth, COMBINED_CHANNEL } from "./channel-health";
@@ -257,11 +258,14 @@ export async function readFirstTwoDayViews(): Promise<Record<string, FirstTwoDay
   return Object.fromEntries(valid);
 }
 
+/** Điều kiện chỉ lấy video dài: không phải Short và không phải bản gộp. */
+const LONG_VIDEO_ONLY = sql`${videos.meta}->'shortClip' is null and ${videos.meta}->'compilation' is null`;
+
 /** Số video đọc lượt xem sớm tối đa mỗi lượt cron. */
 const EARLY_VIEWS_PER_RUN = 6;
 
 /** Các nhóm kênh ghi lịch sử health: cả hai kênh và từng kênh. */
-const HEALTH_GROUPS: readonly string[] = ["lich-su", "chuyen-doi"];
+const HEALTH_GROUPS: readonly string[] = ACTIVE_CHANNELS;
 
 /**
  * Ghi CTR/giữ chân hôm nay vào lịch sử để so với 7 ngày trước; không bao giờ ném lỗi.
@@ -307,7 +311,7 @@ export async function syncEarlyViews(deadlineAt: number): Promise<string> {
       .from(videos)
       .innerJoin(chapters, eq(chapters.id, videos.chapterId))
       .innerJoin(series, eq(series.id, chapters.seriesId))
-      .where(and(isNotNull(videos.youtubeVideoId), isNotNull(videos.publishAt)))
+      .where(and(isNotNull(videos.youtubeVideoId), isNotNull(videos.publishAt), LONG_VIDEO_ONLY))
       .orderBy(desc(videos.publishAt))
       .limit(SYNCED_VIDEO_COUNT * 2);
     const isDue = (row: (typeof rows)[number]) => {

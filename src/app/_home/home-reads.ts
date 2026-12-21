@@ -6,6 +6,7 @@ import { ACTIVE_CHANNELS } from "@/lib/story-flow/board";
 import { loadTodayGroups } from "@/lib/story-flow/today-board";
 import type { StoryRow } from "@/lib/story-flow/board";
 import { Urgency } from "@/lib/story-flow/enums/Urgency.enum";
+import { liveStatus } from "@/lib/usage-data";
 import { readStatsSnapshot } from "@/lib/youtube-stats";
 
 /** Một kênh đang chạy để chọn. */
@@ -42,6 +43,9 @@ export const readMonetization = cache(readMonetizationSnapshot);
 
 /** Lượt xem video đã đồng bộ; một lần đọc cho mỗi yêu cầu. */
 export const readStats = cache(readStatsSnapshot);
+
+/** Trạng thái máy và hạn mức AI; một lần đọc cho mỗi yêu cầu (menu, thẻ dựng và cảnh báo dùng chung). */
+export const readLive = cache(liveStatus);
 
 /** Lịch sử CTR/giữ chân; một lần đọc cho mỗi yêu cầu. */
 export const readHistory = cache(readHealthHistory);
@@ -80,8 +84,12 @@ export function countOwnerByChannel(rows: StoryRow[]): OwnerCounts {
   const byChannel: Record<string, number> = Object.fromEntries(zeroEntries);
   const owner = rows.filter((row) => row.flow.urgency !== Urgency.Machine);
   for (const row of owner) {
-    byChannel[row.channel] = (byChannel[row.channel] ?? 0) + 1;
+    if (row.channel in byChannel) {
+      byChannel[row.channel] += 1;
+    }
   }
 
-  return { all: owner.length, byChannel };
+  const all = Object.values(byChannel).reduce((sum, count) => sum + count, 0);
+
+  return { all, byChannel };
 }

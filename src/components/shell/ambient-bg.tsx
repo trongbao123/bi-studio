@@ -61,6 +61,8 @@ export function AmbientBg() {
       }
 
       disposeScene = scene.createAmbientScene(three, canvas)?.dispose ?? null;
+    }).catch((error: unknown) => {
+      console.warn("ambient: không nạp được nền", error);
     });
 
     return () => {

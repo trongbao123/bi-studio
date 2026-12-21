@@ -6,18 +6,18 @@ import { KpiTone } from "./enums/KpiTone.enum";
 import { countChange, kpiDelta, kpiTone, pointChange } from "./kpi";
 
 describe("kpiTone", () => {
-  it("AC-4: CTR 4,0 xanh, 3,99 trung tính, 3,0 trung tính, 2,99 vàng", () => {
+  it("AC-4: CTR 4,0 xanh, 3,94 trung tính, 3,0 trung tính, 2,94 vàng", () => {
     expect(kpiTone(KpiMetric.Ctr, 4)).toBe(KpiTone.Good);
-    expect(kpiTone(KpiMetric.Ctr, 3.99)).toBe(KpiTone.Neutral);
+    expect(kpiTone(KpiMetric.Ctr, 3.94)).toBe(KpiTone.Neutral);
     expect(kpiTone(KpiMetric.Ctr, 3)).toBe(KpiTone.Neutral);
-    expect(kpiTone(KpiMetric.Ctr, 2.99)).toBe(KpiTone.Low);
+    expect(kpiTone(KpiMetric.Ctr, 2.94)).toBe(KpiTone.Low);
   });
 
-  it("AC-4: giữ chân phút 2 — 45 xanh, 44,9 trung tính, 35 trung tính, 34,9 vàng", () => {
+  it("AC-4: giữ chân phút 2 — 45 xanh, 44,4 trung tính, 35 trung tính, 34,4 vàng", () => {
     expect(kpiTone(KpiMetric.Retention, 45)).toBe(KpiTone.Good);
-    expect(kpiTone(KpiMetric.Retention, 44.9)).toBe(KpiTone.Neutral);
+    expect(kpiTone(KpiMetric.Retention, 44.4)).toBe(KpiTone.Neutral);
     expect(kpiTone(KpiMetric.Retention, 35)).toBe(KpiTone.Neutral);
-    expect(kpiTone(KpiMetric.Retention, 34.9)).toBe(KpiTone.Low);
+    expect(kpiTone(KpiMetric.Retention, 34.4)).toBe(KpiTone.Low);
   });
 
   it("AC-4: thiếu số thì không tô màu", () => {

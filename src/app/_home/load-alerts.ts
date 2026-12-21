@@ -5,9 +5,8 @@ import { cachedLimits } from "@/lib/cached";
 import { aiStatusSummary, buildLamps, EXHAUSTED_LAMP, isImageQuotaExhausted } from "@/lib/live/lamps";
 import { levelOf, type LimitLevel, type LimitRow } from "@/lib/limits";
 import { ACTIVE_CHANNELS } from "@/lib/story-flow/board";
-import { liveStatus } from "@/lib/usage-data";
 import { needsReconnect } from "@/lib/youtube";
-import { readMonetization } from "./home-reads";
+import { readLive, readMonetization } from "./home-reads";
 
 /** Cảnh báo kèm chip tóm tắt. */
 export interface HomeAlerts {
@@ -51,7 +50,7 @@ export async function reconnectFlagsOf(keys: string[]): Promise<boolean[]> {
  */
 export async function loadFastAlertSignals(now: Date): Promise<FastAlertSignals> {
   const keys = [...ACTIVE_CHANNELS];
-  const [monetization, live, reconnectFlags] = await Promise.all([readMonetization(), liveStatus(), reconnectFlagsOf(keys)]);
+  const [monetization, live, reconnectFlags] = await Promise.all([readMonetization(), readLive(), reconnectFlagsOf(keys)]);
   const lamps = buildLamps(live);
   const exhaustedLamps = lamps.filter((lamp) => lamp.lamp === EXHAUSTED_LAMP && lamp.key !== IMAGES_LAMP_KEY);
   const exhaustedLabels = exhaustedLamps.map((lamp) => lamp.label);

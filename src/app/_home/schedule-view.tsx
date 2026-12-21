@@ -100,7 +100,7 @@ export function ScheduleView({ data }: { data: HomeSchedule }) {
           <li key={`day-${day.dayKey}`} className="ui-ag-day" data-today={day.isToday}>
             <div className="ui-ag-d"><span>{day.weekday}</span><b>{day.dayOfMonth}</b>{day.isToday && <em>Hôm nay</em>}</div>
             <div className="ui-ag-list">
-              {day.events.map((event) => <AgendaEvent key={`ev-${event.channel}-${event.at.getTime()}`} event={event} channelName={nameOf(event.channel)} />)}
+              {day.events.map((event) => <AgendaEvent key={`ev-${event.channel}-${event.at.getTime()}-${event.chapterNo}`} event={event} channelName={nameOf(event.channel)} />)}
               {day.gap !== DayGap.None && <AgendaGap gap={day.gap} names={day.missingChannels.map(nameOf)} />}
             </div>
           </li>

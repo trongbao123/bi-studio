@@ -49,13 +49,13 @@ export function earlyViewsWindow(publishedAt: Date): EarlyViewsWindow {
 }
 
 /**
- * Số liệu 2 ngày đầu đã chốt: từ 00:00 VN của ngày thứ 4 kể từ ngày đăng.
+ * Số liệu 2 ngày đầu đã chốt: đã đăng tròn 3 ngày (chừa độ trễ của Analytics).
  * @param publishedAt - giờ đăng
  * @param now - bây giờ
  * @returns true khi đủ hạn đọc
  */
 export function isEarlyViewsDue(publishedAt: Date, now: Date): boolean {
-  const dueMs = vnDayStartMs(publishedAt) + SETTLE_DAYS * MS_PER_DAY;
+  const dueMs = publishedAt.getTime() + SETTLE_DAYS * MS_PER_DAY;
 
   return now.getTime() >= dueMs;
 }

@@ -25,6 +25,21 @@ const UNIT_TEXT: Record<DeltaUnit, string> = {
   [DeltaUnit.Count]: "",
 };
 
+/** Số chữ số thập phân hiển thị của từng số đo: CTR một chữ số, giữ chân nguyên. */
+const SHOWN_SCALE: Record<KpiMetric, number> = { [KpiMetric.Ctr]: 10, [KpiMetric.Retention]: 1 };
+
+/**
+ * Giá trị đúng như người dùng thấy sau khi làm tròn, để màu khớp con số.
+ * @param metric - CTR hay giữ chân
+ * @param measured - giá trị thô
+ * @returns giá trị đã làm tròn
+ */
+function shownValueOf(metric: KpiMetric, measured: number): number {
+  const scale = SHOWN_SCALE[metric];
+
+  return Math.round(measured * scale) / scale;
+}
+
 /**
  * Màu của một số đo theo ngưỡng.
  * @param metric - CTR hay giữ chân phút 2
@@ -37,11 +52,12 @@ export function kpiTone(metric: KpiMetric, measured: number | null): KpiTone {
   }
 
   const { good, low } = THRESHOLDS[metric];
-  if (measured >= good) {
+  const shown = shownValueOf(metric, measured);
+  if (shown >= good) {
     return KpiTone.Good;
   }
 
-  if (measured < low) {
+  if (shown < low) {
     return KpiTone.Low;
   }
 

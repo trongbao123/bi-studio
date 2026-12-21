@@ -7,7 +7,7 @@ import { setViewChannelAction } from "@/app/actions";
 import { ALL_CHANNELS_VALUE } from "@/components/shell/constants/shell.constant";
 import { MAX_VISIBLE_TASKS } from "@/lib/home/constants/home.constant";
 import { StateTone } from "@/lib/home/enums/StateTone.enum";
-import type { TaskTab } from "@/lib/home/enums/TaskTab.enum";
+import { TaskTab } from "@/lib/home/enums/TaskTab.enum";
 import { FlowStepState } from "@/lib/home/enums/FlowStepState.enum";
 import type { TaskRowModel } from "@/lib/home/task-row-model";
 import { BADGE_ICON_SIZE, FILTER_ICON_SIZE, HOME_HREF, ICON_SIZE, NEW_STORY_PATH, PROGRESS_LABEL, RELOAD_LABEL, STAGE_ICONS, STORIES_HREF, TASKS_ARIA_LABEL, TILE_KEYS } from "./constants/home-view.constant";
@@ -125,7 +125,7 @@ export function TaskBoard({ data }: { data: HomeTasks }) {
   const rows = data.rowsByTab[activeTab] ?? [];
   const total = data.totalByTab[activeTab] ?? 0;
   const activeSummary = data.tabs.find((tab) => tab.tab === activeTab);
-  const ownerTotal = data.tabs.filter((tab) => tab.tab !== data.tabs[data.tabs.length - 1].tab).reduce((sum, tab) => sum + tab.count, 0);
+  const ownerTotal = data.tabs.filter((tab) => tab.tab !== TaskTab.Machine).reduce((sum, tab) => sum + tab.count, 0);
   const isAllEmpty = data.tabs.every((tab) => tab.count === 0);
   const filterName = data.channelFilterName ?? data.channelFilter;
 

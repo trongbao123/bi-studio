@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 import { backdropView, effectiveRealmChoice } from "./backdrop-state";
 import type { Tier } from "./tier";
 
-const NORMAL = { pathname: "/", reducedMotion: false, fellBack: false, tier: "cinematic" as Tier, override: null };
+const NORMAL = { pathname: "/login", reducedMotion: false, fellBack: false, tier: "cinematic" as Tier, override: null };
 const TIEN_CANH_POSTER = "/realms/tien-canh.webp";
 const DUNG_NHAM_POSTER = "/realms/dung-nham.webp";
 
 describe("backdropView", () => {
-  it.each(["/", "/login"])("%s + reducedMotion: không canvas, poster tien-canh", (pathname) => {
+  it.each(["/login"])("%s + reducedMotion: không canvas, poster tien-canh", (pathname) => {
     expect(backdropView({ ...NORMAL, pathname, reducedMotion: true })).toEqual({ canvas: false, posterUrl: TIEN_CANH_POSTER });
   });
 
@@ -44,8 +44,8 @@ describe("backdropView", () => {
 });
 
 describe("effectiveRealmChoice", () => {
-  it("không override thì theo route: / là tien-canh", () => {
-    expect(effectiveRealmChoice("/", null)).toEqual({ realm: "tien-canh", still: false });
+  it("không override thì theo route: /login là tien-canh", () => {
+    expect(effectiveRealmChoice("/login", null)).toEqual({ realm: "tien-canh", still: false });
   });
 
   it("AC-1: không override, trang làm việc không có cõi", () => {

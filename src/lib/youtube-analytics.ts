@@ -373,7 +373,10 @@ export async function videoViewsBetween(channel: string, videoId: string, range:
     return null;
   }
 
-  const row = report.rows?.[0] ?? [];
+  const [row] = report.rows ?? [];
+  if (!row) {
+    return null;
+  }
 
   return columnValue(report, row, DailyViewsReportColumn.Views);
 }

@@ -2,7 +2,7 @@
 
 import { useTransition } from "react";
 import { setViewChannelAction } from "@/app/actions";
-import { ALL_CHANNELS_LABEL, ALL_CHANNELS_VALUE, CHANNEL_BRANDS } from "@/components/shell/constants/shell.constant";
+import { ALL_CHANNELS_LABEL, ALL_CHANNELS_VALUE, CHANNEL_BRANDS, CHANNEL_SHORT_NAMES } from "@/components/shell/constants/shell.constant";
 import type { ChannelPickerCounts, ChannelPickerOption } from "@/components/shell/sidebar-channel-menu";
 
 /** Dữ liệu bộ lọc kênh dạng nút liền cho màn hẹp. */
@@ -25,7 +25,7 @@ export function ChannelSegment({ options, current, counts }: ChannelSegmentProps
   const selected = current ?? ALL_CHANNELS_VALUE;
   const entries = [
     { value: ALL_CHANNELS_VALUE, label: ALL_CHANNELS_LABEL, count: counts.all, tone: "brand" },
-    ...options.map((option) => ({ value: option.key, label: option.name, count: counts.byChannel[option.key] ?? 0, tone: CHANNEL_BRANDS[option.key]?.tone ?? "brand" })),
+    ...options.map((option) => ({ value: option.key, label: CHANNEL_SHORT_NAMES[option.key] ?? option.name, count: counts.byChannel[option.key] ?? 0, tone: CHANNEL_BRANDS[option.key]?.tone ?? "brand" })),
   ];
 
   const pick = (value: string) => {

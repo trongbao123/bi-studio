@@ -1,17 +1,16 @@
-import { liveStatus } from "@/lib/usage-data";
 import { buildWritingStories, type WritingStory } from "@/lib/home/story-card-model";
 import { describeRenderCard, type RenderCardModel, type WebArtCard } from "@/lib/home/render-card-model";
 import { chapterDoctorScores, seriesTargetWords } from "@/lib/home-queries";
 import { webArtProgressForDisplay } from "@/lib/web-artist/queue";
 import type { StoryRow } from "@/lib/story-flow/board";
-import { loadAllRows, loadHomeScope } from "./home-reads";
+import { readLive, loadAllRows, loadHomeScope } from "./home-reads";
 
 /**
  * Thẻ đang dựng: video đang dựng, hàng chờ và chương chờ vẽ ảnh web.
  * @returns thẻ đang dựng
  */
 export async function loadRenderCard(): Promise<RenderCardModel> {
-  const [live, rows] = await Promise.all([liveStatus(), loadAllRows()]);
+  const [live, rows] = await Promise.all([readLive(), loadAllRows()]);
   const renderingId = live.rendering?.id ?? null;
   const renderingRow = rows.find((row) => row.videoId !== null && row.videoId === renderingId);
   const chapter = renderingRow ? { chapterNo: renderingRow.chapterNo, title: renderingRow.title, channel: renderingRow.channel } : null;
