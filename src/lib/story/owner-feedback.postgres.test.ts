@@ -76,7 +76,7 @@ describe.skipIf(!testUrl)("owner feedback PostgreSQL contract", () => {
     const claim = (await acceptOwnerRewrite(request))!;
     const draft = { ...chapter, content: "Bản viết lại" };
     await expect(acceptOwnerRewrite(request)).rejects.toThrow("đang được viết lại");
-    await fixture.client`update app_settings set updated_at=now()-interval '3 hours' where key=${`ownerRewriteClaim:${chapter.id}`}`;
+    await fixture.client`update app_settings set updated_at=now()-interval '5 hours' where key=${`ownerRewriteClaim:${chapter.id}`}`;
     const replacement = (await acceptOwnerRewrite(request))!;
     await expect(commitOwnerRewrite(request, claim, draft)).rejects.toThrow("quyền viết đã đổi");
     await connection.update(schema.chapters).set({ content: "Chủ kênh vừa sửa" }).where(eq(schema.chapters.id, chapter.id));

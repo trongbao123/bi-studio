@@ -66,6 +66,13 @@ describe("TOKEN-METER trần chương mỗi ngày (đường trong tiến trình
     expect(await tryReserveChapterWrite(3, NOON_VN)).toBeNull();
   });
 
+  it("hiển thị x/N: readChapterWriteUsage phản ánh số suất đã giữ và trần", async () => {
+    const { tryReserveChapterWrite, readChapterWriteUsage } = await import("./chapter-write-quota");
+    expect(await readChapterWriteUsage(NOON_VN)).toEqual({ used: 0, limit: 2, readable: true });
+    await tryReserveChapterWrite(1, NOON_VN);
+    expect(await readChapterWriteUsage(NOON_VN)).toEqual({ used: 1, limit: 2, readable: true });
+  });
+
   it("cùng chương nhiều lượt trong ngày chỉ tốn 1 suất", async () => {
     const { tryReserveChapterWrite } = await import("./chapter-write-quota");
     const first = await tryReserveChapterWrite(7, NOON_VN);
