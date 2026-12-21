@@ -1,7 +1,7 @@
 import { HISTORY_CHANNEL_KEY } from "@/lib/story/constants/default-words.constant";
 import { defaultTargetWords } from "@/lib/story/default-words";
-import { HISTORY_GENRE, historyMinutes } from "@/lib/story/history";
-import { lifeMinutes } from "@/lib/story/life";
+import { HISTORY_GENRE_NAME, HISTORY_WORDS_PER_MINUTE, LIFE_WORDS_PER_MINUTE } from "@/lib/story/constants/listen-speed.constant";
+import { listenMinutes } from "@/lib/story/listen-minutes";
 import { DEFAULT_GENRE, MIN_IDEA_LENGTH } from "./wizard.constant";
 
 /** Số từ và thể loại mặc định của một kênh. */
@@ -18,7 +18,7 @@ export interface WizardDefaults {
  * @returns số từ và thể loại
  */
 export function wizardDefaults(channel: string): WizardDefaults {
-  const genre = channel === HISTORY_CHANNEL_KEY ? HISTORY_GENRE : DEFAULT_GENRE;
+  const genre = channel === HISTORY_CHANNEL_KEY ? HISTORY_GENRE_NAME : DEFAULT_GENRE;
 
   return { words: defaultTargetWords(channel), genre };
 }
@@ -40,5 +40,7 @@ export function canContinue(step: number, idea: string): boolean {
  * @returns số phút, làm tròn 5
  */
 export function estimatedMinutes(words: number, channel: string): number {
-  return channel === HISTORY_CHANNEL_KEY ? historyMinutes(words) : lifeMinutes(words);
+  const wordsPerMinute = channel === HISTORY_CHANNEL_KEY ? HISTORY_WORDS_PER_MINUTE : LIFE_WORDS_PER_MINUTE;
+
+  return listenMinutes(words, wordsPerMinute);
 }
