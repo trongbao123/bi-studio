@@ -19,6 +19,7 @@ export interface ScoreView {
 /** Nhãn từng loại điểm. */
 const KIND_LABELS: Record<ScoreKind, string> = {
   [ScoreKind.Doctor]: "Doctor",
+  [ScoreKind.Outline]: "Dàn ý",
   [ScoreKind.Qc]: "QC",
 };
 

@@ -10,8 +10,8 @@ const FULL: ChannelCardSource = {
   key: "chuyen-doi", name: "Chuyện Đời Lắng Đọng", isReconnect: false,
   monetization: { progress: { hours: 1000, goalHours: 4000 } as never, reconnect: false, error: null, subscribers: 250, daily: daily(28) },
   health: { channel: "chuyen-doi", views: 4000, videoCount: 5, ctr: 4.2, min2: 33 },
-  nextPublishAt: new Date("2026-12-21T12:00:00Z"),
-  lastPublished: { chapterNo: 36, title: "Sổ đỏ", views48h: 3480, thumbText: "SỔ ĐỎ" },
+  nextPublishAt: new Date("2026-12-21T14:00:00Z"),
+  lastPublished: { chapterNo: 36, title: "Sổ đỏ", views: 3480, thumbText: "SỔ ĐỎ" },
   goalSubs: 1000,
 };
 
@@ -19,7 +19,7 @@ describe("buildChannelCard", () => {
   it("AC-11: lượt xem 28 ngày là tổng daily, CTR/giữ chân tô màu theo ngưỡng", () => {
     const card = buildChannelCard(FULL, NOW);
 
-    expect(card.viewsText).toBe("3.906");
+    expect(card.viewsText).toBe("3.178");
     expect(card).toMatchObject({ ctrText: "4,2%", ctrTone: KpiTone.Good, min2Text: "33%", min2Tone: KpiTone.Low, hasData: true });
   });
 
@@ -27,8 +27,8 @@ describe("buildChannelCard", () => {
     const card = buildChannelCard(FULL, NOW);
 
     expect(card.weekDelta?.direction).toBe(DeltaDirection.Up);
-    expect(card).toMatchObject({ hoursPercent: 25, subsPercent: 25, hoursText: "1.000 / 4.000", subsText: "250 / 1.000", nextText: "Hôm nay 19:00" });
-    expect(card.last).toMatchObject({ chapterNo: 36, views48hText: "3.480" });
+    expect(card).toMatchObject({ hoursPercent: 25, subsPercent: 25, hoursText: "1.000 / 4.000", subsText: "250 / 1.000", nextText: "Hôm nay 21:00" });
+    expect(card.last).toMatchObject({ chapterNo: 36, viewsText: "3.480" });
     expect(card.spark).not.toBeNull();
   });
 

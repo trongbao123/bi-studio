@@ -1,6 +1,7 @@
 import { HOURS_PER_DAY, MS_PER_DAY, MS_PER_HOUR } from "@/lib/video-highlights";
 import { StoryStage } from "@/lib/story-flow/enums/StoryStage.enum";
 import { FlowStepKey } from "../enums/FlowStepKey.enum";
+import { KpiKey } from "../enums/KpiKey.enum";
 import { TaskTab } from "../enums/TaskTab.enum";
 
 /** Dùng lại hằng thời gian của lib/video-highlights. */
@@ -102,6 +103,9 @@ export const ISO_DAY_LENGTH = 10;
 /** Số chữ số khi in ngày, tháng. */
 export const DATE_PART_WIDTH = 2;
 
+/** Chữ hiện khi thiếu số liệu. */
+export const MISSING_TEXT = "—";
+
 /** Số bước nhỏ nhất của badge trước khi hiện "99+". */
 export const BADGE_MAX = 99;
 
@@ -199,3 +203,65 @@ export const CURRENT_STEP_BY_STAGE: Record<StoryStage, FlowStepKey> = {
   [StoryStage.ReviewVideo]: FlowStepKey.Review,
   [StoryStage.Publish]: FlowStepKey.Publish,
 };
+
+/** Đường dẫn trang theo dõi hàng dựng. */
+export const RENDER_QUEUE_HREF = "/studio/monitor";
+
+/** Số từ tối đa của ô chữ thumbnail. */
+export const THUMB_WORDS = 3;
+
+/** Số ký tự tối đa của ô chữ thumbnail. */
+export const THUMB_MAX_CHARS = 18;
+
+/** Số màu nền ô chữ thumbnail luân phiên. */
+export const THUMB_TILE_COUNT = 4;
+
+/** Số truyện đang viết tối đa hiện ở thẻ. */
+export const MAX_WRITING_STORIES = 3;
+
+/** Số khung ngang của sparkline. */
+export const SPARK_WIDTH = 280;
+
+/** Số khung dọc của sparkline. */
+export const SPARK_HEIGHT = 48;
+
+/** Số điểm tối thiểu để vẽ sparkline. */
+export const SPARK_MIN_POINTS = 3;
+
+/** Số ngày cuối của sparkline vẽ nét đứt vì YouTube chưa đủ số. */
+export const SPARK_PARTIAL_DAYS = 2;
+
+/** Khoảng đệm dọc của sparkline. */
+export const SPARK_PADDING = 4;
+
+/** Phần dọc dành cho biên của sparkline (đệm trên + đệm dưới + dư). */
+export const SPARK_MARGIN = 10;
+
+/** Thang phần trăm. */
+export const PERCENT_FULL = 100;
+
+/** Chữ đơn vị của thẻ số video. */
+export const VIDEO_UNIT_TEXT = "video";
+
+/** Chữ so sánh 7 ngày. */
+export const COMPARE_WEEK_TEXT = "so với 7 ngày trước";
+
+/** Chữ so sánh 28 ngày. */
+export const COMPARE_MONTH_TEXT = "so với 28 ngày trước";
+
+/** Nhãn bốn thẻ KPI. */
+export const KPI_LABELS: Record<KpiKey, string> = {
+  [KpiKey.Views]: "Lượt xem 28 ngày",
+  [KpiKey.Ctr]: "CTR",
+  [KpiKey.Retention]: "Giữ chân phút 2",
+  [KpiKey.Published]: "Video đã đăng",
+};
+
+/** Chữ trạng thái video đã đăng. */
+export const VIDEO_STATUS_PUBLISHED = "Đã đăng";
+
+/** Chữ trạng thái video hẹn giờ. */
+export const VIDEO_STATUS_SCHEDULED = "Hẹn giờ";
+
+/** Số video gần đây hiện trong bảng. */
+export const RECENT_VIDEO_LIMIT = 6;
