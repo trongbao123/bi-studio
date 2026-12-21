@@ -43,7 +43,8 @@ describe("AC-8/AC-16 ActTimeline", () => {
     expect(html).toContain("ch-tl-act writing");
     expect(html).toContain("ch-tl-act weak");
     expect(html).toContain("nhịp 1a");
-    expect(html).not.toContain("nhịp 1b");
+    expect(html).toContain("nhịp 1b");
+    expect(html).not.toContain("nhịp 1c");
     expect(html).toContain("1.000 / 2.000");
     expect(html).toContain("6.000 / ≈ 25.000 từ");
     expect(html).toContain("20 · 17 · 9 · 34 · 20");
@@ -150,7 +151,8 @@ describe("AC-7/AC-16 ChapterSidePanel", () => {
 });
 
 describe("dải quy trình", () => {
-  const step = (id: ChapterFlowStepId, status: ChapterFlowStatus, kind: ChapterFlowTargetKind, href: string | null, detail = "–") => ({ id, label: id, status, detail, target: { kind, href } });
+  const LABELS_BY_ID: Record<string, string> = { outline: "Dàn ý", doctor: "Doctor", approve: "Duyệt", voice: "Giọng đọc", publish: "Đăng YouTube", render: "Dựng phim" };
+  const step = (id: ChapterFlowStepId, status: ChapterFlowStatus, kind: ChapterFlowTargetKind, href: string | null, detail = "–") => ({ id, label: LABELS_BY_ID[id], status, detail, target: { kind, href } });
   const steps = [
     step(ChapterFlowStepId.Outline, ChapterFlowStatus.Done, ChapterFlowTargetKind.Cards, null, "18/12 14:02"),
     step(ChapterFlowStepId.Doctor, ChapterFlowStatus.Review, ChapterFlowTargetKind.DoctorTab, null, "74 · cần xem"),
