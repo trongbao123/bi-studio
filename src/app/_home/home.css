@@ -297,3 +297,14 @@
   .ui-agenda { padding-inline: var(--ui-s3); }
   .ui-story { padding-inline: var(--ui-s4); }
 }
+
+/* Bản sắc Phòng chiếu: tiêu đề hẹp đậm, dấu cắt vàng ở hai góc thẻ, đường đứt như cuống vé */
+.ui-t1, .ui-kpi-value, .ui-ag-d b, .ui-month { font-family: var(--ui-f-display); font-stretch: 72%; font-weight: 800; letter-spacing: .005em; }
+.ui-card, .ui-kpi { position: relative; border-color: var(--ui-line-strong); }
+.ui-card::before, .ui-card::after { content: ""; position: absolute; width: 10px; height: 10px; pointer-events: none; }
+.ui-card::before { left: -1px; top: -1px; border-left: 2px solid var(--ui-accent); border-top: 2px solid var(--ui-accent); }
+.ui-card::after { right: -1px; bottom: -1px; border-right: 2px solid var(--ui-accent); border-bottom: 2px solid var(--ui-accent); }
+.ui-task, .ui-story, .ui-alert, .ui-foot { border-top-style: dashed; border-color: var(--ui-line-strong); }
+.ui-head { border-bottom-color: var(--ui-accent); }
+.ui-kpi-label { text-transform: none; letter-spacing: 0; font-size: 13.5px; }
+.ui-pills button[aria-pressed=true] { box-shadow: inset 0 -2px 0 var(--ui-accent); }

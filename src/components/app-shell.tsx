@@ -11,6 +11,7 @@ import { StudioNavigation } from "@/components/crew/studio-nav";
 import { ShellMode } from "@/components/enums/ShellMode.enum";
 import { BrandMark } from "@/components/brand-mark";
 import { FIND_LABEL, FIND_SHORTCUT, SIDE_BRAND_SIZE, SIDE_ICON_SIZE } from "@/components/shell/constants/shell.constant";
+import { AmbientToggle } from "@/components/shell/ambient-toggle";
 import { SidebarAccountView } from "@/components/shell/sidebar-account";
 
 /** Tên cũ của logo — giữ export để import cũ không gãy. */
@@ -105,7 +106,7 @@ function WorkspaceShell({ children, status, todayBadge, pause, channelSwitch, ma
           </div>
         </header>
         <div className="studio-shell-workspace">
-          <StudioSidebar collapsed={sidebar.collapsed} footer={<><Suspense fallback={null}>{machine}</Suspense>{pause}<SidebarAccountView /></>}>
+          <StudioSidebar collapsed={sidebar.collapsed} footer={<><Suspense fallback={null}>{machine}</Suspense>{pause}<SidebarAccountView /><AmbientToggle /></>}>
             <div className="ui-side-top">
               <Link href="/" aria-label="BI-STUDIO · Về Xưởng" title="Về Xưởng" className="ui-side-brand"><BrandMark size={SIDE_BRAND_SIZE} /></Link>
               <StudioSidebarToggle {...sidebar} />
