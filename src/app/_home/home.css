@@ -280,7 +280,7 @@
 .ui-ag-ch { font-size: 13px; color: var(--ui-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .ui-ag-n { font-weight: 600; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ui-ag-gap { display: flex; align-items: center; gap: 8px; padding: 10px 12px; font-size: 13.5px; color: var(--ui-warn); border: 1px dashed color-mix(in srgb, var(--ui-warn) 50%, transparent); border-radius: 10px; min-width: 0; }
-.ui-ag-gap span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-ag-gap span { min-width: 0; line-height: 1.35; }
 .ui-ag-gap a { margin-left: auto; color: var(--ui-fg); font-weight: 600; text-decoration: underline; white-space: nowrap; }
 
 /* Cảnh báo */

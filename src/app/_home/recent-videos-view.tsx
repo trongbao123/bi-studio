@@ -5,6 +5,7 @@ import { Bone } from "@/components/skeletons";
 import { CTR_GOOD_AT, CTR_LOW_BELOW, RETENTION_GOOD_AT, RETENTION_LOW_BELOW } from "@/lib/home/constants/home.constant";
 import { formatPercentOneDecimal } from "@/lib/home/format";
 import type { RecentVideoRow } from "@/lib/home/recent-videos";
+import { CoverImage } from "./cover-image";
 import { CardFrame, EmptyBody, ErrorBody } from "./card-states";
 import { HEAD_ICON_SIZE, ICON_SIZE, NEW_STORY_PATH, VIDEO_SKELETON_ROWS, VIDEOS_PATH } from "./constants/home-view.constant";
 import { SectionStatus } from "./enums/SectionStatus.enum";
@@ -75,10 +76,7 @@ export function RecentVideosView({ rows, channelFilter }: RecentVideosViewProps)
             <tr key={row.key}>
               <td>
                 <Link href={row.href} className="ui-vi">
-                  {row.coverUrl
-                    // eslint-disable-next-line @next/next/no-img-element -- ảnh bìa lấy qua /api/videos, đã có Cache-Control immutable
-                    ? <img className="ui-thumb" src={row.coverUrl} alt="" loading="lazy" decoding="async" />
-                    : <span className="ui-thumb" data-tile="a" aria-hidden="true">{row.thumbText}</span>}
+                  <CoverImage src={row.coverUrl} text={row.thumbText} tile="a" />
                   <span className="ui-vi-text">
                     <b className="ui-clamp1">{row.title}</b>
                     <span className="ui-sub"><i className="ui-cdot" data-ch={row.channel} aria-hidden="true" /><span>{row.channelName} · {row.dateText}</span></span>

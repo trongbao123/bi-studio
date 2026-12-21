@@ -250,3 +250,6 @@
 .studio-shell-sidebar[data-collapsed=true] :is(.ui-channel-trigger, .ui-find, .ui-machine) { justify-content: center; padding-inline: 0; }
 .studio-shell-sidebar[data-collapsed=true] .ui-side-top { flex-direction: column; }
 .studio-shell-sidebar[data-collapsed=true] .ui-channel-menu { left: 0; right: auto; width: 240px; }
+.ui-foot-tools { display: flex; align-items: center; gap: var(--ui-s2); }
+.ui-foot-tools .ui-account { flex: 1; min-width: 0; }
+.studio-shell-sidebar[data-collapsed=true] .ui-foot-tools { flex-direction: column; }

@@ -106,11 +106,7 @@ function WorkspaceShell({ children, status, todayBadge, pause, channelSwitch, ma
           </div>
         </header>
         <div className="studio-shell-workspace">
-          <StudioSidebar collapsed={sidebar.collapsed} footer={<><Suspense fallback={null}>{machine}</Suspense>{pause}<SidebarAccountView /><AmbientToggle /></>}>
-            <div className="ui-side-top">
-              <Link href="/" aria-label="BI-STUDIO · Về Xưởng" title="Về Xưởng" className="ui-side-brand"><BrandMark size={SIDE_BRAND_SIZE} /></Link>
-              <StudioSidebarToggle {...sidebar} />
-            </div>
+          <StudioSidebar collapsed={sidebar.collapsed} footer={<><Suspense fallback={null}>{machine}</Suspense>{pause}<div className="ui-foot-tools"><SidebarAccountView /><AmbientToggle /><StudioSidebarToggle {...sidebar} /></div></>}>
             <Suspense fallback={null}>{channelSwitch}</Suspense>
             <button type="button" onClick={openPalette} aria-label="Tìm nhanh và lệnh (Ctrl/⌘ K)" className="ui-find">
               <Search size={SIDE_ICON_SIZE} aria-hidden="true" />

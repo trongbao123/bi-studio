@@ -12,24 +12,11 @@ import { FlowStepState } from "@/lib/home/enums/FlowStepState.enum";
 import type { TaskRowModel } from "@/lib/home/task-row-model";
 import { BADGE_ICON_SIZE, FILTER_ICON_SIZE, HOME_HREF, ICON_SIZE, NEW_STORY_PATH, PROGRESS_LABEL, RELOAD_LABEL, STAGE_ICONS, STORIES_HREF, TASKS_ARIA_LABEL, TILE_KEYS } from "./constants/home-view.constant";
 import type { HomeTasks } from "./load-tasks";
+import { CoverImage } from "./cover-image";
 import { ScoreView } from "./score-view";
 
 /** Chữ nút ở dòng máy tự làm, không có nút. */
 const MACHINE_TEXT = "Máy đang làm";
-
-/**
- * Ô thumbnail: ảnh bìa nếu có, không thì ô chữ nền màu theo chương.
- * @param props - dòng việc
- * @returns ô thumbnail
- */
-function TaskThumb({ row, tile }: { row: TaskRowModel; tile: string }) {
-  if (row.coverUrl) {
-    // eslint-disable-next-line @next/next/no-img-element -- ảnh bìa lấy qua /api/videos, đã có Cache-Control immutable
-    return <img className="ui-thumb" src={row.coverUrl} alt="" loading="lazy" decoding="async" />;
-  }
-
-  return <div className="ui-thumb" data-tile={tile} aria-hidden="true">{row.thumbText}</div>;
-}
 
 /**
  * Dải tám bước quy trình của chương.
@@ -62,7 +49,7 @@ function TaskRow({ row }: { row: TaskRowModel }) {
   return (
     <li className="ui-task" data-urgent={row.isUrgent} data-old={row.age.isOld}>
       <div className="ui-tw">
-        <TaskThumb row={row} tile={tile} />
+        <CoverImage src={row.coverUrl} text={row.thumbText} tile={tile} />
         <span className="ui-tbadge" data-tone={row.chipTone} title={row.stageLabel}><Icon size={BADGE_ICON_SIZE} aria-hidden="true" /></span>
       </div>
       <div className="ui-tmain">
