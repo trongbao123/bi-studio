@@ -498,3 +498,23 @@ export const lifeElderRewriteAttempts = pgTable("life_elder_rewrite_attempts", {
   unique("life_elder_rewrite_daily_chapter").on(table.rewriteDate, table.chapterId),
   check("life_elder_rewrite_slot_range", sql`${table.slot} between 1 and 2`),
 ]);
+
+/**
+ * Nhật ký từng lượt gọi AI (ghi cùng chỗ với `ai_job_usage`): lúc, việc, nguồn, model, kết quả, nguyên nhân lỗi,
+ * thông điệp rút gọn và thời gian. Cho P95 độ trễ, biểu đồ theo giờ và bảng lỗi. Giữ 30 ngày, tối đa 50.000 dòng.
+ */
+export const aiCallLog = pgTable(
+  "ai_call_log",
+  {
+    id: serial("id").primaryKey(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    job: text("job").notNull(),
+    provider: text("provider").notNull(),
+    model: text("model").notNull(),
+    outcome: text("outcome").notNull(),
+    cause: text("cause"),
+    errorMessage: text("error_message"),
+    durationMs: integer("duration_ms").notNull(),
+  },
+  (t) => [index("ai_call_log_at_idx").on(t.at.desc())],
+);

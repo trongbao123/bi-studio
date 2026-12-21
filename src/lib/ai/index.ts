@@ -8,6 +8,7 @@ import { OpenAIProvider } from "./openai";
 import { OpenRouterProvider } from "./openrouter";
 import { antigravityBinary, CliProvider, cliReady, type CliKind } from "./cli";
 import { collectCliUsage } from "./cli-usage";
+import { buildCallLogRow } from "./call-log";
 import { buildUsageDelta, recordJobUsage, type CliUsage } from "./job-usage";
 import { isAiJobId, jobById, type AiJobId } from "./jobs";
 import { loadJobOverrides, resolveJobChain } from "./job-routing";
@@ -74,7 +75,22 @@ export async function loadImageRouting(): Promise<ImageRoute[]> {
 }
 
 /** Một lần thử một tuyến của chuỗi, đủ để ghi thống kê. */
-type RouteAttempt = { job: AiJobId; route: Route; ok: boolean; limited: boolean; startedAt: number; usage: CliUsage | null };
+type RouteAttempt = {
+  /** Việc AI đang chạy. */
+  job: AiJobId;
+  /** Tuyến vừa thử. */
+  route: Route;
+  /** Lượt có kết quả. */
+  ok: boolean;
+  /** Lượt chạm giới hạn gói. */
+  limited: boolean;
+  /** Mốc bắt đầu (ms từ epoch). */
+  startedAt: number;
+  /** Token do CLI trả; null khi không có. */
+  usage: CliUsage | null;
+  /** Lỗi gốc khi thất bại. */
+  error?: unknown;
+};
 
 /**
  * Gộp nhiều AI theo việc: thử lần lượt theo chuỗi hiệu lực của `job` (bỏ qua AI chưa có key).
@@ -116,7 +132,8 @@ class RouterProvider implements RoutedTextProvider {
         req.signal?.throwIfAborted();
         last = e;
         const limited = e instanceof QuotaExhaustedError;
-        this.recordRoute({ job: req.job, route, ok: false, limited, startedAt, usage: (e as { usage?: CliUsage | null }).usage ?? null });
+        const failedUsage = (e as { usage?: CliUsage | null }).usage ?? null;
+        this.recordRoute({ job: req.job, route, ok: false, limited, startedAt, usage: failedUsage, error: e });
         if (limited) quota++;
         console.warn(`⚠ ${route.provider}${route.model ? ` (${route.model})` : ""} lỗi, thử AI kế tiếp:`, req.sensitivePrompt ? "Yêu cầu riêng tư." : String(e).slice(0, 200));
       }
@@ -135,7 +152,8 @@ class RouterProvider implements RoutedTextProvider {
 
   /** Ghi thống kê một tuyến đã thử (không chờ): lượt, lỗi/hết quota, thời gian, token nếu CLI trả. */
   private recordRoute(o: RouteAttempt): void {
-    recordJobUsage(buildUsageDelta({ job: o.job, provider: o.route.provider, model: o.route.model, ok: o.ok, limited: o.limited, durationMs: Date.now() - o.startedAt, usage: o.usage }));
+    const call = { job: o.job, provider: o.route.provider, model: o.route.model, ok: o.ok, limited: o.limited, durationMs: Date.now() - o.startedAt, usage: o.usage, error: o.error };
+    recordJobUsage(buildUsageDelta(call), buildCallLogRow(call));
   }
 
   generateText(req: RoutedTextRequest) {
