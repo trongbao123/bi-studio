@@ -1,6 +1,4 @@
-import { eq, sql } from "drizzle-orm";
-import { db } from "@/db";
-import { chapters, series, videos } from "@/db/schema";
+import postgres from "postgres";
 import { LIFE_GENRE } from "@/lib/story/life";
 import { appendLifeTimestampLines, lifeTimestampLines, storedLifeTimestamps } from "@/lib/story/life-publication-meta";
 
@@ -10,18 +8,24 @@ const EXIT_REACHED = 0;
 /** Mã thoát khi không mô tả nào còn giữ mục lục (reach trượt). */
 const EXIT_EMPTY = 1;
 
+/** Chuỗi kết nối cùng thứ tự ưu tiên với `src/db/index.ts`; chỉ đọc từ env, không in ra. */
+const connectionUrl = process.env.DB_URL ?? process.env.DATABASE_URL ?? "";
+
+/** Kết nối một-kết-nối cho transaction READ ONLY (postgres-js chỉ cho `begin` khi `max: 1`). */
+const client = postgres(connectionUrl, { max: 1, prepare: false, ssl: "require" });
+
 /** Mô tả của mọi video thuộc truyện đời; transaction READ ONLY nên DB từ chối mọi câu ghi dù chuỗi kết nối có quyền owner. */
-const rows = await db().transaction(async transaction => {
-  await transaction.execute(sql`SET TRANSACTION READ ONLY`);
-  const found = await transaction
-    .select({ description: sql<string>`${videos.meta}->>'description'` })
-    .from(videos)
-    .innerJoin(chapters, eq(videos.chapterId, chapters.id))
-    .innerJoin(series, eq(chapters.seriesId, series.id))
-    .where(sql`${series.genre} = ${LIFE_GENRE} and coalesce(${videos.meta}->>'description', '') <> ''`);
+const rows = await client.begin("read only", async transaction => {
+  const found = await transaction<{ description: string }[]>`
+    select v.meta->>'description' as description
+    from videos v
+    join chapters c on c.id = v.chapter_id
+    join series s on s.id = c.series_id
+    where s.genre = ${LIFE_GENRE} and coalesce(v.meta->>'description', '') <> ''`;
 
   return found;
 });
+await client.end();
 
 /**
  * Mô tả còn giữ mục lục sau khi gỡ mục lục cũ và chèn lại đúng luật của `appendLifeTimestampLines` (đủ mốc, tên thật, trần byte).
