@@ -57,6 +57,18 @@ describe("RouterProvider theo job", () => {
     expect(recorded.mock.calls.map(([call]) => call.model)).toEqual(["gemini-helium-high", "gemini-helium-medium", "opus", ""]);
   });
 
+  it("mỗi tuyến đã thử ghi kèm dòng nhật ký có thông điệp lỗi rút gọn (AC-2)", async () => {
+    const { textProvider } = await import("./index");
+    subscriptionCall.mockImplementation(async (kind: string) => {
+      if (kind === "codex") throw new Error("Extension không phản hồi ở chatgpt.com");
+      return kind;
+    });
+    await textProvider().generateText({ job: "seo", system: "s", prompt: "p" });
+    const logs = recorded.mock.calls.map(([, log]) => log);
+    expect(logs[0]).toMatchObject({ job: "seo", outcome: "failed", cause: "mat-ket-noi", errorMessage: "Extension không phản hồi ở chatgpt.com" });
+    expect(logs[1]).toMatchObject({ outcome: "ok", cause: null });
+  });
+
   it("seo thử đúng thứ tự mặc định [codex, gemini], chuyển sang AI kế khi lỗi thường", async () => {
     const { textProvider } = await import("./index");
     subscriptionCall.mockImplementation(async (kind: string) => {

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => {
   const executed: unknown[] = [];
-  return { executed, db: () => ({ execute: async (query: unknown) => { executed.push(query); return { rowCount: 3 }; } }) };
+  return { executed, db: () => ({ execute: async (query: unknown) => { executed.push(query); return { count: 3 }; } }) };
 });
 vi.mock("@/db", () => ({ db: mocks.db }));
 
