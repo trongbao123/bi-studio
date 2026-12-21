@@ -3,6 +3,8 @@ import { Be_Vietnam_Pro, Noto_Serif } from "next/font/google";
 import { Suspense } from "react";
 import { WorkspaceNavigationHistory } from "@/components/workspace-back-link";
 import { AppShell } from "@/components/app-shell";
+import { ChannelSwitch } from "@/components/channel-switch";
+import { SidebarMachineSlot } from "@/components/shell/sidebar-machine-slot";
 import { TodayBadge } from "@/components/today-badge";
 import { AmbientBackground } from "@/components/three/ambient-root";
 import { TopStatus } from "@/components/top-status";
@@ -45,6 +47,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <AppShell
           pause={<Suspense fallback={null}><StudioPauseHeader /></Suspense>}
           todayBadge={<Suspense fallback={null}><TodayBadge /></Suspense>}
+          channelSwitch={<ChannelSwitch />}
+          machine={<SidebarMachineSlot />}
           status={
             <Suspense fallback={null}>
               <TopStatus />

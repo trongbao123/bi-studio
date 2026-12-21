@@ -1,16 +1,17 @@
 "use client";
 
-import { Command, LogOut, Search } from "lucide-react";
+import { Command, Search } from "lucide-react";
 import Link from "next/link";
 import { TabBar } from "@/components/studio/tab-bar";
 import { usePathname, useSelectedLayoutSegment } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
-import { logoutAction } from "@/app/login/actions";
 import { CommandPalette } from "@/components/command-palette";
 import { StudioSidebar, StudioSidebarToggle, useStudioSidebar } from "@/components/crew/studio-sidebar";
 import { StudioNavigation } from "@/components/crew/studio-nav";
 import { ShellMode } from "@/components/enums/ShellMode.enum";
 import { BrandMark } from "@/components/brand-mark";
+import { FIND_LABEL, FIND_SHORTCUT, SIDE_BRAND_SIZE, SIDE_ICON_SIZE } from "@/components/shell/constants/shell.constant";
+import { SidebarAccountView } from "@/components/shell/sidebar-account";
 
 /** Tên cũ của logo — giữ export để import cũ không gãy. */
 export { BrandMark as Seal } from "@/components/brand-mark";
@@ -28,6 +29,10 @@ type AppShellProps = {
   pause?: ReactNode;
   /** Số việc cần chủ kênh cạnh mục Hôm nay. */
   todayBadge?: ReactNode;
+  /** Bộ chọn kênh ở đầu menu trái. */
+  channelSwitch?: ReactNode;
+  /** Ô máy đang dựng ở chân menu trái. */
+  machine?: ReactNode;
 };
 
 export function AppShell(props: AppShellProps) {
@@ -57,7 +62,7 @@ function RouteShell(props: AppShellProps) {
  * @param props - nội dung, các khối thanh trên và kiểu khung
  * @returns khung làm việc
  */
-function WorkspaceShell({ children, status, todayBadge, pause, shellMode }: AppShellProps & { shellMode: ShellMode }) {
+function WorkspaceShell({ children, status, todayBadge, pause, channelSwitch, machine, shellMode }: AppShellProps & { shellMode: ShellMode }) {
   const sidebar = useStudioSidebar();
   const [palette, setPalette] = useState(false);
   const openPalette = useCallback(() => setPalette(true), []);
@@ -79,12 +84,11 @@ function WorkspaceShell({ children, status, todayBadge, pause, shellMode }: AppS
         Bỏ qua điều hướng
       </a>
       <div className="shell-pad">
-        <header className="app-chrome sticky top-0 z-20 border-b border-[#30333a] bg-[#111318]">
+        <header className="app-chrome sticky top-0 z-20 border-b border-[#30333a] bg-[#111318] lg:hidden">
           <div className="flex h-[calc(var(--bar-h)-1px)] items-center gap-2 px-3 sm:gap-3 sm:px-4">
             <Link href="/" aria-label="BI-STUDIO · Về Xưởng" title="Về Xưởng" className="grid size-10 shrink-0 place-items-center rounded-lg focus-visible:outline-2 focus-visible:outline-cyan-400">
               <BrandMark size={32} />
             </Link>
-            <StudioSidebarToggle {...sidebar} />
             <div className="min-w-0 flex-1">{status}</div>
             <button
               type="button"
@@ -100,15 +104,22 @@ function WorkspaceShell({ children, status, todayBadge, pause, shellMode }: AppS
             </button>
           </div>
         </header>
-          <div className="studio-shell-workspace">
-            <StudioSidebar collapsed={sidebar.collapsed} pause={shellMode === ShellMode.Studio ? pause : null}>
-              <Suspense fallback={<StudioNavigation pending />}><StudioNavigation todayBadge={todayBadge} /></Suspense>
-              <div className="workspace-account">
-                <form action={logoutAction}><button type="submit" aria-label="Đăng xuất"><LogOut size={16} /><span>Đăng xuất</span></button></form>
-              </div>
-            </StudioSidebar>
-            <main id="main" className={shellMode === ShellMode.Studio ? "studio-shell-content" : "workspace-page"}>{children}</main>
-          </div>
+        <div className="studio-shell-workspace">
+          <StudioSidebar collapsed={sidebar.collapsed} footer={<><Suspense fallback={null}>{machine}</Suspense>{pause}<SidebarAccountView /></>}>
+            <div className="ui-side-top">
+              <Link href="/" aria-label="BI-STUDIO · Về Xưởng" title="Về Xưởng" className="ui-side-brand"><BrandMark size={SIDE_BRAND_SIZE} /></Link>
+              <StudioSidebarToggle {...sidebar} />
+            </div>
+            <Suspense fallback={null}>{channelSwitch}</Suspense>
+            <button type="button" onClick={openPalette} aria-label="Tìm nhanh và lệnh (Ctrl/⌘ K)" className="ui-find">
+              <Search size={SIDE_ICON_SIZE} aria-hidden="true" />
+              <span className="ui-find-label">{FIND_LABEL}</span>
+              <kbd>{FIND_SHORTCUT}</kbd>
+            </button>
+            <Suspense fallback={<StudioNavigation pending />}><StudioNavigation todayBadge={todayBadge} /></Suspense>
+          </StudioSidebar>
+          <main id="main" className={shellMode === ShellMode.Studio ? "studio-shell-content" : "workspace-page"}>{children}</main>
+        </div>
       </div>
       <TabBar />
       {palette && <CommandPalette onClose={() => setPalette(false)} />}

@@ -1,23 +1,27 @@
 import { connection } from "next/server";
-import { cookies, headers } from "next/headers";
-import { db } from "@/db";
-import { series } from "@/db/schema";
-import { isAuthorized } from "@/lib/auth";
-import { ALL_CHANNELS, channelOptions, viewChannel } from "@/lib/channel-filter";
-import { SESSION_COOKIE, verifySession } from "@/lib/session";
-import { ChannelSelect } from "./channel-select";
+import { countOwnerByChannel, loadAllRows, loadHomeScope } from "@/app/_home/home-reads";
+import { SidebarChannelPicker } from "@/components/shell/sidebar-channel";
+import { isStudioAuthorized } from "@/lib/studio-auth";
 
-/** Bộ chọn kênh (thanh bên). Chỉ hiện khi đã đăng nhập và có từ 2 kênh trở lên. */
+/**
+ * Bộ chọn kênh ở đầu menu trái: "Cả hai kênh" và hai kênh đang chạy kèm số việc cần chủ kênh; chỉ hiện khi đã đăng nhập.
+ * @returns bộ chọn, hoặc null khi chưa đăng nhập hoặc không đọc được việc
+ */
 export async function ChannelSwitch() {
   await connection();
-  const password = process.env.ADMIN_PASSWORD;
-  const user = process.env.ADMIN_USER;
-  const authed =
-    (await verifySession((await cookies()).get(SESSION_COOKIE)?.value, password, user)) ||
-    isAuthorized((await headers()).get("authorization"), password, user);
-  if (!authed) return null;
-  const [current, rows] = await Promise.all([viewChannel(), db().selectDistinct({ ch: series.channel }).from(series).catch(() => [])]);
-  const options = await channelOptions(rows.map((r) => r.ch));
-  if (options.length < 2) return null;
-  return <ChannelSelect options={options.map(({ key, name }) => ({ key, name }))} current={current ?? ALL_CHANNELS} />;
+  const isAuthed = await isStudioAuthorized();
+  if (!isAuthed) {
+    return null;
+  }
+
+  try {
+    const [scope, rows] = await Promise.all([loadHomeScope(), loadAllRows()]);
+    const counts = countOwnerByChannel(rows);
+
+    return <SidebarChannelPicker options={scope.options} current={scope.channel} counts={counts} />;
+  } catch (error) {
+    console.error("menu: không đọc được bộ chọn kênh", error);
+
+    return null;
+  }
 }
