@@ -30,3 +30,18 @@ describe("cỡ chữ tối thiểu của dashboard", () => {
     expect(HOME_CSS).toMatch(/\.ui-best\s*\{[^}]*font-size:\s*15px/);
   });
 });
+
+describe("bố cục dòng việc ở màn laptop", () => {
+  it("≤1500px đưa điểm/chip/nút xuống hàng dưới (tw main / foot foot) để tiêu đề đọc đủ", () => {
+    const block = HOME_CSS.slice(HOME_CSS.indexOf("@media (max-width: 1500px) {\n  .ui-task"));
+    expect(block).toMatch(/grid-template-areas:\s*"tw main" "foot foot"/);
+  });
+});
+
+describe("menu thu gọn vẫn báo cảnh báo", () => {
+  it("cảnh báo của ô máy khi thu gọn hiện chấm đỏ chứ không bị ẩn", () => {
+    const rule = SHELL_CSS.match(/data-collapsed=true\] \.ui-machine-alert \{([^}]*)\}/)?.[1] ?? "";
+    expect(rule).not.toContain("display: none");
+    expect(rule).toContain("font-size: 0");
+  });
+});

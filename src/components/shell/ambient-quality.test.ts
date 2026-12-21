@@ -43,3 +43,10 @@ describe("isAmbientEnabled", () => {
     expect(isAmbientEnabled({ pathname: "/studio/analytics", isOff: false })).toBe(true);
   });
 });
+
+describe("isAmbientEnabled với xưởng phim", () => {
+  it("không chạy ở /videos/<id> (xưởng full-bleed nền đục) nhưng vẫn chạy ở danh sách /videos", () => {
+    expect(isAmbientEnabled({ pathname: "/videos/42", isOff: false })).toBe(false);
+    expect(isAmbientEnabled({ pathname: "/videos", isOff: false })).toBe(true);
+  });
+});

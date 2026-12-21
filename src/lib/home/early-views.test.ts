@@ -2,16 +2,16 @@ import { describe, expect, it } from "vitest";
 import { earlyViewsWindow, isEarlyViewsDue } from "./early-views";
 
 describe("earlyViewsWindow", () => {
-  it("AC-22: hai ngày lịch đầu theo giờ VN — đăng 19:00 VN ngày 19/12 thì khoảng 19/12–20/12", () => {
+  it("AC-22: Analytics tính ngày theo giờ Pacific — đăng 19:00 VN 19/12 (04:00 PST) thì 19/12–20/12", () => {
     expect(earlyViewsWindow(new Date("2026-12-19T12:00:00Z"))).toEqual({ startDate: "2026-12-19", endDate: "2026-12-20" });
   });
 
-  it("AC-22: đăng 23:30 VN vẫn tính ngày VN, không lệch sang ngày UTC", () => {
-    expect(earlyViewsWindow(new Date("2026-12-19T16:30:00Z"))).toEqual({ startDate: "2026-12-19", endDate: "2026-12-20" });
+  it("AC-22: đăng 00:30 VN 20/12 (09:30 PST 19/12) vẫn thuộc ngày Pacific 19/12", () => {
+    expect(earlyViewsWindow(new Date("2026-12-19T17:30:00Z"))).toEqual({ startDate: "2026-12-19", endDate: "2026-12-20" });
   });
 
-  it("AC-22: đăng 00:30 VN (17:30Z hôm trước) thuộc ngày VN kế tiếp", () => {
-    expect(earlyViewsWindow(new Date("2026-12-19T17:30:00Z"))).toEqual({ startDate: "2026-12-20", endDate: "2026-12-21" });
+  it("AC-22: 09:00Z 20/12 là 01:00 PST 20/12 nên sang ngày Pacific 20/12", () => {
+    expect(earlyViewsWindow(new Date("2026-12-20T09:00:00Z"))).toEqual({ startDate: "2026-12-20", endDate: "2026-12-21" });
   });
 });
 

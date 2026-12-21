@@ -49,13 +49,32 @@ describe("syncEarlyViews", () => {
     expect(m.views).not.toHaveBeenCalled();
   });
 
-  it("AC-22: Analytics chưa có số (null) thì không lưu 0, lượt sau đọc lại", async () => {
+  it("AC-22: Analytics chưa có số (null) thì không lưu 0 mà đếm một lần hụt, lượt sau đọc lại", async () => {
     m.rows = [video("a", 10)];
     m.views.mockResolvedValue(null);
 
     await syncEarlyViews(Date.now() + 60_000);
 
-    expect(Object.keys((m.saved.yt_views_first2d as object) ?? {})).toEqual([]);
+    expect((m.saved.yt_views_first2d as Record<string, { views: number | null; misses: number }>).a).toMatchObject({ views: null, misses: 1 });
+  });
+
+  it("AC-22: hụt liên tiếp 3 đêm thì bỏ qua video đó, không gọi Analytics nữa", async () => {
+    m.settings = { yt_views_first2d: { a: { channel: "lich-su", publishedAt: 1, views: null, misses: 3, at: 2 } } };
+    m.rows = [video("a", 10)];
+
+    await syncEarlyViews(Date.now() + 60_000);
+
+    expect(m.views).not.toHaveBeenCalled();
+  });
+
+  it("AC-22: mới hụt 2 đêm thì vẫn thử lại", async () => {
+    m.settings = { yt_views_first2d: { a: { channel: "lich-su", publishedAt: 1, views: null, misses: 2, at: 2 } } };
+    m.rows = [video("a", 10)];
+    m.views.mockResolvedValue(70);
+
+    await syncEarlyViews(Date.now() + 60_000);
+
+    expect((m.saved.yt_views_first2d as Record<string, { views: number }>).a.views).toBe(70);
   });
 
   it("AC-22: quá hạn chót thì dừng ngay, không gọi Analytics", async () => {
