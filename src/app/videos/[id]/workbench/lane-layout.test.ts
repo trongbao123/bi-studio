@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ZOOM_LEVELS } from "./constants/workbench.constant";
-import { blockDurationText, laneBlocks, rulerTicks, segmentAt, zoomKeepingNeedle, zoomLevelsWith } from "./lane-layout";
+import { automaticScaleFor, blockDurationText, isNarrowBlock, laneBlocks, rulerTicks, segmentAt, zoomKeepingNeedle, zoomLevelsWith } from "./lane-layout";
 
 /** Tạo `count` khối liên tiếp, mỗi khối `length` giây. */
 function consecutiveItems(count: number, length: number) {
@@ -124,5 +124,33 @@ describe("blockDurationText", () => {
   it("giá trị không hợp lệ không sinh NaN", () => {
     expect(blockDurationText(Number.NaN)).toBe("0.0s");
     expect(blockDurationText(-3)).toBe("0.0s");
+  });
+});
+
+describe("automaticScaleFor", () => {
+  it("AC-10 câu trung bình 3 giây -> mức đủ để câu rộng tối thiểu 64px", () => {
+    const cues = consecutiveItems(100, 3);
+    const scale = automaticScaleFor({ cues, duration: 300 });
+
+    expect(scale * 3).toBeGreaterThanOrEqual(64);
+    expect(scale).toBe(22);
+  });
+
+  it("câu rất ngắn bị kẹp ở mức lớn nhất, câu rất dài bị kẹp ở mức nhỏ nhất hợp lý", () => {
+    expect(automaticScaleFor({ cues: consecutiveItems(100, 0.5), duration: 50 })).toBe(24);
+    expect(automaticScaleFor({ cues: consecutiveItems(10, 60), duration: 600 })).toBe(6);
+  });
+
+  it("không có câu hoặc thời lượng không hợp lệ -> mức mặc định 12", () => {
+    expect(automaticScaleFor({ cues: [], duration: 300 })).toBe(12);
+    expect(automaticScaleFor({ cues: consecutiveItems(5, 3), duration: 0 })).toBe(12);
+  });
+});
+
+describe("isNarrowBlock", () => {
+  it("khối hẹp hơn 48px chỉ hiện số", () => {
+    expect(isNarrowBlock(47)).toBe(true);
+    expect(isNarrowBlock(48)).toBe(false);
+    expect(isNarrowBlock(300)).toBe(false);
   });
 });
