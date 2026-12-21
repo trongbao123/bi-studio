@@ -1,6 +1,6 @@
 import { mediaClock, visibleCues } from "@/lib/radio-editor/timeline";
 import { SECONDS_PER_MINUTE } from "@/lib/storyboard/constants/storyboard.constant";
-import { MIN_BLOCK_WIDTH_PX, NEEDLE_LEAD_RATIO, RULER_SPACING_PX, RULER_STEP_SECONDS, TENTH_SCALE, ZOOM_LEVELS } from "./constants/workbench.constant";
+import { FALLBACK_SCALE, MAX_AUTOMATIC_SCALE, MIN_AUTOMATIC_SCALE, MIN_BLOCK_WIDTH_PX, NARROW_BLOCK_PX, NEEDLE_LEAD_RATIO, TARGET_CUE_WIDTH_PX, RULER_SPACING_PX, RULER_STEP_SECONDS, TENTH_SCALE, ZOOM_LEVELS } from "./constants/workbench.constant";
 
 /** Phần tử của một làn: có chỉ số nguồn và khoảng thời gian, sắp theo `start`, không chồng lấn. */
 export interface LaneItem {
@@ -170,6 +170,42 @@ export function indexByIndex<T extends LaneItem>(items: readonly T[]): Map<numbe
   const entries = items.map((item): [number, T] => [item.index, item]);
 
   return new Map(entries);
+}
+
+/** Câu và thời lượng để chọn mức thu phóng mặc định. */
+export interface AutomaticScaleInput {
+  /** Các câu của video. */
+  cues: readonly LaneItem[];
+  /** Tổng thời lượng, giây. */
+  duration: number;
+}
+
+/**
+ * Mức thu phóng mặc định để câu trung bình rộng tối thiểu 64px.
+ *
+ * @param input - Các câu và thời lượng.
+ * @returns Pixel mỗi giây, kẹp trong [6, 24]; 12 khi không có câu hoặc thời lượng không hợp lệ.
+ */
+export function automaticScaleFor({ cues, duration }: AutomaticScaleInput): number {
+  if (cues.length === 0 || !(duration > 0)) return FALLBACK_SCALE;
+
+  const spoken = cues.reduce((total, { start, end }) => total + (end - start), 0);
+  const averageSeconds = spoken / cues.length;
+  if (!(averageSeconds > 0)) return FALLBACK_SCALE;
+
+  const wanted = Math.ceil(TARGET_CUE_WIDTH_PX / averageSeconds);
+
+  return Math.min(Math.max(wanted, MIN_AUTOMATIC_SCALE), MAX_AUTOMATIC_SCALE);
+}
+
+/**
+ * Cho biết khối quá hẹp để ghi chữ.
+ *
+ * @param widthPx - Bề rộng khối, pixel.
+ * @returns `true` khi khối chỉ nên hiện số thứ tự.
+ */
+export function isNarrowBlock(widthPx: number): boolean {
+  return widthPx < NARROW_BLOCK_PX;
 }
 
 /**

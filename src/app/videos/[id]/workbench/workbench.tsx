@@ -2,6 +2,7 @@
 
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { InspectorPane } from "./inspector-pane";
+import { automaticScaleFor } from "./lane-layout";
 import { ResourcePane } from "./resource-pane";
 import { countScriptWords } from "./stage-model";
 import { WorkbenchStage } from "./stage";
@@ -9,7 +10,7 @@ import { TimelineLanes } from "./timeline-lanes";
 import { adjacentSegmentIndex } from "./timeline-model";
 import { legacyEditorHref, videoEditorHref } from "@/lib/studio/editor-href";
 import { useLiveProgress } from "../timeline/use-live-progress";
-import { ADVANCED_TAB_QUERY, CREW_TAB_QUERY, ZOOM_LEVELS } from "./constants/workbench.constant";
+import { ADVANCED_TAB_QUERY, CREW_TAB_QUERY } from "./constants/workbench.constant";
 import type { WorkbenchEditorBundle } from "./load-workbench";
 import { WorkbenchStatusBar } from "./status-bar";
 import { WorkbenchTopBar, type WorkbenchMenuLink } from "./top-bar";
@@ -20,9 +21,6 @@ import { useWorkbenchSelection } from "./use-workbench-selection";
 import type { WorkbenchDetailView } from "./workbench-view";
 import type { WorkbenchTracks } from "./workbench-tracks";
 import "./workbench.css";
-
-/** Mức thu phóng mặc định của timeline cho tới khi làn có điều khiển riêng. */
-const DEFAULT_SCALE = ZOOM_LEVELS[2];
 
 /** Dữ liệu của xưởng phim. */
 export interface WorkbenchProps {
@@ -71,7 +69,8 @@ function menuLinksOf(view: WorkbenchDetailView, editor: WorkbenchEditorBundle | 
  */
 export function Workbench({ view, tracks, editor, narrationUrl, subtitle, reviewLabel, videoPanel, noSource }: WorkbenchProps) {
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
-  const [scale, setScale] = useState(DEFAULT_SCALE);
+  const automaticScale = automaticScaleFor({ cues: tracks.cues, duration: tracks.duration });
+  const [scale, setScale] = useState(automaticScale);
   const [notes, setNotes] = useState<Record<number, string>>({});
 
   useLiveProgress(view.refreshMs);
@@ -142,7 +141,7 @@ export function Workbench({ view, tracks, editor, narrationUrl, subtitle, review
       </main>
       <section className="wb-tl" aria-label="Timeline">
         <TimelineLanes
-          tracks={tracks} selectedSegment={selection.segmentIndex} selectedCue={selection.isCueExplicit ? selection.cueIndex : undefined} scale={scale} automaticScale={DEFAULT_SCALE}
+          tracks={tracks} selectedSegment={selection.segmentIndex} selectedCue={selection.isCueExplicit ? selection.cueIndex : undefined} scale={scale} automaticScale={automaticScale}
           time={time} isPlaying={playing} hasAudio={hasVideo} waveformUrl={waveformUrl} needleRef={needleRef} onScale={setScale} onSeek={seek} onSelect={chooseSegment}
           onStep={stepSegment} onTogglePlay={togglePlay}
         />

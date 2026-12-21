@@ -58,7 +58,7 @@ describe("TimelineLanes", () => {
   it("AC-11 câu cần đọc lại có chữ cam và nút chip đếm", () => {
     const data = tracks(3);
     data.cues[2] = cue(2, true);
-    const markup = render(data);
+    const markup = render(data, { scale: 24 });
 
     expect(markup).toContain("Cần đọc lại");
     expect(markup).toContain("1 câu cần đọc lại");

@@ -6,6 +6,21 @@ import type { WorkbenchChip } from "../primary-action";
 /** Các mức thu phóng của timeline, pixel mỗi giây. */
 export const ZOOM_LEVELS: readonly number[] = [3, 6, 12, 24];
 
+/** Bề rộng mong muốn của câu trung bình khi chọn mức thu phóng mặc định, pixel. */
+export const TARGET_CUE_WIDTH_PX = 64;
+
+/** Mức thu phóng tự tính nhỏ nhất, pixel mỗi giây. */
+export const MIN_AUTOMATIC_SCALE = 6;
+
+/** Mức thu phóng tự tính lớn nhất, pixel mỗi giây. */
+export const MAX_AUTOMATIC_SCALE = 24;
+
+/** Mức thu phóng mặc định khi không có câu để tính, pixel mỗi giây. */
+export const FALLBACK_SCALE = 12;
+
+/** Dưới bề rộng này khối chỉ hiện số thứ tự, pixel. */
+export const NARROW_BLOCK_PX = 48;
+
 /** Bề rộng tối thiểu của một khối trên làn, pixel, để khối ngắn vẫn bấm được. */
 export const MIN_BLOCK_WIDTH_PX = 24;
 

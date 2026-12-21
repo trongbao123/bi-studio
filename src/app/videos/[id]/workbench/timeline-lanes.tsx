@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import { Eye, EyeOff, Film, Mic, Music, Type, type LucideIcon } from "lucide-react";
 import { EditorWaveform } from "@/components/crew/editor-waveform";
 import { mediaClock } from "@/lib/radio-editor/timeline";
@@ -10,11 +10,17 @@ import {
 } from "./constants/workbench.constant";
 import { TimelineKeyAction } from "./enums/TimelineKeyAction.enum";
 import { TimelineLane } from "./enums/TimelineLane.enum";
-import { blockDurationText, indexByIndex, laneBlocks, rulerTicks, zoomKeepingNeedle, zoomLevelsWith, type LaneBlock } from "./lane-layout";
+import { blockDurationText, indexByIndex, isNarrowBlock, laneBlocks, rulerTicks, zoomKeepingNeedle, zoomLevelsWith, type LaneBlock } from "./lane-layout";
 import { OverviewMap } from "./overview-map";
 import { canMeasureWaveform, followScrollLeft, steppedScale, timeAtPointer, timelineKeyAction } from "./timeline-model";
 import { TimelineToolbar } from "./timeline-toolbar";
 import type { WorkbenchCue, WorkbenchEffect, WorkbenchSegment, WorkbenchTracks } from "./workbench-tracks";
+
+/** Bề rộng nhỏ nhất của một ô khung hình trong filmstrip, pixel; dùng để tính số ô cần vẽ. */
+const FILM_TILE_MIN_PX = 88;
+
+/** Số ô khung hình tối đa trên một khối, để khối rất dài không sinh quá nhiều node. */
+const MAX_FILM_TILES = 80;
 
 /** Phần cửa sổ nhìn được vẽ thêm mỗi bên để cuộn nhanh không lộ khoảng trống. */
 const OVERSCAN_RATIO = 0.2;
@@ -128,6 +134,19 @@ function useLaneViewport() {
 }
 
 /**
+ * Dải khung hình lặp ngang cho đoạn chỉ có khung cắt từ ảnh lưới.
+ *
+ * @param props - Kiểu cắt khung hình và bề rộng khối.
+ * @returns Các ô khung hình xếp ngang, đủ phủ khối.
+ */
+function FrameTiles({ frame, width }: { frame: CSSProperties; width: number }) {
+  const count = Math.min(Math.ceil(width / FILM_TILE_MIN_PX), MAX_FILM_TILES);
+  const tileKeys = Array.from({ length: count }, (_, position) => position);
+
+  return <span className="wb-tiles" aria-hidden="true">{tileKeys.map((key) => <i key={key} className="wb-tile" style={frame} />)}</span>;
+}
+
+/**
  * Khối cảnh: ảnh thật (poster hoặc khung hình cắt từ ảnh lưới), số thứ tự, thời lượng và trạng thái.
  *
  * @param props - Khối đã định vị, đoạn, cờ thiếu khung hình và việc chọn.
@@ -141,11 +160,13 @@ function SceneBlock({ block, segment, isFramesMissing, onSelect }: { block: Lane
   const hasFrame = hasPicture || segment.frame !== undefined;
   const isUnframed = isFramesMissing && !hasFrame;
   const statusText = isUnframed ? FRAMES_MISSING_TEXT : null;
-  const classes = `wb-blk wb-sc${isRun ? " wb-run" : ""}${isWait || isUnframed ? " wb-wait" : ""}`;
+  const classes = `wb-blk wb-sc${hasPicture ? " wb-film" : ""}${isRun ? " wb-run" : ""}${isWait || isUnframed ? " wb-wait" : ""}`;
+  const filmstrip = hasPicture ? { backgroundImage: `url(${segment.posterUrl})` } : undefined;
 
   return (
-    <button type="button" data-seg={segment.index} aria-pressed={block.selected} className={classes} style={{ left: block.left, width: block.width, ...segment.frame }} onClick={() => onSelect(segment.index)}>
-      {hasPicture && <img src={segment.posterUrl ?? undefined} alt="" loading="lazy" onError={() => setIsPosterBroken(true)} />}
+    <button type="button" data-seg={segment.index} aria-pressed={block.selected} className={classes} style={{ left: block.left, width: block.width, ...filmstrip }} onClick={() => onSelect(segment.index)}>
+      {hasPicture && <img alt="" hidden src={segment.posterUrl ?? undefined} onError={() => setIsPosterBroken(true)} />}
+      {segment.frame && <FrameTiles frame={segment.frame} width={block.width} />}
       <span className="wb-lb">{segment.index + 1} · {segment.label}</span>
       {statusText && <span className="wb-st">{statusText}</span>}
       <span className="wb-du">{blockDurationText(segment.end - segment.start)}</span>
@@ -186,11 +207,13 @@ function CueBlock({ block, cue, lane, onSelect }: { block: LaneBlock; cue: Workb
   const isVoice = lane === TimelineLane.Voice;
   const classes = `wb-blk ${isVoice ? "wb-vo" : "wb-sr"}${cue.needsTts ? " wb-nt" : ""}`;
   const dataAttr = isVoice ? { "data-cue": cue.index } : { "data-script": cue.index };
+  const isNarrow = isNarrowBlock(block.width);
+  const scriptText = isNarrow ? cue.index + 1 : cue.text;
 
   return (
     <button type="button" {...dataAttr} aria-pressed={block.selected} title={cue.text} className={classes} style={{ left: block.left, width: block.width }} onClick={() => onSelect(cue.segmentIndex, cue.index)}>
-      {isVoice ? <span>{cue.needsTts ? RETELL_BLOCK_TEXT : cue.index + 1}</span> : cue.text}
-      {isVoice && <span className="wb-du">{blockDurationText(cue.end - cue.start)}</span>}
+      {isVoice ? <span>{cue.needsTts && !isNarrow ? RETELL_BLOCK_TEXT : cue.index + 1}</span> : scriptText}
+      {isVoice && !isNarrow && <span className="wb-du">{blockDurationText(cue.end - cue.start)}</span>}
     </button>
   );
 }
