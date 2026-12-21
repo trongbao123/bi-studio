@@ -31,6 +31,9 @@ const DEFAULT_RETRY_MS = 60_000;
 
 const SERVER_ERROR_STATUS = 500;
 
+/** Mã HTTP khi Studio chưa có endpoint. */
+const HTTP_NOT_FOUND = 404;
+
 /** Mã giả báo không có trả lời HTTP nào (fetch bị reject vì lỗi mạng). */
 export const NETWORK_ERROR_STATUS = 0;
 
@@ -370,4 +373,323 @@ export function chatWindowBounds(anchor) {
   const top = anchor.top + CHAT_WINDOW_MARGIN.top;
 
   return { left, top, width, height };
+}
+
+/** Thứ tự web AI viết truyện: Gemini trước, ChatGPT dự phòng. */
+export const WRITE_SITES = ["gemini", "chatgpt"];
+
+/** Nhãn hiển thị của web AI viết truyện. */
+const SITE_LABELS = { gemini: "Gemini", chatgpt: "ChatGPT" };
+
+/** Số từ tối thiểu của một hồi (khớp WEB_PART_MIN_WORDS của Studio); JSON ngắn hơn là khung mẫu vọng lại từ prompt. */
+export const STORY_MIN_WORDS = 300;
+
+/** Số ký tự tối thiểu để một chuỗi có thể là hồi truyện (chặn sớm trước khi đếm từ). */
+export const STORY_MIN_CHARS = 1500;
+
+/** Giữ JSON đứng yên bấy lâu (ms, thời gian thực) và web hết Dừng thì coi là viết xong. */
+export const STORY_STABLE_MS = 8_000;
+
+/** JSON đứng yên bấy lâu thì nhận dù nút Dừng vẫn còn (selector nút Dừng có thể khớp nhầm). */
+export const STORY_FORCE_MS = 30_000;
+
+/** Báo hết lượt đứng yên bấy lâu (ms) mới coi là thật. */
+export const LIMIT_NOTICE_MS = 9_000;
+
+/** Trả lời chữ thường không JSON đứng yên bấy lâu (ms) thì trả về cho Studio từ chối. */
+export const PLAIN_ANSWER_MS = 90_000;
+
+/** Mẫu câu web báo hết lượt viết (ngoài các mẫu hết hạn mức tạo ảnh). */
+const WRITE_LIMIT_PATTERN = /rate limit|quota|usage limit|reached your|limit reached|hết lượt|try again later/i;
+
+/** Chỗ bắt đầu một đối tượng JSON truyện: dấu { rồi khoá title, content hoặc story. */
+const STORY_JSON_START = /\{\s*"(?:title|content|story)"\s*:/g;
+
+/** Ký tự điều khiển thô trong chuỗi JSON (web hay xuống dòng thật) và dạng thoát tương ứng. */
+const CONTROL_ESCAPES = { "\n": "\\n", "\r": "\\r", "\t": "\\t" };
+
+/**
+ * Hiểu trả lời của /api/web-writer/next: cùng khuôn với /api/web-artist/next (có việc, hết việc, lỗi); 404 là Studio cũ chưa có API viết nên coi như hết việc.
+ * @param status - mã HTTP
+ * @param replyBody - JSON trả về
+ * @returns { kind: "job", job } | { kind: "idle" } | { kind: "error", message }
+ */
+export function interpretWriteNextReply(status, replyBody) {
+  const isMissingEndpoint = status === HTTP_NOT_FOUND;
+
+  return isMissingEndpoint ? { kind: "idle" } : interpretNextReply(status, replyBody);
+}
+
+/**
+ * Có cần hỏi tiếp việc vẽ không: chỉ khi việc viết không có việc (một việc tại một thời điểm, viết đi trước vẽ).
+ * @param writeReply - kết quả interpretWriteNextReply
+ * @returns true nếu phải hỏi /api/web-artist/next
+ */
+export function needsImageReply(writeReply) {
+  return writeReply.kind !== "job";
+}
+
+/**
+ * Chọn việc kế tiếp từ hai trả lời: việc viết trước, rồi việc vẽ; lỗi của một bên không chặn bên kia.
+ * @param writeReply - kết quả interpretWriteNextReply
+ * @param imageReply - kết quả interpretNextReply của việc vẽ, null khi chưa cần hỏi
+ * @returns { kind: "write"|"image", job } | { kind: "error", message } | { kind: "wait", ms } | { kind: "idle" }
+ */
+export function routeWork(writeReply, imageReply) {
+  if (writeReply.kind === "job") {
+    return { kind: "write", job: writeReply.job };
+  }
+
+  const image = imageReply ?? { kind: "idle" };
+  if (image.kind === "job") {
+    return { kind: "image", job: image.job };
+  }
+
+  const failed = [writeReply, image].find((reply) => reply.kind === "error");
+  if (failed) {
+    return failed;
+  }
+
+  return image.kind === "wait" ? image : { kind: "idle" };
+}
+
+/**
+ * Quét một đối tượng JSON bắt đầu tại `start`, biết bỏ qua ngoặc trong chuỗi; xuống dòng thô trong chuỗi được thoát để JSON.parse nhận.
+ * @param text - chữ trang
+ * @param start - vị trí dấu { đầu
+ * @returns chuỗi JSON đã chuẩn hoá, hoặc null khi chưa đóng ngoặc
+ */
+function scanJsonObject(text, start) {
+  let depth = 0;
+  let inString = false;
+  let isEscaped = false;
+  let built = "";
+  for (let index = start; index < text.length; index += 1) {
+    const char = text[index];
+    const isControl = inString && char in CONTROL_ESCAPES;
+    built += isControl ? CONTROL_ESCAPES[char] : char;
+    if (isEscaped) {
+      isEscaped = false;
+    } else if (inString && char === "\\") {
+      isEscaped = true;
+    } else if (char === '"') {
+      inString = !inString;
+    } else if (!inString && char === "{") {
+      depth += 1;
+    } else if (!inString && char === "}") {
+      depth -= 1;
+      if (depth === 0) {
+        return built;
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Chuỗi JSON có phải một hồi truyện đủ dài không.
+ * @param json - chuỗi JSON đã cân ngoặc
+ * @returns true nếu có content/story đủ STORY_MIN_WORDS từ
+ */
+function isStoryPart(json) {
+  if (json.length < STORY_MIN_CHARS) {
+    return false;
+  }
+
+  try {
+    const parsed = JSON.parse(json);
+    const body = String(parsed.content ?? parsed.story ?? "");
+    const words = body.split(/\s+/).filter(Boolean).length;
+
+    return words >= STORY_MIN_WORDS;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Mọi JSON hồi truyện hoàn chỉnh trong chữ trang, theo thứ tự xuất hiện.
+ * @param text - chữ trang
+ * @returns danh sách chuỗi JSON
+ */
+function storyJsonsIn(text) {
+  const starts = [...String(text ?? "").matchAll(STORY_JSON_START)].map((match) => match.index);
+  const scanned = starts.map((start) => scanJsonObject(text, start));
+
+  return scanned.filter((json) => json !== null && isStoryPart(json));
+}
+
+/**
+ * JSON hồi truyện MỚI sau khi gửi prompt: bỏ JSON đã có trong snapshot (hồi cũ cùng khung chat) và khung mẫu ngắn do prompt vọng lại.
+ * Không dựa khung câu trả lời hay vai assistant (trang thật có thể không có).
+ * @param baseline - chữ trang trước khi gửi
+ * @param current - chữ trang hiện tại
+ * @returns chuỗi JSON của hồi mới nhất, hoặc null khi chưa có hồi đủ dài
+ */
+export function newStoryJson(baseline, current) {
+  const known = new Set(storyJsonsIn(baseline));
+  const fresh = storyJsonsIn(current).filter((json) => !known.has(json));
+
+  return fresh.at(-1) ?? null;
+}
+
+/**
+ * Phán quyết lượt viết theo những gì đang thấy trên trang.
+ * @param observation - { json, tail, stableMs, isBusy }: JSON mới (hoặc null), đuôi chữ, thời gian thực đã đứng yên, web còn đang viết
+ * @returns "json" (xong) | "limit" (hết lượt) | "plain" (trả chữ thường không JSON) | "wait"
+ */
+export function writeVerdict({ json, tail, stableMs, isBusy }) {
+  if (json) {
+    const isSettled = stableMs >= STORY_STABLE_MS && !isBusy;
+    const isForced = stableMs >= STORY_FORCE_MS;
+
+    return isSettled || isForced ? "json" : "wait";
+  }
+
+  const text = String(tail ?? "");
+  const isLimitNotice = !isBusy && stableMs >= LIMIT_NOTICE_MS && (WRITE_LIMIT_PATTERN.test(text) || classifyReplyText(text) === "limit");
+  if (isLimitNotice) {
+    return "limit";
+  }
+
+  const isPlainAnswer = text.trim().length > 0 && stableMs >= PLAIN_ANSWER_MS;
+
+  return isPlainAnswer ? "plain" : "wait";
+}
+
+/**
+ * Hiểu trả lời của /api/web-writer/result.
+ * @param status - mã HTTP
+ * @param replyBody - JSON trả về
+ * @returns { kind: "continue", prompt, words } | { kind: "done", words } | { kind: "abandoned", message } | { kind: "rejected", message } | { kind: "retry", message }
+ */
+export function interpretWriteResult(status, replyBody) {
+  const errorText = replyBody?.error ?? `Studio trả HTTP ${status}`;
+  if (status === 409) {
+    return { kind: "abandoned", message: errorText };
+  }
+
+  if (isTransientStatus(status)) {
+    return { kind: "retry", message: errorText };
+  }
+
+  if (status !== 200) {
+    return { kind: "rejected", message: errorText };
+  }
+
+  if (replyBody?.done) {
+    return { kind: "done", words: replyBody.words };
+  }
+
+  const prompt = String(replyBody?.prompt ?? "");
+
+  return prompt ? { kind: "continue", prompt, words: replyBody.words } : { kind: "rejected", message: "Studio không giao prompt hồi kế" };
+}
+
+/**
+ * Làm gì sau khi một web viết hỏng.
+ * @param failure - { siteIndex, kind, priorKinds }: web vừa hỏng, loại hỏng ("limit" | "failed" | "abandoned"), loại hỏng của các web trước
+ * @returns { action: "switch", siteIndex } | { action: "give-up" } | { action: "stop-limit" } | { action: "abandon" }
+ */
+export function planAfterWriteFailure({ siteIndex, kind, priorKinds }) {
+  if (kind === "abandoned") {
+    return { action: "abandon" };
+  }
+
+  const nextIndex = siteIndex + 1;
+  if (nextIndex < WRITE_SITES.length) {
+    return { action: "switch", siteIndex: nextIndex };
+  }
+
+  const isEveryLimit = [...priorKinds, kind].every((each) => each === "limit");
+
+  return isEveryLimit ? { action: "stop-limit" } : { action: "give-up" };
+}
+
+/**
+ * Loại việc dở lưu trong storage; bản ghi cũ của bản chỉ vẽ không có `kind` nên là việc vẽ.
+ * @param active - việc dở hoặc null
+ * @returns "none" | "draw" | "write"
+ */
+export function activeKindOf(active) {
+  if (!active) {
+    return "none";
+  }
+
+  return active.kind === "write" ? "write" : "draw";
+}
+
+/**
+ * Các dòng tiến độ của popup.
+ * @param state - trạng thái extension
+ * @returns { imageLine, writeLine, doneLine, errorLine } (dòng rỗng khi không có gì để hiện)
+ */
+export function summarizeProgress(state) {
+  const imageLine = Number(state.total) > 0 ? `Ảnh: ${state.done}/${state.total}` : "";
+  const doneLine = Number(state.storiesDone) > 0 ? `Đã viết xong ${state.storiesDone} truyện` : "";
+
+  return { imageLine, writeLine: writeLineOf(state.write), doneLine, errorLine: state.lastError ?? "" };
+}
+
+/**
+ * Dòng "đang viết" của popup.
+ * @param write - { chapterId, title, part, site, words } hoặc null
+ * @returns dòng chữ, rỗng khi không đang viết
+ */
+function writeLineOf(write) {
+  if (!write) {
+    return "";
+  }
+
+  const subject = write.title || `chương ${write.chapterId}`;
+  const site = SITE_LABELS[write.site] ?? write.site;
+  const words = Number(write.words) > 0 ? `, ${write.words} từ` : "";
+
+  return `Đang viết: ${subject} — hồi ${write.part} trên ${site}${words}`;
+}
+
+/**
+ * Chữ trên huy hiệu: hồi đang viết ("H3"), tiến độ vẽ ("x/N"), hoặc rỗng.
+ * @param state - trạng thái extension
+ * @returns chuỗi ngắn
+ */
+export function badgeLabelFor(state) {
+  if (state.status !== "running") {
+    return "";
+  }
+
+  if (state.work === "write") {
+    const part = state.write?.part ?? 1;
+
+    return `H${part}`;
+  }
+
+  return state.work === "image" ? progressLabel(state.done, state.total) : "";
+}
+
+/** Tuỳ chọn mặc định của extension; trang tuỳ chọn và service worker cùng đọc từ đây. */
+export const SETTINGS_DEFAULTS = {
+  studioUrl: "https://bistudio.vercel.app",
+  geminiUrl: "https://gemini.google.com/u/6/app",
+  geminiModel: "neon medium",
+  chatgptUrl: "",
+  writeEnabled: true,
+};
+
+/** Trang chủ ChatGPT, dùng khi chủ kênh không đặt link Project. */
+export const CHATGPT_HOME_URL = "https://chatgpt.com/";
+
+/**
+ * Địa chỉ mở web AI để viết theo tuỳ chọn.
+ * @param site - "gemini" | "chatgpt"
+ * @param settings - tuỳ chọn đã lưu
+ * @returns URL
+ */
+export function writeSiteUrl(site, settings) {
+  if (site === "gemini") {
+    return settings.geminiUrl || SETTINGS_DEFAULTS.geminiUrl;
+  }
+
+  return settings.chatgptUrl || CHATGPT_HOME_URL;
 }

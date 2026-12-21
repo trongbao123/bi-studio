@@ -184,14 +184,15 @@ test("chatWindowBounds: cửa sổ gọn đặt sát góc phải cửa sổ Chro
 const writeJob = { chapterId: 12, title: "Chương 12", prompt: "p" };
 const imageJob = { videoId: 7, file: "a.jpg", prompt: "p", done: 0, total: 3 };
 
-test("AC-1 interpretWriteNextReply: có chương, hết chương, lỗi máy chủ, lỗi mạng, thân không đọc được", () => {
+test("AC-1 interpretWriteNextReply: có chương, hết chương, lỗi máy chủ, lỗi mạng, thân không đọc được; server cũ chưa có API viết (404) coi như hết việc", () => {
   assert.deepEqual(interpretWriteNextReply(200, { job: writeJob }), { kind: "job", job: writeJob });
   assert.deepEqual(interpretWriteNextReply(200, { job: null }), { kind: "idle" });
   assert.equal(interpretWriteNextReply(500, { error: "db down" }).kind, "error");
   assert.match(interpretWriteNextReply(500, { error: "db down" }).message, /db down/);
   assert.equal(interpretWriteNextReply(0, null).kind, "error");
   assert.equal(interpretWriteNextReply(200, null).kind, "error");
-  assert.equal(interpretWriteNextReply(404, {}).kind, "error");
+  assert.equal(interpretWriteNextReply(403, {}).kind, "error");
+  assert.deepEqual(interpretWriteNextReply(404, {}), { kind: "idle" });
 });
 
 test("AC-1 routeWork: việc viết đi trước việc vẽ, hết việc viết mới tới việc vẽ, chỉ hỏi /next vẽ khi không có việc viết", () => {

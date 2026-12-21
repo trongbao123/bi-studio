@@ -1,27 +1,39 @@
-# BI Studio Web Artist
+# BI Studio Web
 
-Extension Chrome vẽ ảnh cho video "chờ vẽ" bằng ChatGPT trên trình duyệt, rồi gửi ảnh về Studio. Chạy được trên Windows và Mac.
+Một extension Chrome làm hai việc cho Studio, trên trình duyệt đã đăng nhập, rồi gửi kết quả về Studio. Chạy được trên Windows và Mac.
+
+- **Vẽ ảnh** cho video "chờ vẽ" bằng ChatGPT.
+- **Viết truyện** chuyện đời bằng Gemini (acc phụ), ChatGPT dự phòng: viết theo hồi trong cùng khung chat, Studio gom bản nháp, truyện đủ độ dài thì chờ chủ kênh duyệt (hoặc tự dựng khi `WEB_WRITER_AUTO_APPROVE=1`).
+
+Extension làm MỘT việc tại một thời điểm: hỏi việc viết trước, hết việc viết mới hỏi việc vẽ. Theo dõi việc viết ở Studio, tab Hệ thống > "Viết bằng web".
+
+## Gỡ extension cũ "BI Studio Web Writer"
+Extension viết truyện riêng đã bị bỏ, gộp vào đây. Mở `chrome://extensions`, tìm "BI Studio Web Writer" và bấm Remove. Nếu để lại, cả hai cùng nhận chương và tranh cửa sổ Gemini/ChatGPT.
 
 ## Cài trên Windows
 1. Mở `chrome://extensions`, bật Developer mode, bấm Load unpacked, chọn thư mục `extension\web-artist` trong repo (ví dụ `C:\Users\<tên bạn>\ma-ton-studio\extension\web-artist`).
-2. Đăng nhập Studio (trên cùng Chrome) và đăng nhập `chatgpt.com`.
-3. Mở popup extension, bấm Bắt đầu. Tiến độ x/N hiện trên popup và huy hiệu.
-4. URL Studio mặc định `https://bistudio.vercel.app`; đổi ở trang tuỳ chọn.
+2. Đăng nhập Studio (trên cùng Chrome), đăng nhập `chatgpt.com` và `gemini.google.com` (acc phụ).
+3. Mở popup extension, bấm Bắt đầu. Popup hiện cả "Ảnh x/N" và "Đang viết: <chương> — hồi n trên <web>"; huy hiệu hiện x/N khi vẽ, Hn khi viết.
+4. Mở Cài đặt trong popup: URL Studio (mặc định `https://bistudio.vercel.app`), link Gemini (mặc định `https://gemini.google.com/u/6/app`, dán link Gem nếu có), model Gemini, link Project ChatGPT, và công tắc "Viết truyện bằng web".
 
 ## Cài trên Mac
 1. Mở `chrome://extensions`, bật Developer mode ở góc trên bên phải, bấm Load unpacked (Tải tiện ích đã giải nén).
 2. Trong hộp chọn thư mục của Finder, bấm Cmd+Shift+G rồi gõ đường dẫn tới thư mục repo, ví dụ `~/ma-ton-studio/extension/web-artist` (đổi theo nơi bạn đã clone repo), bấm Go rồi Open.
 3. Cho phép thông báo: System Settings > Notifications > Google Chrome, bật Allow Notifications. Extension dùng thông báo để báo khi dừng vì lỗi hoặc hết hạn mức.
-4. Đăng nhập Studio và `chatgpt.com` trên cùng Chrome, mở popup extension, bấm Bắt đầu.
+4. Đăng nhập Studio, `chatgpt.com`, `gemini.google.com` trên cùng Chrome, mở popup extension, bấm Bắt đầu.
 
 ## Khi đang chạy
-- Extension tự mở một cửa sổ ChatGPT gọn (không thanh địa chỉ/tab, 440×660) ở góc phải cửa sổ Chrome đang dùng. Đừng thu nhỏ (minimize) hay đóng cửa sổ đó: Chrome bóp timer của trang bị ẩn xuống khoảng 1 lần mỗi phút nên việc chờ ảnh dễ hết hạn giả. Để cửa sổ ChatGPT lộ ra (không thu nhỏ, không bị cửa sổ khác che kín): Chrome coi cửa sổ bị che kín cũng là ẩn và bóp timer như khi thu nhỏ. Tốt nhất đặt nó ở màn hình phụ hoặc một góc màn hình.
-- Tắt Memory Saver cho `chatgpt.com`: Chrome > Settings > Performance > Memory Saver > "Always keep these sites active" > Add > `chatgpt.com`. (Extension đã đặt tab không bị discard nhưng nên thêm ngoại lệ cho chắc.)
-- Trên Mac, nếu máy hay ngủ thì tắt App Nap/ngủ màn hình trong lúc vẽ (System Settings > Battery hoặc Lock Screen), hoặc chạy `caffeinate -d` trong Terminal.
-- Extension tự dừng khi hết việc, hết hạn mức ChatGPT, hoặc 3 lỗi liên tiếp. Còn ảnh đang được giữ chỗ (ví dụ vừa lỗi một lần) thì extension chờ rồi hỏi lại, không báo "Hết việc". Hôm sau bấm Bắt đầu tiếp. Đăng xuất Studio thì popup báo "Đăng nhập Studio trước".
+- Extension tự mở một cửa sổ gọn (không thanh địa chỉ/tab, 440×660) ở góc phải cửa sổ Chrome đang dùng, dùng chung cho ChatGPT và Gemini. Đừng thu nhỏ (minimize) hay đóng cửa sổ đó: Chrome bóp timer của trang bị ẩn xuống khoảng 1 lần mỗi phút nên việc chờ ảnh hay chờ truyện dễ hết hạn giả. Để cửa sổ lộ ra (không thu nhỏ, không bị cửa sổ khác che kín): Chrome coi cửa sổ bị che kín cũng là ẩn. Tốt nhất đặt nó ở màn hình phụ hoặc một góc màn hình.
+- Tắt Memory Saver cho `chatgpt.com` và `gemini.google.com`: Chrome > Settings > Performance > Memory Saver > "Always keep these sites active" > Add. (Extension đã đặt tab không bị discard nhưng nên thêm ngoại lệ cho chắc.)
+- Trên Mac, nếu máy hay ngủ thì tắt App Nap/ngủ màn hình trong lúc chạy (System Settings > Battery hoặc Lock Screen), hoặc chạy `caffeinate -d` trong Terminal.
+- Viết một chương dài mất vài chục phút (nhiều hồi). Gemini hỏng (không thấy ô nhập, hết lượt, quá 30 phút) thì viết lại từ hồi đầu trên ChatGPT; cả hai hỏng thì bỏ chương (Studio giao lại sau 40 phút) và extension chạy tiếp việc vẽ.
+- Extension tự dừng khi hết việc, hết hạn mức (ChatGPT vẽ, hoặc cả Gemini lẫn ChatGPT viết), hoặc 3 lỗi liên tiếp. Còn ảnh đang được giữ chỗ thì extension chờ rồi hỏi lại, không báo "Hết việc". Mỗi 3 phút extension tự hỏi Studio lại khi đang "Hết việc". Đăng xuất Studio thì popup báo "Đăng nhập Studio trước".
 
 ## Cập nhật sau khi `git pull`
-Mở `chrome://extensions`, tìm "BI Studio Web Artist", bấm biểu tượng Reload (mũi tên tròn) trên thẻ extension. Chrome không tự nạp lại code của extension tải thủ công. Nạp lại extension làm tab chatgpt đang mở mất kết nối với script cũ: ảnh đang vẽ dở bị bỏ, tính 1 lần lỗi rồi extension mở chat mới và vẽ lại mục đó. Nên bấm Dừng và đợi ảnh đang vẽ xong trước khi nạp lại.
+Mở `chrome://extensions`, tìm "BI Studio Web" (bản cũ tên "BI Studio Web Artist", cùng thư mục nên chỉ cần Reload), bấm biểu tượng Reload (mũi tên tròn) trên thẻ extension. Chrome không tự nạp lại code của extension tải thủ công. Nạp lại extension làm tab đang mở mất kết nối với script cũ: việc dở bị bỏ, tính 1 lần lỗi rồi extension mở chat mới làm lại mục đó. Nên bấm Dừng và đợi việc đang chạy xong trước khi nạp lại.
+
+## Selector Gemini chưa kiểm trên trang thật
+Mọi selector DOM của Gemini nằm trong `gemini.js` (hằng `GEMINI`, `MODEL_MENU`, `MODEL_OPTION`); của ChatGPT nằm trong `chatgpt.js` (hằng `SELECTORS`). Kết quả viết không dựa vào khung câu trả lời: extension lấy JSON truyện từ phần chữ MỚI hiện ra sau khi gửi. Gemini đổi giao diện thì chỉ cần sửa `GEMINI`.
 
 ## Kiểm thử
-`node --test extension/web-artist/lib.test.mjs` (hàm thuần: dựng prompt, đọc trả lời `/next`, việc vẽ dở, host ảnh, đo ổn định theo thời gian thực). Vitest của repo không quét thư mục này.
+`node --test extension/web-artist/lib.test.mjs extension/web-artist/write-flow.test.mjs` (hàm thuần: chọn việc viết/vẽ, đọc JSON truyện từ chữ trang, phán quyết lượt viết, tiến độ popup; và luồng viết nhiều hồi với chrome/Studio giả). Vitest của repo không quét thư mục này.

@@ -1,114 +1,26 @@
-import { NETWORK_ERROR_STATUS, chatWindowBounds, clampMessage, interpretNextReply, isAllowedImageHost, nextErrorStreakAfter, isTransientStatus, planActiveDraw, progressLabel } from "./lib.mjs";
+import {
+  CHATGPT_HOME_URL, NETWORK_ERROR_STATUS, activeKindOf, clampMessage, interpretNextReply, interpretWriteNextReply, isAllowedImageHost, isTransientStatus,
+  needsImageReply, nextErrorStreakAfter, planActiveDraw, routeWork,
+} from "./lib.mjs";
+import {
+  KEEPALIVE_PORT, MAX_CONSECUTIVE_FAILURES, StopLoop, TICK_ALARM, WATCH_ALARM, WATCH_PERIOD_MINUTES, clearActive, ensureChatTab, keepAwakeSleep,
+  openFreshChat, patchState, readActive, readSettings, readState, studioCall, writeActive,
+} from "./core.js";
+import { resumeWrite, writeStory } from "./write-flow.js";
 
-/** Tuỳ chọn mặc định (giữ khớp options.js). */
-const DEFAULTS = { studioUrl: "https://bistudio.vercel.app" };
-
-const CHATGPT_HOME = "https://chatgpt.com/";
-const STATE_KEY = "webArtistState";
-/** Việc đang vẽ dở (videoId, file, tabId, token, bắt đầu lúc nào) — worker mới dậy tiếp tục chờ đúng việc này. */
-const ACTIVE_KEY = "webArtistActiveDraw";
-/** Tên port giữ worker sống (khớp chatgpt.js). */
-const KEEPALIVE_PORT = "web-artist-keepalive";
-const TICK_ALARM = "web-artist-tick";
-/** Alarm tự hỏi Studio có việc mới khi đang "Hết việc". */
-const WATCH_ALARM = "web-artist-watch";
-/** Chu kỳ tự hỏi Studio (phút). */
-const WATCH_PERIOD_MINUTES = 3;
-const MAX_CONSECUTIVE_FAILURES = 3;
-const WAIT_TAB_MS = 60_000;
 const WAIT_DRAW_MS = 8 * 60_000;
-const PING_TRIES = 20;
 const POLL_STATUS_MS = 5_000;
 const NEXT_ERROR_RETRIES = 3;
 const NEXT_ERROR_BACKOFF_MS = 10_000;
 /** Số lần đẩy ảnh tối đa khi lỗi mạng/máy chủ trước khi bỏ ảnh. */
 const UPLOAD_TRIES = 3;
 const UPLOAD_BACKOFF_MS = 5_000;
-const SLEEP_CHUNK_MS = 10_000;
-const IDLE_STATE = { status: "stopped", done: 0, total: 0, lastError: "", failures: 0, windowId: null, tabId: null };
 
 /** Vòng lặp đang chạy trong worker này (worker bị tắt thì alarm dựng lại). */
 let isLooping = false;
 
 /** Số lần liên tiếp /next trả lỗi (lỗi máy chủ không được hiểu là hết việc). */
 let nextErrorStreak = 0;
-
-class StopLoop extends Error {}
-
-/** Đợi ms mili giây nhưng gọi API extension mỗi SLEEP_CHUNK_MS để worker không bị tắt; dừng sớm khi người dùng bấm Dừng. */
-async function keepAwakeSleep(ms) {
-  const deadline = Date.now() + ms;
-  while (Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, Math.min(SLEEP_CHUNK_MS, deadline - Date.now())));
-    if ((await readState()).status !== "running") {
-      return;
-    }
-  }
-}
-
-async function readActive() {
-  const stored = await chrome.storage.local.get(ACTIVE_KEY);
-
-  return stored[ACTIVE_KEY] ?? null;
-}
-
-async function writeActive(active) {
-  await chrome.storage.local.set({ [ACTIVE_KEY]: active });
-}
-
-async function clearActive() {
-  await chrome.storage.local.remove(ACTIVE_KEY);
-}
-
-async function readState() {
-  const stored = await chrome.storage.local.get(STATE_KEY);
-
-  const saved = stored[STATE_KEY] ?? {};
-  const merged = { ...IDLE_STATE, ...saved };
-
-  return merged;
-}
-
-async function patchState(patch) {
-  const next = { ...(await readState()), ...patch };
-  await chrome.storage.local.set({ [STATE_KEY]: next });
-  const isRunning = next.status === "running";
-  const badgeText = isRunning ? progressLabel(next.done, next.total) : "";
-  await chrome.action.setBadgeText({ text: badgeText });
-
-  return next;
-}
-
-async function studioOrigin() {
-  const settings = await chrome.storage.local.get(DEFAULTS);
-
-  return String(settings.studioUrl || DEFAULTS.studioUrl).replace(/\/+$/, "");
-}
-
-/**
- * Gọi Studio bằng cookie phiên sẵn có.
- * @param path - đường dẫn API (có thể kèm query)
- * @param init - { json } hoặc { bytes, contentType }
- * @returns { status, data } — status NETWORK_ERROR_STATUS khi fetch bị reject (lỗi mạng); data null khi thân không phải JSON
- */
-async function studioCall(path, init) {
-  const origin = await studioOrigin();
-  const isBinary = Boolean(init?.bytes);
-  const headers = isBinary ? { "Content-Type": init.contentType } : { "Content-Type": "application/json" };
-  const body = isBinary ? init.bytes : JSON.stringify(init?.json ?? {});
-  const studioReply = await fetch(`${origin}${path}`, { method: "POST", credentials: "include", headers, body }).catch(() => null);
-  if (!studioReply) {
-    return { status: NETWORK_ERROR_STATUS, data: null };
-  }
-
-  if (studioReply.status === 401) {
-    throw new StopLoop("Đăng nhập Studio trước");
-  }
-
-  const data = await studioReply.json().catch(() => null);
-
-  return { status: studioReply.status, data };
-}
 
 async function reportEvent(job, kind, message) {
   const eventBody = { videoId: job.videoId, file: job.file, kind, message: clampMessage(message) };
@@ -117,7 +29,7 @@ async function reportEvent(job, kind, message) {
       throw error;
     }
 
-    console.warn("Web Artist: không gửi được event", error);
+    console.warn("BI Studio Web: không gửi được event", error);
   });
 }
 
@@ -139,63 +51,6 @@ function bytesToBase64(bytes) {
   }
 
   return btoa(binary);
-}
-
-/**
- * Cửa sổ gọn kiểu ứng dụng (không thanh địa chỉ/tab), đặt góc phải cửa sổ Chrome đang dùng, không giành focus;
- * tái dùng nếu còn, tạo lại nếu bị đóng.
- * Không thu nhỏ cửa sổ: Chrome bóp timer trang ẩn tới ~1 lần/phút; tab đặt autoDiscardable=false để Memory Saver không bỏ.
- */
-async function ensureChatTab() {
-  const state = await readState();
-  if (state.tabId) {
-    const tab = await chrome.tabs.get(state.tabId).catch(() => null);
-    if (tab) {
-      await chrome.tabs.update(tab.id, { autoDiscardable: false });
-
-      return tab.id;
-    }
-  }
-
-  const anchor = await chrome.windows.getLastFocused({ windowTypes: ["normal"] }).catch(() => null);
-  const bounds = chatWindowBounds(anchor);
-  const created = await chrome.windows.create({ url: CHATGPT_HOME, type: "popup", focused: false, ...bounds });
-  const tabId = created.tabs[0].id;
-  await chrome.tabs.update(tabId, { autoDiscardable: false });
-  await patchState({ windowId: created.id, tabId });
-
-  return tabId;
-}
-
-async function waitTabComplete(tabId) {
-  const deadline = Date.now() + WAIT_TAB_MS;
-  while (Date.now() < deadline) {
-    const tab = await chrome.tabs.get(tabId);
-    if (tab.status === "complete") {
-      return;
-    }
-
-    await new Promise((resolve) => setTimeout(resolve, 500));
-  }
-
-  throw new Error("Tab chatgpt.com tải quá lâu");
-}
-
-/** Mở chat mới và chờ content script sẵn sàng. */
-async function openFreshChat(tabId) {
-  await chrome.tabs.update(tabId, { url: CHATGPT_HOME });
-  await new Promise((resolve) => setTimeout(resolve, 800));
-  await waitTabComplete(tabId);
-  for (let attempt = 0; attempt < PING_TRIES; attempt += 1) {
-    const reply = await chrome.tabs.sendMessage(tabId, { type: "ping" }).catch(() => null);
-    if (reply?.ok) {
-      return;
-    }
-
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-  }
-
-  throw new Error("Không thấy content script trên chatgpt.com (đã đăng nhập chưa?)");
 }
 
 /**
@@ -237,10 +92,10 @@ async function awaitActiveOutcome(active) {
  * @returns outcome { ok, base64 } | { ok: false, kind, message }
  */
 async function drawInTab(job) {
-  const tabId = await ensureChatTab();
-  await openFreshChat(tabId);
+  const tabId = await ensureChatTab(CHATGPT_HOME_URL);
+  await openFreshChat(tabId, CHATGPT_HOME_URL);
   const token = `${job.videoId}:${job.file}:${Date.now()}`;
-  const active = { videoId: job.videoId, file: job.file, token, tabId, startedAt: Date.now(), job };
+  const active = { kind: "draw", videoId: job.videoId, file: job.file, token, tabId, startedAt: Date.now(), job };
   await writeActive(active);
   const ack = await chrome.tabs.sendMessage(tabId, { type: "draw", token, job });
   if (!ack?.ok) {
@@ -285,7 +140,7 @@ async function uploadImage(job, base64) {
 
 async function stopWith(status, message) {
   const lastError = message ?? "";
-  await patchState({ status, lastError });
+  await patchState({ status, lastError, work: null, write: null });
   await chrome.alarms.clear(TICK_ALARM);
 }
 
@@ -360,41 +215,113 @@ async function finishItem(job, outcome) {
   return true;
 }
 
-/** Một vòng: tiếp tục việc đang vẽ dở (nếu có) hoặc xin mục mới → vẽ → đẩy ảnh. @returns false khi hết việc */
+/**
+ * Hỏi Studio việc kế tiếp: việc viết trước, chỉ hỏi việc vẽ khi không có việc viết (một việc tại một thời điểm).
+ * @returns kết quả của routeWork
+ */
+async function chooseWork() {
+  const settings = await readSettings();
+  const writeReply = settings.writeEnabled ? await fetchWriteReply() : { kind: "idle" };
+  const imageReply = needsImageReply(writeReply) ? await fetchNextReply() : null;
+
+  return routeWork(writeReply, imageReply);
+}
+
+/**
+ * Hỏi Studio chương cần viết.
+ * @returns kết quả của interpretWriteNextReply
+ */
+async function fetchWriteReply() {
+  const { status, data } = await studioCall("/api/web-writer/next");
+
+  return interpretWriteNextReply(status, data);
+}
+
+/**
+ * Xong việc viết: ghi số truyện đã xong hoặc lỗi. Hết lượt trên mọi web thì dừng; chương bị bỏ (409) không tính lỗi.
+ * @param outcome - kết quả của writeStory/resumeWrite
+ * @returns true để vòng lặp chạy tiếp
+ */
+async function finishWrite(outcome) {
+  await patchState({ work: null, write: null });
+  if (outcome.ok) {
+    const state = await readState();
+    await patchState({ failures: 0, lastError: "", storiesDone: state.storiesDone + 1 });
+
+    return true;
+  }
+
+  if (outcome.abandoned) {
+    await patchState({ lastError: `Bỏ chương: ${outcome.message}` });
+
+    return true;
+  }
+
+  if (outcome.kind === "limit") {
+    throw new StopLoop(`Hết lượt viết trên mọi web: ${outcome.message}`);
+  }
+
+  const state = await readState();
+  const failures = state.failures + 1;
+  await patchState({ failures, lastError: outcome.message });
+  if (failures >= MAX_CONSECUTIVE_FAILURES) {
+    throw new StopLoop(`Dừng sau ${failures} lỗi liên tiếp: ${outcome.message}`);
+  }
+
+  return true;
+}
+
+/** Tiếp tục việc đang chạy dở (vẽ hoặc viết) lưu trong storage khi worker mới dậy. @returns true để vòng lặp chạy tiếp */
+async function resumeActive(active) {
+  if (activeKindOf(active) === "write") {
+    const resumed = await resumeWrite(active);
+
+    return finishWrite(resumed);
+  }
+
+  const outcome = await awaitActiveOutcome(active);
+
+  return finishItem(active.job, outcome);
+}
+
+/** Một vòng: tiếp tục việc dở (nếu có) hoặc xin việc mới → viết hoặc vẽ. @returns false khi hết việc */
 async function runOneItem() {
   const active = await readActive();
   if (active) {
-    const outcome = await awaitActiveOutcome(active);
-
-    return finishItem(active.job, outcome);
+    return resumeActive(active);
   }
 
-  const reply = await fetchNextReply();
-  trackNextErrorStreak(reply);
+  const work = await chooseWork();
+  trackNextErrorStreak(work);
   const isRetryLimitReached = nextErrorStreak >= NEXT_ERROR_RETRIES;
   if (isRetryLimitReached) {
     nextErrorStreak = 0;
-    throw new StopLoop(`Studio lỗi, đã thử ${NEXT_ERROR_RETRIES} lần: ${reply.message}`);
+    throw new StopLoop(`Studio lỗi, đã thử ${NEXT_ERROR_RETRIES} lần: ${work.message}`);
   }
 
-  if (reply.kind === "idle") {
+  if (work.kind === "idle") {
     await stopWith("idle", "");
 
     return false;
   }
 
-  if (reply.kind !== "job") {
-    await sleepBeforeAsking(reply);
-    const state = await readState();
-    const isStillRunning = state.status === "running";
+  if (work.kind === "write") {
+    const written = await writeStory(work.job);
 
-    return isStillRunning;
+    return finishWrite(written);
   }
 
-  await patchState({ done: reply.job.done, total: reply.job.total });
-  const outcome = await drawInTab(reply.job);
+  if (work.kind !== "image") {
+    await sleepBeforeAsking(work);
+    const state = await readState();
 
-  return finishItem(reply.job, outcome);
+    return state.status === "running";
+  }
+
+  await patchState({ work: "image", done: work.job.done, total: work.job.total });
+  const outcome = await drawInTab(work.job);
+
+  return finishItem(work.job, outcome);
 }
 
 async function loop() {
@@ -423,7 +350,7 @@ function notify(message) {
   chrome.notifications.create({
     type: "basic",
     iconUrl: "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==",
-    title: "Web Artist dừng",
+    title: "BI Studio Web dừng",
     message: clampMessage(message, 200),
   }).catch?.(() => null);
 }
@@ -431,7 +358,7 @@ function notify(message) {
 async function start() {
   await patchState({ status: "running", failures: 0, lastError: "", stoppedByUser: false });
   await chrome.alarms.create(TICK_ALARM, { periodInMinutes: 0.5 });
-  loop().catch((error) => console.warn("Web Artist loop:", error));
+  loop().catch((error) => console.warn("BI Studio Web loop:", error));
 }
 
 async function stop() {
@@ -446,7 +373,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
 
   const state = await readState();
   if (state.status === "running" && !isLooping) {
-    loop().catch((error) => console.warn("Web Artist loop:", error));
+    loop().catch((error) => console.warn("BI Studio Web loop:", error));
   }
 });
 
@@ -519,12 +446,12 @@ async function autoStart() {
 
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === WATCH_ALARM) {
-    autoStart().catch((error) => console.warn("Web Artist tự khởi động:", error));
+    autoStart().catch((error) => console.warn("BI Studio Web tự khởi động:", error));
   }
 });
 
 chrome.runtime.onStartup.addListener(() => {
-  autoStart().catch((error) => console.warn("Web Artist tự khởi động:", error));
+  autoStart().catch((error) => console.warn("BI Studio Web tự khởi động:", error));
 });
 
 chrome.runtime.onInstalled.addListener(async () => {

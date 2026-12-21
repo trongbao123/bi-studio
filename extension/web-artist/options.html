@@ -2,18 +2,30 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<title>Web Artist - Tuỳ chọn</title>
+<title>BI Studio Web - Tuỳ chọn</title>
 <style>
-  body { font: 14px system-ui, sans-serif; max-width: 480px; margin: 24px; }
-  input { width: 100%; padding: 6px; box-sizing: border-box; margin: 6px 0 12px; }
+  body { font: 14px system-ui, sans-serif; max-width: 520px; margin: 24px; }
+  input[type="url"], input[type="text"] { width: 100%; padding: 6px; box-sizing: border-box; margin: 6px 0 4px; }
+  small { display: block; color: #555; margin-bottom: 12px; }
+  .check { display: flex; gap: 8px; align-items: center; margin: 12px 0; }
   #saved { color: #0a7d2c; margin-left: 8px; }
 </style>
 </head>
 <body>
-  <h3>Web Artist</h3>
+  <h3>BI Studio Web</h3>
   <label for="studioUrl">URL Studio</label>
   <input id="studioUrl" type="url" placeholder="https://bistudio.vercel.app">
+  <label class="check"><input id="writeEnabled" type="checkbox"> Viết truyện bằng web (tắt thì chỉ vẽ ảnh)</label>
+  <label for="geminiUrl">Link Gemini (acc phụ)</label>
+  <input id="geminiUrl" type="url" placeholder="https://gemini.google.com/u/6/app">
+  <small>Mở Gemini bằng acc phụ. Có Gem riêng cho truyện thì dán link Gem vào đây.</small>
+  <label for="geminiModel">Model Gemini</label>
+  <input id="geminiModel" type="text" placeholder="neon medium">
+  <small>Các chữ phải có trong tên model trên menu chọn model của Gemini. Để trống = giữ model đang chọn.</small>
+  <label for="chatgptUrl">Link Project ChatGPT (dự phòng viết truyện)</label>
+  <input id="chatgptUrl" type="url" placeholder="https://chatgpt.com/g/g-p-.../project">
+  <small>Để trống = chat thường.</small>
   <button id="save">Lưu</button><span id="saved"></span>
-  <script src="options.js"></script>
+  <script type="module" src="options.js"></script>
 </body>
 </html>
