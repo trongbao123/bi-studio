@@ -11,6 +11,7 @@ import { viewChannel } from "@/lib/channel-filter";
 import { reviewScores } from "@/lib/home-queries";
 import { pageList } from "@/lib/paging";
 import { type VideoKind, videoCards, videoCount, videoSeriesFacets } from "@/lib/studio";
+import { readVideoInsightsSnapshot } from "@/lib/video-insights-snapshot";
 import { readStatsSnapshot } from "@/lib/youtube-stats";
 import { SelectAll, VideoHub } from "./hub-client";
 import { PanelSheet } from "./panel-sheet";
@@ -61,7 +62,7 @@ export default function VideosPage({ searchParams }: PageProps<"/videos">) {
       <PageHeader
         title="Video"
         action={
-          <Link href="/series" className="btn-secondary inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap !px-3 !py-1.5 text-sm">
+          <Link href="/stories" className="btn-secondary inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap !px-3 !py-1.5 text-sm">
             <Plus className="size-4" aria-hidden="true" /> Tạo từ truyện
           </Link>
         }
@@ -226,9 +227,10 @@ async function FailedErrorBanner({ q, channel }: { q: Query; channel: string | n
 }
 
 async function ListView({ q, channel, total }: { q: Query; channel: string | null; total: number }) {
-  const [list, stats] = await Promise.all([
+  const [list, stats, insights] = await Promise.all([
     videoCards({ statuses: q.status.statuses, kind: q.kind.kind, q: q.q, seriesId: q.seriesId, channel, limit: PAGE_SIZE, offset: (q.page - 1) * PAGE_SIZE }),
     readStatsSnapshot(),
+    readVideoInsightsSnapshot(),
   ]);
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   if (!list.length) return <Empty q={q} />;
@@ -238,6 +240,7 @@ async function ListView({ q, channel, total }: { q: Query; channel: string | nul
   const scores = await reviewScores(order);
   const now = new Date();
   const filterQuery = href(q, { page: q.page }).split("?")[1] ?? "";
+
   return (
     <VideoHub order={order} active={active} filterQuery={filterQuery}>
       <LiveRefresh initial={stats.metaAt} />
@@ -247,11 +250,11 @@ async function ListView({ q, channel, total }: { q: Query; channel: string | nul
           <div className="flex items-center gap-3 border-b border-border px-3 py-2 text-xs text-muted sm:px-4">
             <span className="max-lg:hidden"><SelectAll ids={order} /></span>
             <span className="text-sm tabular-nums lg:text-xs">{total} video</span>
-            <span className="ml-auto hidden gap-6 pr-1 md:flex"><span>Tiến độ</span><span className="w-12 text-right">Dài</span></span>
+            <span className="ml-auto hidden gap-6 pr-1 md:flex"><span>Tiến độ</span><span className="w-16 text-right max-lg:hidden">CTR</span><span className="w-16 text-right max-lg:hidden">Giữ chân</span><span className="w-12 text-right">Dài</span></span>
           </div>
           <ul className="divide-y divide-border">
             {list.map((video) => (
-              <VideoRow key={video.id} video={video} snapshot={stats.videos} active={video.id === active} opened={video.id === q.open} scores={scores.get(video.id)} now={now} openHref={href(q, { page: q.page, v: video.id })} />
+              <VideoRow key={video.id} video={video} snapshot={stats.videos} insights={insights} active={video.id === active} opened={video.id === q.open} scores={scores.get(video.id)} now={now} openHref={href(q, { page: q.page, v: video.id })} />
             ))}
           </ul>
           {pages > 1 && <Pager q={q} pages={pages} />}

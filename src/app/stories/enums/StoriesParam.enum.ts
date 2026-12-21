@@ -2,12 +2,12 @@
 export enum StoriesParam {
   /** Kênh đang chọn. */
   Channel = "channel",
-  /** Chỉ việc cần chủ kênh làm. */
-  Mine = "mine",
-  /** Từ khoá tên chương. */
+  /** Tab bảng chương. */
+  Tab = "tab",
+  /** Kiểu xem. */
+  View = "view",
+  /** Từ khoá tên. */
   Search = "q",
   /** Xem kênh đã dừng. */
   Paused = "paused",
-  /** Mở nhóm Đã đăng. */
-  Done = "done",
 }

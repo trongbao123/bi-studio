@@ -64,7 +64,7 @@ describe("filterRows", () => {
   ];
 
   it("lọc theo kênh", () => {
-    expect(filterRows(rows, query({ channel: "lich-su" })).map((item) => item.chapterId)).toEqual([2, 3, 4]);
+    expect(filterRows(rows, query({ channel: "lich-su", tab: StoryTab.All })).map((item) => item.chapterId)).toEqual([2, 3, 4]);
   });
 
   it("AC-3 tab Cần bạn giữ urgent và yours; Máy và Đã đăng loại trừ nhau; Tất cả đủ ba", () => {

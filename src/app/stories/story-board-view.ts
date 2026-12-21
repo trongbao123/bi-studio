@@ -3,21 +3,24 @@ import { Urgency } from "@/lib/story-flow/enums/Urgency.enum";
 import type { StoryFlow } from "@/lib/story-flow/flow";
 import { describeDeadline, type DeadlineLabel } from "@/lib/story-flow/today";
 import { COMBINING_MARKS, D_STROKE, FLAG_ON, MINE_URGENCIES, STORIES_PATH } from "./constants/stories.constant";
+import { tabOf } from "./shelf-view";
 import { RowGroup } from "./enums/RowGroup.enum";
 import { StoriesParam } from "./enums/StoriesParam.enum";
+import { StoriesView } from "./enums/StoriesView.enum";
+import { StoryTab } from "./enums/StoryTab.enum";
 
 /** Bộ lọc của trang Truyện, đọc từ địa chỉ. */
 export interface StoriesQuery {
   /** Một kênh đang chạy; null = cả hai. */
   channel: string | null;
-  /** Chỉ chương cần chủ kênh làm. */
-  onlyMine: boolean;
+  /** Tab bảng chương. */
+  tab: StoryTab;
+  /** Kiểu xem: kệ hoặc bảng. */
+  view: StoriesView;
   /** Từ khoá tên chương (đã cắt khoảng trắng). */
   search: string;
   /** Xem các kênh đã dừng. */
   paused: boolean;
-  /** Mở nhóm Đã đăng. */
-  showDone: boolean;
 }
 
 /** Tham số địa chỉ thô của Next. */
@@ -37,6 +40,19 @@ function firstValue(raw: RawParams, key: StoriesParam): string {
 }
 
 /**
+ * Giá trị enum khớp chuỗi, không khớp thì dùng mặc định.
+ * @param enumObject - enum chuỗi
+ * @param value - chuỗi đọc từ địa chỉ
+ * @param fallback - giá trị mặc định
+ * @returns giá trị enum
+ */
+function enumValueOr<T extends string>(enumObject: Record<string, T>, value: string, fallback: T): T {
+  const match = Object.values(enumObject).find((item) => item === value);
+
+  return match ?? fallback;
+}
+
+/**
  * Đọc bộ lọc từ địa chỉ; kênh lạ hoặc đang xem kênh dừng thì bỏ lọc kênh.
  * @param raw - tham số địa chỉ
  * @param activeChannels - các kênh đang chạy
@@ -47,11 +63,11 @@ export function parseStoriesQuery(raw: RawParams, activeChannels: readonly strin
   const channelValue = firstValue(raw, StoriesParam.Channel);
   const isKnownChannel = !paused && activeChannels.includes(channelValue);
   const channel = isKnownChannel ? channelValue : null;
-  const onlyMine = firstValue(raw, StoriesParam.Mine) === FLAG_ON;
+  const tab = enumValueOr(StoryTab, firstValue(raw, StoriesParam.Tab), StoryTab.Mine);
+  const view = enumValueOr(StoriesView, firstValue(raw, StoriesParam.View), StoriesView.Shelf);
   const search = firstValue(raw, StoriesParam.Search).trim();
-  const showDone = firstValue(raw, StoriesParam.Done) === FLAG_ON;
 
-  return { channel, onlyMine, search, paused, showDone };
+  return { channel, tab, view, search, paused };
 }
 
 /**
@@ -85,7 +101,7 @@ export function filterRows(rows: StoryRow[], query: StoriesQuery): StoryRow[] {
   const needle = foldText(query.search);
   const matches = (row: StoryRow): boolean => {
     const isChannelMatch = !query.channel || row.channel === query.channel;
-    const isOwnerMatch = !query.onlyMine || isMine(row);
+    const isOwnerMatch = query.tab === StoryTab.All || tabOf(row) === query.tab;
     const isTitleMatch = !needle || foldText(row.title).includes(needle);
 
     return isChannelMatch && isOwnerMatch && isTitleMatch;
@@ -147,17 +163,17 @@ export function storiesHref(query: StoriesQuery, patch: Partial<StoriesQuery>): 
   if (next.channel) {
     params.set(StoriesParam.Channel, next.channel);
   }
-  if (next.onlyMine) {
-    params.set(StoriesParam.Mine, FLAG_ON);
+  if (next.tab !== StoryTab.Mine) {
+    params.set(StoriesParam.Tab, next.tab);
+  }
+  if (next.view !== StoriesView.Shelf) {
+    params.set(StoriesParam.View, next.view);
   }
   if (next.search) {
     params.set(StoriesParam.Search, next.search);
   }
   if (next.paused) {
     params.set(StoriesParam.Paused, FLAG_ON);
-  }
-  if (next.showDone) {
-    params.set(StoriesParam.Done, FLAG_ON);
   }
   const queryString = params.toString();
 

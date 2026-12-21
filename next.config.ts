@@ -4,6 +4,9 @@ const nextConfig: NextConfig = {
   /* config options here */
   cacheComponents: true,
   partialPrefetching: true,
+  async redirects() {
+    return [{ source: "/series", destination: "/stories", permanent: false }];
+  },
   async headers() {
     // Service worker không được cache để bản mới có hiệu lực ngay (khuyến nghị của hướng dẫn PWA Next.js).
     return [

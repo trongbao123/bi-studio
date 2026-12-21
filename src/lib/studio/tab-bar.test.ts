@@ -27,10 +27,10 @@ describe("activeTabKey", () => {
     expect(activeTabKey("/videos/12/edit")).toBe("stories");
   });
 
-  it("AC-8 tab Hệ thống dẫn tới Video cũ; Xưởng phim đã gộp vào Truyện nên không còn thẻ riêng", () => {
+  it("AC-8 mục Video đã có ở menu trái; Xưởng phim đã gộp vào Truyện nên không còn thẻ riêng", () => {
     const labels = Object.fromEntries(MORE_DESTINATIONS.map(item => [item.href, item.label]));
     expect(labels["/studio/edit"]).toBeUndefined();
-    expect(labels["/videos"]).toBe("Video cũ");
+    expect(labels["/videos"]).toBeUndefined();
   });
 
   it("AC-8 menu trái không lặp các trang của Hệ thống (đã có lưới thẻ ở /studio)", () => {
@@ -61,7 +61,7 @@ describe("tab data", () => {
 
   it("keeps every secondary page reachable from the More grid", () => {
     const hrefs = MORE_DESTINATIONS.map(item => item.href);
-    for (const href of ["/studio/workflow", "/studio/crew", "/studio/script-review", "/studio/music", "/studio/assets", "/studio/gpu", "/studio/lessons", "/trends", "/usage", "/settings/ai", "/studio/monitor", "/studio/ai", "/videos"]) {
+    for (const href of ["/studio/workflow", "/studio/crew", "/studio/script-review", "/studio/music", "/studio/assets", "/studio/gpu", "/studio/lessons", "/trends", "/usage", "/settings/ai", "/studio/monitor", "/studio/ai"]) {
       expect(hrefs).toContain(href);
     }
   });
@@ -70,8 +70,8 @@ describe("tab data", () => {
 describe("AC-7: nhóm trang ở tab Hệ thống", () => {
   const labelsOf = (group: MoreGroup) => MORE_DESTINATIONS.filter(item => item.group === group).map(item => item.label);
 
-  it("nhóm 'Hay dùng' đúng 9 mục theo thứ tự", () => {
-    expect(labelsOf(MoreGroup.Daily)).toEqual(["Video cũ", "Viết bằng web", "Kiểm kịch bản", "Kiểm video", "Đoàn phim AI", "Thư viện ảnh", "Nhạc", "Xu hướng", "Chi phí AI"]);
+  it("nhóm 'Hay dùng' đúng 8 mục theo thứ tự", () => {
+    expect(labelsOf(MoreGroup.Daily)).toEqual(["Viết bằng web", "Kiểm kịch bản", "Kiểm video", "Đoàn phim AI", "Thư viện ảnh", "Nhạc", "Xu hướng", "Chi phí AI"]);
   });
 
   it("nhóm 'Cài đặt & hệ thống' đúng 7 mục theo thứ tự", () => {

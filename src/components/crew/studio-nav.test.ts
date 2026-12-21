@@ -19,7 +19,7 @@ describe("Studio sidebar navigation", () => {
   it("renders the four main groups with no collapsible group and no sub-items before the route is known", () => {
     const markup = renderToStaticMarkup(createElement(StudioNavigation, { pending: true }));
     expect(markup).not.toContain("<details");
-    expect(markup.match(/<a /g)).toHaveLength(4);
+    expect(markup.match(/<a /g)).toHaveLength(5);
     expect(markup).toContain('href="/stories"');
     expect(markup).not.toContain("aria-current");
   });
@@ -36,7 +36,7 @@ describe("Studio sidebar navigation", () => {
     ["/chapters/42", "Truyện"],
     ["/trends", "Xu hướng"],
     ["/videos/12", "Truyện"],
-    ["/videos", "Hệ thống"],
+    ["/videos", "Video"],
   ])("marks exactly one current destination for %s", (path, label) => {
     route.pathname = String(path);
     const markup = renderToStaticMarkup(createElement(StudioNavigation));
