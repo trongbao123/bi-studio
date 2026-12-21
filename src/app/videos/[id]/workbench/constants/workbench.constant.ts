@@ -84,6 +84,12 @@ export const ASSET_PARAM = "asset";
 /** Tham số URL chỉ bản xuất theo cách gọi cũ. */
 export const VERSION_PARAM = "v";
 
+/** Chữ lối tắt trên dải trạng thái tới câu cần đọc lại đầu tiên. */
+export const JUMP_TO_RETELL_LABEL = "Tới câu cần đọc lại đầu tiên";
+
+/** Cỡ biểu tượng trên dải trạng thái, pixel. */
+export const STRIP_ICON_SIZE = 16;
+
 /** Chữ dải trạng thái khi lượt xuất gần nhất lỗi. */
 export const JOB_FAILED_TEXT = "Xuất video thất bại";
 

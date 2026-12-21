@@ -70,12 +70,17 @@ export function Workbench({ view, tracks, editor, subtitle, reviewLabel, videoPa
   const initialTime = selectedSegment?.start ?? 0;
   const { duration, segments } = tracks;
   const hasVideo = view.player !== null;
-  const { mediaRef, mediaEvents, time } = useWorkbenchPlayback({
+  const { mediaRef, mediaEvents, time, seek } = useWorkbenchPlayback({
     duration, segments, selectedSegment, hasVideo, initialTime, scale: DEFAULT_SCALE, onSegmentChange: selection.follow,
   });
   const actions = useWorkbenchActions({ videoId: view.videoId, assetId: view.assetId, editor });
   const chrome = useWorkbenchChrome({ view, tracks, editor, handlers: actions.handlers, isBusy: actions.isBusy, actionError: actions.error });
   const downloadHref = editor?.desk.downloadUrl ?? null;
+  const firstRetellCue = tracks.cues.find((cue) => cue.needsTts);
+  const jumpToRetell = firstRetellCue ? () => {
+    selection.select(firstRetellCue.segmentIndex, firstRetellCue.index);
+    seek(firstRetellCue.start);
+  } : null;
   const sheetStyle = tracks.spriteUrl ? ({ "--storyboard": `url(${tracks.spriteUrl})` } as CSSProperties) : undefined;
   const clock = Math.floor(time);
 
@@ -86,7 +91,7 @@ export function Workbench({ view, tracks, editor, subtitle, reviewLabel, videoPa
         isBusy={actions.isBusy} downloadHref={downloadHref} menuLinks={menuLinksOf(view, editor)} onRepublish={chrome.onRepublish}
         onHistory={editor ? () => setIsHistoryOpen((open) => !open) : null} isHistoryOpen={isHistoryOpen}
       />
-      <div><WorkbenchStatusBar view={chrome.stripView} /></div>
+      <div><WorkbenchStatusBar view={chrome.stripView} onJumpToRetell={jumpToRetell} /></div>
       <main className="wb-main">
         <aside className="wb-pane wb-left" aria-label="Tài nguyên">
           <div className="wb-pane-h"><span className="wb-t1">Tài nguyên</span><span className="wb-t3">{tracks.segments.length} đoạn</span></div>
