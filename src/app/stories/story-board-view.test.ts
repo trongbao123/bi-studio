@@ -6,7 +6,7 @@ import { Urgency } from "@/lib/story-flow/enums/Urgency.enum";
 import { ShelfFilter } from "./enums/ShelfFilter.enum";
 import { StoriesView } from "./enums/StoriesView.enum";
 import { StoryTab } from "./enums/StoryTab.enum";
-import { countNeedsByChannel, describeRowDeadline, filterRows, groupRows, parseStoriesQuery, storiesHref, type StoriesQuery } from "./story-board-view";
+import { countNeedsByChannel, describeRowDeadline, filterRows, kpiChannels, matchesSearch, parseStoriesQuery, storiesHref, type StoriesQuery } from "./story-board-view";
 
 const CHANNELS = ["chuyen-doi", "lich-su"];
 
@@ -84,16 +84,19 @@ describe("filterRows", () => {
   });
 });
 
-describe("groupRows", () => {
-  it("chia ba nhóm, giữ thứ tự", () => {
-    const grouped = groupRows([
-      row({ id: 1, urgency: Urgency.Urgent }), row({ id: 2, urgency: Urgency.Yours }),
-      row({ id: 3, urgency: Urgency.Machine }), row({ id: 4, urgency: Urgency.Done }),
-    ]);
+describe("AC-15 tìm không phân biệt dấu và hoa thường", () => {
+  it("khớp tên có dấu bằng chữ không dấu; rỗng thì khớp hết", () => {
+    expect(matchesSearch("Chuyện Đời Lắng Đọng", "chuyen doi")).toBe(true);
+    expect(matchesSearch("Sử Ký Kể Chuyện", "chuyen doi")).toBe(false);
+    expect(matchesSearch("Bất kỳ", "")).toBe(true);
+  });
+});
 
-    expect(grouped.mine.map((item) => item.chapterId)).toEqual([1, 2]);
-    expect(grouped.machine.map((item) => item.chapterId)).toEqual([3]);
-    expect(grouped.done.map((item) => item.chapterId)).toEqual([4]);
+describe("AC-16 KPI theo kênh đang xem", () => {
+  it("chọn một kênh thì chỉ kênh đó, không chọn thì các kênh đang chạy; xem kênh dừng thì không có kênh nào", () => {
+    expect(kpiChannels(query({ channel: "lich-su" }), CHANNELS)).toEqual(["lich-su"]);
+    expect(kpiChannels(query({}), CHANNELS)).toEqual(CHANNELS);
+    expect(kpiChannels(query({ paused: true }), CHANNELS)).toEqual([]);
   });
 });
 

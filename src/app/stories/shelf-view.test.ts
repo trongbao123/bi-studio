@@ -6,7 +6,7 @@ import { Urgency } from "@/lib/story-flow/enums/Urgency.enum";
 import { ProgressBucket } from "./enums/ProgressBucket.enum";
 import { StoryTab } from "./enums/StoryTab.enum";
 import { ShelfFilter } from "./enums/ShelfFilter.enum";
-import { averageScore, coverUrlOf, kanbanBucketOf, matchesShelfFilter, progressOf, tabCounts, tabOf, viewsBySeries } from "./shelf-view";
+import { averageScore, coverUrlOf, insightsBySeries, kanbanBucketOf, matchesShelfFilter, needsOwner, progressOf, tabCounts, tabOf } from "./shelf-view";
 
 /**
  * Hàng mẫu theo bước và độ gấp.
@@ -76,25 +76,57 @@ describe("AC-11 chip lọc Kệ", () => {
   });
 });
 
-describe("AC-12 lượt xem 28 ngày theo bộ", () => {
-  const insight = (views: number | null) => ({ channel: null, views, impressions: null, ctr: null, avgViewPct: null, min2: null, min5: null, at: 0 });
+describe("AC-12 lượt xem, CTR, giữ chân theo bộ", () => {
+  const insight = (patch: { views?: number | null; impressions?: number | null; ctr?: number | null; min2?: number | null }) => ({ channel: null, views: null, impressions: null, ctr: null, avgViewPct: null, min2: null, min5: null, at: 0, ...patch });
 
-  it("cộng lượt xem video của bộ, bỏ video thiếu số", () => {
-    const refs = [{ seriesId: 1, youtubeVideoId: "a" }, { seriesId: 1, youtubeVideoId: "b" }, { seriesId: 1, youtubeVideoId: "c" }, { seriesId: 2, youtubeVideoId: "d" }];
-    const views = viewsBySeries(refs, { a: insight(100), b: insight(null), d: insight(7) });
+  it("cộng lượt xem theo id YouTube duy nhất, bỏ video thiếu số", () => {
+    const refs = [{ seriesId: 1, youtubeVideoId: "a" }, { seriesId: 1, youtubeVideoId: "a" }, { seriesId: 1, youtubeVideoId: "b" }, { seriesId: 2, youtubeVideoId: "d" }];
+    const result = insightsBySeries(refs, { a: insight({ views: 100 }), b: insight({ views: null }), d: insight({ views: 7 }) });
 
-    expect(views.get(1)).toBe(100);
-    expect(views.get(2)).toBe(7);
-    expect(viewsBySeries([{ seriesId: 3, youtubeVideoId: "x" }], {}).get(3)).toBeUndefined();
+    expect(result.get(1)?.views).toBe(100);
+    expect(result.get(2)?.views).toBe(7);
+    expect(insightsBySeries([{ seriesId: 3, youtubeVideoId: "x" }], {}).get(3)).toBeUndefined();
+  });
+
+  it("CTR theo lượt hiển thị, giữ chân phút 2 là trung bình; thiếu số thì null", () => {
+    const refs = [{ seriesId: 1, youtubeVideoId: "a" }, { seriesId: 1, youtubeVideoId: "b" }];
+    const result = insightsBySeries(refs, { a: insight({ views: 1, impressions: 1000, ctr: 4, min2: 40 }), b: insight({ views: 1, impressions: 3000, ctr: 2, min2: 50 }) });
+
+    expect(result.get(1)).toEqual({ views: 2, ctr: 2.5, min2: 45 });
+    expect(insightsBySeries([{ seriesId: 1, youtubeVideoId: "a" }], { a: insight({ views: 5 }) }).get(1)).toEqual({ views: 5, ctr: null, min2: null });
   });
 });
 
-describe("AC-13 cột Kanban Đang viết", () => {
-  it("chương đang có lượt viết vào Đang viết, còn lại theo nhãn bước", () => {
-    expect(kanbanBucketOf("Dàn ý", true)).toBe(ProgressBucket.Writing);
-    expect(kanbanBucketOf("Dàn ý", false)).toBe(ProgressBucket.Outline);
-    expect(kanbanBucketOf("Chờ duyệt chương", false)).toBe(ProgressBucket.Review);
-    expect(kanbanBucketOf("Đã đăng", false)).toBe(ProgressBucket.Published);
-    expect(kanbanBucketOf("nhãn lạ", false)).toBe(ProgressBucket.Outline);
+describe("AC-13 cột Kanban theo trạng thái, không theo nhãn", () => {
+  const video = (status: "queued" | "rendering" | "failed" | "awaiting_approval" | "held" | "ready" | "published", uploadStatus: "none" | "failed" = "none") => ({ status, uploadStatus });
+
+  it("chương đang có lượt viết vào Đang viết", () => {
+    expect(kanbanBucketOf({ chapterStatus: "outline", video: null, isWriting: true })).toBe(ProgressBucket.Writing);
+  });
+
+  it("chưa có video: theo trạng thái chương", () => {
+    expect(kanbanBucketOf({ chapterStatus: "outline", video: null, isWriting: false })).toBe(ProgressBucket.Outline);
+    expect(kanbanBucketOf({ chapterStatus: "draft", video: null, isWriting: false })).toBe(ProgressBucket.Review);
+    expect(kanbanBucketOf({ chapterStatus: "approved", video: null, isWriting: false })).toBe(ProgressBucket.Rendering);
+  });
+
+  it("có video: theo trạng thái video", () => {
+    expect(kanbanBucketOf({ chapterStatus: "approved", video: video("published"), isWriting: false })).toBe(ProgressBucket.Published);
+    expect(kanbanBucketOf({ chapterStatus: "approved", video: video("awaiting_approval"), isWriting: false })).toBe(ProgressBucket.Review);
+    expect(kanbanBucketOf({ chapterStatus: "approved", video: video("held"), isWriting: false })).toBe(ProgressBucket.Review);
+    expect(kanbanBucketOf({ chapterStatus: "approved", video: video("rendering"), isWriting: false })).toBe(ProgressBucket.Rendering);
+    expect(kanbanBucketOf({ chapterStatus: "approved", video: video("failed"), isWriting: false })).toBe(ProgressBucket.Rendering);
+    expect(kanbanBucketOf({ chapterStatus: "approved", video: video("ready"), isWriting: false })).toBe(ProgressBucket.Rendering);
+  });
+});
+
+describe("AC-14 chỉ việc cần tôi trên trang bộ", () => {
+  it("chương nháp, video chờ duyệt hoặc lỗi cần chủ kênh; còn lại thì không", () => {
+    expect(needsOwner({ chapterStatus: "draft", video: null })).toBe(true);
+    expect(needsOwner({ chapterStatus: "approved", video: { status: "awaiting_approval", uploadStatus: "none" } })).toBe(true);
+    expect(needsOwner({ chapterStatus: "approved", video: { status: "failed", uploadStatus: "none" } })).toBe(true);
+    expect(needsOwner({ chapterStatus: "approved", video: { status: "published", uploadStatus: "failed" } })).toBe(true);
+    expect(needsOwner({ chapterStatus: "outline", video: null })).toBe(false);
+    expect(needsOwner({ chapterStatus: "approved", video: { status: "rendering", uploadStatus: "none" } })).toBe(false);
   });
 });
