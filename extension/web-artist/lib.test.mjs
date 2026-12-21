@@ -1,4 +1,5 @@
 import test from "node:test";
+import * as lib from "./lib.mjs";
 import assert from "node:assert/strict";
 import {
   buildDrawPrompt, pickLargestImage, classifyReplyText, clampMessage, progressLabel, interpretNextReply, planActiveDraw, isAllowedImageHost,
@@ -211,14 +212,46 @@ test("AC-1 routeWork: không có việc nào thì chờ theo gợi ý của vẽ
   assert.deepEqual(routeWork({ kind: "idle" }, { kind: "idle" }), { kind: "idle" });
 });
 
-test("AC-2 routeWork: viết lỗi mà vẽ có việc thì vẫn vẽ; vẽ lỗi mà viết có việc thì vẫn viết; lỗi chỉ báo khi không còn việc để làm", () => {
+test("AC-2 routeWork: viết lỗi mà vẽ có việc thì vẫn vẽ; vẽ lỗi mà viết có việc thì vẫn viết; viết lỗi một mình không phải lỗi vòng", () => {
   const broken = { kind: "error", message: "Studio trả HTTP 500" };
   assert.deepEqual(routeWork(broken, { kind: "job", job: imageJob }), { kind: "image", job: imageJob });
   assert.deepEqual(routeWork({ kind: "job", job: writeJob }, broken), { kind: "write", job: writeJob });
-  assert.deepEqual(routeWork(broken, { kind: "idle" }), broken);
+  assert.deepEqual(routeWork(broken, { kind: "idle" }), { kind: "idle" });
+  assert.deepEqual(routeWork(broken, { kind: "wait", ms: 9000 }), { kind: "wait", ms: 9000 });
   assert.deepEqual(routeWork({ kind: "idle" }, broken), broken);
-  assert.deepEqual(routeWork(broken, { kind: "wait", ms: 9000 }), broken);
   assert.equal(routeWork(broken, broken).kind, "error");
+});
+
+test("WEB-EXT-ONE-F3 hết lượt viết chỉ tạm ngưng việc viết (có hạn thử lại), không dừng vòng lặp", () => {
+  const now = 1_000_000;
+  const plan = lib.planAfterWriteOutcome({ outcome: { ok: false, kind: "limit", message: "hết lượt" }, state: { failures: 0, storiesDone: 2 }, now });
+  assert.equal(plan.stopMessage, null);
+  assert.ok(plan.patch.writePausedUntil > now);
+  assert.equal(lib.isWritePaused({ writePausedUntil: plan.patch.writePausedUntil }, now), true);
+  assert.equal(lib.isWritePaused({ writePausedUntil: plan.patch.writePausedUntil }, plan.patch.writePausedUntil + 1), false);
+  assert.equal(lib.isWritePaused({}, now), false);
+  assert.equal(lib.shouldAskWrite({ writeEnabled: true, writePausedUntil: now + 5 }, now), false);
+  assert.equal(lib.shouldAskWrite({ writeEnabled: true, writePausedUntil: 0 }, now), true);
+  assert.equal(lib.shouldAskWrite({ writeEnabled: false, writePausedUntil: 0 }, now), false);
+});
+
+test("WEB-EXT-ONE-F3 kết quả viết khác: xong tăng đếm truyện, bỏ chương không tính lỗi, dừng do người bấm không đụng đếm lỗi, lỗi thường dừng sau 3 lần", () => {
+  const state = { failures: 2, storiesDone: 4 };
+  const done = lib.planAfterWriteOutcome({ outcome: { ok: true, words: 5000 }, state, now: 1 });
+  assert.deepEqual([done.patch.storiesDone, done.patch.failures, done.stopMessage], [5, 0, null]);
+  const abandoned = lib.planAfterWriteOutcome({ outcome: { ok: false, abandoned: true, message: "khoá" }, state, now: 1 });
+  assert.equal(abandoned.stopMessage, null);
+  assert.equal(abandoned.patch.failures, undefined);
+  const stopped = lib.planAfterWriteOutcome({ outcome: { ok: false, stopped: true }, state, now: 1 });
+  assert.equal(stopped.stopMessage, null);
+  assert.equal(stopped.patch.failures, undefined);
+  const failed = lib.planAfterWriteOutcome({ outcome: { ok: false, kind: "failed", message: "x" }, state, now: 1 });
+  assert.equal(failed.patch.failures, 3);
+  assert.match(failed.stopMessage, /3 lỗi liên tiếp/);
+});
+
+test("WEB-EXT-ONE-minor link Gemini mặc định không cố định chỉ số tài khoản /u/6/", () => {
+  assert.equal(lib.SETTINGS_DEFAULTS.geminiUrl, "https://gemini.google.com/app");
 });
 
 const longContent = Array.from({ length: 300 }, (_, index) => `câu ${index} của truyện`).join(" ");

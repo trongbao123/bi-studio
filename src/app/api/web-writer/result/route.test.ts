@@ -38,4 +38,10 @@ describe("POST /api/web-writer/result", () => {
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({ error: "đang khoá", abandoned: true });
   });
+
+  it("WEB-EXT-ONE-minor thân không phải JSON trả 422, không phải 500", async () => {
+    const response = await POST(new Request("http://localhost/api/web-writer/result", { method: "POST", body: "không phải json" }));
+
+    expect(response.status).toBe(422);
+  });
 });

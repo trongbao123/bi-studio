@@ -29,11 +29,14 @@ function fakeStorage(initial = {}) {
  * @param storage - kho storage
  * @returns { sent } — các lệnh write đã gửi (kèm URL tab lúc gửi)
  */
-function installChrome(script, storage) {
+function installChrome(script, storage, calls) {
   const sent = [];
+  const acks = [];
   const tab = { id: 7, status: "complete", url: "" };
   const finished = new Map();
   let turn = 0;
+  const hooks = { statusReply: (token) => ({ state: "done", outcome: finished.get(token) }) };
+  const statusReply = (token) => hooks.statusReply(token);
   globalThis.chrome = {
     storage: { local: storage },
     action: { setBadgeText: async () => undefined },
@@ -50,18 +53,20 @@ function installChrome(script, storage) {
           turn += 1;
           return { ok: true };
         }
-        if (message.type === "status") return { state: "done", outcome: finished.get(message.token) };
+        if (message.type === "status") return statusReply(message.token);
+        if (message.type === "ack") {
+          acks.push({ token: message.token, resultCalls: calls.filter((call) => call.path.endsWith("/result")).length, active: structuredClone(storage.data.webArtistActiveDraw) });
+        }
         return { ok: true };
       },
     },
   };
 
-  return { sent };
+  return { sent, acks, hooks };
 }
 
 /** fetch giả cho Studio: ghi lại mọi lời gọi và trả lời /result theo hàng đợi. */
-function installStudio(resultReplies) {
-  const calls = [];
+function installStudio(resultReplies, calls) {
   globalThis.fetch = async (url, init) => {
     const path = new URL(url).pathname;
     calls.push({ path, body: JSON.parse(init.body) });
@@ -73,21 +78,20 @@ function installStudio(resultReplies) {
 
     return { status: 200, json: async () => ({ ok: true }) };
   };
-
-  return calls;
 }
 
 const job = { chapterId: 12, title: "Mưa cuối thu", prompt: "HỒI ĐẦU" };
 const storyOutcome = (text) => ({ ok: true, answer: text });
 const failure = (kind, message) => ({ ok: false, kind, message });
 
-async function freshFlow(script, resultReplies, activeRecord) {
-  const storage = fakeStorage(activeRecord ? { webArtistActiveDraw: activeRecord } : {});
-  const { sent } = installChrome(script, storage);
-  const calls = installStudio(resultReplies);
+async function freshFlow(script, resultReplies, activeRecord, status = "running") {
+  const storage = fakeStorage({ webArtistState: { status }, ...(activeRecord ? { webArtistActiveDraw: activeRecord } : {}) });
+  const calls = [];
+  const { sent, acks, hooks } = installChrome(script, storage, calls);
+  installStudio(resultReplies, calls);
   const flow = await import(`./write-flow.js?${Math.random()}`);
 
-  return { flow, sent, calls, storage };
+  return { flow, sent, calls, storage, acks, hooks };
 }
 
 test("AC-4 Gemini viết hai hồi trong cùng khung chat, hồi kế dùng prompt Studio giao, xong thì xoá việc dở", async () => {
@@ -154,4 +158,78 @@ test("AC-5 worker dậy lại giữa lượt viết: đọc việc dở trong st
   assert.equal(result.ok, true);
   assert.equal(sent.length, 0);
   assert.equal(calls.find((call) => call.path.endsWith("/result")).body.part, 2);
+});
+
+test("WEB-EXT-ONE-F1 chỉ ack kết quả ở content script SAU khi Studio nhận hồi; phiên hết hạn (401) thì không ack và giữ việc dở để gửi lại", async () => {
+  const { flow, acks, storage, sent } = await freshFlow([storyOutcome("J1")], [{ status: 401, body: null }]);
+
+  await assert.rejects(flow.writeStory(job), /Đăng nhập Studio/);
+
+  assert.equal(acks.length, 0);
+  assert.equal(storage.data.webArtistActiveDraw.part, 1);
+  assert.equal(sent.length, 1);
+});
+
+test("WEB-EXT-ONE-F1 xong hồi 1 thì bản ghi lưu đủ prompt hồi kế và hồi mới TRƯỚC khi ack hồi cũ; ack luôn sau lần gửi /result", async () => {
+  const replies = [{ status: 200, body: { done: false, prompt: "VIẾT TIẾP", words: 900 } }, { status: 200, body: { done: true, words: 5200 } }];
+  const { flow, acks } = await freshFlow([storyOutcome("J1"), storyOutcome("J2")], replies);
+
+  await flow.writeStory(job);
+
+  assert.equal(acks[0].resultCalls, 1);
+  assert.equal(acks[0].active.part, 2);
+  assert.equal(acks[0].active.pendingPrompt, "VIẾT TIẾP");
+  assert.equal(acks[1].resultCalls, 2);
+});
+
+test("WEB-EXT-ONE-F1 worker dậy lại sau khi nhận prompt hồi kế (chưa giao): giao đúng prompt hồi kế, không viết lại từ hồi 1", async () => {
+  const record = { kind: "write", job, siteIndex: 0, part: 2, token: "w:12:1:1", tabId: 7, startedAt: Date.now(), isOpened: true, failures: [], words: 900, pendingPrompt: "VIẾT TIẾP" };
+  const { flow, sent, calls } = await freshFlow([storyOutcome("J2")], [{ status: 200, body: { done: true, words: 5000 } }], record);
+
+  const result = await flow.resumeWrite(record);
+
+  assert.equal(result.ok, true);
+  assert.deepEqual(sent.map((each) => each.prompt), ["VIẾT TIẾP"]);
+  assert.equal(calls.find((call) => call.path.endsWith("/result")).body.part, 2);
+});
+
+test("WEB-EXT-ONE-F2 trạng thái Dừng trước khi gửi prompt thì không mở web, không viết", async () => {
+  const { flow, sent, storage } = await freshFlow([storyOutcome("J1")], [], undefined, "stopped");
+
+  const result = await flow.writeStory(job);
+
+  assert.equal(result.stopped, true);
+  assert.equal(sent.length, 0);
+  assert.equal(storage.data.webArtistActiveDraw, undefined);
+});
+
+test("WEB-EXT-ONE-F2 bấm Dừng khi đang chờ web viết thì dừng sạch: không gửi hồi về Studio, xoá việc dở", async () => {
+  const { flow, calls, storage, hooks } = await freshFlow([storyOutcome("J1")], [{ status: 200, body: { done: true, words: 1 } }]);
+  let polls = 0;
+  hooks.statusReply = () => {
+    polls += 1;
+    storage.data.webArtistState = { status: "stopped" };
+
+    return polls > 1 ? { state: "done", outcome: storyOutcome("J1") } : { state: "running" };
+  };
+
+  const result = await flow.writeStory(job);
+
+  assert.equal(result.stopped, true);
+  assert.equal(calls.filter((call) => call.path.endsWith("/result")).length, 0);
+  assert.equal(storage.data.webArtistActiveDraw, undefined);
+});
+
+test("WEB-EXT-ONE-minor Studio hỏng 3 lần liên tiếp không tính là web hỏng: không báo event, không đổi sang ChatGPT, giữ việc dở", async () => {
+  const down = { status: 503, body: { error: "down" } };
+  const { flow, sent, calls, storage, acks } = await freshFlow([storyOutcome("J1"), storyOutcome("J2")], [down, down, down]);
+
+  const result = await flow.writeStory(job);
+
+  assert.equal(result.ok, false);
+  assert.equal(result.kind, "studio");
+  assert.equal(sent.length, 1);
+  assert.equal(calls.some((call) => call.path === "/api/web-writer/event"), false);
+  assert.equal(acks.length, 0);
+  assert.ok(storage.data.webArtistActiveDraw);
 });

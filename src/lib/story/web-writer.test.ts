@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isWebWriteLeaseFresh, lifeWritesOnWeb, parseWebAnswer, webStoryAutoApproves, webWritePrompt } from "./web-writer";
+import { claimNextWebWrite, isWebWriteLeaseFresh, lifeWritesOnWeb, parseWebAnswer, webStoryAutoApproves, webWritePrompt } from "./web-writer";
 import { WEB_WRITE_LEASE_MS } from "./constants/web-writer.constant";
 
 describe("web writer", () => {
@@ -51,5 +51,11 @@ describe("web answers are checked before saving", () => {
   it("AC-W7 finished web stories wait for the owner unless auto-approve is on", () => {
     expect(webStoryAutoApproves({ WEB_WRITER_AUTO_APPROVE: "1" })).toBe(true);
     expect(webStoryAutoApproves({})).toBe(false);
+  });
+});
+
+describe("WEB-EXT-ONE-F5 extension chỉ nhận chương khi web là nguồn viết", () => {
+  it("không đặt LIFE_WRITER_SOURCE=web thì không giao việc và không đụng DB", async () => {
+    await expect(claimNextWebWrite({})).resolves.toBeNull();
   });
 });
