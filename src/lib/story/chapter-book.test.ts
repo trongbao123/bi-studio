@@ -9,6 +9,7 @@ import {
   chunkStartPages,
   pageLocation,
   pendingJumpPage,
+  reusableMeasures,
   isActOpeningPage,
   pageTurnFromKey,
   pageTurnFromSwipe,
@@ -215,5 +216,22 @@ describe("AC-8 pendingJumpPage: nhảy hồi chỉ chốt sau khi trang đã tí
 
   it("tính xong mà hồi không có đoạn → chốt không nhảy", () => {
     expect(pendingJumpPage({ jump, actPages: { 1: 2 }, complete: true })).toEqual({ page: null, settled: true });
+  });
+});
+
+describe("reusableMeasures: dùng lại kết quả đo chỉ khi cả chữ ký và số đoạn dàn trang còn khớp", () => {
+  const items = [{ pages: 4 }, null, { pages: 6 }];
+
+  it("khớp cả chữ ký lẫn số đoạn → giữ nguyên kết quả", () => {
+    expect(reusableMeasures({ signature: "a", items }, "a", 3)).toEqual(items);
+  });
+
+  it("chữ ký đổi → đo lại từ đầu (toàn null, đúng số đoạn)", () => {
+    expect(reusableMeasures({ signature: "a", items }, "b", 3)).toEqual([null, null, null]);
+  });
+
+  it("số đoạn đổi dù chữ ký giữ nguyên → đo lại, không trả mảng lệch độ dài", () => {
+    expect(reusableMeasures({ signature: "a", items }, "a", 2)).toEqual([null, null]);
+    expect(reusableMeasures({ signature: "a", items }, "a", 5)).toHaveLength(5);
   });
 });
