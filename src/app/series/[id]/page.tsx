@@ -24,6 +24,7 @@ import { chapterStep, type ChapterVideoState } from "@/lib/story/chapter-step";
 import { HISTORY_GENRE, isHistoryStory } from "@/lib/story/history";
 import { isLifeStory } from "@/lib/story/life";
 import { latestCriticScores, seriesCover } from "@/lib/story/series-view";
+import { webWritingChapterIds } from "@/lib/story-flow/board";
 import { loadActiveWriteProgress } from "@/lib/story/write-progress-query";
 import { listChapterRows } from "@/lib/story/service";
 import { ProgressBucket } from "@/app/stories/enums/ProgressBucket.enum";
@@ -84,7 +85,11 @@ const COVER_WIDTH = 160;
 const COVER_HEIGHT = 213;
 const DEFAULT_PLAN_COUNT = 10;
 
-/** Một bộ truyện: bìa + tên + kênh, rồi danh sách chương dạng thẻ (trạng thái, điểm Kịch bản), cài đặt thu vào mục gập. */
+/**
+ * Một bộ truyện: bìa, tiến độ, KPI, rồi chương dạng Kanban hoặc Bảng (lọc việc cần tôi, tìm tên); tab Cài đặt riêng.
+ * @param props - tham số địa chỉ của Next
+ * @returns trang bộ truyện
+ */
 export default function SeriesPage({ params, searchParams }: PageProps<"/series/[id]">) {
   return (
     <Suspense fallback={<Bone className="h-96 w-full rounded-2xl" />}>
@@ -108,13 +113,13 @@ async function SeriesDetail({ params, searchParams }: { params: Promise<{ id: st
   const narratorKind = narratorKindOf({ life: isLifeStory(s), history: isHistoryStory(s) });
   const chapterIds = list.map((c) => c.id);
   const [scores, activeWriting] = await Promise.all([latestCriticScores(chapterIds), loadActiveWriteProgress()]);
-  const writingChapterIds = activeWriting.map((item) => item.chapterId);
-  const writingIds = new Set(writingChapterIds);
+  const webWritingIds = await webWritingChapterIds(new Date());
+  const progressIds = activeWriting.map((item) => item.chapterId);
+  const writingIds = new Set([...progressIds, ...webWritingIds]);
   // Chương có nhiều bản (dựng lại) → lấy bản mới nhất.
   const videoByChapter = new Map<number, ChapterVideoState>(videoRows.map(({ chapterId, ...v }) => [chapterId, v]));
   const steps = list.map((c) => ({ chapter: c, step: chapterStep(c, videoByChapter.get(c.id)), score: scores.get(c.id) ?? null }))
     .map((row) => ({ ...row, scoreVerdict: row.score === null ? null : scriptScoreVerdict(row.score, narratorKind) }));
-  const countOf = (label: string) => steps.filter((x) => x.step.label === label).length;
 
   const isSettings = tab === "settings";
   const query = parseBoardQuery({ view, mine, q });
@@ -163,7 +168,7 @@ async function SeriesDetail({ params, searchParams }: { params: Promise<{ id: st
           </div>
         </section>
         <section aria-label="Số liệu bộ" className="grid grid-cols-2 gap-4">
-          <Kpi label="Chương đã đăng" value={`${countOf("Đã đăng")}/${list.length}`} />
+          <Kpi label="Chương đã đăng" value={`${progress[ProgressBucket.Published]}/${list.length}`} />
           <Kpi label="Lượt xem 28 ngày" value={metrics?.views == null ? "—" : WORD_COUNT_FORMAT.format(metrics.views)} />
           <Kpi label="CTR của bộ" value={percentText(metrics?.ctr ?? null)} tone={ctrTone(metrics?.ctr ?? null)} />
           <Kpi label="Giữ chân phút 2" value={percentText(metrics?.min2 ?? null)} tone={retentionTone(metrics?.min2 ?? null)} />
