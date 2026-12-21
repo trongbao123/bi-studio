@@ -1152,6 +1152,13 @@ export function finalPassRanges(seconds: number, segments: number): { start: num
 
 type SegmentedFinalPass = { silent: string; audio: string; vf: string; crf: number; seconds: number; segments: number; out: string };
 
+type ConcatPartsInput = { partsList: string; audio: string; seconds: number; out: string };
+
+/** Lệnh nối các đoạn đã encode + ghép tiếng đã trộn (copy); cắt theo `-t` thay vì `-shortest` vì copy-shortest có lúc rụng khung cuối. */
+export function concatPartsArgs(o: ConcatPartsInput): string[] {
+  return ["-f", "concat", "-safe", "0", "-i", o.partsList, "-i", o.audio, "-map", "0:v", "-map", "1:a", "-c", "copy", "-t", String(o.seconds), "-movflags", "+faststart", o.out];
+}
+
 /**
  * Pass cuối chia đoạn: mỗi đoạn tự cắt từ `silent` (giữ mốc thời gian gốc bằng -copyts để phụ đề/thanh tiến độ đúng giây),
  * lọc + encode song song, rồi nối copy và ghép tiếng đã trộn sẵn (copy) — không encode lại lần hai.
@@ -1170,7 +1177,7 @@ export async function segmentedFinalPass(o: SegmentedFinalPass): Promise<void> {
     );
     const partsList = `${o.out}.parts.txt`;
     await writeFile(partsList, parts.map((p) => `file '${p}'`).join("\n"));
-    await ffmpeg(["-f", "concat", "-safe", "0", "-i", partsList, "-i", o.audio, "-map", "0:v", "-map", "1:a", "-c", "copy", "-shortest", "-movflags", "+faststart", o.out]);
+    await ffmpeg(concatPartsArgs({ partsList, audio: o.audio, seconds: o.seconds, out: o.out }));
     await rm(partsList, { force: true });
   } finally {
     await Promise.all(parts.map((p) => rm(p, { force: true })));
