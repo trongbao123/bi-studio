@@ -161,6 +161,18 @@ export function zoomLevelsWith(automaticScale: number): number[] {
 }
 
 /**
+ * Lập bảng tra phần tử theo chỉ số nguồn.
+ *
+ * @param items - Phần tử của làn.
+ * @returns Bảng chỉ số nguồn -> phần tử.
+ */
+export function indexByIndex<T extends LaneItem>(items: readonly T[]): Map<number, T> {
+  const entries = items.map((item): [number, T] => [item.index, item]);
+
+  return new Map(entries);
+}
+
+/**
  * Tra đoạn chứa một thời điểm bằng tìm kiếm nhị phân.
  *
  * @param segments - Đoạn sắp theo thời gian, liền dải.

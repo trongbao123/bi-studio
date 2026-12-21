@@ -119,3 +119,39 @@ export const DOWNLOAD_FILE_NAME = "long.mp4";
 
 /** Lời báo khi thao tác của xưởng lỗi ngoài dự kiến. */
 export const ACTION_FAILED_MESSAGE = "Thao tác chưa hoàn tất. Hãy tải lại rồi thử lại.";
+
+/** Thời lượng tối đa, giây, để trình duyệt còn đo được dạng sóng. */
+export const MAX_WAVEFORM_SECONDS = 900;
+
+/** Giờ tối thiểu một bản dựng dài để đồng hồ thêm phần giờ: một giờ tính bằng giây. */
+export const SECONDS_PER_HOUR = 3600;
+
+/** Chữ ở làn Cảnh khi video chưa có đoạn nào. */
+export const NO_SEGMENTS_LABEL = "Chưa có đoạn nào. Dải đoạn sẽ hiện khi máy bắt đầu đọc giọng hoặc dựng cảnh.";
+
+/** Chữ trên khối cảnh khi video đã dựng xong mà chưa có chỉ mục khung hình. */
+export const FRAMES_MISSING_TEXT = "Chưa có khung hình";
+
+/** Chữ trên khối giọng khi lời khác bản thu gần nhất. */
+export const RETELL_BLOCK_TEXT = "Cần đọc lại";
+
+/** Chữ ở làn Nhạc khi không có thông tin âm thanh. */
+export const NO_AUDIO_INFO_TEXT = "Chưa có thông tin âm thanh";
+
+/** Chữ ở làn Giọng khi chưa có bản thu. */
+export const NO_RECORDING_TEXT = "Chưa có bản thu";
+
+/** Chữ ở làn Giọng của video kênh khác chỉ có bản thu liền. */
+export const NARRATOR_TEXT = "Giọng người kể";
+
+/** Câu khi bản dựng quá dài để đo dạng sóng trên trình duyệt. */
+export const WAVEFORM_TOO_LONG_TEXT = "Bản dựng quá dài để đo dạng sóng trên trình duyệt.";
+
+/** Nhãn làn theo thứ tự hiển thị. */
+export const LANE_LABELS = { scene: "Cảnh", voice: "Giọng", script: "Kịch bản", music: "Nhạc" } as const;
+
+/** Chiều ngang cửa sổ nhìn của timeline khi chưa đo được (render phía server), pixel. */
+export const DEFAULT_VIEW_WIDTH_PX = 800;
+
+/** Nhãn nút Ẩn/Hiện làn. */
+export const LANE_TOGGLE_LABEL = "Ẩn hoặc hiện làn";

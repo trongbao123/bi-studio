@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, type CSSProperties, type ReactNode } from "react";
+import { TimelineLanes } from "./timeline-lanes";
+import { adjacentSegmentIndex } from "./timeline-model";
 import { legacyEditorHref, videoEditorHref } from "@/lib/studio/editor-href";
 import { useLiveProgress } from "../timeline/use-live-progress";
 import { ADVANCED_TAB_QUERY, CREW_TAB_QUERY, ZOOM_LEVELS } from "./constants/workbench.constant";
@@ -63,6 +65,7 @@ function menuLinksOf(view: WorkbenchDetailView, editor: WorkbenchEditorBundle | 
  */
 export function Workbench({ view, tracks, editor, subtitle, reviewLabel, videoPanel, noSource }: WorkbenchProps) {
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [scale, setScale] = useState(DEFAULT_SCALE);
 
   useLiveProgress(view.refreshMs);
   const selection = useWorkbenchSelection({ segments: tracks.segments, cues: tracks.cues });
@@ -70,17 +73,25 @@ export function Workbench({ view, tracks, editor, subtitle, reviewLabel, videoPa
   const initialTime = selectedSegment?.start ?? 0;
   const { duration, segments } = tracks;
   const hasVideo = view.player !== null;
-  const { mediaRef, mediaEvents, time, seek } = useWorkbenchPlayback({
-    duration, segments, selectedSegment, hasVideo, initialTime, scale: DEFAULT_SCALE, onSegmentChange: selection.follow,
+  const { mediaRef, needleRef, mediaEvents, time, seek, togglePlay, playing } = useWorkbenchPlayback({
+    duration, segments, selectedSegment, hasVideo, initialTime, scale, onSegmentChange: selection.follow,
   });
   const actions = useWorkbenchActions({ videoId: view.videoId, assetId: view.assetId, editor });
   const chrome = useWorkbenchChrome({ view, tracks, editor, handlers: actions.handlers, isBusy: actions.isBusy, actionError: actions.error });
   const downloadHref = editor?.desk.downloadUrl ?? null;
   const firstRetellCue = tracks.cues.find((cue) => cue.needsTts);
-  const jumpToRetell = firstRetellCue ? () => {
-    selection.select(firstRetellCue.segmentIndex, firstRetellCue.index);
-    seek(firstRetellCue.start);
-  } : null;
+  const chooseSegment = (segmentIndex: number, cueIndex?: number) => {
+    selection.select(segmentIndex, cueIndex);
+    const cue = tracks.cues.find((item) => item.index === cueIndex);
+    const target = tracks.segments.find((segment) => segment.index === segmentIndex);
+    seek(cue?.start ?? target?.start ?? 0);
+  };
+  const stepSegment = (direction: -1 | 1) => {
+    const next = adjacentSegmentIndex({ segments: tracks.segments, currentIndex: selection.segmentIndex, direction });
+    if (next !== undefined) chooseSegment(next);
+  };
+  const jumpToRetell = firstRetellCue ? () => chooseSegment(firstRetellCue.segmentIndex, firstRetellCue.index) : null;
+  const waveformUrl = downloadHref ?? view.player?.src ?? null;
   const sheetStyle = tracks.spriteUrl ? ({ "--storyboard": `url(${tracks.spriteUrl})` } as CSSProperties) : undefined;
   const clock = Math.floor(time);
 
@@ -108,7 +119,13 @@ export function Workbench({ view, tracks, editor, subtitle, reviewLabel, videoPa
           <div className="wb-scroll"><div className="wb-pane-body">{videoPanel}</div></div>
         </aside>
       </main>
-      <section className="wb-tl" aria-label="Timeline"><div className="wb-tl-bar"><span className="wb-t1">Timeline</span></div></section>
+      <section className="wb-tl" aria-label="Timeline">
+        <TimelineLanes
+          tracks={tracks} selectedSegment={selection.segmentIndex} selectedCue={selection.isCueExplicit ? selection.cueIndex : undefined} scale={scale} automaticScale={DEFAULT_SCALE}
+          time={time} isPlaying={playing} hasAudio={hasVideo} waveformUrl={waveformUrl} needleRef={needleRef} onScale={setScale} onSeek={seek} onSelect={chooseSegment}
+          onStep={stepSegment} onTogglePlay={togglePlay}
+        />
+      </section>
     </div>
   );
 }
