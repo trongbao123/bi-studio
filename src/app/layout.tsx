@@ -21,14 +21,13 @@ const font = Be_Vietnam_Pro({
   display: "swap",
 });
 
-/** Cách hiện chữ khi font chưa tải xong. */
-const FONT_DISPLAY = "swap" as const;
-
 /** Chữ tiêu đề và giao diện của bản sắc Phòng chiếu; tiêu đề dùng trục độ rộng hẹp. */
-const archivo = Archivo({ variable: "--font-archivo", subsets: ["vietnamese", "latin"], axes: ["wdth"], display: FONT_DISPLAY });
+// clean-scan-allow: next/font bắt buộc giá trị literal
+const archivo = Archivo({ variable: "--font-archivo", subsets: ["vietnamese", "latin"], axes: ["wdth"], display: "swap" });
 
 /** Chữ đọc chương của bản sắc Phòng chiếu. */
-const sourceSerif = Source_Serif_4({ variable: "--font-source-serif", subsets: ["vietnamese", "latin"], display: FONT_DISPLAY, preload: false });
+// clean-scan-allow: next/font bắt buộc giá trị literal
+const sourceSerif = Source_Serif_4({ variable: "--font-source-serif", subsets: ["vietnamese", "latin"], display: "swap", preload: false });
 
 // Tên truyện dùng serif như bìa sách. Chỉ là tiêu đề → không preload (đỡ 4 file font chặn băng thông đầu trang), chữ dự phòng hiện trước rồi đổi (swap).
 const serif = Noto_Serif({
