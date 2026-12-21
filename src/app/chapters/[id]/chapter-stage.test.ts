@@ -1,10 +1,13 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { BookPaper } from "@/lib/story/enums/BookPaper.enum";
 import { ChapterPageState } from "@/lib/story/enums/ChapterPageState.enum";
 import { ChapterStageView } from "@/lib/story/enums/ChapterStageView.enum";
 import { ChapterReader } from "./chapter-reader";
 import { ChapterStage } from "./chapter-stage";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => undefined, push: () => undefined }) }));
 
 const CONTENT = ["Mến chào quý cô bác đang lắng nghe.", "Bà Sen ngồi ở bến xe từ sáng.", "Trâm đến phòng trọ trách mẹ.", "Hai con cãi nhau trên Zalo.", "Bà nhận phụ bếp quán chị Nga."].join("\n\n");
 const ACT_STARTS = [{ paragraphIndex: 0, act: 1 }, { paragraphIndex: 2, act: 2 }, { paragraphIndex: 4, act: 3 }];
@@ -52,7 +55,7 @@ describe("AC-5 ChapterStage", () => {
 describe("AC-6 ChapterReader (quyển sách)", () => {
   const reader = renderToStaticMarkup(createElement(ChapterReader, {
     content: CONTENT, title: "Hai Con Trai", seriesTitle: "Chuyện Đời Lắng Đọng", chapterNumber: 40, promise: "Bà Sen tự đứng dậy.",
-    facts: [{ label: "Người kể", value: "ngôi thứ ba" }], actStarts: ACT_STARTS, actNames: NAMES, paper: "dark",
+    facts: [{ label: "Người kể", value: "ngôi thứ ba" }], actStarts: ACT_STARTS, actNames: NAMES, paper: BookPaper.Dark,
   }));
 
   it("trang đầu có tên truyện, số chương, tiêu đề, lời hứa và dàn ý; mọi đoạn có trong DOM", () => {
@@ -83,7 +86,7 @@ describe("AC-6 ChapterReader (quyển sách)", () => {
 
   it("truyện không có hồi: không có nhãn HỒI", () => {
     const flat = renderToStaticMarkup(createElement(ChapterReader, {
-      content: CONTENT, title: "T", seriesTitle: "S", chapterNumber: 1, promise: null, facts: [], actStarts: [], actNames: NAMES, paper: "dark",
+      content: CONTENT, title: "T", seriesTitle: "S", chapterNumber: 1, promise: null, facts: [], actStarts: [], actNames: NAMES, paper: BookPaper.Dark,
     }));
     expect(flat).not.toContain("HỒI");
     expect(flat).toContain("Mến chào quý cô bác");

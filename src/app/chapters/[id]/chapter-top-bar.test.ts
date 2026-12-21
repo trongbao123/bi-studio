@@ -1,10 +1,12 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { chapterMenuItems, chapterPrimaryAction } from "@/lib/story/chapter-page-state";
 import { ChapterPageState } from "@/lib/story/enums/ChapterPageState.enum";
 import { ChapterPrimaryKind } from "@/lib/story/enums/ChapterPrimaryKind.enum";
 import { ChapterTopBar } from "./chapter-top-bar";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => undefined, push: () => undefined }) }));
 
 const base = { chapterId: 40, number: 40, seriesId: 3, seriesTitle: "Chuyện Đời Lắng Đọng", words: 26_955, previous: { id: 39, number: 39 }, next: { id: 41, number: 41 }, videoId: null as number | null };
 

@@ -1,4 +1,8 @@
+import { ChapterActState } from "../enums/ChapterActState.enum";
+import { ChapterFlowStatus } from "../enums/ChapterFlowStatus.enum";
 import { ChapterPageState } from "../enums/ChapterPageState.enum";
+import { ChapterSideTab } from "../enums/ChapterSideTab.enum";
+import { ChapterStageView } from "../enums/ChapterStageView.enum";
 import { ChapterCastTrait } from "../enums/ChapterCastTrait.enum";
 
 /** Trạng thái mà form sửa chữ bị tắt. */
@@ -85,7 +89,7 @@ export const BOOK_MIN_VIEW_HEIGHT = 120;
 export const BOOK_MIN_PAGE_WIDTH = 120;
 
 /** Cỡ chữ theo bề rộng trang: từ ngưỡng `from` trở lên dùng `size`. */
-export const BOOK_FONT_STEPS = [{ from: 470, size: 17 }, { from: 400, size: 16 }] as const;
+export const BOOK_FONT_STEPS = [{ from: 470, size: 17.5 }, { from: 400, size: 16 }] as const;
 
 /** Cỡ chữ khi trang hẹp hơn mọi ngưỡng. */
 export const BOOK_FONT_MIN = 15.5;
@@ -122,3 +126,81 @@ export const PIPELINE_IMAGES_NODE = "images";
 
 /** Tên bốn phần của ngày giờ mà dải quy trình ghép thành "18/12 14:02". */
 export const FLOW_STAMP_PARTS = { day: "day", month: "month", hour: "hour", minute: "minute" } as const;
+
+/** Chip trạng thái của chương ở thanh trên: nhãn và tông màu. */
+export const CHAPTER_STATE_CHIPS: Record<ChapterPageState, { label: string; tone: string }> = {
+  [ChapterPageState.Writing]: { label: "Đang viết", tone: "run" },
+  [ChapterPageState.Error]: { label: "Viết lỗi", tone: "bad" },
+  [ChapterPageState.Held]: { label: "Chờ viết lại", tone: "warn" },
+  [ChapterPageState.Outline]: { label: "Dàn ý", tone: "idle" },
+  [ChapterPageState.PendingReview]: { label: "Chờ duyệt", tone: "warn" },
+  [ChapterPageState.Approved]: { label: "Đã duyệt", tone: "ok" },
+};
+
+/** Nhãn chip của trạng thái một hồi. */
+export const CHAPTER_ACT_STATE_LABELS: Record<ChapterActState, string> = {
+  [ChapterActState.Done]: "Đã viết",
+  [ChapterActState.Writing]: "Đang viết",
+  [ChapterActState.Pending]: "Chưa viết",
+  [ChapterActState.Weak]: "Cần xem",
+};
+
+/** Mô tả trạng thái một hồi cho trình đọc màn hình. */
+export const CHAPTER_ACT_STATE_ARIA: Record<ChapterActState, string> = {
+  [ChapterActState.Done]: "đã viết",
+  [ChapterActState.Writing]: "đang viết",
+  [ChapterActState.Pending]: "chưa viết",
+  [ChapterActState.Weak]: "Doctor chấm yếu nhất",
+};
+
+/** Màu tông chip của trạng thái một hồi. */
+export const CHAPTER_ACT_STATE_TONES: Record<ChapterActState, string> = {
+  [ChapterActState.Done]: "ok",
+  [ChapterActState.Writing]: "run",
+  [ChapterActState.Pending]: "idle",
+  [ChapterActState.Weak]: "warn",
+};
+
+/** Mô tả trạng thái một bước của dải quy trình cho trình đọc màn hình. */
+export const CHAPTER_FLOW_STATUS_ARIA: Record<ChapterFlowStatus, string> = {
+  [ChapterFlowStatus.Done]: "xong",
+  [ChapterFlowStatus.Current]: "đang ở bước này",
+  [ChapterFlowStatus.Failed]: "lỗi",
+  [ChapterFlowStatus.Review]: "xong, cần xem",
+  [ChapterFlowStatus.Upcoming]: "chưa tới",
+};
+
+/** Nhãn ba tab của cột phải. */
+export const CHAPTER_SIDE_TAB_LABELS: Record<ChapterSideTab, string> = {
+  [ChapterSideTab.Cast]: "Nhân vật",
+  [ChapterSideTab.Feedback]: "Góp ý & Doctor",
+  [ChapterSideTab.Tools]: "Công cụ",
+};
+
+/** Nhãn ba chế độ của cột giữa. */
+export const CHAPTER_STAGE_VIEW_LABELS: Record<ChapterStageView, string> = {
+  [ChapterStageView.Cards]: "Thẻ",
+  [ChapterStageView.Outline]: "Dàn ý",
+  [ChapterStageView.Read]: "Đọc",
+};
+
+/** Màu cố định của năm hồi trên thanh tiến độ sách. */
+export const CHAPTER_ACT_COLORS: Record<number, string> = { 1: "var(--act-1)", 2: "var(--act-2)", 3: "var(--act-3)", 4: "var(--act-4)", 5: "var(--act-5)" };
+
+/** Số nhịp tối đa hiện trong mỗi khối timeline. */
+export const TIMELINE_MAX_BEATS = 2;
+
+/** Mục tiêu số từ mặc định của một chương chuyện đời đang hiển thị. */
+export const CHAPTER_ACT_DEFAULT_NAMES_FALLBACK = ["Bất công", "Phản bội", "Chạm đáy", "Ra tay", "Nhân quả"];
+
+/** Số hồi viết bằng chữ ở trang mở hồi, theo thứ tự. */
+export const BOOK_ACT_WORDS = ["MỘT", "HAI", "BA", "BỐN", "NĂM"] as const;
+
+/** Đường cong chuyển động của tờ giấy khi lật trang. */
+export const BOOK_PAGE_TURN_EASING = "cubic-bezier(.645,.045,.355,1)";
+
+/** Tiêu đề trang dàn ý trong sách. */
+export const BOOK_OUTLINE_KICKER = "Dàn ý chương";
+
+/** Tông chip không có màu (trung tính). */
+export const CHIP_TONE_IDLE = "idle";
