@@ -32,7 +32,17 @@ const partSchema = z.object({
  * @returns bước kế tiếp, hoặc lỗi đọc truyện
  */
 export async function POST(request: Request): Promise<Response> {
-  const parsed = partSchema.safeParse(await request.json());
+  const raw = await request.text();
+  let body: unknown = null;
+  try {
+    body = JSON.parse(raw);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+
+    return Response.json({ error: `Thân request không phải JSON: ${reason}` }, { status: HTTP_UNPROCESSABLE });
+  }
+
+  const parsed = partSchema.safeParse(body);
   if (!parsed.success) {
     return Response.json({ error: "Thiếu chapterId hoặc answer." }, { status: HTTP_UNPROCESSABLE });
   }

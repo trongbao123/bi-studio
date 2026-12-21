@@ -6,7 +6,10 @@ import { NETWORK_ERROR_STATUS, SETTINGS_DEFAULTS, badgeLabelFor, chatWindowBound
 
 export const STATE_KEY = "webArtistState";
 
-/** Việc đang chạy dở (vẽ hoặc viết, phân biệt bằng `kind`): worker mới dậy tiếp tục chờ đúng việc này. */
+/**
+ * Việc đang chạy dở (vẽ hoặc viết, phân biệt bằng `kind`): worker mới dậy tiếp tục chờ đúng việc này.
+ * Giữ khoá cũ "webArtistActiveDraw" để bản ghi đang dở của bản chỉ vẽ vẫn đọc được sau khi cập nhật.
+ */
 export const ACTIVE_KEY = "webArtistActiveDraw";
 
 /** Tên port giữ worker sống (khớp content-common.js). */
@@ -23,9 +26,9 @@ const WAIT_TAB_MS = 60_000;
 const PING_TRIES = 20;
 const SLEEP_CHUNK_MS = 10_000;
 
-/** Trạng thái ban đầu; `work` là loại việc đang chạy ("image" | "write" | null), `write` là chương đang viết. */
+/** Trạng thái ban đầu; `writePausedUntil` là mốc (ms) thử lại việc viết sau khi mọi web hết lượt; `work` là loại việc đang chạy ("image" | "write" | null), `write` là chương đang viết. */
 export const IDLE_STATE = {
-  status: "stopped", done: 0, total: 0, lastError: "", failures: 0, windowId: null, tabId: null, work: null, write: null, storiesDone: 0,
+  status: "stopped", done: 0, total: 0, lastError: "", failures: 0, writePausedUntil: 0, windowId: null, tabId: null, work: null, write: null, storiesDone: 0,
 };
 
 /** Dừng vòng lặp với thông điệp cho chủ kênh. */
@@ -173,4 +176,15 @@ export async function openFreshChat(tabId, url) {
   }
 
   throw new Error(`Không thấy content script trên ${new URL(url).hostname} (đã đăng nhập chưa?)`);
+}
+
+/**
+ * Người dùng còn để vòng lặp chạy không (chưa bấm Dừng, chưa có lỗi dừng vòng).
+ * @returns true khi trạng thái là "running"
+ */
+export async function isLoopRunning() {
+  const state = await readState();
+  const isRunning = state.status === "running";
+
+  return isRunning;
 }

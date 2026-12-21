@@ -2,7 +2,7 @@ import test from "node:test";
 import * as lib from "./lib.mjs";
 import assert from "node:assert/strict";
 import {
-  buildDrawPrompt, pickLargestImage, classifyReplyText, clampMessage, progressLabel, interpretNextReply, planActiveDraw, isAllowedImageHost,
+  buildDrawPrompt, pickLargestImage, classifyReplyText, clampMessage, progressLabel, interpretNextReply, planActiveWait, isAllowedImageHost,
   trackStable, hasHeldFor, frameLabel, isTransientStatus, runStatusFor, settleRun, nextErrorStreakAfter, pickNewArtwork, newReplyText, chatWindowBounds,
   interpretWriteNextReply, routeWork, needsImageReply, newStoryJson, writeVerdict, interpretWriteResult, planAfterWriteFailure, activeKindOf,
   summarizeProgress, badgeLabelFor, WRITE_SITES, STORY_MIN_CHARS,
@@ -55,12 +55,12 @@ test("interpretNextReply: thời gian chờ bị kẹp 5 giây..5 phút, thiếu
   assert.equal(interpretNextReply(200, { job: null, waiting: 1 }).ms, 60000);
 });
 
-test("planActiveDraw: không có việc dở, đang chờ, hết hạn", () => {
+test("planActiveWait: không có việc dở, đang chờ, hết hạn", () => {
   const waitMs = 8 * 60000;
   const active = { videoId: 1, file: "a.jpg", token: "t", tabId: 3, startedAt: 1000 };
-  assert.deepEqual(planActiveDraw(null, 5000, waitMs), { action: "none" });
-  assert.deepEqual(planActiveDraw(active, 5000, waitMs), { action: "wait", remainingMs: waitMs - 4000 });
-  assert.equal(planActiveDraw(active, 1000 + waitMs + 1, waitMs).action, "expired");
+  assert.deepEqual(planActiveWait(null, 5000, waitMs), { action: "none" });
+  assert.deepEqual(planActiveWait(active, 5000, waitMs), { action: "wait", remainingMs: waitMs - 4000 });
+  assert.equal(planActiveWait(active, 1000 + waitMs + 1, waitMs).action, "expired");
 });
 
 test("isAllowedImageHost: chỉ https của ChatGPT/OpenAI", () => {
@@ -337,11 +337,11 @@ test("AC-5 activeKindOf: việc dở trong storage là vẽ, viết hay không c
   assert.equal(activeKindOf({ kind: "write", job: writeJob, siteIndex: 0, part: 2 }), "write");
 });
 
-test("AC-5 planActiveDraw dùng được cho việc viết: còn hạn thì chờ tiếp, quá hạn thì bỏ", () => {
+test("AC-5 planActiveWait dùng được cho việc viết: còn hạn thì chờ tiếp, quá hạn thì bỏ", () => {
   const waitMs = 30 * 60000;
   const active = { kind: "write", token: "w1", tabId: 4, startedAt: 1000 };
-  assert.deepEqual(planActiveDraw(active, 61000, waitMs), { action: "wait", remainingMs: waitMs - 60000 });
-  assert.equal(planActiveDraw(active, 1000 + waitMs, waitMs).action, "expired");
+  assert.deepEqual(planActiveWait(active, 61000, waitMs), { action: "wait", remainingMs: waitMs - 60000 });
+  assert.equal(planActiveWait(active, 1000 + waitMs, waitMs).action, "expired");
 });
 
 test("AC-6 summarizeProgress: popup hiện cả ảnh x/N và truyện (chương, hồi, web, số từ, số truyện đã xong)", () => {

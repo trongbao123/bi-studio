@@ -14,7 +14,7 @@ Extension viết truyện riêng đã bị bỏ, gộp vào đây. Mở `chrome:
 1. Mở `chrome://extensions`, bật Developer mode, bấm Load unpacked, chọn thư mục `extension\web-artist` trong repo (ví dụ `C:\Users\<tên bạn>\ma-ton-studio\extension\web-artist`).
 2. Đăng nhập Studio (trên cùng Chrome), đăng nhập `chatgpt.com` và `gemini.google.com` (acc phụ).
 3. Mở popup extension, bấm Bắt đầu. Popup hiện cả "Ảnh x/N" và "Đang viết: <chương> — hồi n trên <web>"; huy hiệu hiện x/N khi vẽ, Hn khi viết.
-4. Mở Cài đặt trong popup: URL Studio (mặc định `https://bistudio.vercel.app`), link Gemini (mặc định `https://gemini.google.com/u/6/app`, dán link Gem nếu có), model Gemini, link Project ChatGPT, và công tắc "Viết truyện bằng web".
+4. Mở Cài đặt trong popup: URL Studio (mặc định `https://bistudio.vercel.app`), link Gemini (mặc định `https://gemini.google.com/app`, dán link Gem nếu có), model Gemini, link Project ChatGPT, và công tắc "Viết truyện bằng web".
 
 ## Cài trên Mac
 1. Mở `chrome://extensions`, bật Developer mode ở góc trên bên phải, bấm Load unpacked (Tải tiện ích đã giải nén).

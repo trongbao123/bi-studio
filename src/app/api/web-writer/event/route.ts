@@ -29,7 +29,17 @@ const failureSchema = z.object({
  * @returns `{ ok: true }`, hoặc lỗi khi thân request sai
  */
 export async function POST(request: Request): Promise<Response> {
-  const parsed = failureSchema.safeParse(await request.json());
+  const raw = await request.text();
+  let body: unknown = null;
+  try {
+    body = JSON.parse(raw);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+
+    return Response.json({ error: `Thân request không phải JSON: ${reason}` }, { status: HTTP_UNPROCESSABLE });
+  }
+
+  const parsed = failureSchema.safeParse(body);
   if (!parsed.success) {
     return Response.json({ error: "Thiếu chapterId, site hoặc message." }, { status: HTTP_UNPROCESSABLE });
   }

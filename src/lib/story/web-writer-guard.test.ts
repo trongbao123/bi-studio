@@ -4,6 +4,9 @@ import { WebWriteConflictError } from "./web-write-conflict-error";
 import { claimNextWebWrite, submitWebPart, withOwnerGuidance } from "./web-writer";
 import { WEB_WRITE_OWNER_GUIDANCE_TITLE } from "./constants/web-writer.constant";
 
+/** Môi trường chọn web làm nguồn viết chuyện đời. */
+const WEB_SOURCE_ENV = { LIFE_WRITER_SOURCE: "web" };
+
 const mocks = vi.hoisted(() => ({
   db: vi.fn(),
   hasHold: vi.fn(),
@@ -56,7 +59,7 @@ describe("AC-7 chương bị khoá viết lại tuổi già không được vi�
     mocks.db.mockReturnValue(queuedDb([{ chapter: outlineChapter(1), series: lifeSeries }, { chapter: outlineChapter(2), series: lifeSeries }], [{ key: "lease" }]));
     mocks.hasHold.mockImplementation(async (chapterId: number) => chapterId === 1);
 
-    const job = await claimNextWebWrite();
+    const job = await claimNextWebWrite(WEB_SOURCE_ENV);
 
     expect(job?.chapterId).toBe(2);
     expect(mocks.hasHold).toHaveBeenCalledWith(1);
@@ -66,7 +69,7 @@ describe("AC-7 chương bị khoá viết lại tuổi già không được vi�
     mocks.db.mockReturnValue(queuedDb([{ chapter: outlineChapter(1), series: lifeSeries }]));
     mocks.hasHold.mockResolvedValue(true);
 
-    expect(await claimNextWebWrite()).toBeNull();
+    expect(await claimNextWebWrite(WEB_SOURCE_ENV)).toBeNull();
   });
 
   it("submitWebPart từ chối hồi gửi vào chương đang bị khoá bằng lỗi xung đột", async () => {
@@ -90,7 +93,7 @@ describe("AC-8 prompt hồi đầu đi cùng đường viết như AI máy", () 
     mocks.ownerLearning.mockResolvedValue("Đừng mở bằng tuổi.");
     mocks.lessonsFor.mockResolvedValue("BÀI HỌC");
 
-    const job = await claimNextWebWrite();
+    const job = await claimNextWebWrite(WEB_SOURCE_ENV);
 
     expect(job?.prompt).toContain("SYSTEM");
     expect(job?.prompt).toContain("BÀI HỌC");

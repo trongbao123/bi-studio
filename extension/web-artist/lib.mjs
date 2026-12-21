@@ -200,7 +200,7 @@ export function settleRun(run, token) {
  * @param waitMs - hạn chờ ảnh tối đa
  * @returns { action: "none" } | { action: "wait", remainingMs } | { action: "expired" }
  */
-export function planActiveDraw(active, now, waitMs) {
+export function planActiveWait(active, now, waitMs) {
   if (!active) {
     return { action: "none" };
   }
@@ -430,7 +430,8 @@ export function needsImageReply(writeReply) {
 }
 
 /**
- * Chọn việc kế tiếp từ hai trả lời: việc viết trước, rồi việc vẽ; lỗi của một bên không chặn bên kia.
+ * Chọn việc kế tiếp từ hai trả lời: việc viết trước, rồi việc vẽ. Lỗi của việc viết không chặn việc vẽ và không tính là lỗi vòng
+ * (chỉ lỗi của việc vẽ, hoặc cả hai cùng lỗi, mới báo lỗi).
  * @param writeReply - kết quả interpretWriteNextReply
  * @param imageReply - kết quả interpretNextReply của việc vẽ, null khi chưa cần hỏi
  * @returns { kind: "write"|"image", job } | { kind: "error", message } | { kind: "wait", ms } | { kind: "idle" }
@@ -445,12 +446,77 @@ export function routeWork(writeReply, imageReply) {
     return { kind: "image", job: image.job };
   }
 
-  const failed = [writeReply, image].find((reply) => reply.kind === "error");
-  if (failed) {
-    return failed;
+  if (image.kind === "error") {
+    return image;
   }
 
   return image.kind === "wait" ? image : { kind: "idle" };
+}
+
+/** Thời gian tạm ngưng việc viết khi mọi web hết lượt (mốc thử lại), ms. */
+export const WRITE_PAUSE_MS = 60 * 60_000;
+
+/** Số lỗi viết liên tiếp thì dừng vòng lặp. */
+export const MAX_WRITE_FAILURES = 3;
+
+/** Chờ trước khi gửi lại hồi khi Studio lỗi, ms. */
+export const STUDIO_RETRY_MS = 60_000;
+
+/**
+ * Việc viết đang tạm ngưng (mọi web hết lượt) tới mốc thử lại chưa.
+ * @param state - trạng thái extension
+ * @param now - Date.now()
+ * @returns true nếu chưa tới mốc thử lại
+ */
+export function isWritePaused(state, now) {
+  return Number(state.writePausedUntil ?? 0) > now;
+}
+
+/**
+ * Có hỏi Studio việc viết không: công tắc bật và không đang tạm ngưng.
+ * @param input - { writeEnabled, writePausedUntil }
+ * @param now - Date.now()
+ * @returns true nếu hỏi /api/web-writer/next
+ */
+export function shouldAskWrite(input, now) {
+  return Boolean(input.writeEnabled) && !isWritePaused(input, now);
+}
+
+/**
+ * Cập nhật trạng thái sau một lượt viết. Hết lượt trên mọi web chỉ tạm ngưng việc viết, việc vẽ vẫn chạy.
+ * @param input - { outcome, state, now }: kết quả writeStory/resumeWrite, trạng thái hiện tại, Date.now()
+ * @returns { patch, stopMessage, retryAfterMs } — stopMessage khác null thì dừng vòng; retryAfterMs > 0 thì chờ rồi gửi lại
+ */
+export function planAfterWriteOutcome({ outcome, state, now }) {
+  const cleared = { work: null, write: null };
+  if (outcome.ok) {
+    return { patch: { ...cleared, failures: 0, lastError: "", storiesDone: Number(state.storiesDone) + 1 }, stopMessage: null, retryAfterMs: 0 };
+  }
+
+  if (outcome.stopped) {
+    return { patch: cleared, stopMessage: null, retryAfterMs: 0 };
+  }
+
+  if (outcome.abandoned) {
+    return { patch: { ...cleared, lastError: `Bỏ chương: ${outcome.message}` }, stopMessage: null, retryAfterMs: 0 };
+  }
+
+  if (outcome.kind === "limit") {
+    const lastError = `Hết lượt viết trên mọi web, thử lại sau: ${outcome.message}`;
+
+    return { patch: { ...cleared, writePausedUntil: now + WRITE_PAUSE_MS, lastError }, stopMessage: null, retryAfterMs: 0 };
+  }
+
+  if (outcome.kind === "studio") {
+    const lastError = `${outcome.message} — giữ hồi đã viết, gửi lại sau`;
+
+    return { patch: { lastError }, stopMessage: null, retryAfterMs: STUDIO_RETRY_MS };
+  }
+
+  const failures = Number(state.failures) + 1;
+  const stopMessage = failures >= MAX_WRITE_FAILURES ? `Dừng sau ${failures} lỗi liên tiếp: ${outcome.message}` : null;
+
+  return { patch: { ...cleared, failures, lastError: outcome.message }, stopMessage, retryAfterMs: 0 };
 }
 
 /**
@@ -671,7 +737,7 @@ export function badgeLabelFor(state) {
 /** Tuỳ chọn mặc định của extension; trang tuỳ chọn và service worker cùng đọc từ đây. */
 export const SETTINGS_DEFAULTS = {
   studioUrl: "https://bistudio.vercel.app",
-  geminiUrl: "https://gemini.google.com/u/6/app",
+  geminiUrl: "https://gemini.google.com/app",
   geminiModel: "neon medium",
   chatgptUrl: "",
   writeEnabled: true,

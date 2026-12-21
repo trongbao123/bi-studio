@@ -203,6 +203,29 @@ async function firstPartPrompt(story: Series, chapter: Chapter): Promise<string>
   return webWritePrompt(`${system}\n\n${base.prompt}`);
 }
 
+/** Chương đã giữ kèm bộ truyện của nó. */
+interface WebWriteCandidate {
+  /** Chương cần viết. */
+  chapter: Chapter;
+  /** Bộ truyện chứa chương. */
+  series: Series;
+}
+
+/**
+ * Dựng prompt hồi đầu; lỗi thì trả khoá giữ chương để không treo 40 phút rồi ném lại lỗi.
+ * @param candidate - chương đã giữ và bộ truyện
+ * @returns prompt hồi đầu
+ */
+async function firstPartPromptOrRelease(candidate: WebWriteCandidate): Promise<string> {
+  try {
+    return await firstPartPrompt(candidate.series, candidate.chapter);
+  } catch (error) {
+    await db().delete(appSettings).where(eq(appSettings.key, leaseKeyOf(candidate.chapter.id)));
+
+    throw error;
+  }
+}
+
 /**
  * Chương chuyện đời đã có dàn ý mà chưa có truyện, theo thứ tự sẽ được viết.
  * @returns chương kèm bộ truyện, cũ trước
@@ -216,9 +239,15 @@ export async function listWebWriteCandidates(): Promise<{ chapter: Chapter; seri
 
 /**
  * Lấy chương chuyện đời đã có dàn ý mà chưa có truyện, giữ nó và trả prompt hồi đầu cho extension.
- * @returns việc viết, hoặc null khi không còn chương nào
+ * Chỉ giao khi chủ kênh đã chọn web làm nguồn viết (LIFE_WRITER_SOURCE=web); không thì daily viết, extension không có việc.
+ * @param env - biến môi trường
+ * @returns việc viết, hoặc null khi web không phải nguồn viết hoặc không còn chương nào
  */
-export async function claimNextWebWrite(): Promise<WebWriteJob | null> {
+export async function claimNextWebWrite(env: WebWriterEnv = process.env): Promise<WebWriteJob | null> {
+  if (!lifeWritesOnWeb(env)) {
+    return null;
+  }
+
   const candidates = await listWebWriteCandidates();
   for (const candidate of candidates) {
     const isHeld = await hasLifeElderRewriteHold(candidate.chapter.id);
@@ -231,7 +260,7 @@ export async function claimNextWebWrite(): Promise<WebWriteJob | null> {
       continue;
     }
 
-    const prompt = await firstPartPrompt(candidate.series, candidate.chapter);
+    const prompt = await firstPartPromptOrRelease(candidate);
 
     await recordWebWriteEvent({ chapterId: candidate.chapter.id, kind: WebWriteEventKind.Claimed });
 

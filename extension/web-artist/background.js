@@ -1,6 +1,6 @@
 import {
   CHATGPT_HOME_URL, NETWORK_ERROR_STATUS, activeKindOf, clampMessage, interpretNextReply, interpretWriteNextReply, isAllowedImageHost, isTransientStatus,
-  needsImageReply, nextErrorStreakAfter, planActiveDraw, routeWork,
+  needsImageReply, nextErrorStreakAfter, planActiveWait, planAfterWriteOutcome, routeWork, shouldAskWrite,
 } from "./lib.mjs";
 import {
   KEEPALIVE_PORT, MAX_CONSECUTIVE_FAILURES, StopLoop, TICK_ALARM, WATCH_ALARM, WATCH_PERIOD_MINUTES, clearActive, ensureChatTab, keepAwakeSleep,
@@ -61,7 +61,7 @@ function bytesToBase64(bytes) {
  */
 async function awaitActiveOutcome(active) {
   while (true) {
-    const plan = planActiveDraw(active, Date.now(), WAIT_DRAW_MS);
+    const plan = planActiveWait(active, Date.now(), WAIT_DRAW_MS);
     if (plan.action === "expired") {
       await clearActive();
 
@@ -216,12 +216,14 @@ async function finishItem(job, outcome) {
 }
 
 /**
- * Hỏi Studio việc kế tiếp: việc viết trước, chỉ hỏi việc vẽ khi không có việc viết (một việc tại một thời điểm).
+ * Hỏi Studio việc kế tiếp: việc viết trước (trừ khi đang tạm ngưng vì hết lượt), chỉ hỏi việc vẽ khi không có việc viết.
  * @returns kết quả của routeWork
  */
 async function chooseWork() {
   const settings = await readSettings();
-  const writeReply = settings.writeEnabled ? await fetchWriteReply() : { kind: "idle" };
+  const state = await readState();
+  const asksWrite = shouldAskWrite({ writeEnabled: settings.writeEnabled, writePausedUntil: state.writePausedUntil }, Date.now());
+  const writeReply = asksWrite ? await fetchWriteReply() : { kind: "idle" };
   const imageReply = needsImageReply(writeReply) ? await fetchNextReply() : null;
 
   return routeWork(writeReply, imageReply);
@@ -238,34 +240,20 @@ async function fetchWriteReply() {
 }
 
 /**
- * Xong việc viết: ghi số truyện đã xong hoặc lỗi. Hết lượt trên mọi web thì dừng; chương bị bỏ (409) không tính lỗi.
+ * Xong việc viết: ghi kết quả theo planAfterWriteOutcome. Hết lượt trên mọi web chỉ tạm ngưng việc viết; Studio lỗi thì giữ hồi đã viết và chờ gửi lại.
  * @param outcome - kết quả của writeStory/resumeWrite
  * @returns true để vòng lặp chạy tiếp
  */
 async function finishWrite(outcome) {
-  await patchState({ work: null, write: null });
-  if (outcome.ok) {
-    const state = await readState();
-    await patchState({ failures: 0, lastError: "", storiesDone: state.storiesDone + 1 });
-
-    return true;
-  }
-
-  if (outcome.abandoned) {
-    await patchState({ lastError: `Bỏ chương: ${outcome.message}` });
-
-    return true;
-  }
-
-  if (outcome.kind === "limit") {
-    throw new StopLoop(`Hết lượt viết trên mọi web: ${outcome.message}`);
-  }
-
   const state = await readState();
-  const failures = state.failures + 1;
-  await patchState({ failures, lastError: outcome.message });
-  if (failures >= MAX_CONSECUTIVE_FAILURES) {
-    throw new StopLoop(`Dừng sau ${failures} lỗi liên tiếp: ${outcome.message}`);
+  const plan = planAfterWriteOutcome({ outcome, state, now: Date.now() });
+  await patchState(plan.patch);
+  if (plan.stopMessage) {
+    throw new StopLoop(plan.stopMessage);
+  }
+
+  if (plan.retryAfterMs > 0) {
+    await keepAwakeSleep(plan.retryAfterMs);
   }
 
   return true;

@@ -2,8 +2,8 @@
  * Luồng viết một chương: viết hồi đầu trên Gemini, gửi Studio, nhận prompt hồi kế và viết tiếp trong cùng khung chat;
  * web hỏng thì viết lại từ hồi đầu trên web kế (ChatGPT). Việc đang viết lưu trong storage để worker bị tắt giữa chừng vẫn tiếp tục.
  */
-import { WRITE_SITES, clampMessage, interpretWriteResult, planActiveDraw, planAfterWriteFailure, writeSiteUrl } from "./lib.mjs";
-import { StopLoop, clearActive, ensureChatTab, keepAwakeSleep, openFreshChat, patchState, readSettings, studioCall, writeActive } from "./core.js";
+import { WRITE_SITES, clampMessage, interpretWriteResult, planActiveWait, planAfterWriteFailure, writeSiteUrl } from "./lib.mjs";
+import { StopLoop, clearActive, ensureChatTab, isLoopRunning, keepAwakeSleep, openFreshChat, patchState, readSettings, studioCall, writeActive } from "./core.js";
 
 /** Hạn chờ web viết xong một hồi (khớp hạn của content script). */
 const WAIT_WRITE_MS = 30 * 60_000;
@@ -13,13 +13,16 @@ const POLL_STATUS_MS = 5_000;
 const SUBMIT_TRIES = 3;
 const SUBMIT_BACKOFF_MS = 5_000;
 
+/** Loại outcome nội bộ khi chủ kênh bấm Dừng giữa lúc chờ. */
+const STOPPED_KIND = "stopped";
+
 /**
  * Bản ghi việc viết đang chạy.
  * @param job - { chapterId, title, prompt } từ /api/web-writer/next
  * @returns bản ghi ban đầu, chưa mở web
  */
 function newWriteRecord(job) {
-  return { kind: "write", job, siteIndex: 0, part: 1, token: "", tabId: 0, startedAt: Date.now(), isOpened: false, failures: [], words: 0 };
+  return { kind: "write", job, siteIndex: 0, part: 1, token: "", tabId: 0, startedAt: Date.now(), isOpened: false, failures: [], words: 0, pendingPrompt: "" };
 }
 
 /**
@@ -65,7 +68,7 @@ async function beginTurn(record, prompt) {
   }
 
   const token = `w:${opened.job.chapterId}:${opened.part}:${Date.now()}`;
-  const turn = { ...opened, token, startedAt: Date.now() };
+  const turn = { ...opened, token, startedAt: Date.now(), pendingPrompt: "" };
   await writeActive(turn);
   const settings = await readSettings();
   const job = { prompt, model: settings.geminiModel };
@@ -82,20 +85,23 @@ async function beginTurn(record, prompt) {
 
 /**
  * Chờ kết quả lượt viết bằng cách hỏi content script mỗi POLL_STATUS_MS (mỗi lần hỏi là một lời gọi API nên worker không bị tắt).
+ * Không xoá kết quả ở content script: chỉ ackTurn sau khi Studio đã nhận, để worker dậy lại còn gửi lại được.
  * @param record - bản ghi việc viết đã giao lượt
- * @returns { ok: true, answer } | { ok: false, kind, message }
+ * @returns { ok: true, answer } | { ok: false, kind, message } (kind "stopped" khi chủ kênh bấm Dừng)
  */
 async function awaitTurnOutcome(record) {
   while (true) {
-    const plan = planActiveDraw(record, Date.now(), WAIT_WRITE_MS);
+    if (!(await isLoopRunning())) {
+      return { ok: false, kind: STOPPED_KIND, message: "Đã dừng" };
+    }
+
+    const plan = planActiveWait(record, Date.now(), WAIT_WRITE_MS);
     if (plan.action === "expired") {
       return { ok: false, kind: "failed", message: "Hết hạn chờ web viết (30 phút)" };
     }
 
     const reply = await chrome.tabs.sendMessage(record.tabId, { type: "status", token: record.token }).catch(() => null);
     if (reply?.state === "done") {
-      await chrome.tabs.sendMessage(record.tabId, { type: "ack", token: record.token }).catch(() => null);
-
       return reply.outcome;
     }
 
@@ -105,6 +111,24 @@ async function awaitTurnOutcome(record) {
 
     await new Promise((resolve) => setTimeout(resolve, Math.min(POLL_STATUS_MS, plan.remainingMs)));
   }
+}
+
+/**
+ * Báo content script xoá kết quả của lượt đã được Studio xử lý xong.
+ * @param record - bản ghi của lượt vừa xử lý
+ */
+async function ackTurn(record) {
+  await chrome.tabs.sendMessage(record.tabId, { type: "ack", token: record.token }).catch(() => null);
+}
+
+/**
+ * Dừng sạch vì chủ kênh bấm Dừng: xoá việc dở để lần Bắt đầu sau không tiếp tục lượt cũ.
+ * @returns kết quả "stopped"
+ */
+async function stopWrite() {
+  await clearActive();
+
+  return { ok: false, stopped: true, message: "Đã dừng" };
 }
 
 /**
@@ -161,7 +185,7 @@ async function failSite(record, failure) {
 
   await clearActive();
   if (plan.action === "switch") {
-    const next = { ...record, siteIndex: plan.siteIndex, part: 1, words: 0, isOpened: false, failures };
+    const next = { ...record, siteIndex: plan.siteIndex, part: 1, words: 0, isOpened: false, failures, pendingPrompt: "" };
 
     return { next };
   }
@@ -179,15 +203,20 @@ async function failSite(record, failure) {
 }
 
 /**
- * Chạy việc viết tới khi xong hoặc hết cách. `firstPrompt` rỗng nghĩa là đang tiếp tục lượt đã giao trước khi worker bị tắt.
+ * Chạy việc viết tới khi xong hoặc hết cách. `firstPrompt` rỗng nghĩa là đang tiếp tục lượt đã giao trước khi worker bị tắt
+ * (hoặc `record.pendingPrompt` còn thì giao prompt hồi kế đó).
  * @param start - bản ghi việc viết
  * @param firstPrompt - prompt giao ngay, hoặc null khi tiếp tục lượt dở
- * @returns { ok: true, words } | { ok: false, abandoned: true } | { ok: false, kind, message }
+ * @returns { ok: true, words } | { ok: false, abandoned } | { ok: false, stopped } | { ok: false, kind, message }
  */
 async function driveWrite(start, firstPrompt) {
   let current = start;
-  let prompt = firstPrompt;
+  let prompt = firstPrompt || start.pendingPrompt || null;
   while (true) {
+    if (!(await isLoopRunning())) {
+      return stopWrite();
+    }
+
     let outcome = null;
     if (prompt) {
       const began = await beginTurn(current, prompt);
@@ -198,16 +227,28 @@ async function driveWrite(start, firstPrompt) {
 
     prompt = null;
     outcome = outcome ?? (await awaitTurnOutcome(current));
+    if (outcome.kind === STOPPED_KIND) {
+      return stopWrite();
+    }
+
     if (outcome.ok) {
       const verdict = await submitPart(current, outcome.answer);
+      if (verdict.kind === "retry") {
+        return { ok: false, kind: "studio", message: verdict.message };
+      }
+
       if (verdict.kind === "done") {
         await clearActive();
+        await ackTurn(current);
 
         return { ok: true, words: verdict.words };
       }
 
       if (verdict.kind === "continue") {
-        current = { ...current, part: current.part + 1, words: verdict.words ?? current.words };
+        const next = { ...current, part: current.part + 1, words: verdict.words ?? current.words, pendingPrompt: verdict.prompt };
+        await writeActive(next);
+        await ackTurn(current);
+        current = next;
         prompt = verdict.prompt;
         await showWriting(current);
         continue;
@@ -218,6 +259,8 @@ async function driveWrite(start, firstPrompt) {
     }
 
     const step = await failSite(current, outcome);
+
+    await ackTurn(current);
     if (step.result) {
       return step.result;
     }
@@ -234,6 +277,11 @@ async function driveWrite(start, firstPrompt) {
  */
 export async function writeStory(job) {
   const record = newWriteRecord(job);
+
+  if (!(await isLoopRunning())) {
+    return stopWrite();
+  }
+
   await showWriting(record);
 
   return driveWrite(record, job.prompt);
@@ -245,6 +293,10 @@ export async function writeStory(job) {
  * @returns kết quả của driveWrite
  */
 export async function resumeWrite(record) {
+  if (!(await isLoopRunning())) {
+    return stopWrite();
+  }
+
   await showWriting(record);
 
   return driveWrite(record, null);
