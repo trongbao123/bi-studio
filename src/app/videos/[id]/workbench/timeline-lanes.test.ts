@@ -29,7 +29,7 @@ function tracks(segmentCount: number, overrides: Partial<WorkbenchTracks> = {}):
 /** Markup của timeline với dữ liệu cho trước. */
 function render(data: WorkbenchTracks, overrides: Partial<TimelineLanesProps> = {}): string {
   const props: TimelineLanesProps = {
-    tracks: data, selectedSegment: 0, selectedCue: undefined, scale: 6, automaticScale: 6, time: 0, isPlaying: false, hasAudio: true, waveformUrl: null,
+    tracks: data, selectedSegment: 0, selectedCue: undefined, notedSegments: [], scale: 6, automaticScale: 6, time: 0, isPlaying: false, hasAudio: true, waveformUrl: null,
     needleRef: { current: null }, onScale: vi.fn(), onSeek: vi.fn(), onSelect: vi.fn(), onStep: vi.fn(), onTogglePlay: vi.fn(), ...overrides,
   };
 
@@ -88,6 +88,13 @@ describe("TimelineLanes", () => {
 
   it("edge 15 vùng timeline nhận bàn phím", () => {
     expect(render(tracks(3))).toContain('tabindex="0"');
+  });
+
+  it("AC-31 đoạn đã có ghi chú được chấm vàng trên làn Cảnh", () => {
+    const markup = render(tracks(3), { notedSegments: [1] });
+
+    expect(markup).toMatch(/data-seg="1"[^>]*class="[^"]*wb-noted/u);
+    expect(count(markup, "wb-noted")).toBe(1);
   });
 
   it("AC-9 làn Cảnh là filmstrip: ảnh đoạn lặp theo chiều ngang, nhãn N · tên và thời lượng", () => {

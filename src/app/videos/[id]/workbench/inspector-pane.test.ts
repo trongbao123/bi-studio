@@ -44,6 +44,12 @@ describe("InspectorPane", () => {
     expect(markup).not.toContain("KHỐI-QC-TIÊU-ĐỀ");
   });
 
+  it("B7 nhãn cảm xúc của đoạn (sceneLabel) hiện ở đầu thẻ", () => {
+    const markup = render({ segments: [{ ...SEGMENT, sceneLabel: "Lo âu" }] });
+
+    expect(markup).toContain("Lo âu");
+  });
+
   it("AC-31 ghi chú khoá kèm lý do khi video không ở trạng thái Trả về được", () => {
     const markup = render({ box: { ...BOX, canReturn: false } });
 
