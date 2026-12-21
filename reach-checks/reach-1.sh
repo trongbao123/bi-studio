@@ -4,7 +4,7 @@
 # NGUỒN: prod-ro
 # TRUY VẤN: node reach-checks/reach-1.mjs
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(git rev-parse --show-toplevel)"
 if [ -f .env.local ]; then
   set -a
   # shellcheck disable=SC1091
