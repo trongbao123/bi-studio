@@ -57,12 +57,13 @@ describe("WorkbenchTopBar", () => {
     }
   });
 
-  it("BR-W4 nút khoá hiện lý do ngay bên cạnh và bị vô hiệu", () => {
+  it("BR-W4 nút khoá bị vô hiệu, lý do nằm ở dải trạng thái và trong chú thích của nút (không chen cạnh nút)", () => {
     const reason = "Xuất video để áp dụng chỉnh sửa trước khi duyệt.";
     const locked: PrimaryAction = { ...NONE, kind: PrimaryActionKind.Review, label: "Duyệt và đăng", lockedReason: reason };
     const markup = bar(locked);
 
-    expect(markup).toContain(reason);
+    expect(markup).toContain(`title="${reason}"`);
+    expect(markup).not.toContain("wb-reason");
     expect(markup).toMatch(/<button[^>]*data-wb-primary[^>]*disabled/u);
   });
 
