@@ -83,3 +83,33 @@ export const ASSET_PARAM = "asset";
 
 /** Tham số URL chỉ bản xuất theo cách gọi cũ. */
 export const VERSION_PARAM = "v";
+
+/** Chữ dải trạng thái khi lượt xuất gần nhất lỗi. */
+export const JOB_FAILED_TEXT = "Xuất video thất bại";
+
+/** Số đoạn tối đa được kể tên trong câu "cần đọc lại" của dải trạng thái. */
+export const MAX_NAMED_SEGMENTS = 3;
+
+/** Chữ khi chưa có bản lưu nào của Chuyện đời. */
+export const NO_SAVE_TEXT = "Chưa có bản lưu mới";
+
+/** Chip khi QC đã soát đúng bản đang xem. */
+export const REVIEWED_TEXT = "Đã soát";
+
+/** Chip khi QC chưa soát bản đang xem. */
+export const UNREVIEWED_TEXT = "Chưa soát";
+
+/** Lối vào tab Nâng cao của trang video. */
+export const ADVANCED_TAB_QUERY = "?tab=advanced";
+
+/** Lối vào tab Đoàn phim của trang video. */
+export const CREW_TAB_QUERY = "?tab=crew";
+
+/** Đích nút quay về danh sách Truyện. */
+export const STORIES_HREF = "/stories";
+
+/** Tên tệp khi tải bản dài về. */
+export const DOWNLOAD_FILE_NAME = "long.mp4";
+
+/** Lời báo khi thao tác của xưởng lỗi ngoài dự kiến. */
+export const ACTION_FAILED_MESSAGE = "Thao tác chưa hoàn tất. Hãy tải lại rồi thử lại.";

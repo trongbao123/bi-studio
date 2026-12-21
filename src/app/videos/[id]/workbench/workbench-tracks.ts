@@ -190,6 +190,28 @@ function tracksFromTimeline({ timeline, durationSec, music }: WorkbenchTracksInp
   return { duration, segments, cues: [], music: musicNames, effects: [], isFramesMissing, spriteUrl };
 }
 
+/** Các câu và đoạn cần đọc lại của bản dựng. */
+export interface RetellSummary {
+  /** Số câu thuộc đoạn cần đọc lại. */
+  cueCount: number;
+  /** Chỉ số (đếm từ 0) các đoạn cần đọc lại. */
+  segmentIndexes: number[];
+}
+
+/**
+ * Đếm phần cần đọc lại để dải trạng thái báo.
+ *
+ * @param tracks - Mô hình bốn làn.
+ * @returns Số câu và các đoạn có lời khác bản thu gần nhất.
+ */
+export function summarizeRetell({ segments, cues }: WorkbenchTracks): RetellSummary {
+  const retellSegments = segments.filter((segment) => segment.needsTts);
+  const retellCues = cues.filter((cue) => cue.needsTts);
+  const segmentIndexes = retellSegments.map((segment) => segment.index);
+
+  return { cueCount: retellCues.length, segmentIndexes };
+}
+
 /**
  * Chuẩn hoá hai nguồn dữ liệu thành một mô hình bốn làn cho xưởng.
  *

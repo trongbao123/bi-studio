@@ -95,7 +95,7 @@ async function toggleMedia({ media, selectedSegment, hasVideo }: MediaToggle): P
  * @returns Ref của thẻ media và của kim, đồng hồ, trạng thái phát, lời báo lỗi, `seek`, `togglePlay` và các sự kiện media.
  */
 export function useWorkbenchPlayback({ duration, segments, selectedSegment, hasVideo, initialTime, scale, onSegmentChange }: WorkbenchPlaybackInput) {
-  const mediaRef = useRef<HTMLMediaElement>(null);
+  const mediaRef = useRef<HTMLVideoElement>(null);
   const needleRef = useRef<HTMLDivElement>(null);
   const [time, setTime] = useState(initialTime);
   const [playing, setPlaying] = useState(false);

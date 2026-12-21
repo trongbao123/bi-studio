@@ -3,7 +3,7 @@
 import { Command, LogOut, Search } from "lucide-react";
 import Link from "next/link";
 import { TabBar } from "@/components/studio/tab-bar";
-import { usePathname, useSelectedLayoutSegment } from "next/navigation";
+import { usePathname, useSearchParams, useSelectedLayoutSegment } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
 import { logoutAction } from "@/app/login/actions";
 import { CommandPalette } from "@/components/command-palette";
@@ -11,6 +11,7 @@ import { StudioSidebar, StudioSidebarToggle, useStudioSidebar } from "@/componen
 import { StudioNavigation } from "@/components/crew/studio-nav";
 import { ShellMode } from "@/components/enums/ShellMode.enum";
 import { BrandMark } from "@/components/brand-mark";
+import { isFullBleedRoute } from "@/lib/studio/full-bleed-route";
 
 /** Tên cũ của logo — giữ export để import cũ không gãy. */
 export { BrandMark as Seal } from "@/components/brand-mark";
@@ -39,7 +40,8 @@ export function AppShell(props: AppShellProps) {
 function RouteShell(props: AppShellProps) {
   const segment = useSelectedLayoutSegment();
   const path = usePathname();
-  if (/^\/videos\/\d+\/edit\/?$/u.test(path)) {
+  const tab = useSearchParams().get("tab");
+  if (isFullBleedRoute({ path, tab })) {
     return <main id="main">{props.children}</main>;
   }
 

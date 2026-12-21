@@ -1,0 +1,225 @@
+/* Token --wb-* chỉ có hiệu lực trong .wb-root; không đổi globals.css. Giá trị theo mockup đã duyệt. */
+.wb-root {
+  --wb-bg: #0c0e13;
+  --wb-panel: #12151c;
+  --wb-panel-2: #181c26;
+  --wb-line: #232835;
+  --wb-line-strong: #343b4d;
+  --wb-dim: #8e93a6;
+  --wb-playhead: #ffffff;
+  --wb-cta: #f6c445;
+  --wb-r: 6px;
+  --wb-s1: 4px;
+  --wb-s2: 8px;
+  --wb-s3: 12px;
+  --wb-s4: 16px;
+  --wb-s5: 24px;
+  --wb-top-h: 48px;
+  --wb-lanes-label: 148px;
+  --wb-left-w: clamp(232px, 15.7vw, 264px);
+  --wb-right-w: clamp(304px, 21vw, 352px);
+  --tl-h: clamp(250px, 31vh, 292px);
+  color-scheme: dark;
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: var(--wb-top-h) auto minmax(0, 1fr) var(--tl-h);
+  overflow: hidden;
+  background: var(--wb-bg);
+  color: var(--foreground);
+  font: 13px/1.45 var(--font-sans, "Be Vietnam Pro", "Segoe UI", system-ui, sans-serif);
+  font-variant-numeric: tabular-nums;
+}
+
+.wb-root *,
+.wb-root *::before,
+.wb-root *::after {
+  box-sizing: border-box;
+}
+
+.wb-root button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.wb-root :focus-visible {
+  outline: 2px solid var(--run);
+  outline-offset: 2px;
+}
+
+.wb-t1 { font-size: 14px; font-weight: 600; }
+.wb-t3 { font-size: 12px; color: var(--muted); }
+.wb-num { text-align: right; min-width: 34px; }
+.wb-spacer { flex: 1; }
+.wb-vr { width: 1px; height: 20px; background: var(--wb-line); flex: none; }
+
+/* ===== Thanh trên ===== */
+.wb-top {
+  display: flex;
+  align-items: center;
+  gap: var(--wb-s3);
+  padding: 0 var(--wb-s3);
+  background: var(--wb-panel);
+  border-bottom: 1px solid var(--wb-line);
+  min-width: 0;
+}
+
+.wb-btn {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 var(--wb-s3);
+  border: 1px solid var(--wb-line-strong);
+  background: transparent;
+  border-radius: var(--wb-r);
+  font-weight: 500;
+  white-space: nowrap;
+  color: inherit;
+  list-style: none;
+}
+
+.wb-btn::-webkit-details-marker { display: none; }
+.wb-btn:hover { background: var(--wb-panel-2); }
+.wb-icon-btn { width: 30px; padding: 0; justify-content: center; }
+.wb-ghost { border-color: transparent; color: var(--muted); }
+.wb-cta { background: var(--wb-cta); border-color: var(--wb-cta); color: #1a1405; font-weight: 700; height: 32px; padding: 0 var(--wb-s4); }
+.wb-cta:hover { background: #ffd25e; }
+.wb-btn:disabled,
+.wb-btn[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
+.wb-spin { animation: wb-spin 0.9s linear infinite; }
+
+.wb-reason {
+  max-width: 340px;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wb-title { min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+.wb-title b { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wb-title span { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.wb-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 var(--wb-s2);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  border: 1px solid var(--wb-line-strong);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.wb-chip i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.wb-chip.wb-done { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); background: color-mix(in srgb, var(--ok) 10%, transparent); }
+.wb-chip.wb-warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, transparent); background: color-mix(in srgb, var(--warn) 10%, transparent); }
+.wb-chip.wb-bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 45%, transparent); background: color-mix(in srgb, var(--bad) 12%, transparent); }
+.wb-chip.wb-run { color: var(--run); border-color: color-mix(in srgb, var(--run) 45%, transparent); background: color-mix(in srgb, var(--run) 10%, transparent); }
+
+.wb-menu { position: relative; }
+.wb-menu-list {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 20;
+  min-width: 200px;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  background: var(--wb-panel-2);
+  border: 1px solid var(--wb-line-strong);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+}
+
+.wb-menu-list a,
+.wb-menu-list button {
+  display: block;
+  padding: 7px var(--wb-s3);
+  border: 0;
+  background: transparent;
+  border-radius: var(--wb-r);
+  text-align: left;
+  text-decoration: none;
+  color: var(--foreground);
+}
+
+.wb-menu-list a:hover,
+.wb-menu-list button:hover { background: var(--wb-panel); }
+
+/* ===== Dải trạng thái ===== */
+.wb-strip {
+  display: flex;
+  align-items: center;
+  gap: var(--wb-s3);
+  padding: 6px var(--wb-s3);
+  min-height: 34px;
+  font-size: 13px;
+  border-bottom: 1px solid var(--wb-line);
+  min-width: 0;
+}
+
+.wb-strip.wb-warn { background: color-mix(in srgb, var(--warn) 8%, var(--wb-bg)); }
+.wb-strip.wb-bad { background: color-mix(in srgb, var(--bad) 10%, var(--wb-bg)); }
+.wb-strip.wb-run { background: color-mix(in srgb, var(--run) 7%, var(--wb-bg)); }
+.wb-strip a,
+.wb-strip button.wb-link { color: inherit; background: none; border: 0; padding: 0; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+
+.wb-steps { display: flex; gap: 2px; align-items: center; margin: 0; padding: 0; list-style: none; }
+.wb-step { display: flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 999px; font-size: 12px; color: var(--wb-dim); white-space: nowrap; }
+.wb-step b { width: 8px; height: 8px; border-radius: 50%; background: var(--wb-line-strong); }
+.wb-step.wb-done { color: var(--muted); }
+.wb-step.wb-done b { background: var(--ok); }
+.wb-step.wb-now { color: var(--run); background: color-mix(in srgb, var(--run) 12%, transparent); font-weight: 600; }
+.wb-step.wb-now b { background: var(--run); animation: wb-pulse 1.4s ease-in-out infinite; }
+.wb-step.wb-err { color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, transparent); font-weight: 600; }
+.wb-step.wb-err b { background: var(--bad); }
+.wb-bar { width: 160px; height: 6px; border-radius: 3px; background: var(--wb-line); overflow: hidden; flex: none; }
+.wb-bar > i { display: block; height: 100%; background: var(--run); border-radius: 3px; }
+
+/* ===== Vùng chính ===== */
+.wb-main { display: grid; grid-template-columns: var(--wb-left-w) minmax(0, 1fr) var(--wb-right-w); min-height: 0; }
+.wb-pane { background: var(--wb-panel); min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+.wb-pane.wb-left { border-right: 1px solid var(--wb-line); }
+.wb-pane.wb-right { border-left: 1px solid var(--wb-line); }
+.wb-pane-h { display: flex; align-items: center; gap: var(--wb-s2); height: 36px; padding: 0 var(--wb-s3); border-bottom: 1px solid var(--wb-line); flex: none; }
+.wb-pane-h .wb-t1 { flex: 1; }
+.wb-scroll { overflow: auto; min-height: 0; flex: 1; scrollbar-width: thin; scrollbar-color: var(--wb-line-strong) transparent; }
+.wb-pane-body { padding: var(--wb-s3); display: flex; flex-direction: column; gap: var(--wb-s3); }
+.wb-center { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--wb-bg); }
+.wb-stage { flex: 1; min-height: 0; display: grid; place-items: center; padding: var(--wb-s3); overflow: auto; }
+.wb-empty { color: var(--muted); font-size: 12px; line-height: 1.5; }
+
+/* ===== Timeline ===== */
+.wb-tl { background: var(--wb-panel); border-top: 1px solid var(--wb-line-strong); display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.wb-tl-bar { display: flex; align-items: center; gap: var(--wb-s3); height: 36px; padding: 0 var(--wb-s3); border-bottom: 1px solid var(--wb-line); flex: none; }
+
+@keyframes wb-pulse { 50% { opacity: 0.35; } }
+@keyframes wb-spin { to { transform: rotate(360deg); } }
+
+@media (max-height: 880px) {
+  .wb-root { --tl-h: 248px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wb-step.wb-now b,
+  .wb-spin { animation: none; }
+}
+
+@media (max-width: 1023px) {
+  .wb-root { display: block; height: auto; overflow: auto; }
+  .wb-main { display: flex; flex-direction: column; }
+  .wb-pane.wb-left { order: 3; border-right: 0; }
+  .wb-pane.wb-right { order: 2; border-left: 0; }
+  .wb-stage { min-height: 210px; }
+  .wb-tl { height: 340px; }
+  .wb-top { flex-wrap: wrap; height: auto; padding: var(--wb-s2) var(--wb-s3); }
+  .wb-strip { flex-wrap: wrap; }
+}
