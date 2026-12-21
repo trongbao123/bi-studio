@@ -207,6 +207,35 @@ export interface OwnerBoxInput {
 }
 
 /**
+ * Tên các bản nhạc được ghi công trong `videos.meta.musicSources`.
+ *
+ * @param sources - Giá trị thô của `musicSources`; meta có thể thiếu hoặc sai kiểu.
+ * @returns Tên asset theo thứ tự ghi công, bỏ trùng và mục không đọc được; rỗng khi chưa ghi công.
+ */
+export function musicAssetNames(sources: unknown): string[] {
+  if (!Array.isArray(sources)) return [];
+
+  const entries: unknown[] = sources;
+  const names = entries.map(readMusicAsset).filter((name): name is string => name !== null);
+
+  return [...new Set(names)];
+}
+
+/**
+ * Đọc tên asset của một mục `musicSources`.
+ *
+ * @param entry - Mục thô, có thể không phải object.
+ * @returns Tên asset khi là chuỗi, không thì null.
+ */
+function readMusicAsset(entry: unknown): string | null {
+  if (typeof entry !== "object" || entry === null) return null;
+
+  const { asset } = entry as { asset?: unknown };
+
+  return typeof asset === "string" ? asset : null;
+}
+
+/**
  * Điểm làm tròn 1 chữ số, dấu phẩy tiếng Việt.
  * @param score - điểm
  * @returns chữ hiển thị

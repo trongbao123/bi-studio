@@ -3,7 +3,7 @@
 import { Command, Search } from "lucide-react";
 import Link from "next/link";
 import { TabBar } from "@/components/studio/tab-bar";
-import { usePathname, useSelectedLayoutSegment } from "next/navigation";
+import { usePathname, useSearchParams, useSelectedLayoutSegment } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
 import { CommandPalette } from "@/components/command-palette";
 import { StudioSidebar, StudioSidebarToggle, useStudioSidebar } from "@/components/crew/studio-sidebar";
@@ -13,6 +13,7 @@ import { BrandMark } from "@/components/brand-mark";
 import { FIND_LABEL, FIND_SHORTCUT, SIDE_ICON_SIZE } from "@/components/shell/constants/shell.constant";
 import { AmbientToggle } from "@/components/shell/ambient-toggle";
 import { SidebarAccountView } from "@/components/shell/sidebar-account";
+import { isFullBleedRoute, isWorkbenchPath } from "@/lib/studio/full-bleed-route";
 
 /** Tên cũ của logo — giữ export để import cũ không gãy. */
 export { BrandMark as Seal } from "@/components/brand-mark";
@@ -45,17 +46,31 @@ export function AppShell(props: AppShellProps) {
 function RouteShell(props: AppShellProps) {
   const segment = useSelectedLayoutSegment();
   const path = usePathname();
-  if (/^\/videos\/\d+\/edit\/?$/u.test(path)) {
-    return <main id="main">{props.children}</main>;
-  }
-
   if (segment === "about" || segment === "privacy" || segment === "login") {
     return <main id="main" data-shell-mode="public" className="relative z-10 min-h-dvh">{props.children}</main>;
   }
 
   const shellMode = segment === STUDIO_SEGMENT ? ShellMode.Studio : ShellMode.App;
+  const workspace = <WorkspaceShell {...props} shellMode={shellMode} />;
+  if (!isWorkbenchPath(path)) return workspace;
 
-  return <WorkspaceShell {...props} shellMode={shellMode} />;
+  return <Suspense fallback={workspace}><WorkbenchTabGate path={path} workspace={workspace}>{props.children}</WorkbenchTabGate></Suspense>;
+}
+
+/**
+ * Chọn vỏ cho `/videos/<id>`: xưởng chiếm trọn màn hình, hoặc khung Studio khi mở tab Nâng cao/Đoàn phim.
+ *
+ * @remarks
+ * Chỉ đường dẫn video mới đọc `?tab=` (cần `useSearchParams`) và nằm trong Suspense riêng, nên các trang tĩnh khác vẫn giữ static shell.
+ *
+ * @param props - Đường dẫn, khung Studio dựng sẵn và nội dung trang.
+ * @returns Vỏ phù hợp.
+ */
+function WorkbenchTabGate({ path, workspace, children }: { path: string; workspace: ReactNode; children: ReactNode }) {
+  const tab = useSearchParams().get("tab");
+  if (isFullBleedRoute({ path, tab })) return <main id="main">{children}</main>;
+
+  return workspace;
 }
 
 /**
