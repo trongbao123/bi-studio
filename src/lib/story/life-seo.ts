@@ -4,6 +4,8 @@ import {
   LIFE_CHILD_WORD,
   LIFE_DAUGHTER_IN_LAW_PREFIX,
   LIFE_DAUGHTER_IN_LAW_WORD,
+  LIFE_COUNT_GROUP_TAIL,
+  LIFE_COUNT_UNIT_WORDS,
   LIFE_FATHER_NEXT_WORDS,
   LIFE_FATHER_OR_COUNT_WORD,
   LIFE_FATHER_PREVIOUS_WORDS,
@@ -160,7 +162,7 @@ export function isSearchableStoryTag(tag: string): boolean {
  * Quy một từ về dạng chuẩn: "má" thành "mẹ", "bố" thành "cha", "nàng dâu" thành "con dâu".
  * @param words - Các từ của văn bản đã chuẩn hoá chữ thường.
  * @param index - Vị trí của từ cần quy.
- * @param isAddressOnlyFather - true với truyện: "ba" chỉ là cha khi đứng cạnh từ xưng hô; với thẻ (ngắn, do AI viết) "ba" luôn là cha.
+ * @param isAddressOnlyFather - true với truyện: "ba" chỉ là cha khi đứng cạnh từ xưng hô và không đứng trước đơn vị đếm hay "… con" ("ba mẹ con"); với thẻ (ngắn, do AI viết) "ba" luôn là cha.
  * @returns Dạng chuẩn của từ.
  */
 function foldedWord(words: readonly string[], index: number, isAddressOnlyFather: boolean): string {
@@ -168,7 +170,9 @@ function foldedWord(words: readonly string[], index: number, isAddressOnlyFather
   const next = words[index + 1] ?? "";
   const previous = words[index - 1] ?? "";
   const isAddressed = LIFE_FATHER_NEXT_WORDS.has(next) || LIFE_FATHER_PREVIOUS_WORDS.has(previous);
-  const isCountOrIdiom = word === LIFE_FATHER_OR_COUNT_WORD && isAddressOnlyFather && !isAddressed;
+  const isCountGroup = LIFE_COUNT_UNIT_WORDS.has(next) || words[index + 2] === LIFE_COUNT_GROUP_TAIL;
+  const isFatherInStory = isAddressed && !isCountGroup;
+  const isCountOrIdiom = word === LIFE_FATHER_OR_COUNT_WORD && isAddressOnlyFather && !isFatherInStory;
   const isDaughterInLaw = word === LIFE_DAUGHTER_IN_LAW_PREFIX && next === LIFE_DAUGHTER_IN_LAW_WORD;
 
   if (isCountOrIdiom) {

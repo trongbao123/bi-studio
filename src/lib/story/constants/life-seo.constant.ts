@@ -43,6 +43,16 @@ export const LIFE_RELATION_WORDS: Readonly<Record<string, string>> = {
   "dâu": "dâu", "rể": "rể", "chồng": "chồng", "vợ": "vợ", "anh": "anh", "chị": "chị", "em": "em", "dì": "dì", "nội": "nội", "ngoại": "ngoại",
 };
 
+/** "ba" đứng trước các từ này là số đếm ("ba năm", "ba đứa", "ba triệu"), dù từ trước là xưng hô ("với ba đứa con"). */
+export const LIFE_COUNT_UNIT_WORDS: ReadonlySet<string> = new Set([
+  "năm", "ngày", "tháng", "tuần", "đêm", "giờ", "phút", "giây", "tuổi", "lần", "đứa", "người", "cái", "con", "chiếc", "căn", "mảnh",
+  "đồng", "lượng", "chỉ", "tờ", "cuốn", "cây", "mươi", "chục", "trăm", "nghìn", "ngàn", "vạn", "triệu", "tỷ", "tỉ", "hôm", "bữa", "buổi",
+  "sào", "mẫu", "thước", "mét", "dặm", "xu", "câu", "điều", "miếng", "quả", "đôi", "chén", "bát", "thằng", "chuyến", "trận",
+]);
+
+/** "ba mẹ con", "ba má con": từ thứ hai sau "ba" là "con" thì là ba người (mẹ và hai con), không phải cha. */
+export const LIFE_COUNT_GROUP_TAIL = "con";
+
 /** Từ đứng ngay sau "ba" cho thấy đang gọi/xưng cha ("ba ơi", "ba mẹ", "ba tôi"). */
 export const LIFE_FATHER_NEXT_WORDS: ReadonlySet<string> = new Set([
   "ơi", "mẹ", "má", "tôi", "nó", "mày", "tao", "của", "ruột", "dượng", "già",
