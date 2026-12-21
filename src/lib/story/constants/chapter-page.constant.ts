@@ -32,3 +32,12 @@ export const CHAPTER_LIST_MAX_ROWS = 300;
 
 /** Số chương mỗi bên của cửa sổ quanh chương hiện tại. */
 export const CHAPTER_LIST_WINDOW_RADIUS = 30;
+
+/** Mã form sửa kịch bản của chương Held; nút lưu ở thanh trên gắn vào form này. */
+export const HELD_EDIT_FORM_ID = "edit-held";
+
+/** Sự kiện trình duyệt báo form Held đang lưu hay đã xong, `detail` là true khi đang lưu. */
+export const HELD_PENDING_EVENT = "held-edit-pending";
+
+/** Nhãn nút lưu khi form Held đang gửi. */
+export const HELD_SAVING_LABEL = "Đang lưu…";

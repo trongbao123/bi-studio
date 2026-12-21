@@ -287,3 +287,15 @@ export function sideTabOf(raw: string | string[] | undefined, status: Chapter["s
 
   return allowed ?? defaultSideTab(status);
 }
+
+/**
+ * Lượt viết vừa kết thúc: trước đó có lượt đang chạy, giờ không còn lượt nào đang chạy.
+ * @param wasRunning - Lần hỏi trước có lượt đang chạy.
+ * @param items - Các lượt tiến độ lần hỏi này.
+ * @returns Cần tải lại trang để lấy bản vừa viết.
+ */
+export function writeJustSettled(wasRunning: boolean, items: readonly Pick<ChapterProgressSnapshot, "status">[]): boolean {
+  const stillRunning = items.some((item) => item.status === WriteProgressStatus.Running);
+
+  return wasRunning && !stillRunning;
+}
