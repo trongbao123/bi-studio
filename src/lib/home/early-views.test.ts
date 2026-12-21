@@ -17,9 +17,10 @@ describe("earlyViewsWindow", () => {
 
 describe("isEarlyViewsDue", () => {
   const published = new Date("2026-12-19T12:00:00Z");
+  const threeDaysMs = 3 * 86_400_000;
 
-  it("AC-22: đủ hạn từ 00:00 VN của ngày thứ 4 (chừa độ trễ số liệu 1 ngày)", () => {
-    expect(isEarlyViewsDue(published, new Date("2026-12-21T16:59:00Z"))).toBe(false);
-    expect(isEarlyViewsDue(published, new Date("2026-12-21T17:00:00Z"))).toBe(true);
+  it("AC-22: đủ hạn khi đã đăng tròn 3 ngày (chừa độ trễ số liệu Analytics)", () => {
+    expect(isEarlyViewsDue(published, new Date(published.getTime() + threeDaysMs - 1))).toBe(false);
+    expect(isEarlyViewsDue(published, new Date(published.getTime() + threeDaysMs))).toBe(true);
   });
 });

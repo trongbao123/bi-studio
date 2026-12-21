@@ -19,7 +19,7 @@ vi.mock("./youtube", async () => {
   };
 });
 
-const { retentionCurve, videoStats, channelWatchMinutes, channelDailyViews } = await import("./youtube-analytics");
+const { retentionCurve, videoStats, channelWatchMinutes, channelDailyViews, videoViewsBetween } = await import("./youtube-analytics");
 // Dùng chính isInsufficientScopeError thật (không viết lại trong mock) — item review "test real isInsufficientScopeError".
 const { isInsufficientScopeError } = await import("./youtube");
 
@@ -393,5 +393,19 @@ describe("tải CSV report Reach lỗi", () => {
     expect((await videoStats("chuyen-doi", "v-g", 1))!.impressions).toBeNull();
     expect(fetchSpy.mock.calls.filter((c) => String(c[0]) === "https://dl/gone")).toHaveLength(1);
     expect(warn).toHaveBeenCalledWith(expect.stringMatching(/HTTP 404 not found/));
+  });
+});
+
+describe("videoViewsBetween", () => {
+  it("AC-22: báo cáo chưa có dòng nào (Analytics trễ) thì trả null, không phải 0", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ columnHeaders: [{ name: "views" }], rows: [] })));
+
+    expect(await videoViewsBetween("lich-su", "yt1", { startDate: "2026-12-19", endDate: "2026-12-20" })).toBeNull();
+  });
+
+  it("AC-22: có dòng thì trả đúng lượt xem", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ columnHeaders: [{ name: "views" }], rows: [[321]] })));
+
+    expect(await videoViewsBetween("lich-su", "yt1", { startDate: "2026-12-19", endDate: "2026-12-20" })).toBe(321);
   });
 });

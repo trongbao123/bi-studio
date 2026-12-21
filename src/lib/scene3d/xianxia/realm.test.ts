@@ -10,7 +10,7 @@ import {
 } from "@/lib/scene3d/xianxia/realm";
 
 describe("realmForPath", () => {
-  it.each(["/", "/login", "/about", "/privacy"])("AC-1: %s có nền 3D tien-canh", (pathname) => {
+  it.each(["/login", "/about", "/privacy"])("AC-1: %s có nền 3D tien-canh", (pathname) => {
     expect(realmForPath(pathname)).toEqual({ realm: "tien-canh", still: false });
   });
 
@@ -76,4 +76,10 @@ describe("resolveFilmWorldRequest", () => {
   it("scene chưa quay phim được thì ném lỗi dù station hợp lệ", () => {
     expect(() => resolveFilmWorldRequest("la" as RealmId, "tien-canh")).toThrow("chưa quay phim được");
   });
+});
+
+it("STUDIO-HOME: trang chủ dùng nền chùm sáng mới nên nền xianxia cũ không chạy ở / (tránh hai WebGL)", async () => {
+  const { realmForPath } = await import("./realm");
+
+  expect(realmForPath("/")).toBeNull();
 });
