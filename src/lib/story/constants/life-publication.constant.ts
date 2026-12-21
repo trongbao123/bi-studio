@@ -6,12 +6,12 @@ export const PUBLIC_TITLE_LIMIT = 100;
 export const LIFE_PUBLIC_TITLE_LIMIT = 80;
 /** Số tag tối thiểu của một bộ metadata truyện đời. */
 export const MIN_PUBLIC_TAGS = 10;
-/** Số tag tối đa, kể cả tên kênh. */
-export const MAX_PUBLIC_TAGS = 18;
+/** Số tag tối đa, kể cả tên kênh; chủ kênh chốt 13–16. */
+export const MAX_PUBLIC_TAGS = 16;
 /** Số cụm tình tiết tối thiểu lấy từ nội dung truyện. */
 export const MIN_STORY_TAGS = 3;
-/** Số cụm tìm kiếm riêng của truyện tối đa, dành chỗ cho bộ thẻ thể loại. */
-export const MAX_STORY_TAGS = 6;
+/** Số cụm tìm kiếm riêng của truyện tối đa: tên kênh + cụm riêng + bộ thể loại vừa trần `MAX_PUBLIC_TAGS`. */
+export const MAX_STORY_TAGS = 4;
 /** Miễn trừ cho truyện hư cấu. */
 export const FICTION_NOTICE = "Câu chuyện được phóng tác nhằm mục đích giải trí. Nhân vật và tình tiết là hư cấu.";
 /** Trần số từ một câu dẫn để đọc liền hơi ở nhịp radio. */

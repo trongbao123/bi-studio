@@ -1,6 +1,6 @@
 import type { LifeElderReviewCopy } from "@/lib/story/life-elder-review-copy";
 import { loadLifeMetaPlaybookSettings, nearestLifeMetaExamples, type LifeMetaPlaybook } from "@/lib/story/life-meta-playbook";
-import { composeLifePublication, lifeTimestampLines, lifePublicTitleProblem, lifePublicationProblems, storedLifeTimestamps, type LifeMetadataChannel, type LifeTimestamp } from "@/lib/story/life-publication-meta";
+import { composeLifePublication, lifeDescriptionShapeProblems, lifeTimestampLines, lifePublicTitleProblem, lifePublicationProblems, storedLifeTimestamps, type LifeMetadataChannel, type LifeTimestamp } from "@/lib/story/life-publication-meta";
 import { LIFE_THUMB_SENTENCE_FIELD, LIFE_CAPTION_FIELDS, LIFE_PUBLIC_META_BASE_SYSTEM, LIFE_PUBLIC_META_SYSTEM, LIFE_PUBLIC_TITLE_ALTERNATIVES } from "@/lib/story/constants/life-publication.constant";
 import { loadLifeMetadataChannel } from "@/lib/youtube";
 import { LIFE_GENRE_TAGS } from "@/lib/story/constants/life-seo.constant";
@@ -244,6 +244,11 @@ async function lifeMeta({ chapter, generation: gen, context }: LifeMetaGeneratio
     const freshElderCaptions = chapter.elderProfile && !isRefresh;
     const validateCaption = freshElderCaptions ? elderThumbnailCaptionIssues : lifeThumbnailCaptionIssues;
     const captionIssues = isRefresh ? [] : captions.flatMap(validateCaption);
+    const reviewedShapeIssues = context.reviewedCopy ? lifeDescriptionShapeProblems({ ...publication, draft }) : [];
+    if (reviewedShapeIssues.length) {
+      throw new Error(`Bản chủ kênh đã duyệt không đạt khuôn mô tả: ${reviewedShapeIssues.join(" ")}`);
+    }
+
     const hookIssue = context.reviewedCopy ? undefined : lifeSummaryHookProblem(draft.description);
     const publicationIssues = [...lifePublicationProblems({ ...publication, draft }), ...(hookIssue ? [hookIssue] : [])];
     const timestampLabels = lifeTimestampLines(timestamps);

@@ -37,6 +37,15 @@ export const LIFE_THEME_WORDS: ReadonlySet<string> = new Set([
   "khổ", "cực", "lòng", "đời", "thương", "giận", "khinh", "ép", "hắt", "hủi", "vô", "tham", "lam", "ích", "kỷ",
 ]);
 
+/** Từ chỉ quan hệ và biến thể vùng miền của nó, quy về một dạng để so thẻ với nội dung truyện. */
+export const LIFE_RELATION_WORDS: Readonly<Record<string, string>> = {
+  "mẹ": "mẹ", "má": "mẹ", "cha": "cha", "bố": "cha", "ba": "cha", "tía": "cha", "con": "con", "cháu": "cháu", "ông": "ông", "bà": "bà",
+  "dâu": "dâu", "rể": "rể", "chồng": "chồng", "vợ": "vợ", "anh": "anh", "chị": "chị", "em": "em", "dì": "dì", "nội": "nội", "ngoại": "ngoại",
+};
+
+/** Cặp quan hệ ghép phải đứng liền nhau trong truyện, vì "mẹ" và "chồng" rời nhau chưa đủ chứng minh có mẹ chồng. */
+export const LIFE_RELATION_COMPOUNDS: readonly string[] = ["mẹ chồng", "cha chồng", "mẹ vợ", "cha vợ", "con dâu", "con rể"];
+
 /** Câu mở đầu đoạn giới thiệu kênh, đứng trước tên kênh. */
 export const LIFE_INTRO_LEAD = "Kênh";
 /** Phần nối giữa tên kênh và danh sách cụm thể loại. */

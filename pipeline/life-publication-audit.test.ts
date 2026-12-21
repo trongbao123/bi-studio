@@ -9,7 +9,7 @@ vi.mock("@/lib/ai", () => ({ textProvider: vi.fn() }));
 vi.mock("@/lib/crew/lessons", () => ({ lessonsFor: vi.fn(async () => []), withCrewLessons: ({ text }: { text: string }) => text }));
 vi.mock("@/lib/youtube", () => ({ loadLifeMetadataChannel: vi.fn(async () => ({ name: "Kênh", url: "https://youtube.com/@kenh" })) }));
 
-const story = "10 năm sau Quang trở về làng. Con trai đóng sầm cổng, hỏi: Ông là ai? Liên đứng bên nồi bún riêu. Quang bỏ vợ nghèo, nay trắng tay trở về.";
+const story = "10 năm sau Quang trở về làng. Con trai đóng sầm cổng, hỏi: Ông là ai? Liên đứng bên nồi bún riêu. Quang là người chồng bỏ vợ nghèo, nay trắng tay trở về.";
 const series = { title: "Kênh", genre: "Chuyện đời", channel: "main" } as Series;
 const chapter = { title: "Mẹ ép con bán nhà lấy 20 tỷ", outline: "Mẹ chết vì con giấu sổ đỏ", summary: "Con bán quán", content: story } as Chapter;
 const title = "10 năm sau, con trai đóng sầm cổng hỏi tôi: “Ông là ai?”";

@@ -2,6 +2,8 @@ import { UNICODE_FORM } from "./life-promise";
 import {
   LIFE_HASHTAG_COUNT,
   LIFE_MIN_CHAPTERS,
+  LIFE_RELATION_COMPOUNDS,
+  LIFE_RELATION_WORDS,
   LIFE_NEUTRAL_CHAPTER_LABEL,
   LIFE_INTRO_BRIDGE,
   LIFE_INTRO_CLOSING,
@@ -16,11 +18,13 @@ import {
 /** Mọi chữ số trong thẻ. */
 const DIGIT = /\d/u;
 /** Dấu kết thúc câu hỏi, kể cả dấu hỏi chấm theo sau bởi ngoặc hoặc dấu chấm lửng. */
-const QUESTION_END = /\?[\s"'”’)\]…]*$/u;
+const QUESTION_END = /\?[\s"'”’)\]….!?]*$/u;
 /** Dòng mục lục gồm mốc `mm:ss` hoặc `h:mm:ss` rồi tên cảnh. */
 const CHAPTER_LINE = /^(\d+(?::\d{2}){1,2})\s+(\S.*)$/u;
 /** Cơ số phút và giây của mốc thời gian. */
 const TIME_BASE = 60;
+/** Các dạng chuẩn của từ quan hệ sau khi quy biến thể vùng miền. */
+const RELATION_FORMS: ReadonlySet<string> = new Set(Object.values(LIFE_RELATION_WORDS));
 /** Chữ cái viết hoa mở đầu một từ. */
 const CAPITALIZED_WORD = /^\p{Lu}/u;
 
@@ -62,6 +66,14 @@ export function lifeHashtags(genreTags: readonly string[]): string[] {
   const selected = unique.slice(0, LIFE_HASHTAG_COUNT);
 
   return selected;
+}
+
+/** Thẻ cần đối chiếu với truyện. */
+interface LifeGroundedTagInput {
+  /** Cụm thô do AI đề xuất. */
+  tag: string;
+  /** Nội dung truyện gốc, nguồn sự thật duy nhất. */
+  story: string;
 }
 
 /** Tên kênh và bộ thẻ thể loại để dựng đoạn giới thiệu. */
@@ -131,6 +143,35 @@ export function isSearchableStoryTag(tag: string): boolean {
 }
 
 /**
+ * Chuẩn hoá từ chỉ quan hệ về một dạng ("má" thành "mẹ", "bố" thành "cha").
+ * @param text - Văn bản gốc.
+ * @returns Các từ chuẩn hoá cách nhau một dấu cách.
+ */
+function relationFoldedWords(text: string): string[] {
+  const words = wordsOf(text).split(" ").map(word => LIFE_RELATION_WORDS[word] ?? word);
+
+  return words;
+}
+
+/**
+ * Thẻ chỉ được kể người và quan hệ có trong truyện: mọi từ quan hệ của thẻ phải xuất hiện, cặp ghép như "mẹ chồng" phải đứng liền nhau.
+ * @param input - Thẻ do AI đề xuất và nội dung truyện gốc.
+ * @returns true khi mọi quan hệ trong thẻ có trong truyện.
+ */
+export function isStoryGroundedTag({ tag, story }: LifeGroundedTagInput): boolean {
+  const storyWords = relationFoldedWords(story);
+  const storyVocabulary = new Set(storyWords);
+  const storyText = ` ${storyWords.join(" ")} `;
+  const tagWords = relationFoldedWords(tag);
+  const tagText = ` ${tagWords.join(" ")} `;
+  const relationsInTag = tagWords.filter(word => RELATION_FORMS.has(word));
+  const missingRelation = relationsInTag.some(word => !storyVocabulary.has(word));
+  const missingCompound = LIFE_RELATION_COMPOUNDS.some(compound => tagText.includes(` ${compound} `) && !storyText.includes(` ${compound} `));
+
+  return !missingRelation && !missingCompound;
+}
+
+/**
  * Lời dẫn phải kết bằng câu hỏi bỏ lửng như mẫu đối thủ.
  * @param description - Phần tóm tắt do AI viết.
  * @returns Lỗi biên tập, hoặc undefined khi đạt.
@@ -149,7 +190,7 @@ export function lifeSummaryHookProblem(description: string): string | undefined 
  * @param clock - Mốc thời gian đã định dạng.
  * @returns Số giây từ đầu video.
  */
-function secondsOf(clock: string): number {
+export function lifeClockSeconds(clock: string): number {
   const seconds = clock.split(":").reduce((total, part) => total * TIME_BASE + Number(part), 0);
 
   return seconds;
@@ -170,7 +211,7 @@ export function publishableChapterLines(lines: string): string {
     return "";
   }
 
-  const startsAtZero = secondsOf(matches[0][1]) === 0;
+  const startsAtZero = lifeClockSeconds(matches[0][1]) === 0;
   const hasNeutralLabel = matches.some(match => LIFE_NEUTRAL_CHAPTER_LABEL.test(match[2].trim()));
   if (!startsAtZero || hasNeutralLabel) {
     return "";
