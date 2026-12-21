@@ -46,6 +46,8 @@ export const LIFE_RELATION_WORDS: Readonly<Record<string, string>> = {
 /** Từ "ba" đứng trước các từ này là số đếm ("ba năm", "ba đứa"), không phải cha. */
 export const LIFE_COUNT_UNIT_WORDS: ReadonlySet<string> = new Set([
   "năm", "ngày", "tháng", "tuần", "đêm", "giờ", "phút", "giây", "tuổi", "lần", "đứa", "người", "cái", "con", "chiếc", "căn", "mảnh", "đồng", "lượng", "chỉ", "tờ", "cuốn", "cây",
+  "mươi", "chục", "trăm", "nghìn", "ngàn", "triệu", "tỷ", "tỉ", "hôm", "bữa", "buổi", "mùa", "sào", "mẫu", "công", "thước", "mét", "ký", "cân",
+  "bát", "chén", "gói", "túi", "bao", "thằng", "bước", "tiếng", "gian", "phòng", "đời", "kiếp", "chuyến", "trận",
 ]);
 
 /** Từ vừa là cha (miền Nam) vừa là số đếm; chỉ quy về cha khi không đứng trước đơn vị đếm. */

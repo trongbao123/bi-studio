@@ -11,21 +11,30 @@ const EXIT_EMPTY = 1;
 /** Chuỗi kết nối cùng thứ tự ưu tiên với `src/db/index.ts`; chỉ đọc từ env, không in ra. */
 const connectionUrl = process.env.DB_URL ?? process.env.DATABASE_URL ?? "";
 
+/** Mã thoát BLOCKED theo quy ước reach-checks khi thiếu nguồn dữ liệu. */
+const EXIT_BLOCKED = 77;
+
+if (!connectionUrl) {
+  console.log("BLOCKED: thiếu DB_URL/DATABASE_URL (DB prod chỉ đọc)");
+  process.exit(EXIT_BLOCKED);
+}
+
 /** Kết nối một-kết-nối cho transaction READ ONLY (postgres-js chỉ cho `begin` khi `max: 1`). */
 const client = postgres(connectionUrl, { max: 1, prepare: false, ssl: "require" });
 
 /** Mô tả của mọi video thuộc truyện đời; transaction READ ONLY nên DB từ chối mọi câu ghi dù chuỗi kết nối có quyền owner. */
-const rows = await client.begin("read only", async transaction => {
-  const found = await transaction<{ description: string }[]>`
-    select v.meta->>'description' as description
-    from videos v
-    join chapters c on c.id = v.chapter_id
-    join series s on s.id = c.series_id
-    where s.genre = ${LIFE_GENRE} and coalesce(v.meta->>'description', '') <> ''`;
+const rows = await client
+  .begin("read only", async transaction => {
+    const found = await transaction<{ description: string }[]>`
+      select v.meta->>'description' as description
+      from videos v
+      join chapters c on c.id = v.chapter_id
+      join series s on s.id = c.series_id
+      where s.genre = ${LIFE_GENRE} and coalesce(v.meta->>'description', '') <> ''`;
 
-  return found;
-});
-await client.end();
+    return found;
+  })
+  .finally(() => client.end());
 
 /**
  * Mô tả còn giữ mục lục sau khi gỡ mục lục cũ và chèn lại đúng luật của `appendLifeTimestampLines` (đủ mốc, tên thật, trần byte).
