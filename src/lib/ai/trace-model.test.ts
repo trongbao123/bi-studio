@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { AiCallOutcome, AiErrorCause } from "./call-log";
-import { bucketCalls, errorRows, p95, sourceStats, TraceRange, type TraceCall } from "./trace-model";
+import { bucketCalls, errorRows, p95, sourceStats, TraceRange, usageTotals, type TraceCall } from "./trace-model";
+import type { JobUsageSummary } from "./job-usage";
 
 const NOW = new Date("2026-12-22T15:30:00Z");
 const call = (over: Partial<TraceCall> = {}): TraceCall => ({
@@ -63,5 +64,16 @@ describe("errorRows", () => {
     const result = errorRows(many, null);
     expect(result.rows).toHaveLength(50);
     expect(result.counts.all).toBe(80);
+  });
+});
+
+describe("usageTotals (token/chi phí từ ai_job_usage, không bịa)", () => {
+  const row = (over: Partial<JobUsageSummary>): JobUsageSummary => ({ day: "2026-12-22", job: "writer", provider: "claude-cli", model: "opus", calls: 10, failures: 1, quotaHits: 0, tokensIn: 100, tokensOut: 50, costMicros: 20_000, durationMs: 10_000, gpuSeconds: 0, avgDurationMs: 1000, routes: [], ...over });
+  it("cộng token và chi phí đã biết; chi phí đổi sang USD", () => {
+    expect(usageTotals([row({}), row({ tokensIn: 300, tokensOut: 150, costMicros: 30_000 })])).toEqual({ calls: 20, failures: 2, tokensIn: 400, tokensOut: 200, costUsd: 0.05 });
+  });
+  it("mọi dòng đều null thì token/chi phí là null; danh sách rỗng thì 0 lượt và null", () => {
+    expect(usageTotals([row({ tokensIn: null, tokensOut: null, costMicros: null })])).toMatchObject({ tokensIn: null, tokensOut: null, costUsd: null });
+    expect(usageTotals([])).toEqual({ calls: 0, failures: 0, tokensIn: null, tokensOut: null, costUsd: null });
   });
 });
