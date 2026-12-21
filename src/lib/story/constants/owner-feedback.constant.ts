@@ -7,5 +7,5 @@ export const OWNER_FEEDBACK_MAX_LENGTH = 4000;
 /** Visible lines in the owner feedback editor. */
 export const OWNER_FEEDBACK_EDITOR_ROWS = 4;
 
-/** Hạn lease claim viết lại theo góp ý (phút): lớn hơn ngân sách dựng life 230' của pipeline/life-budget.ts để worker khác không claim trùng. */
-export const OWNER_REWRITE_LEASE_MINUTES = 240;
+/** Hạn lease claim viết lại theo góp ý (phút): lớn hơn trần step 300' (.github/workflows/render.yml timeout-minutes) để worker khác không claim trùng chương còn đang viết. */
+export const OWNER_REWRITE_LEASE_MINUTES = 330;
