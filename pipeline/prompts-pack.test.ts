@@ -46,7 +46,7 @@ describe("pipeline/prompts — prompt meta và ảnh đọc từ kho (PROMPTS-PR
   it("metaSchema + lifeMetaSchema là hàm, mô tả trường lấy từ kho", async () => {
     const { lifeMetaSchema, metaSchema } = await import("./prompts");
     expect(describeField(metaSchema(), "description")).toContain(`[${PipelinePromptKey.MetaSchemaDescription}]`);
-    expect(describeField(lifeMetaSchema(fixturePlaybook), "tags")).toContain("cụm riêng của truyện");
+    expect(describeField(lifeMetaSchema(fixturePlaybook), "tags")).toContain(`[${PipelinePromptKey.MetaLifeSchemaTags}]`);
   });
 
   it("scenesRequest dựng từ khoá image.scenes_*; kiểu vẽ lấy từ artStyle()", async () => {

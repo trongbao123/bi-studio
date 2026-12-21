@@ -24,8 +24,8 @@ const chapter = {
 const metaWith = (thumb: { b: string; a: string; c: string }) => ({
   title: "20 năm sống chung, vợ đọc tin nhắn trong điện thoại chồng",
   titleAlternatives: ["Phương án 2", "Phương án 3"],
-  description: "Chị nhìn thấy tin nhắn trong điện thoại chồng. Họ đã sống chung 20 năm. Chị quyết định hỏi anh.",
-  tags: ["điện thoại chồng", "tin nhắn", "sống chung"],
+  description: "Chị nhìn thấy tin nhắn trong điện thoại chồng. Họ đã sống chung 20 năm. Liệu chị có dám hỏi anh?",
+  tags: ["vợ cũ trở về", "chồng bỏ vợ", "người chồng bội bạc"],
   shortTitle: "short #shorts",
   shortDescription: "d",
   shortScript: "s",

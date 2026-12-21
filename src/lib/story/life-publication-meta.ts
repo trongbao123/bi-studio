@@ -2,6 +2,9 @@ import { UNICODE_FORM } from "./life-promise";
 import { formatTimestamp } from "@/../pipeline/compile-plan";
 import { AI_NOTE } from "@/lib/seo-optimize";
 import { cleanTags, youtubeTagText } from "@/lib/youtube-tags";
+import { DESCRIPTION_BYTE_LIMIT } from "./constants/visual-format.constant";
+import { LIFE_DESCRIPTION_CREDIT_RESERVE_BYTES } from "./constants/life-seo.constant";
+import { foldLifeStory, isSearchableStoryTag, isStoryGroundedTag, lifeChannelIntro, lifeClockSeconds, lifeHashtags, publishableChapterLines, wordsOf } from "./life-seo";
 import { FICTION_NOTICE, LARGER_SPOKEN_QUANTITY_PREFIX, QUANTITY_TENS, QUANTITY_PREFIX_CONTEXT_CHARS, SPOKEN_SOURCE_QUANTITY, SPOKEN_TEN, VIETNAMESE_QUANTITY_DIGITS, MAX_PUBLIC_TAGS, MAX_STORY_TAGS, MIN_PUBLIC_TAGS, MIN_STORY_TAGS, LIFE_SUMMARY_SENTENCE_WORD_LIMIT, LIFE_PUBLIC_TITLE_LIMIT } from "./constants/life-publication.constant";
 
 /** Tên hiển thị và URL của chính kênh phát hành. */
@@ -28,8 +31,8 @@ interface LifePublicationInput {
   story: string;
   /** Kênh đăng video, lấy từ cài đặt YouTube. */
   channel: LifeMetadataChannel;
-  /** Các tag khán giả từ bản học. */
-  audienceTags: readonly string[];
+  /** Bộ thẻ thể loại của kênh: vào tags, đoạn giới thiệu và hashtag của mô tả. */
+  genreTags: readonly string[];
   /** Mốc thời gian có bằng chứng từ bản dựng. */
   timestamps?: readonly LifeTimestamp[];
 }
@@ -46,8 +49,6 @@ const SOURCE_QUANTITY = /(?<![\p{L}\p{N}])\d+(?:[.,]\d+)*(?:\s*(?:phần trăm|t
 const QUOTED_SPEECH = /“([^”\n]+)”|"([^"\n]+)"/u;
 /** Dòng mục lục đã xuất bản, có thể có dấu gạch ngăn tên cảnh. */
 const PUBLISHED_TIMESTAMP = /^\s*((?:\d+:)?\d{1,2}:[0-5]\d)\s+[–—-]?\s*(\S.*)$/u;
-/** Cơ số phút và giây của mốc thời gian. */
-const TIME_BASE = 60;
 /** Ba từ liên tiếp đủ đặt một cảnh/vật cụ thể vào vế lật. */
 const DETAIL_WORDS = 3;
 
@@ -59,21 +60,13 @@ function containsProductionText(text: string): boolean {
   return hasProductionText;
 }
 
-/** Chuẩn hoá dấu câu trước khi đối chiếu nguyên cụm từ. */
-function wordsOf(text: string): string {
-  const words = text.normalize(UNICODE_FORM).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-
-  return words;
-}
-
 /** Nhận lại các mốc có thật khi cập nhật mô tả của video đã dựng. */
 export function storedLifeTimestamps(description: string): LifeTimestamp[] {
   const timestamps: LifeTimestamp[] = [];
   for (const line of description.split(/\r?\n/u)) {
     const match = PUBLISHED_TIMESTAMP.exec(line);
     if (match) {
-      const start = match[1].split(":").reduce((seconds, part) => seconds * TIME_BASE + Number(part), 0);
-      timestamps.push({ start, title: match[2] });
+      timestamps.push({ start: lifeClockSeconds(match[1]), title: match[2] });
     }
   }
 
@@ -93,16 +86,21 @@ export function lifeTimestampLines(marks: readonly LifeTimestamp[]): string {
   return lines;
 }
 
-/** Chọn tối đa năm cụm có trong nguồn, sau khi loại tên kênh và cụm khán giả. */
+/**
+ * Chọn tối đa `MAX_STORY_TAGS` cụm tìm kiếm theo chủ đề do AI đề xuất, sau khi loại tên kênh, thẻ thể loại và chi tiết rời của truyện.
+ * @param publication - Bản nháp, kênh và bộ thẻ thể loại.
+ * @returns Các cụm riêng của truyện, giữ nguyên chữ AI viết.
+ */
 function storyTagSelection(publication: LifePublicationInput) {
-  const source = ` ${wordsOf(publication.story)} `;
-  const reservedNames = [publication.channel.name, ...publication.audienceTags].map(wordsOf);
+  const reservedNames = [publication.channel.name, ...publication.genreTags].map(wordsOf);
   const reserved = new Set(reservedNames);
+  const story = foldLifeStory(publication.story);
   const storyTags: string[] = [];
   for (const tag of publication.draft.tags) {
     const phrase = wordsOf(tag);
-    const isStoryPhrase = phrase.includes(" ") && source.includes(` ${phrase} `) && !reserved.has(phrase);
-    if (isStoryPhrase) {
+    const isNew = !reserved.has(phrase);
+    const isStoryTag = isNew && isSearchableStoryTag(tag) && isStoryGroundedTag({ tag, story });
+    if (isStoryTag) {
       storyTags.push(tag.trim());
       reserved.add(phrase);
     }
@@ -202,7 +200,7 @@ export function lifePublicTitleProblem(evidence: StoryTitleEvidence): string | u
 
 /** Xếp tên kênh và tag tình tiết trước để giữ chỗ khi áp trần YouTube. */
 function publicationTags(publication: LifePublicationInput) {
-  const tags = [publication.channel.name, ...storyTagSelection(publication), ...publication.audienceTags];
+  const tags = [publication.channel.name, ...storyTagSelection(publication), ...publication.genreTags];
   const seen = new Set<string>();
   const firstOccurrence = (tag: string) => {
     const key = wordsOf(tag);
@@ -238,25 +236,22 @@ export function lifeDescriptionProblems(description: string): string[] {
   return issues;
 }
 
-/** Trả lỗi biên tập cho một lượt sinh lại, dựa trên truyện gốc. */
-export function lifePublicationProblems(publication: LifePublicationInput): string[] {
-  const issues: string[] = [];
-  const titleIssue = lifePublicTitleProblem({ title: publication.draft.title, story: publication.story });
-  if (titleIssue) {
-    issues.push(titleIssue);
-  }
-  issues.push(...lifeDescriptionProblems(publication.draft.description));
+/** Tóm tắt không có hashtag tự viết, vì máy dựng hashtag từ thẻ thể loại. */
+const HASHTAG_IN_TEXT = /(?<![\p{L}\p{N}])#\p{L}/u;
 
-  const storyTags = storyTagSelection(publication);
-  const tags = publicationTags(publication);
-  const storyTagCount = storyTags.filter(tag => tags.includes(tag)).length;
-  const incompleteTags = storyTagCount < MIN_STORY_TAGS || tags.length < MIN_PUBLIC_TAGS || !tags.includes(youtubeTagText(publication.channel.name));
-  if (incompleteTags) {
-    issues.push("Tags cần 3–5 cụm tình tiết nguyên văn khác nhau trong truyện, mỗi cụm ít nhất hai từ.");
-  }
+/**
+ * Số byte UTF-8 của mô tả.
+ * @param text - Văn bản cần đo.
+ * @returns Số byte.
+ */
+function byteLengthOf(text: string): number {
+  const bytes = new TextEncoder().encode(text).length;
 
-  return issues;
+  return bytes;
 }
+
+/** Trần byte của mô tả trước khi nối ghi công nhạc và ảnh. */
+const DESCRIPTION_BYTE_BUDGET = DESCRIPTION_BYTE_LIMIT - LIFE_DESCRIPTION_CREDIT_RESERVE_BYTES;
 
 /** Dòng mục lục đã dựng, cùng mô tả chứa phần công bố AI. */
 interface LifeTimedDescription {
@@ -266,24 +261,90 @@ interface LifeTimedDescription {
   lines: string;
 }
 
-/** Chèn mốc trước phần công bố và liên kết kênh trong cả preview và bản xuất. */
+/**
+ * Chèn mục lục đạt chuẩn trước phần công bố và liên kết kênh; mục lục toàn nhãn thứ tự hoặc thiếu mốc bị bỏ.
+ * @param input - Mô tả đã ghép và các dòng mục lục đã đo.
+ * @returns Mô tả có hoặc không có mục lục.
+ */
 export function appendLifeTimestampLines({ description, lines }: LifeTimedDescription): string {
-  if (!lines.trim()) {
+  const publishable = publishableChapterLines(lines);
+  if (!publishable) {
     return description;
   }
 
   const footerStart = description.indexOf(AI_NOTE);
-  if (footerStart < 0) {
-    const withMarks = [description, lines].join("\n\n");
-
-    return withMarks;
+  const body = footerStart < 0 ? description : description.slice(0, footerStart).trimEnd();
+  const footer = footerStart < 0 ? "" : description.slice(footerStart);
+  const withMarks = [body, publishable, footer].filter(Boolean).join("\n\n");
+  const fits = byteLengthOf(withMarks) <= DESCRIPTION_BYTE_BUDGET;
+  if (!fits) {
+    return description;
   }
 
-  const body = description.slice(0, footerStart).trimEnd();
-  const footer = description.slice(footerStart);
-  const withFooter = [body, lines, footer].filter(Boolean).join("\n\n");
+  return withMarks;
+}
 
-  return withFooter;
+/**
+ * Mô tả theo mẫu đối thủ: tiêu đề, tóm tắt, giới thiệu kênh chứa thẻ, hashtag, mục lục, công bố AI, miễn trừ, đăng ký.
+ * @param publication - Bản nháp, kênh và bộ thẻ thể loại.
+ * @param lines - Dòng mục lục đã đo, rỗng khi không có.
+ * @returns Mô tả hoàn chỉnh trước khi nối ghi công nhạc.
+ */
+function composedDescription(publication: LifePublicationInput, lines: string): string {
+  const title = publication.draft.title.trim();
+  const body = publication.draft.description.trim();
+  const summary = body.startsWith(title + "\n") ? body.slice(title.length).trim() : body;
+  const intro = lifeChannelIntro({ channelName: publication.channel.name, genreTags: publication.genreTags });
+  const hashtags = lifeHashtags(publication.genreTags).join(" ");
+  const subscribe = `🔔 Đăng ký kênh ${publication.channel.name}: ${publication.channel.url}?sub_confirmation=1`;
+  const withNotices = [title, summary, intro, hashtags, AI_NOTE, FICTION_NOTICE, subscribe].filter(Boolean).join("\n\n");
+  const description = appendLifeTimestampLines({ description: withNotices, lines });
+
+  return description;
+}
+
+/**
+ * Lỗi khuôn của mô tả: hashtag tự viết và vượt trần byte. Bản chủ kênh duyệt phạm lỗi này thì AI không sửa được.
+ * @param publication - Bản nháp, kênh và bộ thẻ thể loại.
+ * @returns Danh sách lỗi; rỗng khi đạt.
+ */
+export function lifeDescriptionShapeProblems(publication: LifePublicationInput): string[] {
+  const issues: string[] = [];
+  if (HASHTAG_IN_TEXT.test(publication.draft.description)) {
+    issues.push("Không tự viết hashtag trong lời dẫn; máy thêm hashtag theo thẻ thể loại.");
+  }
+
+  const isOverBudget = byteLengthOf(composedDescription(publication, "")) > DESCRIPTION_BYTE_BUDGET;
+  if (isOverBudget) {
+    issues.push("Lời dẫn quá dài so với trần 5000 byte của mô tả YouTube; rút gọn còn 2–3 câu.");
+  }
+
+  return issues;
+}
+
+/**
+ * Trả lỗi biên tập cho một lượt sinh lại, dựa trên truyện gốc.
+ * @param publication - Bản nháp, truyện, kênh và bộ thẻ thể loại.
+ * @returns Danh sách lỗi; rỗng khi đạt.
+ */
+export function lifePublicationProblems(publication: LifePublicationInput): string[] {
+  const issues: string[] = [];
+  const titleIssue = lifePublicTitleProblem({ title: publication.draft.title, story: publication.story });
+  if (titleIssue) {
+    issues.push(titleIssue);
+  }
+  issues.push(...lifeDescriptionProblems(publication.draft.description));
+  issues.push(...lifeDescriptionShapeProblems(publication));
+
+  const storyTags = storyTagSelection(publication);
+  const tags = publicationTags(publication);
+  const storyTagCount = storyTags.filter(tag => tags.includes(tag)).length;
+  const incompleteTags = storyTagCount < MIN_STORY_TAGS || tags.length < MIN_PUBLIC_TAGS || !tags.includes(youtubeTagText(publication.channel.name));
+  if (incompleteTags) {
+    issues.push(`Tags cần ${MIN_STORY_TAGS}–${MAX_STORY_TAGS} cụm người xem hay gõ tìm (2–5 từ, không số, không vật dụng hay địa điểm riêng của truyện) như “mẹ chồng nàng dâu”, “mẹ già bị con đuổi”.`);
+  }
+
+  return issues;
 }
 
 /** Ghép metadata đã kiểm với URL kênh cấu hình và các mốc của bản dựng. */
@@ -294,12 +355,8 @@ export function composeLifePublication(publication: LifePublicationInput) {
   }
 
   const title = publication.draft.title.trim();
-  const body = publication.draft.description.trim();
-  const summary = body.startsWith(title + "\n") ? body.slice(title.length).trim() : body;
   const marks = lifeTimestampLines(publication.timestamps ?? []);
-  const subscribe = `🔔 Đăng ký kênh ${publication.channel.name}: ${publication.channel.url}?sub_confirmation=1`;
-  const withNotices = [title, summary, AI_NOTE, FICTION_NOTICE, subscribe].filter(Boolean).join("\n\n");
-  const description = appendLifeTimestampLines({ description: withNotices, lines: marks });
+  const description = composedDescription(publication, marks);
   const tags = publicationTags(publication);
 
   return { title, description, tags };

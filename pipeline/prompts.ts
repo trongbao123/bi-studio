@@ -1,8 +1,10 @@
 import type { LifeElderReviewCopy } from "@/lib/story/life-elder-review-copy";
 import { loadLifeMetaPlaybookSettings, nearestLifeMetaExamples, type LifeMetaPlaybook } from "@/lib/story/life-meta-playbook";
-import { composeLifePublication, lifeTimestampLines, lifePublicTitleProblem, lifePublicationProblems, storedLifeTimestamps, type LifeMetadataChannel, type LifeTimestamp } from "@/lib/story/life-publication-meta";
-import { LIFE_STORY_TAG_FIELD, LIFE_SUMMARY_FIELD, LIFE_THUMB_SENTENCE_FIELD, LIFE_CAPTION_FIELDS, LIFE_PUBLIC_META_BASE_SYSTEM, LIFE_PUBLIC_META_SYSTEM, LIFE_PUBLIC_TITLE_ALTERNATIVES } from "@/lib/story/constants/life-publication.constant";
+import { composeLifePublication, lifeDescriptionShapeProblems, lifeTimestampLines, lifePublicTitleProblem, lifePublicationProblems, storedLifeTimestamps, type LifeMetadataChannel, type LifeTimestamp } from "@/lib/story/life-publication-meta";
+import { LIFE_THUMB_SENTENCE_FIELD, LIFE_CAPTION_FIELDS, LIFE_PUBLIC_META_BASE_SYSTEM, LIFE_PUBLIC_META_SYSTEM, LIFE_PUBLIC_TITLE_ALTERNATIVES } from "@/lib/story/constants/life-publication.constant";
 import { loadLifeMetadataChannel } from "@/lib/youtube";
+import { LIFE_GENRE_TAGS } from "@/lib/story/constants/life-seo.constant";
+import { lifeSummaryHookProblem } from "@/lib/story/life-seo";
 import { z } from "zod";
 import type { Chapter, Series, VideoMeta } from "@/db/schema";
 import { textProvider } from "@/lib/ai";
@@ -51,9 +53,9 @@ export function lifeMetaSchema(playbook: LifeMetaPlaybook, elderAudience = false
   const captionRule = elderAudience ? lifeThumbTextRule() : LIFE_THUMB_SENTENCE_FIELD;
   const schema = metaSchema().omit({ thumbnailText: true, thumbnailPrompt: true, characterLook: true }).extend({
     title: z.string().describe(playbook.titleRules),
-    description: z.string().describe(LIFE_SUMMARY_FIELD),
+    description: z.string().describe(promptText(PipelinePromptKey.MetaLifeSchemaDescription)),
     titleAlternatives: z.array(z.string()).describe(LIFE_PUBLIC_TITLE_ALTERNATIVES),
-    tags: z.array(z.string()).describe(LIFE_STORY_TAG_FIELD),
+    tags: z.array(z.string()).describe(promptText(PipelinePromptKey.MetaLifeSchemaTags)),
     shortTitle: z.string().describe(promptText(PipelinePromptKey.MetaLifeSchemaShortTitle, { lifeTitleRule: lifeTitleRule(elderAudience) })),
     shortScript: z.string().describe(promptText(PipelinePromptKey.MetaLifeSchemaShortScript)),
     thumbnailCast: z.string().describe(lifeThumbCastField()),
@@ -225,9 +227,8 @@ async function lifeMeta({ chapter, generation: gen, context }: LifeMetaGeneratio
     unlockedFields.add(LifePublicationField.Title);
   }
 
-  const audienceTags = [...context.playbook.audienceTags, ...(context.fallbackAudienceTags ?? [])];
   const timestamps = [...context.timestamps ?? []];
-  const publication = { story, audienceTags, channel: context.channel, timestamps };
+  const publication = { story, genreTags: LIFE_GENRE_TAGS, channel: context.channel, timestamps };
   const schema = lifeMetaSchema(context.playbook, Boolean(chapter.elderProfile));
   const notes: string[] = [];
   const attemptedCopies: Partial<LifePublicationCopy>[] = [];
@@ -243,7 +244,13 @@ async function lifeMeta({ chapter, generation: gen, context }: LifeMetaGeneratio
     const freshElderCaptions = chapter.elderProfile && !isRefresh;
     const validateCaption = freshElderCaptions ? elderThumbnailCaptionIssues : lifeThumbnailCaptionIssues;
     const captionIssues = isRefresh ? [] : captions.flatMap(validateCaption);
-    const publicationIssues = lifePublicationProblems({ ...publication, draft });
+    const reviewedShapeIssues = context.reviewedCopy ? lifeDescriptionShapeProblems({ ...publication, draft }) : [];
+    if (reviewedShapeIssues.length) {
+      throw new Error(`Bản chủ kênh đã duyệt không đạt khuôn mô tả: ${reviewedShapeIssues.join(" ")}`);
+    }
+
+    const hookIssue = context.reviewedCopy ? undefined : lifeSummaryHookProblem(draft.description);
+    const publicationIssues = [...lifePublicationProblems({ ...publication, draft }), ...(hookIssue ? [hookIssue] : [])];
     const timestampLabels = lifeTimestampLines(timestamps);
     const auditFields = timestampLabels ? [...fields, LifePublicationField.TimestampLabels] : fields;
     const auditDraft = lifePublicationCopyOf({ draft: { ...draft, timestampLabels }, fields: auditFields });

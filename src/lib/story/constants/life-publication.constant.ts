@@ -6,28 +6,23 @@ export const PUBLIC_TITLE_LIMIT = 100;
 export const LIFE_PUBLIC_TITLE_LIMIT = 80;
 /** Số tag tối thiểu của một bộ metadata truyện đời. */
 export const MIN_PUBLIC_TAGS = 10;
-/** Số tag tối đa, kể cả tên kênh. */
-export const MAX_PUBLIC_TAGS = 15;
+/** Số tag tối đa, kể cả tên kênh; chủ kênh chốt 13–16. */
+export const MAX_PUBLIC_TAGS = 16;
 /** Số cụm tình tiết tối thiểu lấy từ nội dung truyện. */
 export const MIN_STORY_TAGS = 3;
-/** Số cụm tình tiết tối đa, dành chỗ cho nhóm khán giả. */
-export const MAX_STORY_TAGS = 5;
+/** Số cụm tìm kiếm riêng của truyện tối đa: tên kênh + cụm riêng + bộ thể loại vừa trần `MAX_PUBLIC_TAGS`. */
+export const MAX_STORY_TAGS = 4;
 /** Miễn trừ cho truyện hư cấu. */
 export const FICTION_NOTICE = "Câu chuyện được phóng tác nhằm mục đích giải trí. Nhân vật và tình tiết là hư cấu.";
 /** Trần số từ một câu dẫn để đọc liền hơi ở nhịp radio. */
 export const LIFE_SUMMARY_SENTENCE_WORD_LIMIT = 32;
 
-/** Phần mô tả mà model phải viết trước khi máy ghép các dòng cố định. */
-export const LIFE_SUMMARY_FIELD = `Viết 2–3 câu ngắn (tối đa ${LIFE_SUMMARY_SENTENCE_WORD_LIMIT} từ mỗi câu) như lời dẫn radio cho cô bác: một hook gợi tò mò, rồi một chi tiết thật nổi bật; gần gũi, có nhịp kể, dẫn từ hoàn cảnh đến biến cố rồi để ngỏ. Có thể mở bằng ‘Các cô bác ạ’, dùng ‘ấy vậy mà’, ‘nào ngờ’ khi hợp câu. Không liệt kê sự kiện khô cứng, không gắn nguyên nhân hoặc cảm xúc không có trong lời kể.`;
-/** Tag tình tiết trước khi ghép với tên kênh và cụm khán giả của bản học. */
-export const LIFE_STORY_TAG_FIELD = "3–5 cụm riêng của truyện, mỗi cụm ít nhất hai từ liên tiếp trích nguyên văn từ chapter.content.";
 /** Luật câu nói công khai, thay giới hạn cụm chữ ngắn của thumbnail cũ. */
 export const LIFE_THUMB_SENTENCE_FIELD = "Câu nói tự nhiên khoảng 3–12 từ, có hành động hoặc trạng thái rõ, cùng mâu thuẫn chính của tiêu đề. Giữ đúng vai, phủ định, điều kiện và thời điểm trong lời kể. Dàn được 2–3 dòng, tối đa 7 từ mỗi dòng. Không ghép danh từ, không tự ngắt dòng hay cắt chữ. Ví dụ nhịp nói: THỬ LÒNG CÁC CON; TƯỞNG TÔI TRẮNG TAY?; LY HÔN 27 NĂM! VỢ CŨ LÀ TRƯỞNG KHOA! Chỉ học cách nói, không mượn tình tiết.";
 /** Contract của phần văn bản do model viết, trước khi ghép footer và mốc thời gian thật. */
 export const PUBLICATION_INSTRUCTIONS = `Dùng bản học đối thủ để học cách kể, không mượn tình tiết. chapter.content là nguồn sự thật duy nhất; tiêu đề nội bộ, summary và dàn ý chỉ là ghi chú biên tập, không phải bằng chứng.
 Tiêu đề tối đa ${LIFE_PUBLIC_TITLE_LIMIT} ký tự, một ý chính và một chi tiết cụ thể. Không nhét toàn bộ chuỗi biến cố. Dùng câu thoại có thật trong ngoặc kép hoặc con số kèm đúng đơn vị trong lời kể; có thể đổi số viết bằng chữ từ một đến chín mươi chín sang chữ số tương đương, ví dụ mười năm thành 10 năm. Không bịa tuổi, tiền, thời gian, người thực hiện, quan hệ nhân quả hay kết quả.
-Description: ${LIFE_SUMMARY_FIELD} Máy ghép tiêu đề, mốc, công bố AI, miễn trừ và link đăng ký. Không đưa tên bước, ID, chương hoặc tập N vào văn xuôi.
-Tags: ${LIFE_STORY_TAG_FIELD} Máy thêm tên kênh và tag khán giả.`;
+Description và tags viết theo mô tả của từng trường. Máy ghép tiêu đề, giới thiệu kênh, hashtag, mốc, công bố AI, miễn trừ, link đăng ký và bộ thẻ thể loại. Không đưa tên bước, ID, chương hoặc tập N vào văn xuôi.`;
 /** Định dạng chữ dành cho kênh dùng câu nói dài trên ảnh. */
 const PUBLIC_CAPTION_INSTRUCTIONS = `Cả ba caption phải là câu nói tự nhiên có người và hành động rõ ràng, khoảng 3–12 từ, dàn được 2–3 dòng, tối đa 7 từ mỗi dòng. Giữ đúng người làm, người nhận, phủ định, thời điểm, điều kiện và lý do. Không ghép danh từ rời như “10 NĂM CỔNG SẮT QUÁN VỢ ĐÓNG SẦM”. Không tự lược chữ bằng dấu ba chấm. Ví dụ cách nói của đối thủ: “THỬ LÒNG CÁC CON”, “TƯỞNG TÔI TRẮNG TAY?”, “LY HÔN 27 NĂM! VỢ CŨ LÀ TRƯỞNG KHOA!”. Chỉ học nhịp nói, không dùng các sự việc này nếu truyện không có. Caption có thể diễn đạt lại lời kể bằng ngôn ngữ đời thường; không bắt buộc chép từ tiêu đề. Không đưa dữ kiện mới để gây sốc.`;
 
