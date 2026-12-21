@@ -273,6 +273,10 @@ describe("SEO-RIVAL AC-4 từ chỉ quan hệ không đoán bừa", () => {
 
   it.each([
     ["ba là số đếm (Ba năm sau)", "Ba năm sau, mẹ già bị con trai đuổi khỏi nhà.", "cha già bị con bỏ", false],
+    ["ba là số đếm (Ba mươi năm sau)", "Ba mươi năm sau, mẹ già bị con trai đuổi khỏi nhà.", "cha già bị con bỏ", false],
+    ["ba là số đếm (ba triệu)", "Mẹ già có ba triệu, bị con trai đuổi khỏi nhà.", "cha già bị con bỏ", false],
+    ["ba là số đếm (ba hôm)", "Ba hôm sau, mẹ già bị con trai đuổi khỏi nhà.", "cha già bị con bỏ", false],
+    ["ba là số đếm (ba sào)", "Mẹ già có ba sào ruộng, bị con trai đuổi khỏi nhà.", "cha già bị con bỏ", false],
     ["ba là cha (Ba bỏ đi)", "Ba bỏ đi, mẹ già bị con trai đuổi khỏi nhà.", "cha già bị con bỏ", true],
     ["thẻ mẹ kế khi truyện chỉ có mẹ ruột", "Mẹ già bị con trai đuổi khỏi nhà.", "mẹ kế bất hiếu", false],
     ["thẻ mẹ kế khi truyện có mẹ kế", "Mẹ kế già bị con trai đuổi khỏi nhà.", "mẹ kế bất hiếu", true],
