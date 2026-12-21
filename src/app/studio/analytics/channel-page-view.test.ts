@@ -242,7 +242,7 @@ describe("buildVideoGroups", () => {
 
     expect(empty.rows).toEqual([]);
     expect(empty.totalCount).toBe(0);
-    expect(empty.pendingHref).toBe("/stories?channel=lich-su&mine=1");
+    expect(empty.pendingHref).toBe("/stories?channel=lich-su&view=table");
   });
 
   it("bản đăng của kênh đã dừng không vào nhóm nào", () => {

@@ -88,7 +88,7 @@ function channelCondition(query: StoryBoardQuery): SQL {
  * @param now - bây giờ
  * @returns tập id chương
  */
-async function webWritingChapterIds(now: Date): Promise<Set<number>> {
+export async function webWritingChapterIds(now: Date): Promise<Set<number>> {
   const leases = await db().select({ key: appSettings.key, updatedAt: appSettings.updatedAt })
     .from(appSettings).where(like(appSettings.key, `${WEB_WRITE_LEASE_PREFIX}%`));
   const freshLeases = leases.filter((lease) => now.getTime() - lease.updatedAt.getTime() < WEB_WRITE_LEASE_MS);

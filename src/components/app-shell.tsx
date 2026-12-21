@@ -11,7 +11,7 @@ import { StudioSidebar, StudioSidebarToggle, useStudioSidebar } from "@/componen
 import { StudioNavigation } from "@/components/crew/studio-nav";
 import { ShellMode } from "@/components/enums/ShellMode.enum";
 import { BrandMark } from "@/components/brand-mark";
-import { isFullBleedRoute, isWorkbenchPath } from "@/lib/studio/full-bleed-route";
+import { isFullBleedRoute, isWorkbenchPath, VIDEO_TAB_PARAM } from "@/lib/studio/full-bleed-route";
 
 /** Tên cũ của logo — giữ export để import cũ không gãy. */
 export { BrandMark as Seal } from "@/components/brand-mark";
@@ -61,7 +61,7 @@ function RouteShell(props: AppShellProps) {
  * @returns Vỏ phù hợp.
  */
 function WorkbenchTabGate({ path, workspace, children }: { path: string; workspace: ReactNode; children: ReactNode }) {
-  const tab = useSearchParams().get("tab");
+  const tab = useSearchParams().get(VIDEO_TAB_PARAM);
   if (isFullBleedRoute({ path, tab })) return <main id="main">{children}</main>;
 
   return workspace;

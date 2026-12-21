@@ -31,3 +31,6 @@ export function isWorkbenchPath(path: string): boolean {
 export function isFullBleedRoute({ path, tab }: FullBleedRouteQuery): boolean {
   return isWorkbenchPath(path) && (tab === null || !FULL_PAGE_TABS.has(tab));
 }
+
+/** Tham số query chọn tab phụ của trang video (`?tab=advanced|crew`). */
+export const VIDEO_TAB_PARAM = "tab";

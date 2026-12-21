@@ -1,4 +1,5 @@
 "use server";
+import { defaultTargetWords } from "@/lib/story/default-words";
 import { ChapterDraftField } from "@/lib/story/enums/ChapterDraftField.enum";
 import { saveOwnerChapterDraft, unapproveChapter } from "@/lib/story/chapter-edits";
 
@@ -50,10 +51,10 @@ export async function attempt(run: () => Promise<string | void>): Promise<Action
 export async function createSeriesAction(_: ActionState, form: FormData): Promise<ActionState> {
   const idea = String(form.get("idea") ?? "").trim();
   const genre = String(form.get("genre") ?? "").trim() || "tiên hiệp";
-  const targetWords = Number(form.get("targetWords")) || 4000;
   // Kênh của bộ mới (kênh ẩn/sai khoá → kênh chuyện đời, không để rơi vào kênh tu tiên đang ẩn).
   const rawChannel = String(form.get("channel") ?? "");
   const channel = isChannelKey(rawChannel) && !HIDDEN_CHANNELS.has(rawChannel) ? rawChannel : "chuyen-doi";
+  const targetWords = Number(form.get("targetWords")) || defaultTargetWords(channel);
   if (idea.length < 10) return { error: "Ý tưởng quá ngắn — viết ít nhất một câu." };
 
   let id = 0;

@@ -69,7 +69,7 @@ describe("VideoTable", () => {
 
   it("AC-9: kênh không có video → câu giải thích và nút phụ tới video đang chờ duyệt", () => {
     expect(markup).toContain("Xem video đang chờ duyệt");
-    expect(markup).toContain('href="/stories?channel=lich-su&amp;mine=1"');
+    expect(markup).toContain('href="/stories?channel=lich-su&amp;view=table"');
   });
 
   it("AC-10: chỉ có Short và công tắc đang tắt → Chưa có video nào khớp", () => {
