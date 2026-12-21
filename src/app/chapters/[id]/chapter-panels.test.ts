@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { ChapterActState } from "@/lib/story/enums/ChapterActState.enum";
 import { ChapterCastSource } from "@/lib/story/enums/ChapterCastSource.enum";
 import { ChapterCastTrait } from "@/lib/story/enums/ChapterCastTrait.enum";
+import { ChapterFlowDetail } from "@/lib/story/enums/ChapterFlowDetail.enum";
 import { ChapterFlowStatus } from "@/lib/story/enums/ChapterFlowStatus.enum";
 import { ChapterFlowStepId } from "@/lib/story/enums/ChapterFlowStepId.enum";
 import { ChapterFlowTargetKind } from "@/lib/story/enums/ChapterFlowTargetKind.enum";
@@ -74,6 +75,14 @@ describe("AC-3/AC-4 ChapterSidebar", () => {
     expect(html).toContain("20%");
     expect(html).toContain("1.000");
     expect(html).toContain("chưa viết");
+  });
+
+  it("chấm trạng thái đọc bằng tiếng Việt, không lộ mã enum", () => {
+    expect(html).toContain('aria-label="Đã duyệt"');
+    expect(html).toContain('aria-label="Chờ duyệt"');
+    expect(html).toContain('aria-label="Dàn ý"');
+    expect(html).not.toContain('aria-label="approved"');
+    expect(html).not.toContain('aria-label="draft"');
   });
 
   it("truyện không có hồi: không có cây hồi", () => {
@@ -152,7 +161,7 @@ describe("AC-7/AC-16 ChapterSidePanel", () => {
 
 describe("dải quy trình", () => {
   const LABELS_BY_ID: Record<string, string> = { outline: "Dàn ý", doctor: "Doctor", approve: "Duyệt", voice: "Giọng đọc", publish: "Đăng YouTube", render: "Dựng phim" };
-  const step = (id: ChapterFlowStepId, status: ChapterFlowStatus, kind: ChapterFlowTargetKind, href: string | null, detail = "–") => ({ id, label: LABELS_BY_ID[id], status, detail, target: { kind, href } });
+  const step = (id: ChapterFlowStepId, status: ChapterFlowStatus, kind: ChapterFlowTargetKind, href: string | null, detail = "–") => ({ id, label: LABELS_BY_ID[id], status, detail: { code: ChapterFlowDetail.Text, text: detail }, target: { kind, href } });
   const steps = [
     step(ChapterFlowStepId.Outline, ChapterFlowStatus.Done, ChapterFlowTargetKind.Cards, null, "18/12 14:02"),
     step(ChapterFlowStepId.Doctor, ChapterFlowStatus.Review, ChapterFlowTargetKind.DoctorTab, null, "74 · cần xem"),

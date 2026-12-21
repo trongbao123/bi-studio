@@ -16,8 +16,11 @@ import {
   stageViewOf,
   writeJustSettled,
   visibleWriteProgress,
+  chapterProgressNote,
+  canUseWebWrite,
   type ChapterProgressSnapshot,
 } from "./chapter-page-state";
+import { ChapterProgressNoteKind } from "./enums/ChapterProgressNoteKind.enum";
 import { ChapterMenuItem } from "./enums/ChapterMenuItem.enum";
 
 const NOW = Date.parse("2026-12-22T10:00:00.000Z");
@@ -216,5 +219,44 @@ describe("AC-14 visibleWriteProgress: chỉ hiện thẻ của lượt đang ch�
 
   it("updatedAt không đọc được coi như quá hạn khi runningOnly", () => {
     expect(visibleWriteProgress([view(WriteProgressStatus.Running, "không phải ngày")], NOW, true)).toEqual([]);
+  });
+});
+
+describe("AC-14 chapterProgressNote: lý do của lượt viết gần nhất", () => {
+  const snapshot = (status: WriteProgressStatus, updatedAt: string, reason: string | null) => ({ status, updatedAt, partIndex: null, partTotal: null, reason });
+
+  it("Error: lý do của lượt lỗi, thiếu lý do thì có câu mặc định", () => {
+    const failed = snapshot(WriteProgressStatus.Failed, iso(-1_000), "Gemini trả về rỗng");
+    expect(chapterProgressNote({ state: ChapterPageState.Error, progress: failed, chapterUpdatedAt: SAVED_AT })).toEqual({ kind: ChapterProgressNoteKind.Failed, reason: "Gemini trả về rỗng" });
+    const bare = snapshot(WriteProgressStatus.Failed, iso(-1_000), null);
+    const note = chapterProgressNote({ state: ChapterPageState.Error, progress: bare, chapterUpdatedAt: SAVED_AT });
+    expect(note?.kind).toBe(ChapterProgressNoteKind.Failed);
+    expect(note?.reason).toBeTruthy();
+  });
+
+  it("lượt viết xong có lý do (dưới ngưỡng, trượt cổng mở đầu) và mới hơn lần lưu → hiện ghi chú Finished", () => {
+    const done = snapshot(WriteProgressStatus.Done, iso(-1_000), "dưới ngưỡng — chờ chủ kênh duyệt: mở đầu lặp");
+    expect(chapterProgressNote({ state: ChapterPageState.PendingReview, progress: done, chapterUpdatedAt: SAVED_AT }))
+      .toEqual({ kind: ChapterProgressNoteKind.Finished, reason: "dưới ngưỡng — chờ chủ kênh duyệt: mở đầu lặp" });
+  });
+
+  it("không hiện: xong không lý do, lượt cũ hơn lần lưu, đang chạy, hoặc Failed khi trạng thái không phải Error", () => {
+    const olderThanSave = snapshot(WriteProgressStatus.Done, new Date(SAVED_AT.getTime() - 1).toISOString(), "lý do cũ");
+    expect(chapterProgressNote({ state: ChapterPageState.PendingReview, progress: olderThanSave, chapterUpdatedAt: SAVED_AT })).toBeNull();
+    expect(chapterProgressNote({ state: ChapterPageState.PendingReview, progress: snapshot(WriteProgressStatus.Done, iso(-1_000), null), chapterUpdatedAt: SAVED_AT })).toBeNull();
+    expect(chapterProgressNote({ state: ChapterPageState.Writing, progress: snapshot(WriteProgressStatus.Running, iso(-1_000), "x"), chapterUpdatedAt: SAVED_AT })).toBeNull();
+    expect(chapterProgressNote({ state: ChapterPageState.PendingReview, progress: snapshot(WriteProgressStatus.Failed, iso(-1_000), "x"), chapterUpdatedAt: SAVED_AT })).toBeNull();
+    expect(chapterProgressNote({ state: ChapterPageState.Outline, progress: null, chapterUpdatedAt: SAVED_AT })).toBeNull();
+  });
+});
+
+describe("canUseWebWrite: tắt khung viết bằng web khi AI đang viết", () => {
+  it("chỉ bật ở các trạng thái chưa duyệt và không đang viết", () => {
+    expect(canUseWebWrite(ChapterPageState.Writing)).toBe(false);
+    expect(canUseWebWrite(ChapterPageState.Approved)).toBe(false);
+    expect(canUseWebWrite(ChapterPageState.Held)).toBe(false);
+    expect(canUseWebWrite(ChapterPageState.Outline)).toBe(true);
+    expect(canUseWebWrite(ChapterPageState.PendingReview)).toBe(true);
+    expect(canUseWebWrite(ChapterPageState.Error)).toBe(true);
   });
 });

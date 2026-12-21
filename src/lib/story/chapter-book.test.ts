@@ -5,13 +5,17 @@ import {
   bookCaption,
   bookLayout,
   bookPageCount,
+  chunkParagraphs,
+  chunkStartPages,
+  pageLocation,
+  pendingJumpPage,
   isActOpeningPage,
   pageTurnFromKey,
   pageTurnFromSwipe,
   runningHead,
   segmentFill,
   segmentPageAt,
-  BOOK_MAX_PAGES,
+  BOOK_MAX_CHUNK_PAGES,
 } from "./chapter-book";
 import { BookPageTurn } from "./enums/BookPageTurn.enum";
 
@@ -75,12 +79,12 @@ describe("bookPageCount: trần 400 trang, chẵn khi mở hai trang", () => {
     expect(bookPageCount(SINGLE.stride * 5 - SINGLE.gap, SINGLE)).toBe(5);
   });
 
-  it("tối thiểu 1 trang (một trang) hoặc 2 (hai trang); tối đa BOOK_MAX_PAGES", () => {
+  it("tối thiểu 1 trang (một trang) hoặc 2 (hai trang); tối đa BOOK_MAX_CHUNK_PAGES (chỉ chặn một đoạn dàn lỗi, không chặn cả sách)", () => {
     expect(bookPageCount(0, SINGLE)).toBe(1);
     expect(bookPageCount(0, SPREAD)).toBe(2);
-    expect(bookPageCount(Number.MAX_SAFE_INTEGER, SPREAD)).toBe(BOOK_MAX_PAGES);
-    expect(bookPageCount(Number.MAX_SAFE_INTEGER, SINGLE)).toBe(BOOK_MAX_PAGES);
-    expect(BOOK_MAX_PAGES).toBe(400);
+    expect(bookPageCount(Number.MAX_SAFE_INTEGER, SPREAD)).toBe(BOOK_MAX_CHUNK_PAGES);
+    expect(bookPageCount(Number.MAX_SAFE_INTEGER, SINGLE)).toBe(BOOK_MAX_CHUNK_PAGES);
+    expect(BOOK_MAX_CHUNK_PAGES).toBe(400);
   });
 });
 
@@ -159,5 +163,57 @@ describe("bookCaption và điều khiển lật trang", () => {
     expect(pageTurnFromSwipe(51)).toBe(BookPageTurn.Previous);
     expect(pageTurnFromSwipe(50)).toBeNull();
     expect(pageTurnFromSwipe(-50)).toBeNull();
+  });
+});
+
+describe("AC-6 sách dàn trang lười theo đoạn: không còn trần cứng cho cả sách", () => {
+  it("chunkParagraphs: gom đoạn tới ngưỡng từ, mỗi đoạn chia ít nhất một đoạn văn", () => {
+    expect(chunkParagraphs([100, 100, 100, 100, 100], 250)).toEqual([{ from: 0, to: 2 }, { from: 2, to: 4 }, { from: 4, to: 5 }]);
+    expect(chunkParagraphs([900], 250)).toEqual([{ from: 0, to: 1 }]);
+    expect(chunkParagraphs([300, 10, 10], 250)).toEqual([{ from: 0, to: 1 }, { from: 1, to: 3 }]);
+  });
+
+  it("chunkParagraphs: không đoạn nào vẫn có một chunk rỗng chứa trang đầu sách", () => {
+    expect(chunkParagraphs([], 250)).toEqual([{ from: 0, to: 0 }]);
+  });
+
+  it("chunkStartPages: mỗi chunk làm tròn lên bội số trang hiện cùng lúc để luôn mở ở trang trái", () => {
+    expect(chunkStartPages([5, 3], 2)).toEqual({ starts: [0, 6], total: 10 });
+    expect(chunkStartPages([5, 3], 1)).toEqual({ starts: [0, 5], total: 8 });
+    expect(chunkStartPages([], 2)).toEqual({ starts: [], total: 0 });
+  });
+
+  it("chunkStartPages: sách dài hơn 400 trang vẫn cộng đủ", () => {
+    const pages = Array.from({ length: 12 }, () => 60);
+    expect(chunkStartPages(pages, 2).total).toBe(720);
+  });
+
+  it("pageLocation: trang toàn cục → chunk và trang trong chunk; vượt cuối thì dồn về trang cuối", () => {
+    const { starts, total } = chunkStartPages([5, 3], 2);
+    expect(pageLocation(starts, total, 0)).toEqual({ chunk: 0, local: 0 });
+    expect(pageLocation(starts, total, 5)).toEqual({ chunk: 0, local: 5 });
+    expect(pageLocation(starts, total, 7)).toEqual({ chunk: 1, local: 1 });
+    expect(pageLocation(starts, total, 99)).toEqual({ chunk: 1, local: 3 });
+    expect(pageLocation(starts, total, -4)).toEqual({ chunk: 0, local: 0 });
+  });
+});
+
+describe("AC-8 pendingJumpPage: nhảy hồi chỉ chốt sau khi trang đã tính", () => {
+  const jump = { act: 3, nonce: 2 };
+
+  it("không có yêu cầu → không việc gì", () => {
+    expect(pendingJumpPage({ jump: null, actPages: {}, complete: true })).toEqual({ page: null, settled: false });
+  });
+
+  it("hồi đã có trang → nhảy và chốt", () => {
+    expect(pendingJumpPage({ jump, actPages: { 3: 18 }, complete: false })).toEqual({ page: 18, settled: true });
+  });
+
+  it("chưa tính xong và chưa có trang hồi → chờ, chưa chốt (không nuốt yêu cầu)", () => {
+    expect(pendingJumpPage({ jump, actPages: {}, complete: false })).toEqual({ page: null, settled: false });
+  });
+
+  it("tính xong mà hồi không có đoạn → chốt không nhảy", () => {
+    expect(pendingJumpPage({ jump, actPages: { 1: 2 }, complete: true })).toEqual({ page: null, settled: true });
   });
 });
