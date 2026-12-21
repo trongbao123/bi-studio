@@ -30,7 +30,7 @@ export function OutlineBrief({ promise, facts, open }: OutlineBriefProps) {
       <summary><span className="t1">Dàn ý chương</span><span className="t3" style={{ marginLeft: "auto" }}>{count} mục</span><ChevronDown size={CHEVRON_SIZE} aria-hidden="true" /></summary>
       <dl className="t2">
         {promise && <><dt>Lời hứa</dt><dd className="ch-promise">{promise}</dd></>}
-        {facts.map((fact) => <div key={fact.label} style={{ display: "contents" }}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}
+        {facts.map((fact, row) => <div key={`fact-${row}`} style={{ display: "contents" }}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}
       </dl>
     </details>
   );

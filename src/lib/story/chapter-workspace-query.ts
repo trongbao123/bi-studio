@@ -43,7 +43,6 @@ async function loadVideoFlow(video: ChapterMainVideo): Promise<ChapterFlowVideo 
     uploadStatus: videos.uploadStatus,
     youtubeVideoId: videos.youtubeVideoId,
     steps: sql<unknown>`${videos.progress}->'steps'`,
-    qcDecision: sql<string | null>`${videos.qc}->>'decision'`,
     qcScore: sql<number | null>`(${videos.qc}->>'score')::float8`,
   }).from(videos).where(eq(videos.id, video.id));
   if (!row) {
@@ -58,7 +57,7 @@ async function loadVideoFlow(video: ChapterMainVideo): Promise<ChapterFlowVideo 
 
   return {
     id: video.id, status: row.status, uploadStatus: row.uploadStatus, editableHeld: video.editableChapter, steps,
-    qcDecision: row.qcDecision, qcScore: row.qcScore, youtubeVideoId: row.youtubeVideoId,
+    qcScore: row.qcScore, youtubeVideoId: row.youtubeVideoId,
   };
 }
 

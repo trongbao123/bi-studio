@@ -6,6 +6,7 @@ import { CHAPTER_FLOW_STATUS_ARIA } from "@/lib/story/constants/chapter-page.con
 import { ChapterFlowStatus } from "@/lib/story/enums/ChapterFlowStatus.enum";
 import { ChapterFlowTargetKind } from "@/lib/story/enums/ChapterFlowTargetKind.enum";
 import type { ChapterFlowStep } from "@/lib/story/chapter-flow";
+import { flowDetailText } from "@/lib/story/chapter-flow-text";
 import { useChapterNav } from "./chapter-nav";
 
 /** Kích thước biểu tượng trong bước. */
@@ -45,13 +46,14 @@ export function ChapterFlowBar({ steps }: ChapterFlowBarProps) {
     <nav className="ch-flow" aria-label="Quy trình chương">
       {steps.map((step, index) => {
         const current = step.status === ChapterFlowStatus.Current;
-        const aria = `${step.label}: ${CHAPTER_FLOW_STATUS_ARIA[step.status]}, ${step.detail}`;
+        const detail = flowDetailText(step.detail);
+        const aria = `${step.label}: ${CHAPTER_FLOW_STATUS_ARIA[step.status]}, ${detail}`;
         const classes = `ch-step ${step.status}`;
         const body = (
           <>
             <span className="ic"><StepIcon step={step} index={index} /></span>
             <span className="nm">{step.label}</span>
-            <span className="tm">{step.detail}{step.target.kind === ChapterFlowTargetKind.External && <ExternalLink size={ICON_SIZE} aria-hidden="true" style={{ marginLeft: 3, verticalAlign: -1 }} />}</span>
+            <span className="tm">{detail}{step.target.kind === ChapterFlowTargetKind.External && <ExternalLink size={ICON_SIZE} aria-hidden="true" style={{ marginLeft: 3, verticalAlign: -1 }} />}</span>
           </>
         );
         const key = `flow-${step.id}`;

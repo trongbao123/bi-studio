@@ -4,7 +4,8 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useCallback, useMemo, useState, type CSSProperties } from "react";
 import type { BookPaper } from "@/lib/story/enums/BookPaper.enum";
 import { BookPageTurn } from "@/lib/story/enums/BookPageTurn.enum";
-import { alignBookIndex, runningHead } from "@/lib/story/chapter-book";
+import { BOOK_CHUNK_WORDS } from "@/lib/story/constants/chapter-page.constant";
+import { alignBookIndex, chunkParagraphs, pendingJumpPage, runningHead } from "@/lib/story/chapter-book";
 import type { OutlineFact, ParagraphActStart } from "@/lib/story/chapter-acts";
 import { splitParagraphs } from "@/lib/story/paragraphs";
 import { BookText } from "./book-text";
@@ -42,6 +43,32 @@ export interface ChapterReaderProps {
 }
 
 /**
+ * Số từ của một đoạn văn.
+ * @param text - Đoạn văn.
+ * @returns Số từ, 0 khi rỗng.
+ */
+function countWords(text: string): number {
+  const trimmed = text.trim();
+
+  const count = trimmed === "" ? 0 : trimmed.split(/\s+/u).length;
+
+  return count;
+}
+
+/**
+ * Tổng số từ các đoạn trong khoảng [from, to).
+ * @param counts - Số từ từng đoạn.
+ * @param from - Đoạn đầu (gồm).
+ * @param to - Đoạn cuối (không gồm).
+ * @returns Tổng số từ.
+ */
+function sumRange(counts: readonly number[], from: number, to: number): number {
+  const slice = counts.slice(from, to);
+
+  return slice.reduce((sum, count) => sum + count, 0);
+}
+
+/**
  * Bảng số hồi → nhãn từ danh sách nhãn năm hồi.
  * @param names - Nhãn năm hồi.
  * @returns Bảng tra theo số hồi.
@@ -60,31 +87,39 @@ function namesByAct(names: string[]): Record<number, string> {
 export function ChapterReader({ content, title, seriesTitle, chapterNumber, promise, facts, actStarts, actNames, paper, writing = false, stopped = false, layoutKey = "" }: ChapterReaderProps) {
   const nav = useChapterNav();
   const paragraphs = useMemo(() => splitParagraphs(content), [content]);
+  const wordCounts = useMemo(() => paragraphs.map(countWords), [paragraphs]);
+  const chunks = useMemo(() => chunkParagraphs(wordCounts, BOOK_CHUNK_WORDS), [wordCounts]);
+  const chunkWeights = useMemo(() => chunks.map((chunk) => 1 + sumRange(wordCounts, chunk.from, chunk.to)), [chunks, wordCounts]);
   const startAtEnd = writing || stopped;
-  const book = useBookPaging({ contentKey: `${paragraphs.length}:${content.length}:${facts.length}`, startAtEnd, layoutKey });
-  const { bookRef, colsRef, layout, paging, index } = book;
+  const book = useBookPaging({ chunkWeights, contentKey: `${paragraphs.length}:${content.length}:${facts.length}`, startAtEnd, layoutKey });
+  const { bookRef, colsRef, measureRef, layout, paging, index, location } = book;
   const [handledJump, setHandledJump] = useState(0);
   const perView = layout?.perView ?? 2;
   const names = useMemo(() => namesByAct(actNames), [actNames]);
   const headOf = useCallback((page: number, left: boolean) => runningHead({ page, leftOfSpread: left, perView, actPages: paging.actPages, actNames: names, seriesTitle }), [names, paging.actPages, perView, seriesTitle]);
   const turn = usePageTurn({ book, perView, headOf });
+  const pending = nav.jump !== null && nav.jump.nonce !== handledJump ? nav.jump : null;
+  const jump = pendingJumpPage({ jump: pending, actPages: paging.actPages, complete: paging.complete });
 
-  const pendingJump = nav.jump;
-  const jumpPage = pendingJump ? paging.actPages[pendingJump.act] : undefined;
-  const jumpIsNew = pendingJump !== null && layout !== null && handledJump !== pendingJump.nonce;
-  if (pendingJump && jumpIsNew) {
-    setHandledJump(pendingJump.nonce);
-    if (jumpPage !== undefined) {
-      turn.jumpTo(jumpPage);
+  const jumpReady = pending !== null && layout !== null && jump.settled;
+  if (pending && jumpReady) {
+    setHandledJump(pending.nonce);
+    if (jump.page !== null) {
+      turn.jumpTo(jump.page);
     }
   }
 
   const lastIndex = alignBookIndex(paging.pages, paging.pages, perView);
+  const actNumbers = actStarts.map((start) => start.act);
+  const actsInBook = [...new Set(actNumbers)];
+  const frontStyle = layout ? ({ columnWidth: layout.pageWidth, columnGap: layout.gap, width: layout.viewWidth, height: layout.viewHeight, "--fs": `${layout.fontSize}px` } as CSSProperties) : undefined;
+  const chunkIndex = location.chunk;
+  const measuringRange = book.measuring === null ? null : chunks[book.measuring];
   const pageNumber = (page: number) => (page === 0 || page >= paging.pages ? "" : String(page + 1));
   const spreadStyle = layout ? ({ "--padx": `${layout.padX}px` } as CSSProperties) : undefined;
   const viewport = layout ? { left: layout.padX, top: layout.padTop, width: layout.viewWidth, height: layout.viewHeight } : { left: 0, top: 0, width: 0, height: 0 };
   const colsStyle = layout
-    ? ({ columnWidth: layout.pageWidth, columnGap: layout.gap, width: layout.viewWidth, height: layout.viewHeight, "--fs": `${layout.fontSize}px`, transform: `translateX(${-index * layout.stride}px)` } as CSSProperties)
+    ? ({ columnWidth: layout.pageWidth, columnGap: layout.gap, width: layout.viewWidth, height: layout.viewHeight, "--fs": `${layout.fontSize}px`, transform: `translateX(${-location.local * layout.stride}px)` } as CSSProperties)
     : undefined;
 
   return (
@@ -93,17 +128,25 @@ export function ChapterReader({ content, title, seriesTitle, chapterNumber, prom
         <div className="ch-pg"><div className="rh">{headOf(index, true)}</div><div className="pn">{pageNumber(index)}</div></div>
         {perView === 2 && <div className="ch-pg"><div className="rh">{headOf(index + 1, false)}</div><div className="pn">{pageNumber(index + 1)}</div></div>}
         <div className="ch-vp" style={viewport}>
-          <div ref={colsRef} className={`ch-cols ${turn.fading ? "ch-fadein" : ""}`} style={colsStyle}>
+          <div ref={colsRef} className={`ch-cols ${turn.fading ? "ch-fadein" : ""}`} onAnimationEnd={turn.endFade} style={colsStyle}>
             <BookText
-              paragraphs={paragraphs} title={title} seriesTitle={seriesTitle} chapterNumber={chapterNumber} promise={promise} facts={facts}
+              paragraphs={paragraphs} range={chunks[chunkIndex]} withFront={chunkIndex === 0} title={title} seriesTitle={seriesTitle} chapterNumber={chapterNumber} promise={promise} facts={facts}
               actStarts={actStarts} names={names} writing={writing} stopped={stopped}
             />
+          </div>
+          <div ref={measureRef} className="ch-cols ch-measure" aria-hidden="true" style={frontStyle}>
+            {measuringRange && (
+              <BookText
+                paragraphs={paragraphs} range={measuringRange} withFront={book.measuring === 0} title={title} seriesTitle={seriesTitle} chapterNumber={chapterNumber}
+                promise={promise} facts={facts} actStarts={actStarts} names={names} writing={false} stopped={false}
+              />
+            )}
           </div>
         </div>
         <button type="button" className="ch-edge prev" aria-label="Trang trước" disabled={index <= 0} onClick={() => turn.playTurn(BookPageTurn.Previous)}><ChevronLeft aria-hidden="true" /></button>
         <button type="button" className="ch-edge next" aria-label="Trang sau" disabled={index >= lastIndex} onClick={() => turn.playTurn(BookPageTurn.Next)}><ChevronRight aria-hidden="true" /></button>
       </div>
-      <ReaderControls paging={paging} index={index} perView={perView} names={names} onTurn={turn.playTurn} onJump={turn.jumpTo} />
+      <ReaderControls acts={actsInBook} paging={paging} index={index} perView={perView} names={names} onTurn={turn.playTurn} onJump={turn.jumpTo} />
     </div>
   );
 }

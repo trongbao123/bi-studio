@@ -8,11 +8,10 @@ import { actPageSegments, alignBookIndex, bookCaption, segmentFill, segmentPageA
 import type { BookPaging } from "./use-book-paging";
 import { PERCENT_FULL } from "./chapter-format";
 
-/** Số hồi của một truyện chuyện đời. */
-const ACT_NUMBERS = [1, 2, 3, 4, 5];
-
 /** Đầu vào điều khiển của trình đọc. */
 interface ReaderControlsProps {
+  /** Các hồi có đoạn văn trong sách; rỗng thì ẩn hàng nhảy tới hồi. */
+  acts: number[];
   /** Số trang và trang đầu hồi. */
   paging: BookPaging;
   /** Chỉ số trang đầu đang hiện. */
@@ -32,7 +31,7 @@ interface ReaderControlsProps {
  * @param props - Số trang, trang hiện tại, nhãn hồi và hai hàm điều khiển.
  * @returns Vùng điều khiển dưới quyển sách.
  */
-export function ReaderControls({ paging, index, perView, names, onTurn, onJump }: ReaderControlsProps) {
+export function ReaderControls({ acts, paging, index, perView, names, onTurn, onJump }: ReaderControlsProps) {
   const segments = actPageSegments(paging.actPages, paging.pages);
   const visibleEnd = Math.min(paging.pages, index + perView);
   const lastIndex = alignBookIndex(paging.pages, paging.pages, perView);
@@ -73,10 +72,12 @@ export function ReaderControls({ paging, index, perView, names, onTurn, onJump }
         </div>
         <button type="button" className="ch-btn icon big" aria-label="Trang sau" disabled={index >= lastIndex} onClick={() => onTurn(BookPageTurn.Next)}><ChevronRight aria-hidden="true" /></button>
       </div>
-      <div className="ch-jumps" role="group" aria-label="Nhảy tới hồi">
-        <span className="t3" style={{ marginRight: 4 }}>Nhảy tới</span>
-        {ACT_NUMBERS.map((act) => <button key={`jump-${act}`} type="button" onClick={() => { const page = paging.actPages[act]; if (page !== undefined) { onJump(page); } }}>Hồi {act}</button>)}
-      </div>
+      {acts.length > 0 && (
+        <div className="ch-jumps" role="group" aria-label="Nhảy tới hồi">
+          <span className="t3" style={{ marginRight: 4 }}>Nhảy tới</span>
+          {acts.map((act) => <button key={`jump-${act}`} type="button" onClick={() => { const page = paging.actPages[act]; if (page !== undefined) { onJump(page); } }}>Hồi {act}</button>)}
+        </div>
+      )}
     </>
   );
 }

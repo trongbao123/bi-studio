@@ -1,5 +1,6 @@
 "use client";
 
+import type { ActionState } from "@/app/actions";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ChapterFlowTargetKind } from "@/lib/story/enums/ChapterFlowTargetKind.enum";
 import { ChapterSideTab } from "@/lib/story/enums/ChapterSideTab.enum";
@@ -33,6 +34,10 @@ export interface ChapterNav {
   setFocus: (focus: boolean) => void;
   /** Yêu cầu nhảy hồi gần nhất. */
   jump: ActJump | null;
+  /** Kết quả hành động gần nhất (duyệt, bỏ duyệt) hiện ở dải thông báo bền. */
+  notice: ActionState | null;
+  /** Đặt hoặc xoá thông báo. */
+  setNotice: (notice: ActionState | null) => void;
   /** Chuyển sang chế độ Đọc và nhảy tới hồi. */
   jumpToAct: (act: number) => void;
   /** Thực hiện đích của một bước trong dải quy trình nếu là chế độ hay tab trong trang. */
@@ -42,7 +47,7 @@ export interface ChapterNav {
 /** Giá trị khi component được dựng ngoài provider (kiểm thử, loading): mọi thao tác là no-op. */
 const IDLE_NAV: ChapterNav = {
   view: null, setView: () => undefined, tab: null, setTab: () => undefined, editing: false, setEditing: () => undefined,
-  focus: false, setFocus: () => undefined, jump: null, jumpToAct: () => undefined, openTarget: () => undefined,
+  focus: false, setFocus: () => undefined, jump: null, notice: null, setNotice: () => undefined, jumpToAct: () => undefined, openTarget: () => undefined,
 };
 
 /** Ngữ cảnh điều hướng dùng chung của trang chương. */
@@ -56,6 +61,10 @@ interface ChapterNavProviderProps {
   initialTab: ChapterSideTab;
   /** Trạng thái dùng làm thuộc tính của vùng gốc. */
   state: string;
+  /** Mở sẵn form sửa chữ (kiểm thử). */
+  initialEditing?: boolean;
+  /** Thông báo có sẵn (kiểm thử). */
+  initialNotice?: ActionState | null;
   /** Lớp biến chữ của trang (do server tạo từ next/font). */
   fontClassName: string;
   /** Nội dung trang. */
@@ -88,10 +97,11 @@ function syncUrl(view: ChapterStageView, tab: ChapterSideTab): void {
  * @param props - Giá trị ban đầu, trạng thái trang, lớp chữ và nội dung.
  * @returns Phần tử gốc `.ch` bọc nội dung.
  */
-export function ChapterNavProvider({ initialView, initialTab, state, fontClassName, children }: ChapterNavProviderProps) {
+export function ChapterNavProvider({ initialView, initialTab, state, fontClassName, initialEditing = false, initialNotice = null, children }: ChapterNavProviderProps) {
   const [view, setView] = useState(initialView);
   const [tab, setTab] = useState(initialTab);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(initialEditing);
+  const [notice, setNotice] = useState<ActionState | null>(initialNotice);
   const [focus, setFocus] = useState(false);
   const [jump, setJump] = useState<ActJump | null>(null);
 
@@ -126,8 +136,8 @@ export function ChapterNavProvider({ initialView, initialTab, state, fontClassNa
   }, []);
 
   const value = useMemo<ChapterNav>(
-    () => ({ view, setView, tab, setTab, editing, setEditing, focus, setFocus, jump, jumpToAct, openTarget }),
-    [view, tab, editing, focus, jump, jumpToAct, openTarget],
+    () => ({ view, setView, tab, setTab, editing, setEditing, focus, setFocus, jump, notice, setNotice, jumpToAct, openTarget }),
+    [view, tab, editing, focus, jump, notice, jumpToAct, openTarget],
   );
 
   return (

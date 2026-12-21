@@ -31,10 +31,12 @@ const SINGLE_SHADE = 0.6;
 
 /** Đầu vào dựng một mặt trang. */
 export interface FaceRequest {
-  /** Chỉ số trang cần dựng. */
+  /** Chỉ số trang cần dựng trong đoạn đang hiện. */
   page: number;
-  /** Tổng số trang. */
+  /** Tổng số trang của đoạn đang hiện. */
   pages: number;
+  /** Số trang in ở chân trang (toàn sách), rỗng khi không in. */
+  numberText: string;
   /** Vị trí ngang của mặt trang trong lớp phủ, pixel. */
   left: number;
   /** Bề rộng mặt trang, pixel. */
@@ -104,7 +106,7 @@ export function buildFace(request: FaceRequest): HTMLElement {
   const head = makeDiv("rh");
   head.textContent = request.head;
   const number = makeDiv("pn");
-  number.textContent = page === 0 ? "" : String(page + 1);
+  number.textContent = request.numberText;
   const box = makeDiv("fbox", `left:${layout.padX}px;top:${layout.padTop}px;width:${layout.pageWidth}px;height:${layout.viewHeight}px`);
   const copy = request.cols.cloneNode(true) as HTMLElement;
   copy.style.transform = `translateX(${-page * layout.stride}px)`;

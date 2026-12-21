@@ -28,7 +28,7 @@ export function ChapterOutlineTable({ acts, beats, totalWords }: ChapterOutlineT
       <div className="ch-wide">
         <table className="ch-otable t2">
           <thead><tr><th scope="col">Nhịp</th></tr></thead>
-          <tbody>{beats.length === 0 ? <tr><td className="t3">Chưa có nhịp</td></tr> : beats.map((beat) => <tr key={beat}><td>{beat}</td></tr>)}</tbody>
+          <tbody>{beats.length === 0 ? <tr><td className="t3">Chưa có nhịp</td></tr> : beats.map((beat, row) => <tr key={`beat-${row}`}><td>{beat}</td></tr>)}</tbody>
         </table>
       </div>
     );

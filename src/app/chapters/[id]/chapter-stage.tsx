@@ -7,6 +7,8 @@ import type { ActionState } from "@/app/actions";
 import { WriteProgressPanel } from "@/components/write-progress-panel";
 import { CHAPTER_STAGE_VIEW_LABELS } from "@/lib/story/constants/chapter-page.constant";
 import { BookPaper } from "@/lib/story/enums/BookPaper.enum";
+import { ChapterProgressNoteKind } from "@/lib/story/enums/ChapterProgressNoteKind.enum";
+import type { ChapterProgressNote } from "@/lib/story/chapter-page-state";
 import { ChapterPageState } from "@/lib/story/enums/ChapterPageState.enum";
 import { ChapterStageView } from "@/lib/story/enums/ChapterStageView.enum";
 import type { OutlineFact, ParagraphActStart } from "@/lib/story/chapter-acts";
@@ -63,8 +65,8 @@ export interface ChapterStageProps {
   banner: ReactNode;
   /** Trình sửa kịch bản của chương Held, null ngoài trạng thái Held. */
   heldEditor: ReactNode;
-  /** Lý do lượt viết gần nhất lỗi, null khi không lỗi. */
-  errorReason: string | null;
+  /** Ghi chú về lượt viết gần nhất (lỗi, hoặc xong kèm lý do dưới ngưỡng), null khi không có. */
+  note: ChapterProgressNote | null;
   /** Đổi giá trị này (vd thời điểm lưu chương) để form sửa nạp lại nội dung mới. */
   formKey?: string;
 }
@@ -114,7 +116,12 @@ export function ChapterStage(props: ChapterStageProps) {
   const isBook = view === ChapterStageView.Read && !editing && !held && hasContent;
   const stopped = props.state === ChapterPageState.Error;
 
-  const body = renderBody({ props, view, editing, held, hasContent, writing, stopped, paper, focus: nav.focus, stripVisible, onCancelEdit: () => nav.setEditing(false) });
+  const [editEverOpened, setEditEverOpened] = useState(false);
+  if (editing && !editEverOpened) {
+    setEditEverOpened(true);
+  }
+
+  const body = renderBody({ props, view, heldMounted: held, editMounted: editEverOpened, editing, held, hasContent, writing, stopped, paper, focus: nav.focus, stripVisible, onCancelEdit: () => nav.setEditing(false) });
 
   return (
     <>
@@ -143,16 +150,28 @@ export function ChapterStage(props: ChapterStageProps) {
       <div className="ch-body">
         {props.banner}
         <WriteProgressPanel chapterId={props.chapterId} onSettled={() => router.refresh()} onVisibleChange={setStripVisible} runningOnly />
-        {stopped && (
-          <div className="ch-strip bad" role="alert">
-            <ChapterChip tone="bad" label="Viết lỗi" />
-            <b className="t2">Lượt viết gần nhất dừng vì lỗi</b>
-            <span className="t2" style={{ color: "var(--bad)" }}>{props.errorReason ?? "Không có lý do được ghi lại."}</span>
-          </div>
-        )}
+        {props.note && <ProgressNote note={props.note} />}
         {body}
       </div>
     </>
+  );
+}
+
+/**
+ * Ghi chú lượt viết gần nhất: lỗi (role=alert) hoặc xong kèm lý do để chủ kênh cân nhắc trước khi duyệt (role=status).
+ * @param props - Ghi chú.
+ * @returns Dải ghi chú.
+ */
+function ProgressNote({ note }: { note: ChapterProgressNote }) {
+  const failed = note.kind === ChapterProgressNoteKind.Failed;
+  const title = failed ? "Lượt viết gần nhất dừng vì lỗi" : "Viết xong nhưng chưa đạt cổng, chờ bạn quyết định";
+
+  return (
+    <div className={`ch-strip ${failed ? "bad" : "run"}`} role={failed ? "alert" : "status"}>
+      <ChapterChip tone={failed ? "bad" : "warn"} label={failed ? "Viết lỗi" : "Cần xem"} />
+      <b className="t2">{title}</b>
+      <span className="t2" style={{ color: failed ? "var(--bad)" : "var(--warn)" }}>{note.reason}</span>
+    </div>
   );
 }
 
@@ -180,6 +199,10 @@ interface BodyFacts {
   stripVisible: boolean;
   /** Đóng form sửa chữ. */
   onCancelEdit: () => void;
+  /** Editor Held đã từng được dựng và phải giữ nguyên (chỉ ẩn) khi đổi chế độ. */
+  heldMounted: boolean;
+  /** Form sửa chữ đã từng mở và phải giữ nguyên (chỉ ẩn) khi đổi chế độ. */
+  editMounted: boolean;
 }
 
 /**
@@ -189,31 +212,27 @@ interface BodyFacts {
  */
 function renderBody(facts: BodyFacts): ReactNode {
   const { props, view, editing } = facts;
-
-  if (editing) {
-    return <ChapterEditForm key={`edit-${props.chapterId}-${props.formKey ?? ""}`} action={props.saveAction} title={props.title} outline={props.outline} content={props.content} summary={props.summary} onCancel={facts.onCancelEdit} />;
-  }
-
-  if (view === ChapterStageView.Cards) {
-    return <div key={`view-cards-${props.chapterId}`}>{props.cards}</div>;
-  }
-
-  if (view === ChapterStageView.Outline) {
-    return <div key={`view-outline-${props.chapterId}`}>{props.outlineTable}</div>;
-  }
-
-  if (facts.held) {
-    return <div key={`view-held-${props.chapterId}`} className="ch-page" style={{ maxWidth: 760 }}>{props.heldEditor}</div>;
-  }
-
-  if (!facts.hasContent) {
-    return <div key={`view-empty-${props.chapterId}`} className="ch-wide"><div className="ch-empty"><b className="t1">Chưa viết</b><span className="t2">Bấm “Viết chương” ở thanh trên để bắt đầu.</span></div></div>;
-  }
+  const showHeld = facts.held && view === ChapterStageView.Read && !editing;
+  const showReader = !editing && !facts.held && view === ChapterStageView.Read && facts.hasContent;
+  const showEmpty = !editing && !facts.held && view === ChapterStageView.Read && !facts.hasContent;
 
   return (
-    <ChapterReader
-      key={`view-read-${props.chapterId}`} content={props.content} title={props.title} seriesTitle={props.seriesTitle} chapterNumber={props.chapterNumber}
-      promise={props.promise} facts={props.facts} actStarts={props.actStarts} actNames={props.actNames} paper={facts.paper} writing={facts.writing} stopped={facts.stopped} layoutKey={`${facts.focus}-${facts.stripVisible}`}
-    />
+    <>
+      {facts.heldMounted && <div key={`held-${props.chapterId}`} hidden={!showHeld} className="ch-page" style={{ maxWidth: 760 }}>{props.heldEditor}</div>}
+      {facts.editMounted && (
+        <div key={`edit-${props.chapterId}`} hidden={!editing}>
+          <ChapterEditForm key={`edit-form-${props.chapterId}-${props.formKey ?? ""}`} action={props.saveAction} title={props.title} outline={props.outline} content={props.content} summary={props.summary} onCancel={facts.onCancelEdit} />
+        </div>
+      )}
+      {!editing && view === ChapterStageView.Cards && <div key={`view-cards-${props.chapterId}`}>{props.cards}</div>}
+      {!editing && view === ChapterStageView.Outline && <div key={`view-outline-${props.chapterId}`}>{props.outlineTable}</div>}
+      {showEmpty && <div key={`view-empty-${props.chapterId}`} className="ch-wide"><div className="ch-empty"><b className="t1">Chưa viết</b><span className="t2">Bấm “Viết chương” ở thanh trên để bắt đầu.</span></div></div>}
+      {showReader && (
+        <ChapterReader
+          key={`view-read-${props.chapterId}`} content={props.content} title={props.title} seriesTitle={props.seriesTitle} chapterNumber={props.chapterNumber}
+          promise={props.promise} facts={props.facts} actStarts={props.actStarts} actNames={props.actNames} paper={facts.paper} writing={facts.writing} stopped={facts.stopped} layoutKey={`${facts.focus}-${facts.stripVisible}`}
+        />
+      )}
+    </>
   );
 }

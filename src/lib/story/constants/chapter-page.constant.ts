@@ -1,4 +1,5 @@
 import { ChapterActState } from "../enums/ChapterActState.enum";
+import { ChapterFlowDetail } from "../enums/ChapterFlowDetail.enum";
 import { ChapterFlowStatus } from "../enums/ChapterFlowStatus.enum";
 import { ChapterPageState } from "../enums/ChapterPageState.enum";
 import { ChapterSideTab } from "../enums/ChapterSideTab.enum";
@@ -55,9 +56,6 @@ export const CHAPTER_FLOW_WRITE_LIFE_LABEL = "Viết (5 hồi)";
 /** Nhãn bước Viết của truyện không có hồi. */
 export const CHAPTER_FLOW_WRITE_LABEL = "Viết";
 
-/** Chữ hiện ở bước chưa tới. */
-export const CHAPTER_FLOW_PENDING_DETAIL = "–";
-
 /** Nhãn tiếng Việt của chín bước dải quy trình, theo thứ tự. */
 export const CHAPTER_FLOW_LABELS = ["Dàn ý", "Viết", "Doctor", "Duyệt", "Giọng đọc", "Ảnh cảnh", "Dựng phim", "QC", "Đăng YouTube"] as const;
 
@@ -73,8 +71,11 @@ export const BOOK_SPREAD_MIN_WIDTH = 1100;
 /** Bề rộng tối đa của một trang khi sách chỉ mở một trang, pixel; rộng hơn thì căn giữa. */
 export const BOOK_SINGLE_MAX_PAGE_WIDTH = 680;
 
-/** Số trang tối đa của sách; vượt thì dừng phân trang để bố cục lỗi không treo trình duyệt. */
-export const BOOK_MAX_PAGES = 400;
+/** Số trang tối đa của MỘT đoạn dàn trang; chỉ chặn bố cục lỗi, không giới hạn độ dài cả sách. */
+export const BOOK_MAX_CHUNK_PAGES = 400;
+
+/** Số từ tối đa của một đoạn dàn trang lười (mỗi lần chỉ dựng một đoạn). */
+export const BOOK_CHUNK_WORDS = 3500;
 
 /** Lề ngang nhỏ nhất và lớn nhất của một trang sách, pixel. */
 export const BOOK_PAD_X_RANGE = { min: 32, max: 52 } as const;
@@ -193,9 +194,6 @@ export const CHAPTER_ACT_COLORS: Record<number, string> = { 1: "var(--act-1)", 2
 /** Số nhịp tối đa hiện trong mỗi khối timeline. */
 export const TIMELINE_MAX_BEATS = 2;
 
-/** Mục tiêu số từ mặc định của một chương chuyện đời đang hiển thị. */
-export const CHAPTER_ACT_DEFAULT_NAMES_FALLBACK = ["Bất công", "Phản bội", "Chạm đáy", "Ra tay", "Nhân quả"];
-
 /** Số hồi viết bằng chữ ở trang mở hồi, theo thứ tự. */
 export const BOOK_ACT_WORDS = ["MỘT", "HAI", "BA", "BỐN", "NĂM"] as const;
 
@@ -207,3 +205,44 @@ export const BOOK_OUTLINE_KICKER = "Dàn ý chương";
 
 /** Tông chip không có màu (trung tính). */
 export const CHIP_TONE_IDLE = "idle";
+
+/** Mẫu chữ dòng phụ của dải quy trình theo mã; `{x}` được thay bằng giá trị tương ứng. */
+export const CHAPTER_FLOW_DETAIL_TEXT: Record<ChapterFlowDetail, string> = {
+  [ChapterFlowDetail.Pending]: "–",
+  [ChapterFlowDetail.Stamp]: "{at}",
+  [ChapterFlowDetail.WaitWrite]: "Chờ viết",
+  [ChapterFlowDetail.Writing]: "{where} · {elapsed}",
+  [ChapterFlowDetail.WriteFailed]: "{where} · {elapsed}",
+  [ChapterFlowDetail.DoctorPass]: "{score} · Đạt",
+  [ChapterFlowDetail.DoctorLook]: "{score} · cần xem",
+  [ChapterFlowDetail.DoctorFail]: "{score} · chưa đạt",
+  [ChapterFlowDetail.WaitApprove]: "Chờ bạn duyệt",
+  [ChapterFlowDetail.Done]: "xong",
+  [ChapterFlowDetail.Running]: "Đang chạy",
+  [ChapterFlowDetail.Rendering]: "Đang dựng",
+  [ChapterFlowDetail.StepError]: "Lỗi",
+  [ChapterFlowDetail.HeldForEdit]: "Giữ lại, chờ sửa",
+  [ChapterFlowDetail.RenderFailed]: "Lỗi dựng",
+  [ChapterFlowDetail.QcWaiting]: "Chờ duyệt video",
+  [ChapterFlowDetail.QcHeld]: "Giữ lại",
+  [ChapterFlowDetail.QcScore]: "{score} điểm",
+  [ChapterFlowDetail.PublishFailed]: "Đăng lỗi",
+  [ChapterFlowDetail.Published]: "Đã đăng",
+  [ChapterFlowDetail.Uploading]: "Đang đăng",
+  [ChapterFlowDetail.WaitPublish]: "Chờ đăng",
+  [ChapterFlowDetail.Text]: "{text}",
+};
+
+/** Chữ chỉ vị trí viết khi biết hồi: "Hồi 3/5" cho đang viết, "Lỗi ở hồi 3" cho viết lỗi; thiếu hồi thì dùng câu chung. */
+export const CHAPTER_FLOW_WHERE = {
+  writingAct: "Hồi {act}/{total}",
+  writingGeneric: "Đang viết",
+  failedAct: "Lỗi ở hồi {act}",
+  failedGeneric: "Viết lỗi",
+} as const;
+
+/** Nhãn tiếng Việt của trạng thái duyệt chương, đọc bởi trình đọc màn hình. */
+export const CHAPTER_STATUS_ARIA: Record<string, string> = { outline: "Dàn ý", draft: "Chờ duyệt", approved: "Đã duyệt" };
+
+/** Câu mặc định khi lượt viết lỗi mà không ghi lý do. */
+export const CHAPTER_NOTE_FAILED_FALLBACK = "Không có lý do được ghi lại.";

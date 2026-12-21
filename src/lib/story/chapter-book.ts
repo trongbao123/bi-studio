@@ -1,7 +1,7 @@
 import {
   BOOK_FONT_MIN,
   BOOK_FONT_STEPS,
-  BOOK_MAX_PAGES,
+  BOOK_MAX_CHUNK_PAGES,
   BOOK_MIN_PAGE_WIDTH,
   BOOK_MIN_VIEW_HEIGHT,
   BOOK_PAD_X_RANGE,
@@ -15,7 +15,7 @@ import {
 } from "./constants/chapter-page.constant";
 import { BookPageTurn } from "./enums/BookPageTurn.enum";
 
-export { BOOK_MAX_PAGES };
+export { BOOK_MAX_CHUNK_PAGES };
 
 /** Khung sách đo được, pixel. */
 export interface BookFrame {
@@ -140,7 +140,7 @@ export function bookLayout(frame: BookFrame): BookLayout {
 }
 
 /**
- * Số trang của sách từ bề rộng cuộn của dòng cột chữ; chẵn khi mở hai trang, tối đa BOOK_MAX_PAGES.
+ * Số trang của sách từ bề rộng cuộn của dòng cột chữ; chẵn khi mở hai trang, tối đa BOOK_MAX_CHUNK_PAGES (chỉ chặn một đoạn dàn lỗi).
  * @param scrollWidth - Bề rộng cuộn đo được của dòng cột chữ.
  * @param layout - Bố cục sách.
  * @returns Số trang.
@@ -148,7 +148,7 @@ export function bookLayout(frame: BookFrame): BookLayout {
 export function bookPageCount(scrollWidth: number, layout: BookLayout): number {
   const columnsWidth = scrollWidth + layout.gap;
   const measured = Math.ceil(columnsWidth / layout.stride);
-  const bounded = clamp(measured, 1, BOOK_MAX_PAGES);
+  const bounded = clamp(measured, 1, BOOK_MAX_CHUNK_PAGES);
   const needsEven = layout.perView === 2 && bounded % 2 === 1;
 
   return needsEven ? bounded + 1 : bounded;
@@ -301,4 +301,114 @@ export function pageTurnFromSwipe(deltaX: number): BookPageTurn | null {
   }
 
   return deltaX > BOOK_SWIPE_MIN_PX ? BookPageTurn.Previous : null;
+}
+
+/** Một đoạn dàn trang: khoảng đoạn văn [from, to). */
+export interface BookChunk {
+  /** Đoạn văn đầu (gồm). */
+  from: number;
+  /** Đoạn văn cuối (không gồm). */
+  to: number;
+}
+
+/** Vị trí các đoạn dàn trang trong cả sách. */
+export interface ChunkPages {
+  /** Trang toàn cục đầu của từng đoạn. */
+  starts: number[];
+  /** Tổng số trang của sách. */
+  total: number;
+}
+
+/** Vị trí một trang toàn cục. */
+export interface PageLocation {
+  /** Chỉ số đoạn dàn trang chứa trang. */
+  chunk: number;
+  /** Trang trong đoạn đó. */
+  local: number;
+}
+
+/** Đầu vào xét yêu cầu nhảy hồi. */
+export interface PendingJumpInput {
+  /** Yêu cầu nhảy chưa xử lý, null khi không có. */
+  jump: { act: number; nonce: number } | null;
+  /** Trang mở đầu của các hồi đã đo. */
+  actPages: Record<number, number>;
+  /** Đã đo xong mọi đoạn. */
+  complete: boolean;
+}
+
+/**
+ * Chia các đoạn văn thành các đoạn dàn trang theo số từ, mỗi đoạn ít nhất một đoạn văn; không có đoạn văn vẫn trả một đoạn rỗng.
+ * @param wordCounts - Số từ từng đoạn văn.
+ * @param maxWords - Ngưỡng số từ của một đoạn dàn trang.
+ * @returns Danh sách khoảng đoạn văn.
+ */
+export function chunkParagraphs(wordCounts: readonly number[], maxWords: number): BookChunk[] {
+  if (wordCounts.length === 0) {
+    return [{ from: 0, to: 0 }];
+  }
+
+  const chunks: BookChunk[] = [];
+  const state = { from: 0, words: 0 };
+  for (const [index, count] of wordCounts.entries()) {
+    const overflows = index > state.from && state.words + count > maxWords;
+    if (overflows) {
+      chunks.push({ from: state.from, to: index });
+      state.from = index;
+      state.words = 0;
+    }
+    state.words += count;
+  }
+  chunks.push({ from: state.from, to: wordCounts.length });
+
+  return chunks;
+}
+
+/**
+ * Trang toàn cục đầu của từng đoạn: mỗi đoạn làm tròn lên bội số của số trang hiện cùng lúc để luôn mở ở trang trái.
+ * @param pagesPerChunk - Số trang đo được của từng đoạn.
+ * @param perView - Số trang hiện cùng lúc.
+ * @returns Trang đầu từng đoạn và tổng số trang.
+ */
+export function chunkStartPages(pagesPerChunk: readonly number[], perView: number): ChunkPages {
+  const starts: number[] = [];
+  let total = 0;
+  for (const pages of pagesPerChunk) {
+    starts.push(total);
+    total += Math.ceil(pages / perView) * perView;
+  }
+
+  return { starts, total };
+}
+
+/**
+ * Đổi trang toàn cục sang đoạn dàn trang và trang trong đoạn; ngoài sách thì dồn về hai đầu.
+ * @param starts - Trang đầu từng đoạn.
+ * @param total - Tổng số trang.
+ * @param page - Trang toàn cục.
+ * @returns Đoạn và trang trong đoạn.
+ */
+export function pageLocation(starts: readonly number[], total: number, page: number): PageLocation {
+  const bounded = clamp(page, 0, Math.max(0, total - 1));
+  const chunk = Math.max(0, starts.findLastIndex((start) => start <= bounded));
+
+  return { chunk, local: bounded - (starts[chunk] ?? 0) };
+}
+
+/**
+ * Xét yêu cầu nhảy hồi: chỉ chốt khi trang hồi đã đo được, hoặc khi đã đo xong mà hồi không có đoạn.
+ * @param jumpInput - Yêu cầu, trang hồi đã đo và cờ đo xong.
+ * @returns Trang cần nhảy (nếu đã biết) và cờ đã chốt.
+ */
+export function pendingJumpPage(jumpInput: PendingJumpInput): { page: number | null; settled: boolean } {
+  if (jumpInput.jump === null) {
+    return { page: null, settled: false };
+  }
+
+  const page = jumpInput.actPages[jumpInput.jump.act];
+  if (page !== undefined) {
+    return { page, settled: true };
+  }
+
+  return { page: null, settled: jumpInput.complete };
 }

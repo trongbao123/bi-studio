@@ -17,7 +17,7 @@ const facts = (overrides: Partial<ChapterFlowFacts> = {}): ChapterFlowFacts => (
 });
 
 const video = (overrides: Partial<ChapterFlowVideo> = {}): ChapterFlowVideo => ({
-  id: 812, status: "queued", uploadStatus: "none", editableHeld: false, steps: {}, qcDecision: null, qcScore: null, youtubeVideoId: null, ...overrides,
+  id: 812, status: "queued", uploadStatus: "none", editableHeld: false, steps: {}, qcScore: null, youtubeVideoId: null, ...overrides,
 });
 
 /** Dòng phụ đã đổi thành chữ: policy chỉ trả mã, chữ nằm ở chapter-flow-text. */
@@ -115,7 +115,7 @@ describe("trạng thái từng bước theo dữ liệu thật", () => {
 
   it("đã đăng: mọi bước xong kể cả bước không có nhật ký; Đăng YouTube mở Studio", () => {
     const steps = flow(facts({
-      state: ChapterPageState.Approved, doctorScore: 90, video: video({ status: "published", uploadStatus: "scheduled", qcDecision: "publish", qcScore: 96, youtubeVideoId: "abc123" }),
+      state: ChapterPageState.Approved, doctorScore: 90, video: video({ status: "published", uploadStatus: "scheduled", qcScore: 96, youtubeVideoId: "abc123" }),
     }));
     expect(steps.every((step) => step.status === ChapterFlowStatus.Done)).toBe(true);
     expect(steps[8].target).toEqual({ kind: ChapterFlowTargetKind.External, href: "https://studio.youtube.com/video/abc123/edit" });
@@ -170,6 +170,6 @@ describe("RV-CLEAN R6: policy trả mã, không dựng chữ", () => {
   it("đang viết: mã Writing kèm hồi và thời gian chạy (mili giây)", () => {
     const progress = { startedAt: new Date(NOW - 4 * MINUTE_MS).toISOString(), updatedAt: new Date(NOW - 5_000).toISOString() };
     const steps = chapterFlowSteps(facts({ state: ChapterPageState.Writing, hasContent: false, writtenAt: null, doctorScore: null, progress, activeAct: 3 }));
-    expect(steps[1].detail).toEqual({ code: ChapterFlowDetail.Writing, act: 3, elapsedMs: 4 * MINUTE_MS });
+    expect(steps[1].detail).toEqual({ code: ChapterFlowDetail.Writing, act: 3, actTotal: 5, elapsedMs: 4 * MINUTE_MS });
   });
 });

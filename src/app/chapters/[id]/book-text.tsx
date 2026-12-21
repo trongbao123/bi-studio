@@ -5,6 +5,10 @@ import type { OutlineFact, ParagraphActStart } from "@/lib/story/chapter-acts";
 interface BookTextProps {
   /** Các đoạn của chương. */
   paragraphs: string[];
+  /** Khoảng đoạn văn của đoạn dàn trang đang dựng: [from, to). */
+  range: { from: number; to: number };
+  /** Có dựng trang đầu và trang dàn ý (chỉ đoạn dàn trang đầu tiên). */
+  withFront: boolean;
   /** Tiêu đề chương. */
   title: string;
   /** Tên truyện. */
@@ -30,26 +34,27 @@ interface BookTextProps {
  * @param props - Đoạn văn, tiêu đề, ranh giới hồi và trạng thái viết.
  * @returns Nội dung cột chữ.
  */
-export function BookText({ paragraphs, title, seriesTitle, chapterNumber, promise, facts, actStarts, names, writing, stopped }: BookTextProps) {
+export function BookText({ paragraphs, range, withFront, title, seriesTitle, chapterNumber, promise, facts, actStarts, names, writing, stopped }: BookTextProps) {
   const startEntries = actStarts.map((start): [number, number] => [start.paragraphIndex, start.act]);
   const actByParagraph = new Map(startEntries);
 
-  return (
+  const text = (
     <>
-      <section className="title-pg">
+      {withFront && <section className="title-pg">
         <div className="kicker">{seriesTitle} · Chương {chapterNumber}</div>
         <h1>{title}</h1>
         <div className="orn" />
         {promise && <p className="promise">{promise}</p>}
-      </section>
-      {facts.length > 0 && (
+      </section>}
+      {withFront && facts.length > 0 && (
         <section className="title-pg outline-pg">
           <div className="kicker">{BOOK_OUTLINE_KICKER}</div>
           <div className="orn" />
-          <dl>{facts.map((fact) => <div key={fact.label} style={{ display: "contents" }}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}</dl>
+          <dl>{facts.map((fact, row) => <div key={`fact-${row}`} style={{ display: "contents" }}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}</dl>
         </section>
       )}
-      {paragraphs.map((text, position) => {
+      {paragraphs.slice(range.from, range.to).map((text, offset) => {
+        const position = range.from + offset;
         const act = actByParagraph.get(position);
         const isLast = position === paragraphs.length - 1;
 
@@ -72,7 +77,9 @@ export function BookText({ paragraphs, title, seriesTitle, chapterNumber, promis
           </div>
         );
       })}
-      {stopped && <p className="tl" style={{ color: "var(--ink2)", textAlign: "center", marginTop: "1em" }}>Viết dừng ở đây. Phần còn lại chưa có.</p>}
+      {stopped && range.to >= paragraphs.length && <p className="tl" style={{ color: "var(--ink2)", textAlign: "center", marginTop: "1em" }}>Viết dừng ở đây. Phần còn lại chưa có.</p>}
     </>
   );
+
+  return text;
 }

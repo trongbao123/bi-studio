@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { setApprovedAction } from "@/app/actions";
-import { ActionForm } from "@/components/action-form";
 import { WriteButton } from "@/components/write-button";
 import { CHAPTER_STATE_CHIPS } from "@/lib/story/constants/chapter-page.constant";
 import { ChapterPageState } from "@/lib/story/enums/ChapterPageState.enum";
@@ -10,6 +9,7 @@ import type { ChapterMenuItem } from "@/lib/story/enums/ChapterMenuItem.enum";
 import type { ChapterPrimaryAction } from "@/lib/story/chapter-page-state";
 import { ChapterChip } from "./chapter-chip";
 import { ChapterMenu } from "./chapter-menu";
+import { NoticeForm } from "./chapter-notice";
 import { HeldSubmitButton } from "./held-submit-button";
 
 /** Kích thước mũi tên chương. */
@@ -103,7 +103,7 @@ function PrimaryAction({ primary, chapterId }: { primary: ChapterPrimaryAction; 
     );
   }
 
-  return <span data-primary={primary.kind}><ActionForm action={setApprovedAction.bind(null, chapterId, true)} submitLabel={primary.label} variant="primary" /></span>;
+  return <span data-primary={primary.kind}><NoticeForm action={setApprovedAction.bind(null, chapterId, true)} label={primary.label} primary /></span>;
 }
 
 /**
@@ -126,9 +126,9 @@ export function ChapterTopBar({ chapterId, number, seriesId, seriesTitle, state,
       <ChapterChip tone={chip.tone} label={chip.label} />
       <span className="t3 hide-m">{words.toLocaleString("vi-VN")} từ</span>
       <span className="ch-grow" />
-      <span className="ch-actions hide-m"><ChapterArrow target={previous} isPrevious /><ChapterArrow target={next} isPrevious={false} /></span>
+      <span className="ch-actions"><ChapterArrow target={previous} isPrevious /><ChapterArrow target={next} isPrevious={false} /></span>
       <span className="ch-actions">
-        {showUnapprove && <ActionForm action={unapprove} submitLabel="Bỏ duyệt" variant="secondary" />}
+        {showUnapprove && <NoticeForm action={unapprove} label="Bỏ duyệt" primary={false} />}
         <ChapterMenu items={menuItems} seriesId={seriesId} videoId={videoId} unapprove={unapprove} />
       </span>
       <PrimaryAction primary={primary} chapterId={chapterId} />

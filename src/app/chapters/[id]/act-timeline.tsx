@@ -50,7 +50,7 @@ export function ActTimeline({ acts, totalWords, targetWords }: ActTimelineProps)
           const block = (
             <ActJumpButton key={`timeline-act-${entry.act}`} act={entry.act} label={label} title={`${written} từ`} className={`ch-tl-act ${stateClass}`} style={{ flex: `${entry.share} 1 0` }}>
               <span className="h"><span>Hồi {entry.act}</span><span>{entry.share}%</span></span>
-              {entry.beats.slice(0, TIMELINE_MAX_BEATS).map((beat) => <span key={beat} className="beat">{beat}</span>)}
+              {entry.beats.slice(0, TIMELINE_MAX_BEATS).map((beat, row) => <span key={`beat-${entry.act}-${row}`} className="beat">{beat}</span>)}
               <span className="t3">{writtenLine}</span>
               <span className={`ch-wbar ${stateClass}`} style={{ gridColumn: "auto", marginTop: 0 }}><i style={{ width: `${percent}%` }} /></span>
             </ActJumpButton>

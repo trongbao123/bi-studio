@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { MoreHorizontal } from "lucide-react";
-import { ActionForm } from "@/components/action-form";
 import type { ActionState } from "@/app/actions";
 import { ChapterMenuItem } from "@/lib/story/enums/ChapterMenuItem.enum";
+import { NoticeForm } from "./chapter-notice";
 import { useChapterNav } from "./chapter-nav";
 
 /** Kích thước biểu tượng ba chấm. */
@@ -35,7 +35,7 @@ export function ChapterMenu({ items, seriesId, videoId, unapprove }: ChapterMenu
       <summary className="ch-btn icon ghost" aria-label="Thêm hành động" title="Thêm hành động"><MoreHorizontal size={ICON_SIZE} aria-hidden="true" /></summary>
       <div className="ch-menu-list" role="menu">
         {items.includes(ChapterMenuItem.Unapprove) && (
-          <ActionForm action={unapprove} submitLabel="Bỏ duyệt" variant="secondary" buttonClassName="!border-0 !justify-start !w-full" />
+          <NoticeForm action={unapprove} label="Bỏ duyệt" primary={false} />
         )}
         {items.includes(ChapterMenuItem.EditText) && <button type="button" role="menuitem" onClick={() => nav.setEditing(true)}>Sửa chữ</button>}
         {items.includes(ChapterMenuItem.SeriesBoard) && <Link role="menuitem" href={`/series/${seriesId}`}>Bảng chương</Link>}

@@ -22,7 +22,7 @@ export function ChapterActCards({ acts, beats }: ChapterActCardsProps) {
     return (
       <div className="ch-wide">
         <div className="ch-sec-h"><h2 className="t1">Các nhịp của dàn ý</h2></div>
-        {beats.length === 0 ? <p className="t2" style={{ color: "var(--muted)" }}>Chưa có nhịp trong dàn ý.</p> : <ul className="t2">{beats.map((beat) => <li key={beat}>{beat}</li>)}</ul>}
+        {beats.length === 0 ? <p className="t2" style={{ color: "var(--muted)" }}>Chưa có nhịp trong dàn ý.</p> : <ul className="t2">{beats.map((beat, row) => <li key={`beat-${row}`}>{beat}</li>)}</ul>}
       </div>
     );
   }
@@ -36,7 +36,7 @@ export function ChapterActCards({ acts, beats }: ChapterActCardsProps) {
             <ActJumpButton key={`card-act-${entry.act}`} act={entry.act} className={`ch-card ${actStateClass(entry.state)}`} label={`Hồi ${entry.act}: ${entry.label}`}>
               <span className="head"><span className="t1">Hồi {entry.act}</span><span className="t3">{entry.share}% · ≈{formatWords(entry.target)} từ</span></span>
               {entry.label && <span className="t2" style={{ color: "var(--muted)" }}>{entry.label}</span>}
-              {entry.beats.length > 0 ? <ul className="t2">{entry.beats.map((beat) => <li key={beat}>{beat}</li>)}</ul> : <span className="t3">Chưa có nhịp</span>}
+              {entry.beats.length > 0 ? <ul className="t2">{entry.beats.map((beat, row) => <li key={`beat-${entry.act}-${row}`}>{beat}</li>)}</ul> : <span className="t3">Chưa có nhịp</span>}
               <span className="ch-chips"><ChapterChip tone={CHAPTER_ACT_STATE_TONES[entry.state]} label={CHAPTER_ACT_STATE_LABELS[entry.state]} /></span>
             </ActJumpButton>
           );

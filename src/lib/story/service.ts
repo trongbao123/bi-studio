@@ -543,7 +543,7 @@ export const listChapterRows = (seriesId: number) =>
     .orderBy(asc(chapters.number));
 
 /** Số từ của chương đếm ngay trong Postgres (tách theo khoảng trắng), 0 khi chưa viết — không kéo nội dung về Node. */
-const chapterWordsSql = sql<number>`coalesce(array_length(regexp_split_to_array(nullif(btrim(${chapters.content}), ''), '\\s+'), 1), 0)::int`;
+const chapterWordsSql = sql<number>`coalesce(array_length(regexp_split_to_array(nullif(btrim(${chapters.content}, E' \\t\\r\\n'), ''), '\\s+'), 1), 0)::int`;
 
 /**
  * Cột chương bên trái trang chương: số, tiêu đề, trạng thái và số từ; không select nội dung.

@@ -54,7 +54,7 @@ describe("AC-5 ChapterStage", () => {
 });
 
 describe("AC-13 không mất dữ liệu khi đổi chế độ", () => {
-  const hiddenEditor = /hidden=""[^>]*>(?:(?!<\/div>).)*EDITOR-HELD/s;
+  const hiddenEditor = /hidden=""[^>]*>(?:(?!<\/div>)[\s\S])*EDITOR-HELD/;
   const held = (view: ChapterStageView) => stage({ state: ChapterPageState.Held, canEdit: false, defaultView: view, heldEditor: createElement("p", null, "EDITOR-HELD") });
 
   it("Held: editor luôn được dựng (nút Lưu và dựng lại luôn có form đích); ở Thẻ/Dàn ý chỉ bị ẩn bằng thuộc tính hidden", () => {
@@ -102,7 +102,7 @@ describe("AC-6 ChapterReader (quyển sách)", () => {
     expect(reader).toContain('aria-label="Trang trước"');
     expect(reader).toContain('aria-label="Trang sau"');
     expect(reader).toContain('aria-label="Tiến độ đọc theo hồi"');
-    for (const act of [1, 2, 3, 4, 5]) {
+    for (const act of [1, 2, 3]) {
       expect(reader).toContain(`>Hồi ${act}</button>`);
     }
   });

@@ -19,7 +19,7 @@ import { chapterCast } from "@/lib/story/chapter-cast";
 import { chapterFlowSteps } from "@/lib/story/chapter-flow";
 import { chapterListSummary, chapterListWindow, chapterNeighbours } from "@/lib/story/chapter-list";
 import {
-  chapterMenuItems, chapterPageState, chapterPrimaryAction, canEditChapter, sideTabOf, stageViewOf, type ChapterProgressSnapshot,
+  canUseWebWrite, chapterMenuItems, chapterPageState, chapterProgressNote, chapterPrimaryAction, canEditChapter, sideTabOf, stageViewOf, type ChapterProgressSnapshot,
 } from "@/lib/story/chapter-page-state";
 import { CHAPTER_REWRITE_MESSAGES, CHAPTER_LEGACY_REWRITE_MESSAGE } from "@/lib/story/constants/chapter-rewrite.constant";
 import { CHAPTER_STATE_CHIPS } from "@/lib/story/constants/chapter-page.constant";
@@ -39,6 +39,7 @@ import { ChapterActCards } from "./chapter-act-cards";
 import { ChapterCastPanel } from "./chapter-cast-panel";
 import { ChapterFlowBar } from "./chapter-flow-bar";
 import { ChapterNavProvider } from "./chapter-nav";
+import { ChapterNoticeBar } from "./chapter-notice";
 import { ChapterOutlineTable } from "./chapter-outline-table";
 import { ChapterSidePanel } from "./chapter-side-panel";
 import { ChapterSidebar } from "./chapter-sidebar";
@@ -132,6 +133,28 @@ function buildActViews(workspace: ChapterWorkspace, facts: { writing: boolean; f
 }
 
 /**
+ * Banner chờ viết lại đặt ở đầu cột giữa.
+ * @param props - Video đang giữ để viết lại.
+ * @returns Banner kèm lý do và nhận xét mở đầu.
+ */
+function RewriteBanner({ video }: { video: NonNullable<ChapterWorkspace["video"]> }) {
+  const awaitingOwnerApproval = video.rewriteState === LifeElderRewriteState.AwaitingApproval;
+  const message = CHAPTER_REWRITE_MESSAGES[video.rewriteState as LifeElderRewriteState] ?? CHAPTER_LEGACY_REWRITE_MESSAGE;
+  const banner = (
+    <section aria-label="Đang chờ viết lại" className="ch-strip" style={{ borderColor: "color-mix(in srgb, var(--warn) 40%, transparent)", background: "color-mix(in srgb, var(--warn) 8%, var(--ch-panel))" }}>
+      <Hourglass size={20} aria-hidden="true" style={{ color: "var(--warn)" }} />
+      <div>
+        <p className="t1" style={{ margin: 0 }}>{awaitingOwnerApproval ? "Chờ chủ kênh duyệt, chưa dựng" : "Đang chờ viết lại, chưa dựng"}</p>
+        <p className="t2" style={{ margin: "2px 0 0" }}>{message}</p>
+        {awaitingOwnerApproval && video.elderOpeningWarning && <p className="t2" style={{ margin: "var(--ch-s2) 0 0" }}><b>Nhận xét mở đầu</b> {video.elderOpeningWarning}</p>}
+      </div>
+    </section>
+  );
+
+  return banner;
+}
+
+/**
  * Bố cục trang chương đã có dữ liệu.
  * @param props - Dữ liệu chương và giá trị thô của `?view=` `?tab=`.
  * @returns Cây giao diện ba cột.
@@ -144,7 +167,7 @@ function ChapterWorkspaceView({ workspace, view, tab }: { workspace: ChapterWork
   const hasContent = chapter.content.trim() !== "";
   const approved = chapter.status === "approved";
   const snapshot: ChapterProgressSnapshot | null = progress
-    ? { status: progress.status, updatedAt: progress.updatedAt, partIndex: progress.partIndex, partTotal: progress.partTotal }
+    ? { status: progress.status, updatedAt: progress.updatedAt, partIndex: progress.partIndex, partTotal: progress.partTotal, reason: progress.reason }
     : null;
   const heldEditable = approved && Boolean(video?.editableChapter) && Boolean(chapter.elderProfile);
   const state = chapterPageState({ status: chapter.status, chapterUpdatedAt: chapter.updatedAt, progress: snapshot, heldEditable, now });
@@ -167,9 +190,9 @@ function ChapterWorkspaceView({ workspace, view, tab }: { workspace: ChapterWork
   const actNames = acts ? acts.map((entry) => entry.label) : [];
   const { previous: previousChapter, next: nextChapter } = chapterNeighbours(rows, chapter.id);
   const chip = CHAPTER_STATE_CHIPS[state];
-  const awaitingOwnerApproval = video?.rewriteState === LifeElderRewriteState.AwaitingApproval;
   const prompt = approved ? null : manualPromptOf(series, previous, chapter);
   const actionsUrl = actionsRunsUrl(process.env.GH_REPO);
+  const progressNote = chapterProgressNote({ state, progress: snapshot, chapterUpdatedAt: chapter.updatedAt });
   const writtenAt = progress?.status === WriteProgressStatus.Done ? progress.updatedAt : null;
   const flowProgress = progress ? { startedAt: progress.startedAt, updatedAt: progress.updatedAt } : null;
   const activeAct = built?.activeAct ?? null;
@@ -179,16 +202,7 @@ function ChapterWorkspaceView({ workspace, view, tab }: { workspace: ChapterWork
     writtenAt, progress: flowProgress, activeAct, doctorScore, video: videoFlow, now,
   });
 
-  const banner = video?.rewriteHeld ? (
-    <section aria-label="Đang chờ viết lại" className="ch-strip" style={{ borderColor: "color-mix(in srgb, var(--warn) 40%, transparent)", background: "color-mix(in srgb, var(--warn) 8%, var(--ch-panel))" }}>
-      <Hourglass size={20} aria-hidden="true" style={{ color: "var(--warn)" }} />
-      <div>
-        <p className="t1" style={{ margin: 0 }}>{awaitingOwnerApproval ? "Chờ chủ kênh duyệt, chưa dựng" : "Đang chờ viết lại, chưa dựng"}</p>
-        <p className="t2" style={{ margin: "2px 0 0" }}>{CHAPTER_REWRITE_MESSAGES[video.rewriteState as LifeElderRewriteState] ?? CHAPTER_LEGACY_REWRITE_MESSAGE}</p>
-        {awaitingOwnerApproval && video.elderOpeningWarning && <p className="t2" style={{ margin: "var(--ch-s2) 0 0" }}><b>Nhận xét mở đầu</b> {video.elderOpeningWarning}</p>}
-      </div>
-    </section>
-  ) : null;
+  const banner = video?.rewriteHeld ? <RewriteBanner video={video} /> : null;
 
   const feedbackPanel = (
     <>
@@ -204,7 +218,7 @@ function ChapterWorkspaceView({ workspace, view, tab }: { workspace: ChapterWork
 
   const toolsPanel = (
     <>
-      {!approved && <div className="ch-sec ch-pad"><WebWritePanel chapterId={chapter.id} prompt={prompt ?? ""} hasContent={hasContent} /></div>}
+      {canUseWebWrite(state) && <div className="ch-sec ch-pad"><WebWritePanel chapterId={chapter.id} prompt={prompt ?? ""} hasContent={hasContent} /></div>}
       {isLife && hasContent && (
         <div className="ch-sec ch-pad">
           <div className="ch-sec-h"><h2 className="t1">Công cụ kịch bản</h2><span className="t3">Chuyện đời</span></div>
@@ -248,6 +262,7 @@ function ChapterWorkspaceView({ workspace, view, tab }: { workspace: ChapterWork
         previous={previousChapter && { id: previousChapter.id, number: previousChapter.number }} next={nextChapter && { id: nextChapter.id, number: nextChapter.number }}
         primary={primary} menuItems={menuItems} videoId={videoId}
       />
+      <ChapterNoticeBar />
       <ChapterFlowBar steps={steps} />
       <div className="ch-work">
         <aside className="ch-col ch-left" aria-label="Chương của truyện">
@@ -260,7 +275,7 @@ function ChapterWorkspaceView({ workspace, view, tab }: { workspace: ChapterWork
             promise={promise} facts={facts} actStarts={actStarts} actNames={actNames} saveAction={saveChapterAction.bind(null, chapter.id)}
             cards={cards} outlineTable={<ChapterOutlineTable acts={acts} beats={beats} totalWords={words} />}
             banner={banner} heldEditor={state === ChapterPageState.Held && video ? <ScriptRecovery chapter={chapter} videoId={video.id} /> : null}
-            errorReason={state === ChapterPageState.Error ? progress?.reason ?? null : null} formKey={chapter.updatedAt.toISOString()}
+            note={progressNote} formKey={chapter.updatedAt.toISOString()}
           />
         </section>
         <aside className="ch-col ch-right" aria-label="Công cụ chương">

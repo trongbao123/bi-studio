@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CHAPTER_ACT_STATE_ARIA, CHAPTER_ACT_STATE_LABELS } from "@/lib/story/constants/chapter-page.constant";
+import { CHAPTER_ACT_STATE_ARIA, CHAPTER_ACT_STATE_LABELS, CHAPTER_STATUS_ARIA } from "@/lib/story/constants/chapter-page.constant";
 import { ChapterStatus } from "@/lib/story/enums/ChapterStatus.enum";
 import type { ChapterListRow, ChapterListSummary } from "@/lib/story/chapter-list";
 import { ActJumpButton } from "./act-jump-button";
@@ -98,7 +98,7 @@ export function ChapterSidebar({ rows, currentId, summary, acts, current }: Chap
                   <span className="tt t2" title={row.title}>{row.title}</span>
                   <span className="t3">{words > 0 ? `${formatWords(words)} từ` : "chưa viết"}</span>
                 </span>
-                {isCurrent ? <ChapterChip tone={current.tone} label={current.label} /> : <span className={`ch-dotchip ${dotTone(row.status)}`} role="img" aria-label={row.status} />}
+                {isCurrent ? <ChapterChip tone={current.tone} label={current.label} /> : <span className={`ch-dotchip ${dotTone(row.status)}`} role="img" aria-label={CHAPTER_STATUS_ARIA[row.status]} />}
               </Link>
               {isCurrent && acts && <ActTree acts={acts} />}
             </div>

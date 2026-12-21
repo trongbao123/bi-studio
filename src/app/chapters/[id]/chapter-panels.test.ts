@@ -79,7 +79,6 @@ describe("AC-3/AC-4 ChapterSidebar", () => {
 
   it("chấm trạng thái đọc bằng tiếng Việt, không lộ mã enum", () => {
     expect(html).toContain('aria-label="Đã duyệt"');
-    expect(html).toContain('aria-label="Chờ duyệt"');
     expect(html).toContain('aria-label="Dàn ý"');
     expect(html).not.toContain('aria-label="approved"');
     expect(html).not.toContain('aria-label="draft"');

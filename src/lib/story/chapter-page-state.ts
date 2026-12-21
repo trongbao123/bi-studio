@@ -1,11 +1,13 @@
 import type { Chapter } from "@/db/schema";
 import {
+  CHAPTER_NOTE_FAILED_FALLBACK,
   CHAPTER_NO_CONTENT_REASON,
   CHAPTER_PRIMARY_LABELS,
   CHAPTER_TEXT_LOCKED_STATES,
   CHAPTER_WRITING_LABEL,
 } from "./constants/chapter-page.constant";
 import { WRITE_PROGRESS_STALE_MS } from "./constants/write-progress.constant";
+import { ChapterProgressNoteKind } from "./enums/ChapterProgressNoteKind.enum";
 import { ChapterMenuItem } from "./enums/ChapterMenuItem.enum";
 import { ChapterPageState } from "./enums/ChapterPageState.enum";
 import { ChapterPrimaryKind } from "./enums/ChapterPrimaryKind.enum";
@@ -24,6 +26,8 @@ export interface ChapterProgressSnapshot {
   partIndex: number | null;
   /** Số phần Writer tối đa, null ngoài bước Writer. */
   partTotal: number | null;
+  /** Lý do khi lượt viết lỗi hoặc ghi chú khi xong, vắng khi không biết. */
+  reason?: string | null;
 }
 
 /** Đầu vào chọn trạng thái trang chương. */
@@ -320,4 +324,55 @@ export function visibleWriteProgress<T extends Pick<ChapterProgressSnapshot, "st
   };
 
   return items.filter(isLive);
+}
+
+/** Ghi chú về lượt viết gần nhất cho chủ kênh. */
+export interface ChapterProgressNote {
+  /** Loại ghi chú. */
+  kind: ChapterProgressNoteKind;
+  /** Lý do hiển thị. */
+  reason: string;
+}
+
+/** Đầu vào chọn ghi chú lượt viết. */
+export interface ChapterProgressNoteInput {
+  /** Trạng thái trang chương. */
+  state: ChapterPageState;
+  /** Tiến độ viết đã lưu, null khi chưa từng viết. */
+  progress: ChapterProgressSnapshot | null;
+  /** Lần lưu chương gần nhất. */
+  chapterUpdatedAt: Date;
+}
+
+/**
+ * Ghi chú về lượt viết gần nhất: lý do lỗi khi trang ở Error; lý do kèm lượt viết đã xong (dưới ngưỡng, trượt cổng mở đầu)
+ * khi lượt đó mới hơn lần lưu chương, để chủ kênh thấy trước khi duyệt.
+ * @param noteInput - Trạng thái trang, tiến độ viết và lần lưu chương.
+ * @returns Ghi chú, null khi không có gì cần báo.
+ */
+export function chapterProgressNote(noteInput: ChapterProgressNoteInput): ChapterProgressNote | null {
+  const { state, progress, chapterUpdatedAt } = noteInput;
+
+  if (state === ChapterPageState.Error) {
+    return { kind: ChapterProgressNoteKind.Failed, reason: progress?.reason || CHAPTER_NOTE_FAILED_FALLBACK };
+  }
+
+  const updatedAtMs = progress ? Date.parse(progress.updatedAt) : Number.NaN;
+  const hasFinishReason = Boolean(progress?.reason) && progress?.status === WriteProgressStatus.Done;
+  const newerThanSave = !Number.isNaN(updatedAtMs) && updatedAtMs >= chapterUpdatedAt.getTime();
+  const isFresh = hasFinishReason && newerThanSave;
+  if (state === ChapterPageState.Writing || !isFresh) {
+    return null;
+  }
+
+  return { kind: ChapterProgressNoteKind.Finished, reason: progress?.reason ?? "" };
+}
+
+/**
+ * Khung viết bằng web chỉ dùng khi chương chưa duyệt và AI không đang viết (tránh dán đè lúc đang viết).
+ * @param state - Trạng thái trang chương.
+ * @returns Được dùng khung viết bằng web.
+ */
+export function canUseWebWrite(state: ChapterPageState): boolean {
+  return state !== ChapterPageState.Writing && state !== ChapterPageState.Approved && state !== ChapterPageState.Held;
 }
