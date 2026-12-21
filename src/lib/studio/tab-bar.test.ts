@@ -57,9 +57,20 @@ describe("tab data", () => {
 
   it("keeps every secondary page reachable from the More grid", () => {
     const hrefs = MORE_DESTINATIONS.map(item => item.href);
-    for (const href of ["/studio/workflow", "/studio/crew", "/studio/script-review", "/studio/music", "/studio/assets", "/studio/gpu", "/studio/lessons", "/trends", "/usage", "/settings/ai", "/studio/monitor", "/studio/ai", "/videos"]) {
+    for (const href of ["/studio/workflow", "/studio/ai/team", "/studio/ai/trace", "/studio/script-review", "/studio/music", "/studio/assets", "/studio/gpu", "/studio/lessons", "/trends", "/usage", "/settings/ai", "/studio/monitor", "/studio/ai", "/videos"]) {
       expect(hrefs).toContain(href);
     }
+  });
+});
+
+describe("Đội AI / Theo dõi AI (AC-7)", () => {
+  it("không còn trang Đoàn phim AI ở /studio/crew trong lưới Hệ thống", () => {
+    expect(MORE_DESTINATIONS.map(item => item.href)).not.toContain("/studio/crew");
+  });
+
+  it("tab Hệ thống có hai mục con Đội AI và Theo dõi AI", () => {
+    const system = MAIN_TABS.find(tab => tab.key === "system");
+    expect(system?.children).toEqual([{ href: "/studio/ai/team", label: "Đội AI" }, { href: "/studio/ai/trace", label: "Theo dõi AI" }]);
   });
 });
 
@@ -67,11 +78,11 @@ describe("AC-7: nhóm trang ở tab Hệ thống", () => {
   const labelsOf = (group: MoreGroup) => MORE_DESTINATIONS.filter(item => item.group === group).map(item => item.label);
 
   it("nhóm 'Hay dùng' đúng 9 mục theo thứ tự", () => {
-    expect(labelsOf(MoreGroup.Daily)).toEqual(["Video cũ", "Viết bằng web", "Kiểm kịch bản", "Kiểm video", "Đoàn phim AI", "Thư viện ảnh", "Nhạc", "Xu hướng", "Chi phí AI"]);
+    expect(labelsOf(MoreGroup.Daily)).toEqual(["Video cũ", "Viết bằng web", "Kiểm kịch bản", "Kiểm video", "Đội AI", "Thư viện ảnh", "Nhạc", "Xu hướng", "Chi phí AI"]);
   });
 
-  it("nhóm 'Cài đặt & hệ thống' đúng 7 mục theo thứ tự", () => {
-    expect(labelsOf(MoreGroup.System)).toEqual(["Quy trình", "AI theo việc", "GPU", "Tình trạng hệ thống", "Kinh nghiệm AI", "Đối thủ", "Cài đặt"]);
+  it("nhóm 'Cài đặt & hệ thống' đúng 8 mục theo thứ tự", () => {
+    expect(labelsOf(MoreGroup.System)).toEqual(["Quy trình", "AI theo việc", "Theo dõi AI", "GPU", "Tình trạng hệ thống", "Kinh nghiệm AI", "Đối thủ", "Cài đặt"]);
   });
 
   it("mọi trang thuộc đúng một nhóm và nhãn nhóm đúng chữ", () => {
