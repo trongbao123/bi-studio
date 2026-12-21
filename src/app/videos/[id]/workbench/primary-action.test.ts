@@ -10,6 +10,9 @@ import { PrimaryActionKind } from "./enums/PrimaryActionKind.enum";
 import { WorkbenchTone } from "./enums/WorkbenchTone.enum";
 import { pickPrimaryAction, workbenchChip, type PrimaryActionInput } from "./primary-action";
 
+/** Nút Duyệt của hộp Việc khi video đang chờ chủ kênh. */
+const APPROVE_BUTTON: OwnerButton = { kind: OwnerActionKind.Approve, label: "Duyệt và đăng", href: null, lockedReason: null };
+
 /** Hộp Việc tối thiểu với nút chính cho trước. */
 function ownerBox(primary: OwnerButton | null): OwnerBox {
   return { tone: OwnerTone.Waiting, badge: "Đến lượt bạn", heading: "Việc của bạn", body: "", primary, secondary: null, canReturn: false };
@@ -49,7 +52,8 @@ describe("pickPrimaryAction (BR-W4, BR-W5)", () => {
 
   it("BR-W5 có thay đổi chưa xuất nhưng không sửa được -> Duyệt khoá với lý do Unexported", () => {
     const blocked = decisionOf(null, EditorPublishBlock.Unexported);
-    const action = pickPrimaryAction(input({ hasExportChanges: true, editRestriction: "Video thiếu timeline khớp bản xuất.", decision: blocked }));
+    const restriction = "Video thiếu timeline khớp bản xuất.";
+    const action = pickPrimaryAction(input({ hasExportChanges: true, editRestriction: restriction, decision: blocked, box: ownerBox(APPROVE_BUTTON) }));
 
     expect(action).toMatchObject({ kind: PrimaryActionKind.Review, label: "Duyệt và đăng", lockedReason: EDITOR_BLOCK_MESSAGE[EditorPublishBlock.Unexported] });
   });
@@ -67,8 +71,7 @@ describe("pickPrimaryAction (BR-W4, BR-W5)", () => {
   });
 
   it("D-6 hộp Việc có nút Duyệt mà quyết định bị khoá -> Duyệt khoá kèm đúng lý do, không dùng approveVideo", () => {
-    const approveButton: OwnerButton = { kind: OwnerActionKind.Approve, label: "Duyệt và đăng", href: null, lockedReason: null };
-    const action = pickPrimaryAction(input({ decision: decisionOf(null, EditorPublishBlock.QcNotPassed), box: ownerBox(approveButton) }));
+    const action = pickPrimaryAction(input({ decision: decisionOf(null, EditorPublishBlock.QcNotPassed), box: ownerBox(APPROVE_BUTTON) }));
 
     expect(action).toMatchObject({ kind: PrimaryActionKind.Review, lockedReason: EDITOR_BLOCK_MESSAGE[EditorPublishBlock.QcNotPassed] });
     expect(action.ownerButton).toBeNull();
