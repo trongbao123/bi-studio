@@ -24,8 +24,8 @@ describe("Workforce inspector", () => {
     }
     expect(timelineHref("film-editor", 1300, { assetId: 81 })).toBe("/studio/edit/1300?v=81");
     expect(timelineHref("film-editor", 1300, { life: false })).toBe("/studio/edit/1300");
-    expect(timelineHref("film-editor", 1300, { assetId: 81, life: true })).toBe("/videos/1300/edit?v=81");
-    expect(timelineHref("sound", 1300, { life: true })).toBe("/videos/1300/edit");
+    expect(timelineHref("film-editor", 1300, { assetId: 81, life: true })).toBe("/videos/1300?v=81");
+    expect(timelineHref("sound", 1300, { life: true })).toBe("/videos/1300");
     expect(timelineHref("writer", 1300, { life: true })).toBeNull();
     expect(timelineHref("writer", 1300)).toBeNull();
     expect(timelineHref("motion", null)).toBeNull();

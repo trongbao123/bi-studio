@@ -18,7 +18,7 @@ export async function queueRadioExport(draft: QueueRadioExportInput) {
   } catch (error) {
     return radioActionFailure(error, "Không thể xếp hàng xuất video.");
   }
-  revalidatePath(`/videos/${request.videoId}/edit`);
+  revalidatePath(`/videos/${request.videoId}`);
 
   return { ok: true as const, message: "Đã xếp hàng xuất video." };
 }
