@@ -1,8 +1,11 @@
 "use client";
 
-import { useActionState, useRef, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { noticeFromResult } from "./chapter-notice";
+import { useChapterNav } from "./chapter-nav";
 import { retryHeldChapterAction } from "@/app/actions";
+import { HELD_EDIT_FORM_ID, HELD_PENDING_EVENT } from "@/lib/story/constants/chapter-page.constant";
 
 /** Initial height of the script field in lines. */
 const EDITOR_ROWS = 14;
@@ -19,14 +22,27 @@ interface EditorProps {
   invitation?: { text: string; position: number; offset: number };
 }
 
-/** The server validates the submitted text again before releasing the video.
+/** The server validates the submitted text again before releasing the video; the submit button lives in the top bar.
  * @param props - Source and warning locations
- * @returns Editor with a single save and render action
+ * @returns Editor whose form is submitted by the button in the top bar
  */
 export function HeldChapterEditor({ source, content, issues, invitation }: EditorProps) {
   const [result, submit, pending] = useActionState(retryHeldChapterAction.bind(null, source), {});
   const [draft, setDraft] = useState(content);
   const editor = useRef<HTMLTextAreaElement>(null);
+  const nav = useChapterNav();
+  const { setNotice } = nav;
+
+  useEffect(() => {
+    const notice = noticeFromResult(result);
+    if (notice) {
+      setNotice(notice);
+    }
+  }, [result, setNotice]);
+
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent<boolean>(HELD_PENDING_EVENT, { detail: pending }));
+  }, [pending]);
 
   function focusInvitation() {
     const field = editor.current;
@@ -41,7 +57,7 @@ export function HeldChapterEditor({ source, content, issues, invitation }: Edito
   }
 
   return (
-    <form id="edit-held" action={submit} className="glass scroll-mt-20 space-y-4 rounded-2xl p-4">
+    <form id={HELD_EDIT_FORM_ID} action={submit} aria-busy={pending} className="glass scroll-mt-20 space-y-4 rounded-2xl p-4">
       <label htmlFor="held-content" className="block text-lg font-bold">Sửa kịch bản · Video #{source.videoId}</label>
       {draft === content && issues.map(issue => <p key={issue} className="text-sm text-amber-200">{issue}</p>)}
       {invitation && draft === content && (
@@ -57,7 +73,6 @@ export function HeldChapterEditor({ source, content, issues, invitation }: Edito
       </label>
       {result.error && <p role="alert" className="text-sm text-rose-200">{result.error}</p>}
       <div className="flex flex-wrap items-center gap-3">
-        <button type="submit" disabled={pending} className="btn-primary min-h-12">{pending ? "Đang lưu…" : "Lưu và dựng lại"}</button>
         <Link className="btn-secondary min-h-12" href={`/videos/${source.videoId}`}>Xem tiến trình</Link>
       </div>
     </form>

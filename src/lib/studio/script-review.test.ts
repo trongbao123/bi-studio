@@ -32,3 +32,20 @@ it("hiện cả 0 nhịp cạnh trục giữ chân và để trống cho lượt
   expect(review?.axes.filter(axis => axis.turnCount !== undefined)).toMatchObject([{ label: "Khả năng giữ chân", turnCount: 0 }]);
   expect(scriptReviewFromJob(row)?.axes.every(axis => axis.turnCount === undefined)).toBe(true);
 });
+
+it("AC-8/H4 weakestAct lấy từ output Doctor đã lưu, chỉ nhận hồi 1-5", () => {
+  const weakest = (value: unknown) => scriptReviewFromJob({ ...row, output: { ...output, weakestAct: value } })?.weakestAct;
+  expect(weakest({ act: 3, startPara: 10, endPara: 20 })).toBe(3);
+  expect(weakest({ act: 1 })).toBe(1);
+  expect(weakest({ act: 5 })).toBe(5);
+  expect(weakest(null)).toBeNull();
+  expect(weakest(undefined)).toBeNull();
+});
+
+it("AC-8/H4 weakestAct thiếu, ngoài 1-5, không nguyên hoặc sai kiểu → null và không làm hỏng bản chấm", () => {
+  const review = (value: unknown) => scriptReviewFromJob({ ...row, output: { ...output, weakestAct: value } });
+  for (const bad of [{ act: 0 }, { act: 6 }, { act: 2.5 }, { act: -1 }, { act: "3" }, "3", 3, []]) {
+    expect(review(bad)).toMatchObject({ score: 69, weakestAct: null });
+  }
+  expect(scriptReviewFromJob(row)?.weakestAct).toBeNull();
+});

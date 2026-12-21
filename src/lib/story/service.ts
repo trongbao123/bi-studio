@@ -542,6 +542,21 @@ export const listChapterRows = (seriesId: number) =>
     .where(eq(chapters.seriesId, seriesId))
     .orderBy(asc(chapters.number));
 
+/** Số từ của chương đếm ngay trong Postgres (tách theo khoảng trắng), 0 khi chưa viết — không kéo nội dung về Node. */
+const chapterWordsSql = sql<number>`coalesce(array_length(regexp_split_to_array(nullif(btrim(${chapters.content}, E' \\t\\r\\n'), ''), '\\s+'), 1), 0)::int`;
+
+/**
+ * Cột chương bên trái trang chương: số, tiêu đề, trạng thái và số từ; không select nội dung.
+ * @param seriesId - Mã truyện.
+ * @returns Truy vấn các chương của truyện theo số chương.
+ */
+export const listChapterWordRows = (seriesId: number) =>
+  db()
+    .select({ id: chapters.id, number: chapters.number, title: chapters.title, status: chapters.status, words: chapterWordsSql })
+    .from(chapters)
+    .where(eq(chapters.seriesId, seriesId))
+    .orderBy(asc(chapters.number));
+
 export function listChapters(seriesId: number) {
   return db().select().from(chapters).where(eq(chapters.seriesId, seriesId)).orderBy(asc(chapters.number));
 }

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Video } from "@/db/schema";
 import { scriptCritiqueSchema } from "@/lib/story/editor";
-import { lifeDisqualifiers } from "@/lib/story/life-direction";
+import { LIFE_ACT_SHARES, lifeDisqualifiers } from "@/lib/story/life-direction";
 import { clampAxisScore, LIFE_DOCTOR_BLOCK_SCORE, LIFE_DOCTOR_PASS_SCORE, lifeDoctorRubricFor } from "@/lib/story/life-doctor";
 
 const savedReview = scriptCritiqueSchema.extend({
@@ -15,6 +15,7 @@ const savedReview = scriptCritiqueSchema.extend({
   disqualifiers: z.array(z.string()).default([]),
   reasons: z.array(z.string()).default([]),
   bibleConflicts: z.array(z.string()).default([]),
+  weakestAct: z.object({ act: z.number() }).nullish().catch(null),
 });
 
 const axisLabels: Record<string, string> = {
@@ -27,6 +28,18 @@ type ReviewRow = {
   jobId: number; chapterId: number; number: number; title: string; channel: string;
   videoId: number | null; status: Video["status"] | null; finishedAt: Date | null; model: string | null; output: unknown;
 };
+
+/**
+ * Hồi yếu nhất Doctor đã lưu, chỉ nhận số nguyên trong 1 đến số hồi của truyện.
+ * @param weakestAct - Giá trị `weakestAct` đọc từ output đã lưu.
+ * @returns Số hồi hợp lệ, hoặc null khi thiếu hoặc ngoài khoảng.
+ */
+function validWeakestAct(weakestAct: { act: number } | null | undefined): number | null {
+  const act = weakestAct?.act;
+  const isValid = act !== undefined && Number.isInteger(act) && act >= 1 && act <= LIFE_ACT_SHARES.length;
+
+  return isValid ? act : null;
+}
 
 export function scriptReviewFromJob({ output, ...chapter }: ReviewRow) {
   const parsed = savedReview.safeParse(output);
@@ -44,7 +57,7 @@ export function scriptReviewFromJob({ output, ...chapter }: ReviewRow) {
   return {
     ...chapter, axes, score: verdict.score, scoreHistory: verdict.scoreHistory, issues: verdict.issues,
     reasons: verdict.reasons, conflicts: verdict.bibleConflicts,
-    disqualifiers,
+    disqualifiers, weakestAct: validWeakestAct(verdict.weakestAct),
   };
 }
 
