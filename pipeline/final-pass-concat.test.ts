@@ -12,6 +12,7 @@ describe("concatPartsArgs (nối đoạn pass cuối, copy)", () => {
   it("giới hạn độ dài bằng -t theo tổng thời lượng đã biết, ghi ra file đích", () => {
     const at = args.indexOf("-t");
     expect(args[at + 1]).toBe("20");
+    expect(at).toBeGreaterThan(args.lastIndexOf("-i"));
     expect(args.at(-1)).toBe("o.mp4");
   });
 });
