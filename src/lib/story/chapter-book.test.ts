@@ -1,0 +1,149 @@
+import { describe, expect, it } from "vitest";
+import {
+  actPageSegments,
+  alignBookIndex,
+  bookCaption,
+  bookLayout,
+  bookPageCount,
+  isActOpeningPage,
+  pageTurnFromKey,
+  pageTurnFromSwipe,
+  runningHead,
+  segmentFill,
+  segmentPageAt,
+  BOOK_MAX_PAGES,
+} from "./chapter-book";
+import { BookPageTurn } from "./enums/BookPageTurn.enum";
+
+const SPREAD = bookLayout({ width: 1320, height: 700 });
+const SINGLE = bookLayout({ width: 600, height: 700 });
+
+describe("bookLayout: kích thước tính bằng pixel cố định từ khung đo được", () => {
+  it("khung ≥ 760px mở hai trang, hẹp hơn một trang", () => {
+    expect(SPREAD.perView).toBe(2);
+    expect(SINGLE.perView).toBe(1);
+    expect(bookLayout({ width: 760, height: 700 }).perView).toBe(2);
+    expect(bookLayout({ width: 759, height: 700 }).perView).toBe(1);
+  });
+
+  it("lề ngang kẹp trong 32–52px; bề rộng trang = (W − 4·lề) / 2 khi hai trang", () => {
+    expect(SPREAD.padX).toBe(46);
+    expect(SPREAD.pageWidth).toBe(Math.floor((1320 - 4 * 46) / 2));
+    expect(SPREAD.gap).toBe(2 * 46);
+    expect(SPREAD.stride).toBe(SPREAD.pageWidth + SPREAD.gap);
+    expect(SPREAD.viewWidth).toBe(2 * SPREAD.pageWidth + SPREAD.gap);
+    expect(bookLayout({ width: 760, height: 700 }).padX).toBe(32);
+    expect(bookLayout({ width: 4000, height: 700 }).padX).toBe(52);
+  });
+
+  it("một trang: rộng trang = W − 2·lề, khung nhìn = đúng một trang", () => {
+    expect(SINGLE.pageWidth).toBe(600 - 2 * SINGLE.padX);
+    expect(SINGLE.viewWidth).toBe(SINGLE.pageWidth);
+  });
+
+  it("chiều cao vùng chữ = H − 96, tối thiểu 120; luôn là số hữu hạn (không phụ thuộc phần trăm)", () => {
+    expect(SPREAD.viewHeight).toBe(700 - 96);
+    expect(bookLayout({ width: 1000, height: 100 }).viewHeight).toBe(120);
+    expect(Number.isFinite(bookLayout({ width: 0, height: 0 }).viewHeight)).toBe(true);
+  });
+
+  it("cỡ chữ theo bề rộng trang: ≥470 → 17, ≥400 → 16, còn lại 15,5", () => {
+    expect(SPREAD.fontSize).toBe(17);
+    expect(bookLayout({ width: 1000, height: 700 }).fontSize).toBe(16);
+    expect(bookLayout({ width: 900, height: 700 }).fontSize).toBe(15.5);
+  });
+});
+
+describe("bookPageCount: trần 400 trang, chẵn khi mở hai trang", () => {
+  it("làm tròn lên theo bước trang, chẵn khi hai trang", () => {
+    expect(bookPageCount(SPREAD.stride * 5 - SPREAD.gap, SPREAD)).toBe(6);
+    expect(bookPageCount(SPREAD.stride * 6 - SPREAD.gap, SPREAD)).toBe(6);
+    expect(bookPageCount(SINGLE.stride * 5 - SINGLE.gap, SINGLE)).toBe(5);
+  });
+
+  it("tối thiểu 1 trang (một trang) hoặc 2 (hai trang); tối đa BOOK_MAX_PAGES", () => {
+    expect(bookPageCount(0, SINGLE)).toBe(1);
+    expect(bookPageCount(0, SPREAD)).toBe(2);
+    expect(bookPageCount(Number.MAX_SAFE_INTEGER, SPREAD)).toBe(BOOK_MAX_PAGES);
+    expect(bookPageCount(Number.MAX_SAFE_INTEGER, SINGLE)).toBe(BOOK_MAX_PAGES);
+    expect(BOOK_MAX_PAGES).toBe(400);
+  });
+});
+
+describe("alignBookIndex: kẹp trong sách và căn đầu cặp trang", () => {
+  it("hai trang: chỉ số chẵn, không vượt trang cuối; một trang: giữ nguyên", () => {
+    expect(alignBookIndex(5, 34, 2)).toBe(4);
+    expect(alignBookIndex(99, 34, 2)).toBe(32);
+    expect(alignBookIndex(-3, 34, 2)).toBe(0);
+    expect(alignBookIndex(5, 34, 1)).toBe(5);
+    expect(alignBookIndex(99, 34, 1)).toBe(33);
+  });
+
+  it("sách ngắn hơn một cặp không âm", () => {
+    expect(alignBookIndex(3, 1, 2)).toBe(0);
+  });
+});
+
+describe("AC-6 hồi trong sách: trang mở hồi, đầu trang chạy, thanh tiến độ", () => {
+  const actPages = { 1: 2, 2: 10, 3: 18, 4: 22, 5: 30 };
+
+  it("actPageSegments: đoạn đầu bắt đầu từ trang 0, mỗi hồi tới trang mở hồi kế, hồi cuối tới hết sách", () => {
+    expect(actPageSegments(actPages, 34)).toEqual([
+      { act: 1, from: 0, to: 10 }, { act: 2, from: 10, to: 18 }, { act: 3, from: 18, to: 22 }, { act: 4, from: 22, to: 30 }, { act: 5, from: 30, to: 34 },
+    ]);
+  });
+
+  it("hồi không có đoạn bị bỏ khỏi thanh tiến độ", () => {
+    expect(actPageSegments({ 1: 2, 4: 12 }, 20).map((segment) => segment.act)).toEqual([1, 4]);
+    expect(actPageSegments({}, 8)).toEqual([]);
+  });
+
+  it("isActOpeningPage: trang bìa (0) và các trang mở hồi", () => {
+    expect(isActOpeningPage(0, actPages)).toBe(true);
+    expect(isActOpeningPage(10, actPages)).toBe(true);
+    expect(isActOpeningPage(11, actPages)).toBe(false);
+  });
+
+  it("runningHead: trang mở hồi không có đầu trang; trang trái hai trang là tên truyện; trang còn lại là Hồi n · tên", () => {
+    const names = { 1: "Bến xe", 2: "Căn phòng", 3: "Zalo", 4: "Bữa cơm", 5: "Giỗ bố" };
+    const input = { actPages, actNames: names, seriesTitle: "Chuyện Đời Lắng Đọng" };
+    expect(runningHead({ ...input, page: 10, leftOfSpread: true, perView: 2 })).toBe("");
+    expect(runningHead({ ...input, page: 12, leftOfSpread: true, perView: 2 })).toBe("Chuyện Đời Lắng Đọng");
+    expect(runningHead({ ...input, page: 13, leftOfSpread: false, perView: 2 })).toBe("Hồi 2 · Căn phòng");
+    expect(runningHead({ ...input, page: 12, leftOfSpread: true, perView: 1 })).toBe("Hồi 2 · Căn phòng");
+    expect(runningHead({ ...input, page: 1, leftOfSpread: false, perView: 2 })).toBe("Chuyện Đời Lắng Đọng");
+  });
+
+  it("segmentFill: tỉ lệ đã đọc của đoạn tới trang cuối đang hiện, kẹp 0–1", () => {
+    const segment = { act: 2, from: 10, to: 18 };
+    expect(segmentFill(segment, 10)).toBe(0);
+    expect(segmentFill(segment, 14)).toBe(0.5);
+    expect(segmentFill(segment, 99)).toBe(1);
+    expect(segmentFill(segment, 0)).toBe(0);
+  });
+
+  it("segmentPageAt: bấm vào đoạn ở tỉ lệ f nhảy tới trang tương ứng, không vượt trang cuối của đoạn", () => {
+    const segment = { act: 2, from: 10, to: 18 };
+    expect(segmentPageAt(segment, 0)).toBe(10);
+    expect(segmentPageAt(segment, 0.5)).toBe(14);
+    expect(segmentPageAt(segment, 1)).toBe(17);
+  });
+});
+
+describe("bookCaption và điều khiển lật trang", () => {
+  it("hai trang 'Trang 1–2 / 34', một trang 'Trang 1 / 34', trang cuối lẻ không vượt tổng", () => {
+    expect(bookCaption({ index: 0, pages: 34, perView: 2 })).toBe("Trang 1–2 / 34");
+    expect(bookCaption({ index: 0, pages: 34, perView: 1 })).toBe("Trang 1 / 34");
+    expect(bookCaption({ index: 33, pages: 34, perView: 2 })).toBe("Trang 34 / 34");
+  });
+
+  it("phím ← → và kéo ngang trên 50px mới lật trang; kéo ngắn thì không", () => {
+    expect(pageTurnFromKey("ArrowRight")).toBe(BookPageTurn.Next);
+    expect(pageTurnFromKey("ArrowLeft")).toBe(BookPageTurn.Previous);
+    expect(pageTurnFromKey("a")).toBeNull();
+    expect(pageTurnFromSwipe(-51)).toBe(BookPageTurn.Next);
+    expect(pageTurnFromSwipe(51)).toBe(BookPageTurn.Previous);
+    expect(pageTurnFromSwipe(50)).toBeNull();
+    expect(pageTurnFromSwipe(-50)).toBeNull();
+  });
+});

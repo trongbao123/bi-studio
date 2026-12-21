@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actStates, actWordProgress, groupBeatsIntoActs, outlineParts, paragraphActStarts, type OutlineBeat } from "./chapter-acts";
+import { actLabels, actStates, actWordProgress, activeActNumber, groupBeatsIntoActs, outlineParts, paragraphActStarts, type OutlineBeat } from "./chapter-acts";
 import { ChapterActState } from "./enums/ChapterActState.enum";
 import { LIFE_ACT_SHARES, lifeActWords } from "./life-direction";
 import { wordCount } from "./prompts";
@@ -188,5 +188,38 @@ describe("AC-6 paragraphActStarts", () => {
     const starts = paragraphActStarts(longParagraphs);
     expect(starts.map((start) => start.act)).toEqual([1, 2, 3, 4, 5]);
     expect(paragraphActStarts([])).toEqual([]);
+  });
+});
+
+describe("AC-6/AC-8 activeActNumber: hồi AI đang lấp", () => {
+  const progress = (values: number[]) => values.map((value, index) => ({ act: index + 1, written: value, target: lifeActWords(TARGET)[index] }));
+
+  it("hồi đầu tiên chưa đủ chỉ tiêu; đủ cả năm thì hồi 5; chưa viết thì hồi 1", () => {
+    expect(activeActNumber(progress([5000, 1000, 0, 0, 0]))).toBe(2);
+    expect(activeActNumber(progress(lifeActWords(TARGET)))).toBe(5);
+    expect(activeActNumber(progress([0, 0, 0, 0, 0]))).toBe(1);
+  });
+});
+
+describe("AC-6 actLabels: nhãn ngắn của hồi", () => {
+  const fallback = ["Bất công", "Phản bội", "Chạm đáy", "Ra tay", "Nhân quả"];
+
+  it("ưu tiên mục tiêu hồi trong hồ sơ truyện, cắt gọn ở ranh giới từ; hồi thiếu dùng tên mặc định", () => {
+    const labels = actLabels([{ act: 2, goal: "Bà tự quyết đêm đầu tiên và đối đầu Trâm lần một ở phòng trọ cạnh chợ" }], fallback);
+    expect(labels[1].endsWith("…")).toBe(true);
+    expect(labels[1].length).toBeLessThanOrEqual(41);
+    expect(labels[1].startsWith("Bà tự quyết đêm đầu tiên")).toBe(true);
+    expect(labels[0]).toBe("Bất công");
+    expect(labels[4]).toBe("Nhân quả");
+  });
+
+  it("mục tiêu ngắn giữ nguyên; không hồ sơ → toàn tên mặc định; thiếu tên mặc định → rỗng", () => {
+    expect(actLabels([{ act: 1, goal: "Bến xe" }], fallback)[0]).toBe("Bến xe");
+    expect(actLabels(null, fallback)).toEqual(fallback);
+    expect(actLabels(null, [])).toEqual(["", "", "", "", ""]);
+  });
+
+  it("hồ sơ có số hồi ngoài 1-5 hoặc goal rỗng → bỏ qua", () => {
+    expect(actLabels([{ act: 9, goal: "x" }, { act: 3, goal: "   " }], fallback)).toEqual(fallback);
   });
 });
