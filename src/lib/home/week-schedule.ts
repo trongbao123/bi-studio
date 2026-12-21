@@ -240,3 +240,22 @@ export function weekRangeLabel(days: WeekDay[]): string {
 
   return `Tuần ${firstText} – ${lastText}`;
 }
+
+/** Một mục của danh sách agenda: một ngày, hoặc dòng gom các ngày trống. */
+export type AgendaItem = { kind: "day"; day: WeekDay } | { kind: "empty-run"; days: WeekDay[] };
+
+/**
+ * Gom mọi ngày hoàn toàn trống (không giờ đăng, không phải hôm nay) thành một dòng ở cuối, giữ nguyên các ngày còn lại.
+ * @param days - bảy ngày của tuần
+ * @returns các mục agenda
+ */
+export function groupAgenda(days: WeekDay[]): AgendaItem[] {
+  const isEmptyDay = (day: WeekDay) => day.gap === DayGap.Empty && day.events.length === 0 && !day.isToday;
+  const items: AgendaItem[] = days.filter((day) => !isEmptyDay(day)).map((day): AgendaItem => ({ kind: "day", day }));
+  const emptyDays = days.filter(isEmptyDay);
+  if (emptyDays.length === 0) {
+    return items;
+  }
+
+  return [...items, { kind: "empty-run", days: emptyDays }];
+}

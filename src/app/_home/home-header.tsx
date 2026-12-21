@@ -6,7 +6,7 @@ import { Bone } from "@/components/skeletons";
 import { NEW_STORY_HREF } from "@/lib/home/constants/home.constant";
 import { ChannelSegment } from "./channel-segment";
 import { ICON_SIZE } from "./constants/home-view.constant";
-import { countOwnerByChannel, loadAllRows, loadHomeScope } from "@/lib/home/home-reads";
+import { countOwnerByChannel, loadAllRows, loadHomeScope } from "@/lib/home/read/home-reads";
 import { loadHomeHeader, type HomeHeader } from "./load-tasks";
 import { SectionStatus } from "./enums/SectionStatus.enum";
 import { settleSection } from "./section";

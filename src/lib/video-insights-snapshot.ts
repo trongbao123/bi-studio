@@ -15,6 +15,7 @@ import { earlyViewsWindow, isEarlyViewsDue } from "./home/early-views";
 import { appendHealthHistory, sanitizeHealthHistory, type HealthHistory, type HealthMeasure } from "./home/health-history";
 import { durationForYoutubeId, saveRetentionCurve } from "./retention-store";
 import { retentionPercentAt } from "./retention-math";
+import { needsReconnect } from "./youtube";
 import { retentionCurve, videoStats, videoViewsBetween } from "./youtube-analytics";
 
 export const INSIGHTS_SNAPSHOT_KEY = "yt_video_insights";
@@ -273,6 +274,8 @@ export interface EarlyViewsOptions {
   perRun?: number;
   /** Chỉ lấy video đăng trong chừng này ngày gần nhất (nạp bù video cũ). */
   maxAgeDays?: number;
+  /** Chỉ liệt kê video sẽ đọc, không gọi Analytics và không ghi. */
+  dryRun?: boolean;
 }
 
 /** Số đêm hụt liên tiếp thì bỏ qua video. */
@@ -344,11 +347,26 @@ export async function syncEarlyViews(deadlineAt: number, options: EarlyViewsOpti
     };
     const perRun = options.perRun ?? EARLY_VIEWS_PER_RUN;
     const due = rows.filter(isDue);
+    if (options.dryRun) {
+      const dryLog = `lượt xem sớm (chạy thử): ${Math.min(due.length, perRun)} video sẽ đọc trên ${due.length} video đủ hạn`;
+
+      return dryLog;
+    }
+
     let saved = 0;
+    const reconnectCache = new Map<string, boolean>();
     for (const row of due.slice(0, perRun)) {
       const isPastDeadline = Date.now() >= deadlineAt;
       if (isPastDeadline) {
         break;
+      }
+
+      if (!reconnectCache.has(row.channel)) {
+        reconnectCache.set(row.channel, await needsReconnect(row.channel).catch(() => false));
+      }
+
+      if (reconnectCache.get(row.channel)) {
+        continue;
       }
 
       if (row.id === null || row.publishAt === null) {

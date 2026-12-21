@@ -3,7 +3,7 @@ import { describeRenderCard, type RenderCardModel, type WebArtCard } from "@/lib
 import { chapterDoctorScores, seriesTargetWords } from "@/lib/home-queries";
 import { webArtProgressForDisplay } from "@/lib/web-artist/queue";
 import type { StoryRow } from "@/lib/story-flow/board";
-import { readLive, loadAllRows, loadHomeScope } from "@/lib/home/home-reads";
+import { readLive, loadAllRows, loadHomeScope } from "@/lib/home/read/home-reads";
 
 /**
  * Thẻ đang dựng: video đang dựng, hàng chờ và chương chờ vẽ ảnh web.

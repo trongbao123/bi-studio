@@ -5,7 +5,7 @@ import { SCHEDULED_UPLOAD } from "@/lib/home/constants/home.constant";
 import { weekBounds, weekRangeLabel, weekSchedule, eventStatusOf, type WeekDay, type WeekEventInput } from "@/lib/home/week-schedule";
 import { ACTIVE_CHANNELS } from "@/lib/story-flow/board";
 import { readFirstTwoDayViews } from "@/lib/video-insights-snapshot";
-import { loadHomeScope } from "@/lib/home/home-reads";
+import { loadHomeScope } from "@/lib/home/read/home-reads";
 
 /** Lịch tuần đã tính xong. */
 export interface HomeSchedule {

@@ -9,7 +9,7 @@ import { CoverImage } from "./cover-image";
 import { CardFrame, EmptyBody, ErrorBody } from "./card-states";
 import { HEAD_ICON_SIZE, ICON_SIZE, NEW_STORY_PATH, VIDEO_SKELETON_ROWS, VIDEOS_PATH } from "./constants/home-view.constant";
 import { SectionStatus } from "./enums/SectionStatus.enum";
-import { loadHomeScope } from "@/lib/home/home-reads";
+import { loadHomeScope } from "@/lib/home/read/home-reads";
 import { loadRecentVideos } from "./load-channels";
 import { settleSection } from "./section";
 

@@ -5,7 +5,7 @@ import { Bone } from "@/components/skeletons";
 import { WEEK_OFFSET_MAX, WEEK_OFFSET_MIN } from "@/lib/home/constants/home.constant";
 import { DayGap } from "@/lib/home/enums/DayGap.enum";
 import type { WeekDay, WeekEvent } from "@/lib/home/week-schedule";
-import { clampWeekOffset } from "@/lib/home/week-schedule";
+import { clampWeekOffset, groupAgenda } from "@/lib/home/week-schedule";
 import { CardFrame, ErrorBody } from "./card-states";
 import {
   EVENT_STATUS_TEXT, EVENT_STATUS_TONE, HEAD_ICON_SIZE, HOME_HREF, ICON_SIZE, SCHEDULE_ARIA_LABEL, SCHEDULE_PATH,
@@ -77,6 +77,42 @@ function AgendaGap({ gap, names }: { gap: DayGap; names: string[] }) {
 }
 
 /**
+ * Một ngày trong agenda.
+ * @param props - ngày và hàm tra tên kênh
+ * @returns dòng ngày
+ */
+function AgendaDay({ day, nameOf }: { day: WeekDay; nameOf: (key: string) => string }) {
+  return (
+    <li className="ui-ag-day" data-today={day.isToday}>
+      <div className="ui-ag-d"><span>{day.weekday}</span><b>{day.dayOfMonth}</b>{day.isToday && <em>Hôm nay</em>}</div>
+      <div className="ui-ag-list">
+        {day.events.map((event) => <AgendaEvent key={`ev-${event.channel}-${event.at.getTime()}-${event.chapterNo}`} event={event} channelName={nameOf(event.channel)} />)}
+        {day.gap !== DayGap.None && <AgendaGap gap={day.gap} names={day.missingChannels.map(nameOf)} />}
+      </div>
+    </li>
+  );
+}
+
+/**
+ * Dòng gom các ngày trống: "T4, T6, CN trống" kèm một link xếp video.
+ * @param props - các ngày trống
+ * @returns dòng gom
+ */
+function EmptyRun({ days }: { days: WeekDay[] }) {
+  const names = days.map((day) => day.weekday).join(", ");
+
+  return (
+    <li className="ui-ag-day ui-ag-run">
+      <div className="ui-ag-gap">
+        <Plus size={ICON_SIZE} aria-hidden="true" />
+        <span>{names} trống</span>
+        <Link href={SCHEDULE_PATH}>Xếp video</Link>
+      </div>
+    </li>
+  );
+}
+
+/**
  * Thẻ lịch đăng tuần Thứ Hai → Chủ Nhật: mỗi ngày một dòng, hôm nay nổi, ngày thiếu video gạch đứt, kèm giờ đẹp khi có.
  * @param props - lịch tuần đã tính xong
  * @returns thẻ lịch
@@ -96,15 +132,7 @@ export function ScheduleView({ data }: { data: HomeSchedule }) {
         <div className="ui-best"><Zap size={ICON_SIZE} aria-hidden="true" /><span><b>Giờ đẹp:</b> {data.best.time}, lượt xem 2 ngày đầu cao nhất ({data.best.videos} video)</span></div>
       )}
       <ol className="ui-agenda">
-        {data.days.map((day: WeekDay) => (
-          <li key={`day-${day.dayKey}`} className="ui-ag-day" data-today={day.isToday}>
-            <div className="ui-ag-d"><span>{day.weekday}</span><b>{day.dayOfMonth}</b>{day.isToday && <em>Hôm nay</em>}</div>
-            <div className="ui-ag-list">
-              {day.events.map((event) => <AgendaEvent key={`ev-${event.channel}-${event.at.getTime()}-${event.chapterNo}`} event={event} channelName={nameOf(event.channel)} />)}
-              {day.gap !== DayGap.None && <AgendaGap gap={day.gap} names={day.missingChannels.map(nameOf)} />}
-            </div>
-          </li>
-        ))}
+        {groupAgenda(data.days).map((item) => (item.kind === "day" ? <AgendaDay key={`day-${item.day.dayKey}`} day={item.day} nameOf={nameOf} /> : <EmptyRun key="empty-run" days={item.days} />))}
       </ol>
     </CardFrame>
   );

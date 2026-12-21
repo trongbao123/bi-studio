@@ -7,7 +7,7 @@ import type { TaskTab } from "@/lib/home/enums/TaskTab.enum";
 import type { StoryRow } from "@/lib/story-flow/board";
 import { MAX_VISIBLE_TASKS, TASK_TAB_ORDER } from "@/lib/home/constants/home.constant";
 import { describeTodaySummary, groupTodayRows } from "@/lib/story-flow/today";
-import { loadAllRows, loadHomeScope } from "@/lib/home/home-reads";
+import { loadAllRows, loadHomeScope } from "@/lib/home/read/home-reads";
 
 /** Lời chào, ngày, tóm tắt và nút chính của header. */
 export interface HomeHeader {
