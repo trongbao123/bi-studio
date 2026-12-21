@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type CSSProperties, type ReactNode } from "react";
+import { InspectorPane } from "./inspector-pane";
 import { ResourcePane } from "./resource-pane";
 import { countScriptWords } from "./stage-model";
 import { WorkbenchStage } from "./stage";
@@ -71,6 +72,7 @@ function menuLinksOf(view: WorkbenchDetailView, editor: WorkbenchEditorBundle | 
 export function Workbench({ view, tracks, editor, narrationUrl, subtitle, reviewLabel, videoPanel, noSource }: WorkbenchProps) {
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [scale, setScale] = useState(DEFAULT_SCALE);
+  const [notes, setNotes] = useState<Record<number, string>>({});
 
   useLiveProgress(view.refreshMs);
   const selection = useWorkbenchSelection({ segments: tracks.segments, cues: tracks.cues });
@@ -101,6 +103,10 @@ export function Workbench({ view, tracks, editor, narrationUrl, subtitle, review
     seek(selectedSegment.start);
     if (!playing) void togglePlay();
   };
+  const selectCue = (cueIndex: number) => {
+    const cue = tracks.cues.find((item) => item.index === cueIndex);
+    if (cue) chooseSegment(cue.segmentIndex, cue.index);
+  };
   const jumpToRetell = firstRetellCue ? () => chooseSegment(firstRetellCue.segmentIndex, firstRetellCue.index) : null;
   const waveformUrl = downloadHref ?? view.player?.src ?? null;
   const sheetStyle = tracks.spriteUrl ? ({ "--storyboard": `url(${tracks.spriteUrl})` } as CSSProperties) : undefined;
@@ -127,10 +133,12 @@ export function Workbench({ view, tracks, editor, narrationUrl, subtitle, review
             />
           )}
         </section>
-        <aside className="wb-pane wb-right" aria-label="Chi tiết">
-          <div className="wb-pane-h"><span className="wb-t1">Cả video</span></div>
-          <div className="wb-scroll"><div className="wb-pane-body">{videoPanel}</div></div>
-        </aside>
+        <InspectorPane
+          videoId={view.videoId} assetId={view.assetId} box={view.box} segments={tracks.segments} cues={tracks.cues} selectedSegment={selection.segmentIndex}
+          selectedCue={selection.isCueExplicit ? selection.cueIndex : undefined} hasVideo={hasVideo} editor={editor} notes={notes} isHistoryOpen={isHistoryOpen}
+          videoPanel={videoPanel} scene={selection.scene} onNoteChange={(index, text) => setNotes((current) => ({ ...current, [index]: text }))} onStep={stepSegment}
+          onSelectCue={selectCue} onFilterScene={selection.filterScene} onPlaySegment={playSelectedSegment}
+        />
       </main>
       <section className="wb-tl" aria-label="Timeline">
         <TimelineLanes

@@ -179,3 +179,21 @@ export const NO_PORTRAITS_TEXT = "Video này không có ảnh nhân vật riêng
 
 /** Tên file bản thu giọng trên Release. */
 export const NARRATION_FILE = "narration.m4a";
+
+/** Lý do ghi chú đoạn bị khoá khi video chưa ở bước chờ chủ kênh duyệt. */
+export const NOTE_LOCKED_BY_STATE = "Ghi chú đoạn dùng được khi video chờ bạn duyệt.";
+
+/** Lý do ghi chú đoạn bị khoá khi đoạn chưa có mốc giờ. */
+export const NOTE_LOCKED_BY_TIMECODE = "Đoạn này chưa có mốc giờ nên chưa ghi chú được.";
+
+/** Chữ khoảng giờ của đoạn chưa có mốc giờ. */
+export const NO_TIMECODE_TEXT = "Chưa có mốc giờ";
+
+/** Chữ chip khi đoạn cần đọc lại mà không có câu theo thời gian. */
+export const SEGMENT_RETELL_TEXT = "Cần đọc lại";
+
+/** Số dòng của ô ghi chú theo đoạn. */
+export const NOTE_ROWS = 3;
+
+/** Gợi ý trong ô ghi chú theo đoạn. */
+export const NOTE_PLACEHOLDER = "Ví dụ: ảnh lệch, câu đọc sai…";

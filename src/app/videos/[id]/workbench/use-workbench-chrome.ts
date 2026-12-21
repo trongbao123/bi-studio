@@ -1,7 +1,9 @@
 import { EDITOR_BLOCK_MESSAGE } from "@/lib/radio-editor/constants/export.constant";
 import { OwnerActionKind } from "../enums/OwnerActionKind.enum";
 import type { WorkbenchEditorBundle } from "./load-workbench";
-import { pickPrimaryAction, workbenchChip } from "./primary-action";
+import { EditorPublishKind } from "@/lib/radio-editor/desk-policy";
+import { REVIEW_LABEL } from "./constants/workbench.constant";
+import { pickPrimaryAction, workbenchChip, type PrimaryAction } from "./primary-action";
 import { resolvePrimaryHandler, type PrimaryHandlers } from "./primary-handler";
 import { describeStatusStrip } from "./status-strip";
 import { summarizeRetell, type WorkbenchTracks } from "./workbench-tracks";
@@ -37,6 +39,20 @@ function unexportedReason(editor: WorkbenchEditorBundle | null): string | null {
 }
 
 /**
+ * Câu báo nút bị khoá ở dải trạng thái: "<nút> đang khoá. <lý do>".
+ *
+ * @param primary - Nút chính đã chọn.
+ * @param unexported - Lý do Duyệt khoá vì chưa xuất, null khi không có.
+ * @returns Câu báo, null khi không có nút nào bị khoá.
+ */
+function lockedNotice(primary: PrimaryAction, unexported: string | null): string | null {
+  if (primary.lockedReason !== null) return `${primary.label} đang khoá. ${primary.lockedReason}`;
+  if (unexported === null) return null;
+
+  return `${REVIEW_LABEL[EditorPublishKind.Approve]} đang khoá. ${unexported}`;
+}
+
+/**
  * Chọn nút chính, việc khi bấm, chip trạng thái, dải trạng thái và việc đăng lại cho thanh trên.
  *
  * @param source - Dữ liệu video, làn, biên tập, các việc và trạng thái bận.
@@ -50,7 +66,7 @@ export function useWorkbenchChrome({ view, tracks, editor, handlers, isBusy, act
   const job = editor?.job ?? null;
   const primary = pickPrimaryAction({ activeJob, hasExportChanges, editRestriction, busy: isBusy, decision, box: view.box });
   const onPrimary = resolvePrimaryHandler(primary, handlers);
-  const lockedReason = primary.lockedReason ?? unexportedReason(editor);
+  const lockedReason = lockedNotice(primary, unexportedReason(editor));
   const stripView = describeStatusStrip({
     steps: view.steps, runningLine: view.runningLine, runningFraction: view.runningFraction, isLive: view.refreshMs !== null,
     hasExportChanges, job, lockedReason, editRestriction, retell: summarizeRetell(tracks), failureText: view.failureText, actionError,

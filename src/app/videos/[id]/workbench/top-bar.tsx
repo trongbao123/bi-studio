@@ -65,7 +65,7 @@ function PrimaryLink({ href, label }: { href: string; label: string }) {
  * Nút chính nổi duy nhất của thanh trên.
  *
  * @param props - Nút đã chọn, việc khi bấm và cờ bận.
- * @returns Nút, liên kết, hoặc null khi không có việc; nút khoá luôn kèm lý do bên cạnh.
+ * @returns Nút, liên kết, hoặc null khi không có việc; nút khoá mang lý do trong chú thích, lý do đầy đủ hiện ở dải trạng thái.
  */
 function PrimaryButton({ videoId, primary, onPrimary, isBusy }: Pick<WorkbenchTopBarProps, "videoId" | "primary" | "onPrimary" | "isBusy">) {
   if (primary.kind === PrimaryActionKind.None) return null;
@@ -79,14 +79,11 @@ function PrimaryButton({ videoId, primary, onPrimary, isBusy }: Pick<WorkbenchTo
   const primaryClick = onPrimary ?? undefined;
 
   return (
-    <>
-      {primary.lockedReason && <span className="wb-reason" role="note">{primary.lockedReason}</span>}
-      <button key={key} type="button" data-wb-primary="" disabled={isDisabled} aria-disabled={isDisabled} onClick={primaryClick} className={isLocked ? "wb-btn" : "wb-btn wb-cta"}>
-        {isBusy && !isLocked && <Loader2 size={ICON_SIZE} className="wb-spin" aria-hidden="true" />}
-        {isLocked && <Lock size={ICON_SIZE} aria-hidden="true" />}
-        {primary.label}
-      </button>
-    </>
+    <button key={key} type="button" data-wb-primary="" disabled={isDisabled} aria-disabled={isDisabled} title={primary.lockedReason ?? undefined} onClick={primaryClick} className={isLocked ? "wb-btn" : "wb-btn wb-cta"}>
+      {isBusy && !isLocked && <Loader2 size={ICON_SIZE} className="wb-spin" aria-hidden="true" />}
+      {isLocked && <Lock size={ICON_SIZE} aria-hidden="true" />}
+      {primary.label}
+    </button>
   );
 }
 

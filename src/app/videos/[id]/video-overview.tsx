@@ -104,7 +104,7 @@ export function TitleCard({ title, poster }: { title: string; poster: string | u
   return (
     <section aria-label="Tiêu đề và ảnh bìa" className={`${CARD_CLASS} space-y-4`}>
       <h2 className="text-base font-bold">Tiêu đề và ảnh bìa</h2>
-      <div className="grid gap-4 sm:grid-cols-[minmax(0,260px)_1fr]">
+      <div className="grid gap-4">
         <PosterImage src={poster} />
         <div className="space-y-1">
           <p className="text-sm text-muted">Tiêu đề trên YouTube</p>
