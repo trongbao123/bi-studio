@@ -9,7 +9,13 @@ const ZOOM_TRAVEL = 0.15;
 /** Chừa biên ảnh cho động tác lia dọc ở cỡ toàn thân. */
 const TILT_MARGIN = 0.12;
 
-/** Nội suy máy quay theo đồng hồ 24 fps dùng khi runner ghép các đoạn. */
+/**
+ * Nội suy máy quay theo đồng hồ `fps` (mặc định `STILL_FPS` của RADIO; bản Chuyện đời truyền `LIFE_PICTURE_FPS` = 30).
+ * @param camera - Máy quay đã chọn của cảnh; trống thì chỉ scale/crop.
+ * @param seconds - Thời lượng cảnh tính bằng giây.
+ * @param fps - Số khung hình/giây của đầu ra.
+ * @returns Chuỗi filter ffmpeg.
+ */
 export function sceneCameraFilter(camera: RadioEditorSegment["camera"], seconds: number, fps = STILL_FPS) {
   const base = "scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,setsar=1";
   if (!camera) return `fps=${fps},${base}`;

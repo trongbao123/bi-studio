@@ -131,8 +131,12 @@ export function lifeForbiddenTropes(): { id: string; label: string; cues: string
   return tropes;
 }
 
-/** Tỷ lệ độ dài 5 hồi theo thứ tự (cộng 100). */
-export const LIFE_ACT_SHARES: number[] = [10, 25, 25, 25, 15];
+/**
+ * Tỷ lệ độ dài 5 hồi theo thứ tự (cộng 100).
+ * Dồn kịch tính lên nửa đầu: bất công + sỉ nhục 0–20%, phản bội/bí mật 20–37%, chạm đáy 37–46%,
+ * nhân vật chính ra tay từ ~46% (≈ phút 30 của bản ~65 phút), nhân quả và hậu truyện 80–100%.
+ */
+export const LIFE_ACT_SHARES: number[] = [20, 17, 9, 34, 20];
 
 /** Một dòng mô tả hồi `index`: tên, tỷ lệ, (tuỳ chọn) số từ và khung nhịp lấy từ kho prompt. */
 function actLine(index: number, words?: number): string {

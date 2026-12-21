@@ -2,7 +2,7 @@ import { eq, sql } from "drizzle-orm";
 import { chapters, series, videos } from "@/db/schema";
 import { withReservedTransaction } from "@/db/transaction";
 import { LIFE_ELDER_UNCLAIMED_STATUS, LIFE_ELDER_ASSET_LOCK_NAMESPACE, LIFE_ELDER_REWRITE_QUEUE_LOCK } from "./constants/life-elder-rewrite.constant";
-import { OWNER_REWRITE_LOCK_NAMESPACE } from "./constants/owner-feedback.constant";
+import { OWNER_REWRITE_LEASE_MINUTES, OWNER_REWRITE_LOCK_NAMESPACE } from "./constants/owner-feedback.constant";
 import { heldChapterVersion, renderBlockingIssues } from "./held-chapter";
 import { LIFE_GENRE } from "./life";
 
@@ -15,7 +15,7 @@ export const editableHeldChapter = sql<boolean>`(
   and ${videos.meta}->>'slimRewriting' is distinct from 'true'
   and not exists (select 1 from videos sibling where sibling.chapter_id = ${chapters.id} and sibling.id <> ${videos.id})
   and not exists (select 1 from life_elder_rewrites q where q.chapter_id = ${chapters.id})
-  and not exists (select 1 from app_settings where key = 'ownerRewriteClaim:' || ${chapters.id}::text and updated_at >= now() - interval '2 hours')
+  and not exists (select 1 from app_settings where key = 'ownerRewriteClaim:' || ${chapters.id}::text and updated_at >= now() - make_interval(mins => ${OWNER_REWRITE_LEASE_MINUTES}::integer))
 )`;
 
 /** Approved script edit submitted by the owner. */
