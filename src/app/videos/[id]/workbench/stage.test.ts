@@ -27,6 +27,15 @@ describe("WorkbenchStage", () => {
     expect(markup).not.toMatch(/<button[^>]*disabled[^>]*>[^<]*Phát đoạn này/u);
   });
 
+  it("RV-4 thẻ video có data-qc-player để QcHoldNotice nhảy mốc; RV-6 có âm lượng, tắt tiếng, toàn màn hình", () => {
+    const markup = render();
+
+    expect(markup).toContain("data-qc-player");
+    expect(markup).toContain('aria-label="Tắt tiếng"');
+    expect(markup).toContain('aria-label="Âm lượng"');
+    expect(markup).toContain('aria-label="Toàn màn hình"');
+  });
+
   it("AC-35 vạch đỏ QC bấm nhảy mốc, có nhãn đọc được", () => {
     const markup = render();
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isFullBleedRoute } from "./full-bleed-route";
+import { isFullBleedRoute, isWorkbenchPath } from "./full-bleed-route";
 
 describe("isFullBleedRoute", () => {
   it("AC-1 xưởng /videos/<id> chiếm trọn màn hình", () => {
@@ -9,6 +9,12 @@ describe("isFullBleedRoute", () => {
 
   it("AC-2 /videos/<id>/edit đã chuyển hướng nên không còn là màn riêng", () => {
     expect(isFullBleedRoute({ path: "/videos/12/edit", tab: null })).toBe(false);
+  });
+
+  it("RV-8 tab lạ vẫn là xưởng; isWorkbenchPath chỉ nhìn đường dẫn", () => {
+    expect(isFullBleedRoute({ path: "/videos/12", tab: "xyz" })).toBe(true);
+    expect(isWorkbenchPath("/videos/12")).toBe(true);
+    expect(isWorkbenchPath("/stories")).toBe(false);
   });
 
   it("AC-5 tab Nâng cao và Đoàn phim giữ khung Studio", () => {

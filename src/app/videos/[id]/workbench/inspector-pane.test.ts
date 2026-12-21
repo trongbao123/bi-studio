@@ -65,6 +65,13 @@ describe("InspectorPane", () => {
     expect(markup).toContain('aria-selected="true"');
   });
 
+  it("RV-1 tab Cả video không còn nút Duyệt thứ hai: chỉ nút chính ở thanh trên được duyệt", () => {
+    const markup = render({ segments: [], selectedSegment: undefined });
+
+    expect(markup).toContain("Xem xong thì quyết định");
+    expect(markup).not.toContain("Duyệt và đăng");
+  });
+
   it("AC-41 ghi chú đã gõ hiện lại trong ô, giữ qua đổi tab", () => {
     expect(render({ notes: { 2: "ảnh lệch" } })).toContain("ảnh lệch");
   });

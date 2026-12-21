@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseSelection, sceneHref, selectionHref } from "./selection-url";
+import { parseSelection, sceneHref, selectionHref, selectionStartTime } from "./selection-url";
 
 /** Ba đoạn, mỗi đoạn hai câu, câu đánh số liên tục. */
 const SEGMENTS = [{ index: 0 }, { index: 1 }, { index: 2 }];
@@ -40,6 +40,27 @@ describe("parseSelection", () => {
 
   it("AC-34 không có đoạn nào -> không chọn gì", () => {
     expect(parse("seg=1&cue=3", [], [])).toEqual({ segmentIndex: undefined, cueIndex: undefined, isCueExplicit: false });
+  });
+});
+
+describe("đoạn mặc định khi URL không có seg (AC-22)", () => {
+  it("không có seg -> đoạn đang dựng; seg hỏng -> đoạn đầu", () => {
+    const withDefault = (query: string) => parseSelection({ params: new URLSearchParams(query), segments: SEGMENTS, cues: CUES, defaultSegment: 2 });
+
+    expect(withDefault("").segmentIndex).toBe(2);
+    expect(withDefault("seg=abc").segmentIndex).toBe(0);
+    expect(withDefault("seg=1").segmentIndex).toBe(1);
+  });
+});
+
+describe("selectionStartTime (AC-2, AC-13)", () => {
+  const segments = [{ index: 0, start: 0 }, { index: 1, start: 10 }];
+  const cues = [{ index: 7, start: 12.5 }];
+
+  it("câu chọn rõ -> đầu câu; không thì đầu đoạn; không có đoạn -> 0", () => {
+    expect(selectionStartTime({ selection: { segmentIndex: 1, cueIndex: 7, isCueExplicit: true }, segments, cues })).toBe(12.5);
+    expect(selectionStartTime({ selection: { segmentIndex: 1, cueIndex: 7, isCueExplicit: false }, segments, cues })).toBe(10);
+    expect(selectionStartTime({ selection: { segmentIndex: undefined, cueIndex: undefined, isCueExplicit: false }, segments, cues })).toBe(0);
   });
 });
 

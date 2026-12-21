@@ -9,7 +9,7 @@ const STEPS = [{ label: "Viết truyện", state: StripState.Done }, { label: "V
 /** Đầu vào nền: không có gì đáng báo. */
 function input(overrides: Partial<StatusStripInput>): StatusStripInput {
   return {
-    steps: STEPS, runningLine: null, runningFraction: null, isLive: false, hasExportChanges: false, job: null, lockedReason: null, editRestriction: null,
+    steps: STEPS, runningLine: null, runningFraction: null, isLive: false, hasExportChanges: false, actionOk: null, job: null, lockedReason: null, editRestriction: null,
     retell: { cueCount: 0, segmentIndexes: [] }, failureText: null, actionError: null, ...overrides,
   };
 }
@@ -47,6 +47,11 @@ describe("describeStatusStrip", () => {
     const view = describeStatusStrip(input({ actionError: "Bản nháp đã thay đổi.", isLive: true, runningLine: "x", failureText: "y" }));
 
     expect(view).toMatchObject({ tone: WorkbenchTone.Bad, message: "Bản nháp đã thay đổi.", steps: null });
+  });
+
+  it("AC-25 thao tác thành công -> báo tone xong kèm câu thành công, sau lỗi thao tác", () => {
+    expect(describeStatusStrip(input({ actionOk: "Đã xếp hàng xuất video." }))).toEqual({ tone: WorkbenchTone.Done, steps: null, message: "Đã xếp hàng xuất video.", fraction: null });
+    expect(describeStatusStrip(input({ actionOk: "ok", actionError: "lỗi" })).message).toBe("lỗi");
   });
 
   it("BR-W6 dựng lỗi -> đỏ, vẫn kèm sáu bước để thấy bước hỏng", () => {
