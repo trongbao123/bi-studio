@@ -53,3 +53,24 @@ export const CHIP_BY_PHASE: Record<VideoPhase, WorkbenchChip> = {
   [VideoPhase.Scheduled]: { tone: WorkbenchTone.Done, text: "Đã duyệt, chờ đăng" },
   [VideoPhase.Published]: { tone: WorkbenchTone.Done, text: "Đã đăng" },
 };
+
+/** Tham số URL chọn đoạn. */
+export const SEGMENT_PARAM = "seg";
+
+/** Tham số URL chọn câu. */
+export const CUE_PARAM = "cue";
+
+/** Tham số URL lọc bối cảnh trong kho clip. */
+export const SCENE_PARAM = "scene";
+
+/** Số nguyên không âm viết bằng chữ số thập phân, không dấu, không phần lẻ. */
+export const NON_NEGATIVE_INTEGER = /^\d+$/u;
+
+/** Gốc giả để phân tích đường dẫn tương đối bằng `URL`; không bao giờ xuất hiện trong kết quả. */
+export const HREF_PARSE_ORIGIN = "http://workbench.local";
+
+/** Khoảng tối thiểu giữa hai lần cập nhật đồng hồ trong lúc phát, mili giây (tối đa 4 lần mỗi giây). */
+export const CLOCK_INTERVAL_MS = 250;
+
+/** Lời báo khi trình duyệt từ chối phát nguồn media. */
+export const PLAY_FAILED_MESSAGE = "Chưa phát được nguồn media. Hãy kiểm tra kết nối và thử lại.";
