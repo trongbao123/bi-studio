@@ -12,6 +12,7 @@ import { classifyVideoError } from "@/app/videos/video-error";
 import { availableVideoTools } from "@/lib/flow/video-tools";
 import { normalizeProgress, type VideoProgress } from "@/lib/flow/progress";
 import type { StoryboardIndex } from "@/lib/storyboard/storyboard.types";
+import { musicAssetNames } from "./video-detail";
 import { EDIT_HELD_ANCHOR, FAILED_UPLOAD_STATUS, REPUBLISH_VIDEO_STATUS, RERENDER_TOOL } from "./constants/video-detail.constant";
 
 /** Mã phân loại lỗi đăng nhập AI hết phiên (`classifyVideoError`). */
@@ -45,6 +46,8 @@ export interface VideoDetail {
   storyboard: StoryboardIndex | null;
   /** Tiến độ pipeline đã chuẩn hoá, kèm cảnh dài bỏ prompt; rỗng khi chưa có. */
   progress: VideoProgress;
+  /** Tên các bản nhạc được ghi công trong lượt dựng; rỗng khi chưa ghi. */
+  music: string[];
   /** Bây giờ. */
   now: Date;
 }
@@ -72,6 +75,7 @@ async function loadExtras(videoId: number) {
       title: sql<string | null>`${videos.meta}->>'title'`,
       storyboard: sql<StoryboardIndex | null>`${videos.meta}->'storyboard'`,
       progress: LEAN_PROGRESS_SQL,
+      musicSources: sql<unknown>`${videos.meta}->'musicSources'`,
     })
     .from(videos)
     .innerJoin(chapters, eq(chapters.id, videos.chapterId))
@@ -107,5 +111,5 @@ export async function loadVideoDetail(videoId: number): Promise<VideoDetail | nu
   const canRerender = !panel.editableChapter && tools.includes(RERENDER_TOOL);
   const phase = videoPhaseOf(video);
 
-  return { panel, flow, phase, storyboard: extras.storyboard, progress: normalizeProgress(extras.progress), qc: extras.qc, passScore: thresholds.pass, title: extras.title, isLoginExpired, now, editChapterHref, canApprove, canRerender, canRepublish };
+  return { panel, flow, phase, storyboard: extras.storyboard, progress: normalizeProgress(extras.progress), music: musicAssetNames(extras.musicSources), qc: extras.qc, passScore: thresholds.pass, title: extras.title, isLoginExpired, now, editChapterHref, canApprove, canRerender, canRepublish };
 }

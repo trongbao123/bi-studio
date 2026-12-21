@@ -66,7 +66,7 @@ function QcRowView({ row }: { row: QcRow }) {
  * @param props - các dòng QC, lời nhắc khi AI chưa chấm, lý do chưa có điểm
  * @returns thẻ
  */
-function QcCard({ rows, aiNote, emptyText }: { rows: QcRow[]; aiNote: string | null; emptyText: string }) {
+export function QcCard({ rows, aiNote, emptyText }: { rows: QcRow[]; aiNote: string | null; emptyText: string }) {
   return (
     <section aria-label="Máy QC nhận xét" className={CARD_CLASS}>
       <h2 className="text-base font-bold">Máy QC nhận xét</h2>
@@ -83,7 +83,7 @@ function QcCard({ rows, aiNote, emptyText }: { rows: QcRow[]; aiNote: string | n
  * @param poster - ảnh bìa
  * @returns nguồn phát, null khi chưa có bản xuất
  */
-function playerSourceOf(detail: VideoDetail, poster: string | undefined): PlayerSource | null {
+export function playerSourceOf(detail: VideoDetail, poster: string | undefined): PlayerSource | null {
   const { card, longAssetId } = detail.panel;
   if (!longAssetId) {
     return null;
@@ -100,7 +100,7 @@ function playerSourceOf(detail: VideoDetail, poster: string | undefined): Player
  * @param props - tiêu đề, ảnh bìa
  * @returns thẻ
  */
-function TitleCard({ title, poster }: { title: string; poster: string | undefined }) {
+export function TitleCard({ title, poster }: { title: string; poster: string | undefined }) {
   return (
     <section aria-label="Tiêu đề và ảnh bìa" className={`${CARD_CLASS} space-y-4`}>
       <h2 className="text-base font-bold">Tiêu đề và ảnh bìa</h2>

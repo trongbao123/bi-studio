@@ -74,3 +74,12 @@ export const CLOCK_INTERVAL_MS = 250;
 
 /** Lời báo khi trình duyệt từ chối phát nguồn media. */
 export const PLAY_FAILED_MESSAGE = "Chưa phát được nguồn media. Hãy kiểm tra kết nối và thử lại.";
+
+/** Tham số URL chọn đoạn từ một cảnh của EDL. */
+export const SHOT_PARAM = "shot";
+
+/** Tham số URL chỉ bản xuất theo cách gọi mới. */
+export const ASSET_PARAM = "asset";
+
+/** Tham số URL chỉ bản xuất theo cách gọi cũ. */
+export const VERSION_PARAM = "v";
