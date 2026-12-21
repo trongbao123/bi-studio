@@ -17,7 +17,7 @@ import { loadRadioEditor } from "@/lib/radio-editor/read";
 import { readRadioHistory } from "@/lib/radio-editor/storage";
 import type { RadioEditorModel } from "@/lib/radio-editor/types";
 import { isStudioAuthorized } from "@/lib/studio-auth";
-import { legacyEditorHref, videoEditorHref, type EditorSearch } from "@/lib/studio/editor-href";
+import { legacyEditorHref, type EditorSearch } from "@/lib/studio/editor-href";
 import "@/app/studio/edit/film-desk.css";
 import "./editor.css";
 import { RadioEditor } from "./editor";
@@ -38,6 +38,18 @@ function requestedExport(search: EditorSearch): string | undefined {
   return queryText(search.asset) ?? queryText(search.v);
 }
 
+/**
+ * Địa chỉ của chính màn này, giữ nguyên tới khi màn cũ bị gỡ.
+ *
+ * @param videoId - Video đang mở.
+ * @returns Đường dẫn `/videos/<id>/edit`.
+ */
+function editorPageHref(videoId: number): string {
+  const href = `/videos/${videoId}/edit`;
+
+  return href;
+}
+
 /** Đường tải bản dài đang xem. */
 function downloadUrlOf(videoId: number, assetId: number | null): string | null {
   if (assetId === null) return null;
@@ -51,7 +63,7 @@ function StaleExport({ videoId }: { videoId: number }) {
     <section className="glass space-y-3 rounded-xl p-4">
       <h1 className="text-lg font-semibold">{EDITOR_DESK_MESSAGE.staleExportTitle}</h1>
       <p className="text-base text-muted">{EDITOR_DESK_MESSAGE.staleExportHint}</p>
-      <Link href={videoEditorHref({ videoId, life: true })} className="btn-secondary inline-flex">Mở bản xuất hiện tại</Link>
+      <Link href={editorPageHref(videoId)} className="btn-secondary inline-flex">Mở bản xuất hiện tại</Link>
     </section>
   );
 }
@@ -93,7 +105,7 @@ async function EditorPage({ params, searchParams }: PageProps<"/videos/[id]/edit
 
   const segmentIndex = initialSegmentIndex({ segments: model.segments, shot: queryText(search.shot), assetConfirmed: requested !== undefined });
   if (segmentIndex !== undefined && queryText(search[SEGMENT_PARAM]) === undefined) {
-    redirect(`${videoEditorHref({ videoId, life: true })}?${SEGMENT_PARAM}=${segmentIndex}`);
+    redirect(`${editorPageHref(videoId)}?${SEGMENT_PARAM}=${segmentIndex}`);
   }
   if (!model.segments.length) return <NoSource model={model} desk={desk} />;
 
