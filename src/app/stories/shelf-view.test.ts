@@ -6,7 +6,7 @@ import { Urgency } from "@/lib/story-flow/enums/Urgency.enum";
 import { ProgressBucket } from "./enums/ProgressBucket.enum";
 import { StoryTab } from "./enums/StoryTab.enum";
 import { ShelfFilter } from "./enums/ShelfFilter.enum";
-import { averageScore, coverUrlOf, insightsBySeries, kanbanBucketOf, matchesShelfFilter, needsOwner, progressOf, tabCounts, tabOf } from "./shelf-view";
+import { averageScore, coverUrlOf, insightsBySeries, kanbanBucketOf, matchesShelfFilter, needsOwner, progressFromBuckets, progressOf, tabCounts, tabOf } from "./shelf-view";
 
 /**
  * Hàng mẫu theo bước và độ gấp.
@@ -128,5 +128,13 @@ describe("AC-14 chỉ việc cần tôi trên trang bộ", () => {
     expect(needsOwner({ chapterStatus: "approved", video: { status: "published", uploadStatus: "failed" } })).toBe(true);
     expect(needsOwner({ chapterStatus: "outline", video: null })).toBe(false);
     expect(needsOwner({ chapterStatus: "approved", video: { status: "rendering", uploadStatus: "none" } })).toBe(false);
+  });
+});
+
+describe("AC-4 tiến độ từ danh sách cột", () => {
+  it("đếm đủ năm ô, tổng bằng số chương", () => {
+    const buckets = [ProgressBucket.Published, ProgressBucket.Published, ProgressBucket.Writing, ProgressBucket.Outline];
+
+    expect(progressFromBuckets(buckets)).toEqual({ [ProgressBucket.Published]: 2, [ProgressBucket.Rendering]: 0, [ProgressBucket.Review]: 0, [ProgressBucket.Writing]: 1, [ProgressBucket.Outline]: 1 });
   });
 });
