@@ -326,7 +326,7 @@ function Ruler({ window: laneWindow, duration, onSeek }: { window: LaneWindow; d
  * @param props - Làn đang ẩn và việc ẩn/hiện.
  * @returns Cột nhãn.
  */
-function LaneLabels({ hidden, onToggle, children }: { hidden: ReadonlySet<TimelineLane>; onToggle: (lane: TimelineLane) => void; children: React.ReactNode }) {
+function LaneLabels({ hidden, onToggle }: { hidden: ReadonlySet<TimelineLane>; onToggle: (lane: TimelineLane) => void }) {
   return (
     <div className="wb-labels">
       <div className="wb-lh wb-lh-ruler" />
@@ -334,7 +334,6 @@ function LaneLabels({ hidden, onToggle, children }: { hidden: ReadonlySet<Timeli
         <div key={lane} className="wb-lh" data-lane={lane}>
           <Icon size={LANE_ICON_SIZE} aria-hidden="true" />
           <span className="wb-nm">{label}</span>
-          {lane === TimelineLane.Voice && children}
           <button type="button" className="wb-eye" aria-pressed={hidden.has(lane)} aria-label={`Ẩn hoặc hiện làn ${label}`} onClick={() => onToggle(lane)}>
             {hidden.has(lane) ? <EyeOff size={LANE_ICON_SIZE} aria-hidden="true" /> : <Eye size={LANE_ICON_SIZE} aria-hidden="true" />}
           </button>
@@ -352,7 +351,7 @@ function LaneLabels({ hidden, onToggle, children }: { hidden: ReadonlySet<Timeli
  */
 function WaveformControl({ duration, url, isOn, onToggle }: { duration: number; url: string | null; isOn: boolean; onToggle: () => void }) {
   if (url === null) return null;
-  if (!canMeasureWaveform(duration)) return <span className="wb-t3 wb-lh-note">{WAVEFORM_TOO_LONG_TEXT}</span>;
+  if (!canMeasureWaveform(duration)) return <span className="wb-t3">{WAVEFORM_TOO_LONG_TEXT}</span>;
 
   return <button type="button" className="wb-link" aria-pressed={isOn} onClick={onToggle}>Đo dạng sóng</button>;
 }
@@ -442,12 +441,12 @@ export function TimelineLanes(props: TimelineLanesProps) {
 
   return (
     <div className="wb-tl-inner" tabIndex={0} aria-label="Timeline" onKeyDown={runKeyAction}>
-      <TimelineToolbar time={time} scale={scale} segmentCount={tracks.segments.length} duration={tracks.duration} retellCount={retellCues.length} onStep={onStep} onZoom={zoom} onJumpToRetell={jumpToRetell} />
+      <TimelineToolbar time={time} scale={scale} segmentCount={tracks.segments.length} duration={tracks.duration} retellCount={retellCues.length} onStep={onStep} onZoom={zoom} onJumpToRetell={jumpToRetell}>
+        <WaveformControl duration={tracks.duration} url={waveformUrl} isOn={isWaveformOn} onToggle={() => setIsWaveformOn((on) => !on)} />
+      </TimelineToolbar>
       <OverviewMap segments={tracks.segments} duration={tracks.duration} selectedSegment={selectedSegment} scrollLeft={view.left} width={view.width} scale={scale} onScrollToTime={scrollToTime} />
       <div className="wb-lanes">
-        <LaneLabels hidden={hidden} onToggle={toggleLane}>
-          <WaveformControl duration={tracks.duration} url={waveformUrl} isOn={isWaveformOn} onToggle={() => setIsWaveformOn((on) => !on)} />
-        </LaneLabels>
+        <LaneLabels hidden={hidden} onToggle={toggleLane} />
         <div className="wb-scroller" ref={scrollerRef}>
           <div className="wb-canvas" style={{ width: Math.max(view.width, tracks.duration * scale) }}>
             <Ruler window={laneWindow} duration={tracks.duration} onSeek={onSeek} />

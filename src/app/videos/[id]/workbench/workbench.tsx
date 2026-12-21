@@ -22,7 +22,7 @@ import type { WorkbenchTracks } from "./workbench-tracks";
 import "./workbench.css";
 
 /** Mức thu phóng mặc định của timeline cho tới khi làn có điều khiển riêng. */
-const DEFAULT_SCALE = ZOOM_LEVELS[1];
+const DEFAULT_SCALE = ZOOM_LEVELS[2];
 
 /** Dữ liệu của xưởng phim. */
 export interface WorkbenchProps {

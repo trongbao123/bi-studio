@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Minus, Plus, SkipBack, SkipForward } from "lucide-react";
 import { mediaClock } from "@/lib/radio-editor/timeline";
 import { scaleText, timelineSummary } from "./timeline-model";
@@ -23,6 +24,8 @@ export interface TimelineToolbarProps {
   onZoom: (direction: -1 | 1) => void;
   /** Tới câu cần đọc lại đầu tiên. */
   onJumpToRetell: () => void;
+  /** Điều khiển phụ đặt trước phần tóm tắt, ví dụ đo dạng sóng. */
+  children?: ReactNode;
 }
 
 /**
@@ -31,7 +34,7 @@ export interface TimelineToolbarProps {
  * @param props - Dữ liệu thanh công cụ.
  * @returns Thanh công cụ 36px.
  */
-export function TimelineToolbar({ time, scale, segmentCount, duration, retellCount, onStep, onZoom, onJumpToRetell }: TimelineToolbarProps) {
+export function TimelineToolbar({ time, scale, segmentCount, duration, retellCount, onStep, onZoom, onJumpToRetell, children }: TimelineToolbarProps) {
   return (
     <div className="wb-tl-bar">
       <button type="button" className="wb-btn wb-icon-btn wb-ghost" aria-label="Đoạn trước" onClick={() => onStep(-1)}><SkipBack size={ICON_SIZE} aria-hidden="true" /></button>
@@ -43,6 +46,7 @@ export function TimelineToolbar({ time, scale, segmentCount, duration, retellCou
         <button type="button" className="wb-btn wb-icon-btn wb-ghost" aria-label="Phóng to" onClick={() => onZoom(1)}><Plus size={ICON_SIZE} aria-hidden="true" /></button>
       </div>
       <span className="wb-spacer" />
+      {children}
       {retellCount > 0 && <button type="button" className="wb-chip wb-warn" onClick={onJumpToRetell}><i />{retellCount} câu cần đọc lại</button>}
       <span className="wb-t3">{timelineSummary({ segmentCount, duration })}</span>
     </div>
