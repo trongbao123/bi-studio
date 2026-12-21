@@ -19,11 +19,25 @@ const SPREAD = bookLayout({ width: 1320, height: 700 });
 const SINGLE = bookLayout({ width: 600, height: 700 });
 
 describe("bookLayout: kích thước tính bằng pixel cố định từ khung đo được", () => {
-  it("khung ≥ 760px mở hai trang, hẹp hơn một trang", () => {
+  it("chỉ mở hai trang khi khung ≥ 1100px (đủ để mỗi trang giữ chữ 17,5px), hẹp hơn một trang", () => {
     expect(SPREAD.perView).toBe(2);
     expect(SINGLE.perView).toBe(1);
-    expect(bookLayout({ width: 760, height: 700 }).perView).toBe(2);
-    expect(bookLayout({ width: 759, height: 700 }).perView).toBe(1);
+    expect(bookLayout({ width: 1100, height: 700 }).perView).toBe(2);
+    expect(bookLayout({ width: 1099, height: 700 }).perView).toBe(1);
+  });
+
+  it("khung 808px (màn 1680 có hai cột bên) → một trang, chữ 17,5px", () => {
+    const layout = bookLayout({ width: 808, height: 442 });
+    expect(layout.perView).toBe(1);
+    expect(layout.fontSize).toBe(17.5);
+  });
+
+  it("một trang rộng hơn 680px bị giới hạn 680 và căn giữa", () => {
+    const layout = bookLayout({ width: 900, height: 700 });
+    expect(layout.pageWidth).toBe(680);
+    expect(layout.padX).toBe(110);
+    expect(layout.viewWidth).toBe(680);
+    expect(layout.fontSize).toBe(17.5);
   });
 
   it("lề ngang kẹp trong 32–52px; bề rộng trang = (W − 4·lề) / 2 khi hai trang", () => {
@@ -32,7 +46,7 @@ describe("bookLayout: kích thước tính bằng pixel cố định từ khung 
     expect(SPREAD.gap).toBe(2 * 46);
     expect(SPREAD.stride).toBe(SPREAD.pageWidth + SPREAD.gap);
     expect(SPREAD.viewWidth).toBe(2 * SPREAD.pageWidth + SPREAD.gap);
-    expect(bookLayout({ width: 760, height: 700 }).padX).toBe(32);
+    expect(bookLayout({ width: 1100, height: 700 }).padX).toBe(39);
     expect(bookLayout({ width: 4000, height: 700 }).padX).toBe(52);
   });
 
@@ -49,8 +63,8 @@ describe("bookLayout: kích thước tính bằng pixel cố định từ khung 
 
   it("cỡ chữ theo bề rộng trang: ≥470 → 17,5, ≥400 → 16, còn lại 15,5", () => {
     expect(SPREAD.fontSize).toBe(17.5);
-    expect(bookLayout({ width: 1000, height: 700 }).fontSize).toBe(16);
-    expect(bookLayout({ width: 900, height: 700 }).fontSize).toBe(15.5);
+    expect(bookLayout({ width: 500, height: 700 }).fontSize).toBe(16);
+    expect(bookLayout({ width: 450, height: 700 }).fontSize).toBe(15.5);
   });
 });
 

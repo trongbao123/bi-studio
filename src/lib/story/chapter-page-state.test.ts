@@ -15,6 +15,7 @@ import {
   sideTabOf,
   stageViewOf,
   writeJustSettled,
+  visibleWriteProgress,
   type ChapterProgressSnapshot,
 } from "./chapter-page-state";
 import { ChapterMenuItem } from "./enums/ChapterMenuItem.enum";
@@ -189,5 +190,31 @@ describe("AC-13 writeJustSettled: tự làm mới trang khi lượt viết vừa
     expect(writeJustSettled(true, [item(WriteProgressStatus.Running)])).toBe(false);
     expect(writeJustSettled(false, [item(WriteProgressStatus.Done)])).toBe(false);
     expect(writeJustSettled(false, [])).toBe(false);
+  });
+});
+
+describe("AC-14 visibleWriteProgress: chỉ hiện thẻ của lượt đang chạy và còn cập nhật", () => {
+  const view = (status: WriteProgressStatus, updatedAt: string) => ({ status, updatedAt });
+  const fresh = view(WriteProgressStatus.Running, iso(-1_000));
+  const stale = view(WriteProgressStatus.Running, iso(-WRITE_PROGRESS_STALE_MS - 1));
+  const done = view(WriteProgressStatus.Done, iso(-1_000));
+  const failed = view(WriteProgressStatus.Failed, iso(-1_000));
+
+  it("runningOnly: giữ lượt Running còn mới, bỏ Done, Failed và Running quá hạn", () => {
+    expect(visibleWriteProgress([fresh, stale, done, failed], NOW, true)).toEqual([fresh]);
+  });
+
+  it("Running đúng biên WRITE_PROGRESS_STALE_MS còn hiện", () => {
+    const edge = view(WriteProgressStatus.Running, iso(-WRITE_PROGRESS_STALE_MS));
+    expect(visibleWriteProgress([edge], NOW, true)).toEqual([edge]);
+  });
+
+  it("không runningOnly: giữ nguyên mọi lượt; danh sách rỗng → rỗng", () => {
+    expect(visibleWriteProgress([fresh, stale, done, failed], NOW, false)).toHaveLength(4);
+    expect(visibleWriteProgress([], NOW, true)).toEqual([]);
+  });
+
+  it("updatedAt không đọc được coi như quá hạn khi runningOnly", () => {
+    expect(visibleWriteProgress([view(WriteProgressStatus.Running, "không phải ngày")], NOW, true)).toEqual([]);
   });
 });
