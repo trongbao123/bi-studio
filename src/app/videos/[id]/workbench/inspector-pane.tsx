@@ -142,7 +142,7 @@ function SegmentTab({ props, tools }: { props: InspectorPaneProps; tools: Editor
     <div className="wb-body">
       <div className="wb-sh">
         <div className="wb-pic" style={pictureStyle} />
-        <div className="wb-who"><b>{header.title}</b><span className="wb-t3">{header.range}</span>{header.retellText && <span className="wb-chip wb-warn"><i />{header.retellText}</span>}</div>
+        <div className="wb-who"><b>{header.title}</b><span className="wb-t3">{header.range}</span>{header.retellText && <span className="wb-chip wb-warn"><i />{header.retellText}</span>}{segment.sceneLabel && <span className="wb-chip">{segment.sceneLabel}</span>}</div>
         <div className="wb-nv">
           <button type="button" className="wb-btn wb-icon-btn wb-ghost" aria-label="Đoạn trước" onClick={() => onStep(-1)}><ChevronLeft size={ICON_SIZE} aria-hidden="true" /></button>
           <button type="button" className="wb-btn wb-icon-btn wb-ghost" aria-label="Đoạn sau" onClick={() => onStep(1)}><ChevronRight size={ICON_SIZE} aria-hidden="true" /></button>

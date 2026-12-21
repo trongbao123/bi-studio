@@ -96,6 +96,7 @@ export function Workbench({ view, tracks, editor, narrationUrl, subtitle, review
     const next = adjacentSegmentIndex({ segments: tracks.segments, currentIndex: selection.segmentIndex, direction });
     if (next !== undefined) chooseSegment(next);
   };
+  const notedSegments = Object.entries(notes).filter(([, text]) => text.trim() !== "").map(([index]) => Number(index));
   const playSelectedSegment = () => {
     if (!selectedSegment) return;
 
@@ -141,7 +142,7 @@ export function Workbench({ view, tracks, editor, narrationUrl, subtitle, review
       </main>
       <section className="wb-tl" aria-label="Timeline">
         <TimelineLanes
-          tracks={tracks} selectedSegment={selection.segmentIndex} selectedCue={selection.isCueExplicit ? selection.cueIndex : undefined} scale={scale} automaticScale={automaticScale}
+          tracks={tracks} selectedSegment={selection.segmentIndex} selectedCue={selection.isCueExplicit ? selection.cueIndex : undefined} notedSegments={notedSegments} scale={scale} automaticScale={automaticScale}
           time={time} isPlaying={playing} hasAudio={hasVideo} waveformUrl={waveformUrl} needleRef={needleRef} onScale={setScale} onSeek={seek} onSelect={chooseSegment}
           onStep={stepSegment} onTogglePlay={togglePlay}
         />

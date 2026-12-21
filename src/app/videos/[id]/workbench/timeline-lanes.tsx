@@ -44,6 +44,8 @@ export interface TimelineLanesProps {
   selectedSegment: number | undefined;
   /** Câu đang chọn rõ trên URL. */
   selectedCue: number | undefined;
+  /** Các đoạn đã có ghi chú, chấm vàng trên làn Cảnh. */
+  notedSegments: readonly number[];
   /** Pixel mỗi giây. */
   scale: number;
   /** Mức thu phóng tự tính, được thêm vào bộ mức. */
@@ -152,7 +154,7 @@ function FrameTiles({ frame, width }: { frame: CSSProperties; width: number }) {
  * @param props - Khối đã định vị, đoạn, cờ thiếu khung hình và việc chọn.
  * @returns Nút chọn đoạn.
  */
-function SceneBlock({ block, segment, isFramesMissing, onSelect }: { block: LaneBlock; segment: WorkbenchSegment; isFramesMissing: boolean; onSelect: (index: number) => void }) {
+function SceneBlock({ block, segment, isFramesMissing, isNoted, onSelect }: { block: LaneBlock; segment: WorkbenchSegment; isFramesMissing: boolean; isNoted: boolean; onSelect: (index: number) => void }) {
   const [isPosterBroken, setIsPosterBroken] = useState(false);
   const isRun = segment.state === SegmentState.Run;
   const isWait = segment.state === SegmentState.Wait;
@@ -160,7 +162,7 @@ function SceneBlock({ block, segment, isFramesMissing, onSelect }: { block: Lane
   const hasFrame = hasPicture || segment.frame !== undefined;
   const isUnframed = isFramesMissing && !hasFrame;
   const statusText = isUnframed ? FRAMES_MISSING_TEXT : null;
-  const classes = `wb-blk wb-sc${hasPicture ? " wb-film" : ""}${isRun ? " wb-run" : ""}${isWait || isUnframed ? " wb-wait" : ""}`;
+  const classes = `wb-blk wb-sc${isNoted ? " wb-noted" : ""}${hasPicture ? " wb-film" : ""}${isRun ? " wb-run" : ""}${isWait || isUnframed ? " wb-wait" : ""}`;
   const filmstrip = hasPicture ? { backgroundImage: `url(${segment.posterUrl})` } : undefined;
 
   return (
@@ -180,7 +182,7 @@ function SceneBlock({ block, segment, isFramesMissing, onSelect }: { block: Lane
  * @param props - Làn, cửa sổ nhìn, đoạn đang chọn và việc chọn.
  * @returns Hàng làn Cảnh.
  */
-function SceneLane({ tracks, window: laneWindow, selectedSegment, onSelect }: { tracks: WorkbenchTracks; window: LaneWindow; selectedSegment: number | undefined; onSelect: (index: number) => void }) {
+function SceneLane({ tracks, window: laneWindow, selectedSegment, noted, onSelect }: { tracks: WorkbenchTracks; window: LaneWindow; selectedSegment: number | undefined; noted: ReadonlySet<number>; onSelect: (index: number) => void }) {
   const segmentByIndex = useMemo(() => indexByIndex(tracks.segments), [tracks.segments]);
   const blocks = laneBlocks({ items: tracks.segments, ...laneWindow, selected: selectedSegment });
 
@@ -191,7 +193,7 @@ function SceneLane({ tracks, window: laneWindow, selectedSegment, onSelect }: { 
       {blocks.map((block) => {
         const segment = segmentByIndex.get(Number(block.key));
 
-        return segment && <SceneBlock key={block.key} block={block} segment={segment} isFramesMissing={tracks.isFramesMissing} onSelect={onSelect} />;
+        return segment && <SceneBlock key={block.key} block={block} segment={segment} isFramesMissing={tracks.isFramesMissing} isNoted={noted.has(segment.index)} onSelect={onSelect} />;
       })}
     </div>
   );
@@ -404,7 +406,7 @@ function isKeyForFocusedControl(event: KeyboardEvent<HTMLElement>): boolean {
  * @returns Vùng timeline, nhận bàn phím ←/→ và Space khi đang lấy nét.
  */
 export function TimelineLanes(props: TimelineLanesProps) {
-  const { tracks, selectedSegment, selectedCue, scale, automaticScale, time, isPlaying, hasAudio, waveformUrl, needleRef, onScale, onSeek, onSelect, onStep, onTogglePlay } = props;
+  const { tracks, selectedSegment, selectedCue, notedSegments, scale, automaticScale, time, isPlaying, hasAudio, waveformUrl, needleRef, onScale, onSeek, onSelect, onStep, onTogglePlay } = props;
   const { scrollerRef, view } = useLaneViewport();
   const [hidden, setHidden] = useState<ReadonlySet<TimelineLane>>(new Set());
   const [isWaveformOn, setIsWaveformOn] = useState(false);
@@ -412,6 +414,7 @@ export function TimelineLanes(props: TimelineLanesProps) {
   const laneWindow = laneWindowOf({ scale, left: view.left, width: view.width });
   const retellCues = useMemo(() => tracks.cues.filter((cue) => cue.needsTts), [tracks.cues]);
   const hasCues = tracks.cues.length > 0;
+  const notedSet = useMemo(() => new Set(notedSegments), [notedSegments]);
 
   useLayoutEffect(() => {
     if (pendingScroll.current === null || !scrollerRef.current) return;
@@ -473,7 +476,7 @@ export function TimelineLanes(props: TimelineLanesProps) {
         <div className="wb-scroller" ref={scrollerRef}>
           <div className="wb-canvas" style={{ width: Math.max(view.width, tracks.duration * scale) }}>
             <Ruler window={laneWindow} duration={tracks.duration} onSeek={onSeek} />
-            <div className={`wb-lane wb-lane-scene${laneClass(TimelineLane.Scene)}`}><SceneLane tracks={tracks} window={laneWindow} selectedSegment={selectedSegment} onSelect={onSelect} /></div>
+            <div className={`wb-lane wb-lane-scene${laneClass(TimelineLane.Scene)}`}><SceneLane tracks={tracks} window={laneWindow} selectedSegment={selectedSegment} noted={notedSet} onSelect={onSelect} /></div>
             <div className={`wb-lane wb-lane-voice${laneClass(TimelineLane.Voice)}`}>
               {hasCues ? <CueLane tracks={tracks} lane={TimelineLane.Voice} window={laneWindow} selectedCue={selectedCue} onSelect={onSelect}>{isWaveformOn && waveformUrl && <EditorWaveform url={waveformUrl} bodyOffset={0} seconds={tracks.duration} />}</CueLane>
                 : <SegmentTextLane tracks={tracks} lane={TimelineLane.Voice} window={laneWindow} hasAudio={hasAudio} selectedSegment={selectedSegment} onSelect={onSelect} />}
