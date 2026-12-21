@@ -6,6 +6,7 @@ import { AiJobsTable } from "@/components/crew/ai-jobs-table";
 import { buildAiJobsView } from "@/components/crew/ai-jobs-model";
 import { PageHeader } from "@/components/ui/page-header";
 import { loadJobOverrides } from "@/lib/ai/job-routing";
+import { readChapterWriteUsage } from "@/lib/ai/chapter-write-quota";
 import { loadJobUsage } from "@/lib/ai/job-usage-query";
 
 export const metadata: Metadata = { title: "AI theo việc" };
@@ -34,8 +35,9 @@ export default function StudioAiPage({ searchParams }: PageProps<"/studio/ai">) 
 async function JobsBoard({ searchParams }: Pick<PageProps<"/studio/ai">, "searchParams">) {
   await connection();
   const days = parseDays((await searchParams).days);
-  const [overrides, usage] = await Promise.all([loadJobOverrides(true), loadJobUsage(days)]);
+  const [overrides, usage, writes] = await Promise.all([loadJobOverrides(true), loadJobUsage(days), readChapterWriteUsage()]);
   const view = buildAiJobsView({ overrides, usage: usage.summary });
+
   return (
     <div className="min-w-0 space-y-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -48,6 +50,9 @@ async function JobsBoard({ searchParams }: Pick<PageProps<"/studio/ai">, "search
       </div>
       {!usage.ok && <p role="alert" className="rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-base text-amber-200">Chưa đọc được thống kê (kiểm tra kết nối cơ sở dữ liệu). Chuỗi AI bên dưới vẫn đúng.</p>}
       {usage.ok && !view.hasUsage && <p className="text-base text-muted">Chưa có lượt gọi nào trong {days} ngày qua — số liệu sẽ xuất hiện sau lần chạy kế tiếp.</p>}
+      <p className="rounded-lg border border-white/10 px-3 py-2 text-base text-zinc-300">
+        {writes.readable ? <>Lượt viết chương hôm nay: <strong className="text-white">{writes.used}/{writes.limit}</strong></> : "Chưa đọc được số lượt viết chương hôm nay."}
+      </p>
       <AiJobsTable view={view} />
       <ul className="space-y-1 text-sm text-muted">{view.notes.map((note) => <li key={note}>{note}</li>)}</ul>
     </div>
