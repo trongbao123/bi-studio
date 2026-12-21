@@ -7,7 +7,7 @@ import { OwnerActionKind } from "./enums/OwnerActionKind.enum";
 import { OwnerTone } from "./enums/OwnerTone.enum";
 import { QcVerdict } from "./enums/QcVerdict.enum";
 import { StepStatus } from "./enums/StepStatus.enum";
-import { describeOwnerBox, describeQcRows, describeStageStrip, formatPublishSlot, describeReviewExtras, formatScore, qcMarkers, type OwnerBoxInput, type ReviewExtrasInput } from "./video-detail";
+import { describeOwnerBox, describeQcRows, describeStageStrip, formatPublishSlot, describeReviewExtras, formatScore, musicAssetNames, qcMarkers, type OwnerBoxInput, type ReviewExtrasInput } from "./video-detail";
 
 const NOW = new Date("2026-12-19T05:00:00Z");
 const SLOT_19H = new Date("2026-12-19T12:00:00Z");
@@ -351,5 +351,20 @@ describe("describeReviewExtras", () => {
   it("AC-V2 bản gộp không có ô góp ý viết lại; không có công cụ nào thì không có thẻ công cụ", () => {
     expect(describeReviewExtras({ ...base, isCompilation: true }).showFeedback).toBe(false);
     expect(describeReviewExtras({ ...base, tools: ["rerender"] }).showTools).toBe(false);
+  });
+});
+
+describe("musicAssetNames", () => {
+  it("AC-12 lấy tên bản nhạc theo thứ tự ghi công, bỏ trùng", () => {
+    const sources = [{ asset: "a.mp3" }, { asset: "b.mp3" }, { asset: "a.mp3" }];
+
+    expect(musicAssetNames(sources)).toEqual(["a.mp3", "b.mp3"]);
+  });
+
+  it("AC-12 chưa ghi công hoặc meta hỏng -> rỗng", () => {
+    expect(musicAssetNames(null)).toEqual([]);
+    expect(musicAssetNames(undefined)).toEqual([]);
+    expect(musicAssetNames("lạ")).toEqual([]);
+    expect(musicAssetNames([{ asset: 5 }, null, { asset: "ok.mp3" }])).toEqual(["ok.mp3"]);
   });
 });
