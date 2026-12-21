@@ -41,3 +41,84 @@ export const HELD_PENDING_EVENT = "held-edit-pending";
 
 /** Nhãn nút lưu khi form Held đang gửi. */
 export const HELD_SAVING_LABEL = "Đang lưu…";
+
+/** Múi giờ hiển thị giờ của dải quy trình chương. */
+export const CHAPTER_FLOW_TIME_ZONE = "Asia/Ho_Chi_Minh";
+
+/** Nhãn bước Viết của truyện chuyện đời có năm hồi. */
+export const CHAPTER_FLOW_WRITE_LIFE_LABEL = "Viết (5 hồi)";
+
+/** Nhãn bước Viết của truyện không có hồi. */
+export const CHAPTER_FLOW_WRITE_LABEL = "Viết";
+
+/** Chữ hiện ở bước chưa tới. */
+export const CHAPTER_FLOW_PENDING_DETAIL = "–";
+
+/** Nhãn tiếng Việt của chín bước dải quy trình, theo thứ tự. */
+export const CHAPTER_FLOW_LABELS = ["Dàn ý", "Viết", "Doctor", "Duyệt", "Giọng đọc", "Ảnh cảnh", "Dựng phim", "QC", "Đăng YouTube"] as const;
+
+/** Số mili giây mỗi giây. */
+export const MS_PER_SECOND = 1000;
+
+/** Liên kết trang chi tiết video trên YouTube Studio; `{id}` là mã video YouTube. */
+export const YOUTUBE_STUDIO_VIDEO_URL = "https://studio.youtube.com/video/{id}/edit";
+
+/** Từ độ rộng khung này trở lên sách mở hai trang. */
+export const BOOK_SPREAD_MIN_WIDTH = 760;
+
+/** Số trang tối đa của sách; vượt thì dừng phân trang để bố cục lỗi không treo trình duyệt. */
+export const BOOK_MAX_PAGES = 400;
+
+/** Lề ngang nhỏ nhất và lớn nhất của một trang sách, pixel. */
+export const BOOK_PAD_X_RANGE = { min: 32, max: 52 } as const;
+
+/** Tỷ lệ lề ngang theo bề rộng khung: hai trang và một trang. */
+export const BOOK_PAD_X_RATIO = { spread: 0.035, single: 0.07 } as const;
+
+/** Lề trên và lề dưới của vùng chữ, pixel. */
+export const BOOK_PAD_Y = 48;
+
+/** Chiều cao nhỏ nhất của vùng chữ, pixel. */
+export const BOOK_MIN_VIEW_HEIGHT = 120;
+
+/** Bề rộng nhỏ nhất của một trang, pixel. */
+export const BOOK_MIN_PAGE_WIDTH = 120;
+
+/** Cỡ chữ theo bề rộng trang: từ ngưỡng `from` trở lên dùng `size`. */
+export const BOOK_FONT_STEPS = [{ from: 470, size: 17 }, { from: 400, size: 16 }] as const;
+
+/** Cỡ chữ khi trang hẹp hơn mọi ngưỡng. */
+export const BOOK_FONT_MIN = 15.5;
+
+/** Quãng kéo ngang tối thiểu để lật trang, pixel. */
+export const BOOK_SWIPE_MIN_PX = 50;
+
+/** Thời gian lật trang, mili giây. */
+export const BOOK_TURN_MS = 700;
+
+/** Độ trễ chờ sau khi đổi kích thước rồi mới phân trang lại, mili giây. */
+export const BOOK_RESIZE_DEBOUNCE_MS = 150;
+
+/** Mã nút bấm của bước pipeline dựng phim trong nhật ký video. */
+export const PIPELINE_RENDER_NODE = "video";
+
+/** Số ký tự tối đa của nhãn ngắn một hồi. */
+export const ACT_LABEL_MAX_CHARS = 40;
+
+/** Số lề ngang chiếm trong bề rộng khi mở hai trang: hai lề mỗi trang. */
+export const BOOK_SPREAD_PAD_COUNT = 4;
+
+/** Số lề ngang chiếm trong bề rộng khi một trang. */
+export const BOOK_SINGLE_PAD_COUNT = 2;
+
+/** Dạng hai chữ số của Intl.DateTimeFormat. */
+export const TWO_DIGIT = "2-digit";
+
+/** Mã bước pipeline ghi tiến độ giọng đọc. */
+export const PIPELINE_VOICE_NODE = "tts";
+
+/** Mã bước pipeline ghi tiến độ ảnh cảnh. */
+export const PIPELINE_IMAGES_NODE = "images";
+
+/** Tên bốn phần của ngày giờ mà dải quy trình ghép thành "18/12 14:02". */
+export const FLOW_STAMP_PARTS = { day: "day", month: "month", hour: "hour", minute: "minute" } as const;

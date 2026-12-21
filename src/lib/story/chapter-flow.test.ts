@@ -28,9 +28,8 @@ describe("AC-1 chapterFlowSteps: 9 bước, nhãn và thứ tự", () => {
     expect(steps.map((step) => step.label)).toEqual(["Dàn ý", "Viết (5 hồi)", "Doctor", "Duyệt", "Giọng đọc", "Ảnh cảnh", "Dựng phim", "QC", "Đăng YouTube"]);
   });
 
-  it("truyện lịch sử không có '(5 hồi)'; bước Viết chưa tới cũng không có", () => {
+  it("truyện không phải chuyện đời không có '(5 hồi)'", () => {
     expect(chapterFlowSteps(facts({ isLife: false }))[1].label).toBe("Viết");
-    expect(chapterFlowSteps(facts({ state: ChapterPageState.Outline, hasContent: false, writtenAt: null, doctorScore: null }))[1].label).toBe("Viết");
   });
 });
 

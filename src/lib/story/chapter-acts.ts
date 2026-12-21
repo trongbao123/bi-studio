@@ -1,3 +1,4 @@
+import { ACT_LABEL_MAX_CHARS } from "./constants/chapter-page.constant";
 import {
   OUTLINE_ACT_HEADING,
   OUTLINE_BEAT_PREFIX,
@@ -381,3 +382,60 @@ export function paragraphActStarts(paragraphs: readonly string[]): ParagraphActS
   return firstParts.map((segment) => ({ paragraphIndex: segment.startPara, act: segment.act }));
 }
 
+
+/**
+ * Hồi AI đang lấp: hồi đầu tiên chưa đủ chỉ tiêu, hồi cuối khi đã đủ cả năm.
+ * @param progress - Số từ từng hồi.
+ * @returns Số hồi đang viết, đếm từ 1.
+ */
+export function activeActNumber(progress: readonly ActWordProgress[]): number {
+  const firstOpen = progress.findIndex((entry) => entry.written < entry.target);
+  const index = firstOpen === -1 ? progress.length - 1 : firstOpen;
+
+  return index + 1;
+}
+
+/** Mục tiêu của một hồi trong hồ sơ truyện. */
+export interface ActGoal {
+  /** Số hồi, đếm từ 1. */
+  act: number;
+  /** Mục tiêu của hồi, một câu. */
+  goal: string;
+}
+
+/**
+ * Cắt một câu thành nhãn ngắn ở ranh giới từ.
+ * @param sentence - Câu gốc.
+ * @returns Nhãn không quá ACT_LABEL_MAX_CHARS ký tự, thêm dấu … khi bị cắt.
+ */
+function shortLabel(sentence: string): string {
+  const text = sentence.trim();
+  if (text.length <= ACT_LABEL_MAX_CHARS) {
+    return text;
+  }
+
+  const cut = text.slice(0, ACT_LABEL_MAX_CHARS);
+  const lastSpace = cut.lastIndexOf(" ");
+  const atWord = lastSpace > 0 ? cut.slice(0, lastSpace) : cut;
+
+  const label = `${atWord.trimEnd()}…`;
+
+  return label;
+}
+
+/**
+ * Nhãn ngắn của năm hồi: mục tiêu hồi trong hồ sơ truyện, hồi thiếu thì dùng tên mặc định.
+ * @param goals - Mục tiêu các hồi của hồ sơ truyện hiện hành, null khi không có.
+ * @param fallbackNames - Tên mặc định của các hồi, theo thứ tự.
+ * @returns Đúng 5 nhãn.
+ */
+export function actLabels(goals: readonly ActGoal[] | null, fallbackNames: readonly string[]): string[] {
+  const goalOf = (act: number): string => {
+    const found = (goals ?? []).find((entry) => entry.act === act && entry.goal.trim() !== "");
+
+    return found ? shortLabel(found.goal) : "";
+  };
+  const labelOf = (_share: number, index: number): string => goalOf(index + 1) || fallbackNames[index] || "";
+
+  return LIFE_ACT_SHARES.map(labelOf);
+}
