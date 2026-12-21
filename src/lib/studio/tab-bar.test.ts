@@ -10,7 +10,7 @@ describe("activeTabKey", () => {
     ["/series/3", "stories"],
     ["/chapters/9", "stories"],
     ["/lich-su", "stories"],
-    ["/videos", "system"],
+    ["/videos", "video"],
     ["/studio/edit/5", "system"],
     ["/studio/pipeline/5", "system"],
     ["/studio/analytics", "channel"],
@@ -50,9 +50,13 @@ describe("activeTabKey", () => {
 
 describe("tab data", () => {
   it("has the four tabs in the standard order", () => {
-    expect(MAIN_TABS.map(tab => tab.label)).toEqual(["Hôm nay", "Truyện", "Kênh", "Hệ thống"]);
+    expect(MAIN_TABS.map(tab => tab.label)).toEqual(["Hôm nay", "Truyện", "Video", "Kênh", "Hệ thống"]);
     expect(MAIN_TABS.find(tab => tab.key === "stories")?.href).toBe("/stories");
     expect(MAIN_TABS.find(tab => tab.key === "system")?.href).toBe("/studio");
+  });
+
+  it("AC-2 mục Video trỏ /videos", () => {
+    expect(MAIN_TABS.find(tab => tab.key === "video")?.href).toBe("/videos");
   });
 
   it("keeps every secondary page reachable from the More grid", () => {
