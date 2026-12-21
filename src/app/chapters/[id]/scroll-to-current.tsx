@@ -8,7 +8,7 @@ import { useEffect } from "react";
  */
 export function ScrollToCurrent() {
   useEffect(() => {
-    const current = document.querySelector<HTMLElement>("[aria-current='page']");
+    const current = document.querySelector<HTMLElement>(".ch-left [aria-current='page']");
     const column = current?.closest<HTMLElement>(".ch-col");
     if (current && column) {
       const offset = current.getBoundingClientRect().top - column.getBoundingClientRect().top;
