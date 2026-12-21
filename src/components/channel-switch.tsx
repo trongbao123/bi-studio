@@ -14,11 +14,23 @@ export async function ChannelSwitch() {
     return null;
   }
 
+  const picker = await loadPickerData();
+  if (!picker) {
+    return null;
+  }
+
+  return <SidebarChannelPicker options={picker.options} current={picker.current} counts={picker.counts} />;
+}
+
+/**
+ * Dữ liệu bộ chọn kênh; lỗi đọc chỉ ghi log để khung không vỡ.
+ * @returns kênh, kênh đang lọc và số việc; null khi không đọc được
+ */
+async function loadPickerData() {
   try {
     const [scope, rows] = await Promise.all([loadHomeScope(), loadAllRows()]);
-    const counts = countOwnerByChannel(rows);
 
-    return <SidebarChannelPicker options={scope.options} current={scope.channel} counts={counts} />;
+    return { options: scope.options, current: scope.channel, counts: countOwnerByChannel(rows) };
   } catch (error) {
     console.error("menu: không đọc được bộ chọn kênh", error);
 

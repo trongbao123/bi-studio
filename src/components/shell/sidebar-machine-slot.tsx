@@ -14,10 +14,21 @@ export async function SidebarMachineSlot() {
     return null;
   }
 
-  try {
-    const initial = await liveStatus();
+  const initial = await loadInitialStatus();
+  if (!initial) {
+    return null;
+  }
 
-    return <SidebarMachine initial={initial} />;
+  return <SidebarMachine initial={initial} />;
+}
+
+/**
+ * Trạng thái máy lần đầu; lỗi đọc chỉ ghi log để khung không vỡ.
+ * @returns trạng thái; null khi không đọc được
+ */
+async function loadInitialStatus() {
+  try {
+    return await liveStatus();
   } catch (error) {
     console.error("menu: không đọc được trạng thái máy", error);
 

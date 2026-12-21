@@ -10,7 +10,7 @@ import { StudioSidebar, StudioSidebarToggle, useStudioSidebar } from "@/componen
 import { StudioNavigation } from "@/components/crew/studio-nav";
 import { ShellMode } from "@/components/enums/ShellMode.enum";
 import { BrandMark } from "@/components/brand-mark";
-import { FIND_LABEL, FIND_SHORTCUT, SIDE_BRAND_SIZE, SIDE_ICON_SIZE } from "@/components/shell/constants/shell.constant";
+import { FIND_LABEL, FIND_SHORTCUT, SIDE_ICON_SIZE } from "@/components/shell/constants/shell.constant";
 import { AmbientToggle } from "@/components/shell/ambient-toggle";
 import { SidebarAccountView } from "@/components/shell/sidebar-account";
 
