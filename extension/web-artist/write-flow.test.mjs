@@ -233,3 +233,42 @@ test("WEB-EXT-ONE-minor Studio hỏng 3 lần liên tiếp không tính là web 
   assert.equal(acks.length, 0);
   assert.ok(storage.data.webArtistActiveDraw);
 });
+
+test("WEB-EXT-ONE-R2-F1 resume sau hạn 30 phút mà kết quả đã xong: gửi hồi về Studio, không báo web hỏng, không đổi web", async () => {
+  const record = { kind: "write", job, siteIndex: 0, part: 2, token: "w:12:2:1", tabId: 7, startedAt: Date.now() - 31 * 60_000, isOpened: true, failures: [], words: 900 };
+  const { flow, sent, calls, hooks } = await freshFlow([], [{ status: 200, body: { done: true, words: 5000 } }], record);
+  hooks.statusReply = () => ({ state: "done", outcome: storyOutcome("J2") });
+
+  const result = await flow.resumeWrite(record);
+
+  assert.equal(result.ok, true);
+  assert.equal(sent.length, 0);
+  assert.equal(calls.filter((call) => call.path.endsWith("/result")).length, 1);
+  assert.equal(calls.some((call) => call.path === "/api/web-writer/event"), false);
+});
+
+test("WEB-EXT-ONE-R2-F1 quá hạn mà web vẫn đang viết thì mới tính hết hạn", async () => {
+  const record = { kind: "write", job, siteIndex: 1, part: 1, token: "w:12:1:1", tabId: 7, startedAt: Date.now() - 31 * 60_000, isOpened: true, failures: [{ site: "gemini", kind: "failed", message: "x" }], words: 0 };
+  const { flow, calls, hooks } = await freshFlow([], [], record);
+  hooks.statusReply = () => ({ state: "running" });
+
+  const result = await flow.resumeWrite(record);
+
+  assert.equal(result.ok, false);
+  assert.match(result.message, /gemini: x \| chatgpt: Hết hạn/);
+  assert.equal(calls.filter((call) => call.path.endsWith("/result")).length, 0);
+});
+
+test("WEB-EXT-ONE-R2-F4 bấm Dừng ngay khi web vừa viết xong hồi: hồi đó vẫn được gửi về Studio rồi mới dừng", async () => {
+  const { flow, calls, hooks, storage } = await freshFlow([storyOutcome("J1")], [{ status: 200, body: { done: false, prompt: "TIẾP", words: 900 } }]);
+  hooks.statusReply = () => {
+    storage.data.webArtistState = { status: "stopped" };
+
+    return { state: "done", outcome: storyOutcome("J1") };
+  };
+
+  const result = await flow.writeStory(job);
+
+  assert.equal(result.stopped, true);
+  assert.equal(calls.filter((call) => call.path.endsWith("/result")).length, 1);
+});

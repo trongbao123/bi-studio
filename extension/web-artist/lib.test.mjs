@@ -216,8 +216,8 @@ test("AC-2 routeWork: viết lỗi mà vẽ có việc thì vẫn vẽ; vẽ l�
   const broken = { kind: "error", message: "Studio trả HTTP 500" };
   assert.deepEqual(routeWork(broken, { kind: "job", job: imageJob }), { kind: "image", job: imageJob });
   assert.deepEqual(routeWork({ kind: "job", job: writeJob }, broken), { kind: "write", job: writeJob });
-  assert.deepEqual(routeWork(broken, { kind: "idle" }), { kind: "idle" });
-  assert.deepEqual(routeWork(broken, { kind: "wait", ms: 9000 }), { kind: "wait", ms: 9000 });
+  assert.deepEqual(routeWork(broken, { kind: "idle" }), { kind: "idle", warning: broken.message });
+  assert.deepEqual(routeWork(broken, { kind: "wait", ms: 9000 }), { kind: "wait", ms: 9000, warning: broken.message });
   assert.deepEqual(routeWork({ kind: "idle" }, broken), broken);
   assert.equal(routeWork(broken, broken).kind, "error");
 });
@@ -364,4 +364,13 @@ test("AC-6 badgeLabelFor: đang viết hiện hồi, đang vẽ hiện x/N, khô
   assert.equal(badgeLabelFor({ status: "running", work: "image", done: 1, total: 4 }), "1/4");
   assert.equal(badgeLabelFor({ status: "running", work: null, done: 0, total: 0 }), "");
   assert.equal(badgeLabelFor({ status: "stopped", work: "write", write: { part: 3 } }), "");
+});
+
+test("WEB-EXT-ONE-R2 Bắt đầu do người bấm xoá mốc tạm ngưng viết; tự khởi động theo alarm thì giữ mốc", () => {
+  const manual = lib.startPatch({ isManual: true });
+  assert.equal(manual.writePausedUntil, 0);
+  assert.equal(manual.status, "running");
+  const automatic = lib.startPatch({ isManual: false });
+  assert.equal("writePausedUntil" in automatic, false);
+  assert.equal(automatic.status, "running");
 });

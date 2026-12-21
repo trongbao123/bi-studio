@@ -107,3 +107,16 @@ describe("AC-8 prompt hồi đầu đi cùng đường viết như AI máy", () 
     expect(withOwnerGuidance({ system: "S", guidance: "G" })).toBe(`S\n\n${WEB_WRITE_OWNER_GUIDANCE_TITLE}\nG`);
   });
 });
+
+describe("WEB-EXT-ONE-R2 gửi trùng một hồi không cộng thêm hồi", () => {
+  it("hồi 2 đã nhận rồi (bản nháp ghi hồi cuối 2) thì trả lại prompt cũ, không ghi nháp, không ghi event", async () => {
+    const saved = { content: "đã gom", parts: 2, finalRequested: true, lastPart: 2, nextPrompt: "PROMPT-CŨ" };
+    mocks.db.mockReturnValue(queuedDb([outlineChapter(5)], [{ value: saved }]));
+    const answer = JSON.stringify({ title: "T", content: Array.from({ length: 400 }, () => "chữ").join(" ") });
+
+    const reply = await submitWebPart({ chapterId: 5, part: 2, answer });
+
+    expect(reply).toEqual({ done: false, prompt: "PROMPT-CŨ", words: 2 });
+    expect(mocks.record).not.toHaveBeenCalled();
+  });
+});
