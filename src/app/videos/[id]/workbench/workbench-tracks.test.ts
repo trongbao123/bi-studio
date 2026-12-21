@@ -4,7 +4,7 @@ import type { RadioEditorCue, RadioEditorModel, RadioEditorSegment } from "@/lib
 import { SegmentState } from "@/lib/storyboard/enums/SegmentState.enum";
 import type { TimelineCell } from "@/lib/storyboard/storyboard.types";
 import type { TimelineModel } from "../timeline/timeline-data";
-import { toWorkbenchTracks } from "./workbench-tracks";
+import { summarizeRetell, toWorkbenchTracks } from "./workbench-tracks";
 
 /** Đoạn Chuyện đời tối thiểu. */
 function editorSegment(index: number, overrides: Partial<RadioEditorSegment> = {}): RadioEditorSegment {
@@ -129,5 +129,23 @@ describe("toWorkbenchTracks — không có đoạn", () => {
     const tracks = toWorkbenchTracks({ editor: null, timeline: timelineModel([]), durationSec: Number.NaN });
 
     expect(tracks.duration).toBe(0);
+  });
+});
+
+describe("summarizeRetell", () => {
+  it("AC-25 đếm câu và đoạn cần đọc lại", () => {
+    const editor = editorModel(
+      [editorSegment(0), editorSegment(1, { needsTts: true }), editorSegment(2, { needsTts: true })],
+      [editorCue(0, 0), editorCue(1, 1), editorCue(2, 1), editorCue(3, 2)],
+    );
+    const tracks = toWorkbenchTracks({ editor, timeline: timelineModel([]), durationSec: null });
+
+    expect(summarizeRetell(tracks)).toEqual({ cueCount: 3, segmentIndexes: [1, 2] });
+  });
+
+  it("không có gì cần đọc lại -> rỗng", () => {
+    const tracks = toWorkbenchTracks({ editor: null, timeline: timelineModel([]), durationSec: null });
+
+    expect(summarizeRetell(tracks)).toEqual({ cueCount: 0, segmentIndexes: [] });
   });
 });
