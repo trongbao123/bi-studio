@@ -43,11 +43,12 @@ export const LIFE_RELATION_WORDS: Readonly<Record<string, string>> = {
   "dâu": "dâu", "rể": "rể", "chồng": "chồng", "vợ": "vợ", "anh": "anh", "chị": "chị", "em": "em", "dì": "dì", "nội": "nội", "ngoại": "ngoại",
 };
 
-/** "ba" đứng trước các từ này là số đếm ("ba năm", "ba đứa", "ba triệu"), dù từ trước là xưng hô ("với ba đứa con"). */
+/** "ba" đứng trước các từ này là số đếm ("ba năm", "ba đứa", "ba anh em"), dù từ trước là xưng hô ("với ba đứa con"); "ba anh" nghĩa cha của anh bị bỏ sót — chấp nhận. */
 export const LIFE_COUNT_UNIT_WORDS: ReadonlySet<string> = new Set([
   "năm", "ngày", "tháng", "tuần", "đêm", "giờ", "phút", "giây", "tuổi", "lần", "đứa", "người", "cái", "con", "chiếc", "căn", "mảnh",
   "đồng", "lượng", "chỉ", "tờ", "cuốn", "cây", "mươi", "chục", "trăm", "nghìn", "ngàn", "vạn", "triệu", "tỷ", "tỉ", "hôm", "bữa", "buổi",
   "sào", "mẫu", "thước", "mét", "dặm", "xu", "câu", "điều", "miếng", "quả", "đôi", "chén", "bát", "thằng", "chuyến", "trận",
+  "anh", "chị", "em", "bà", "ông", "cô", "chú", "cậu", "mợ", "dì", "bác", "thím", "cháu",
 ]);
 
 /** "ba mẹ con", "ba má con": từ thứ hai sau "ba" là "con" thì là ba người (mẹ và hai con), không phải cha. */
