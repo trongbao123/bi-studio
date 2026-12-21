@@ -89,4 +89,25 @@ describe("TimelineLanes", () => {
   it("edge 15 vùng timeline nhận bàn phím", () => {
     expect(render(tracks(3))).toContain('tabindex="0"');
   });
+
+  it("AC-9 làn Cảnh là filmstrip: ảnh đoạn lặp theo chiều ngang, nhãn N · tên và thời lượng", () => {
+    const data = tracks(2);
+    data.segments[0] = segment(0, { posterUrl: "/p/0.jpg" });
+    const markup = render(data);
+
+    expect(markup).toContain("wb-film");
+    expect(markup).toContain("background-image:url(/p/0.jpg)");
+    expect(markup).toContain("1 · Đoạn 0");
+    expect(markup).toContain("10.0s");
+    expect(markup).not.toContain("<img src=\"/p/0.jpg\"");
+  });
+
+  it("AC-10 khối hẹp chỉ hiện số câu, khối đủ rộng hiện chữ kịch bản", () => {
+    const narrow = render(tracks(3), { scale: 6 });
+    const wide = render(tracks(3), { scale: 24 });
+
+    expect(narrow).not.toContain(">Câu 0<");
+    expect(narrow).toContain(">1<");
+    expect(wide).toContain(">Câu 0<");
+  });
 });
