@@ -9,7 +9,7 @@ import { CardFrame, ErrorBody, ProgressBar } from "./card-states";
 import { ANALYTICS_PATH, HEAD_ICON_SIZE, ICON_SIZE } from "./constants/home-view.constant";
 import { SectionStatus } from "./enums/SectionStatus.enum";
 import { loadChannelCards } from "./load-channels";
-import { loadHomeScope } from "./home-reads";
+import { loadHomeScope } from "@/lib/home/home-reads";
 import { settleSection } from "./section";
 
 /**

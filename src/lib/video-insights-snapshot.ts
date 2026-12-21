@@ -7,6 +7,7 @@
 // của CHÍNH kênh) cho 2 kênh này thay vì phụ thuộc vidIQ.
 import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { ACTIVE_CHANNELS } from "./story-flow/channels";
+import { MS_PER_DAY } from "./home/constants/home.constant";
 import { db } from "@/db";
 import { appSettings, chapters, series, videos } from "@/db/schema";
 import { combinedHealth, COMBINED_CHANNEL } from "./channel-health";
@@ -188,12 +189,14 @@ export const FIRST_TWO_DAYS_KEY = "yt_views_first2d";
 
 /** Lượt xem 2 ngày lịch đầu của một video. */
 export type FirstTwoDayViews = {
+  /** Số đêm liên tiếp Analytics chưa trả số; từ 3 thì bỏ qua video. */
+  misses?: number;
   /** Khoá kênh của video. */
   channel: string;
   /** Giờ đăng, mili giây. */
   publishedAt: number;
-  /** Lượt xem trong 2 ngày lịch đầu. */
-  views: number;
+  /** Lượt xem trong 2 ngày lịch đầu; null khi chưa đọc được. */
+  views: number | null;
   /** Mốc đồng bộ, mili giây. */
   at: number;
 };
@@ -234,12 +237,15 @@ function parseFirstTwoDay(raw: unknown): FirstTwoDayViews | null {
 
   const entry = raw as Record<string, unknown>;
   const { channel, publishedAt, views, at } = entry;
-  const hasNumbers = typeof publishedAt === "number" && typeof views === "number" && typeof at === "number";
+  const isViewsValid = views === null || typeof views === "number";
+  const hasNumbers = typeof publishedAt === "number" && isViewsValid && typeof at === "number";
   if (typeof channel !== "string" || !hasNumbers) {
     return null;
   }
 
-  return { channel, publishedAt, views, at };
+  const misses = typeof entry.misses === "number" ? entry.misses : 0;
+
+  return { channel, publishedAt, views, at, misses };
 }
 
 /**
@@ -260,6 +266,17 @@ export async function readFirstTwoDayViews(): Promise<Record<string, FirstTwoDay
 
 /** Điều kiện chỉ lấy video dài: không phải Short và không phải bản gộp. */
 const LONG_VIDEO_ONLY = sql`${videos.meta}->'shortClip' is null and ${videos.meta}->'compilation' is null`;
+
+/** Tuỳ chọn đọc lượt xem sớm; mặc định là lượt cron hằng đêm. */
+export interface EarlyViewsOptions {
+  /** Số video đọc tối đa mỗi lượt. */
+  perRun?: number;
+  /** Chỉ lấy video đăng trong chừng này ngày gần nhất (nạp bù video cũ). */
+  maxAgeDays?: number;
+}
+
+/** Số đêm hụt liên tiếp thì bỏ qua video. */
+const EARLY_VIEWS_MAX_MISSES = 3;
 
 /** Số video đọc lượt xem sớm tối đa mỗi lượt cron. */
 const EARLY_VIEWS_PER_RUN = 6;
@@ -300,9 +317,10 @@ export async function syncHealthHistory(now: Date): Promise<string> {
 /**
  * Đọc lượt xem 2 ngày lịch đầu của tối đa 6 video đã đủ hạn mà chưa có số; dừng im khi quá hạn chót; không bao giờ ném lỗi.
  * @param deadlineAt - hạn chót (epoch ms)
+ * @param options - số video mỗi lượt và tuổi tối đa của video (mặc định: lượt cron hằng đêm)
  * @returns một dòng log
  */
-export async function syncEarlyViews(deadlineAt: number): Promise<string> {
+export async function syncEarlyViews(deadlineAt: number, options: EarlyViewsOptions = {}): Promise<string> {
   try {
     const stored = await readFirstTwoDayViews();
     const now = new Date();
@@ -314,14 +332,20 @@ export async function syncEarlyViews(deadlineAt: number): Promise<string> {
       .where(and(isNotNull(videos.youtubeVideoId), isNotNull(videos.publishAt), LONG_VIDEO_ONLY))
       .orderBy(desc(videos.publishAt))
       .limit(SYNCED_VIDEO_COUNT * 2);
+    const oldestMs = now.getTime() - (options.maxAgeDays ?? Number.POSITIVE_INFINITY) * MS_PER_DAY;
     const isDue = (row: (typeof rows)[number]) => {
       const hasIds = row.id !== null && row.publishAt !== null;
+      const existing = stored[row.id ?? ""];
+      const hasViews = typeof existing?.views === "number";
+      const isSettled = hasViews || (existing?.misses ?? 0) >= EARLY_VIEWS_MAX_MISSES;
+      const isInRange = row.publishAt !== null && row.publishAt.getTime() >= oldestMs;
 
-      return hasIds && !stored[row.id ?? ""] && isEarlyViewsDue(row.publishAt ?? now, now);
+      return hasIds && !isSettled && isInRange && isEarlyViewsDue(row.publishAt ?? now, now);
     };
+    const perRun = options.perRun ?? EARLY_VIEWS_PER_RUN;
     const due = rows.filter(isDue);
     let saved = 0;
-    for (const row of due.slice(0, EARLY_VIEWS_PER_RUN)) {
+    for (const row of due.slice(0, perRun)) {
       const isPastDeadline = Date.now() >= deadlineAt;
       if (isPastDeadline) {
         break;
@@ -332,20 +356,22 @@ export async function syncEarlyViews(deadlineAt: number): Promise<string> {
       }
 
       const window = earlyViewsWindow(row.publishAt);
-      const views = await videoViewsBetween(row.channel, row.id, window).catch((error: unknown) => {
-        console.warn(`lượt xem sớm · video ${row.id} lỗi`, error);
-
-        return null;
-      });
-      if (views !== null) {
-        stored[row.id] = { channel: row.channel, publishedAt: row.publishAt.getTime(), views, at: Date.now() };
-        saved += 1;
+      let views: number | null;
+      try {
+        views = await videoViewsBetween(row.channel, row.id, window);
+      } catch (error) {
+        console.warn(`lượt xem sớm · video ${row.id} lỗi (không tính là hụt)`, error);
+        continue;
       }
+
+      const misses = views === null ? (stored[row.id]?.misses ?? 0) + 1 : 0;
+      stored[row.id] = { channel: row.channel, publishedAt: row.publishAt.getTime(), views, at: Date.now(), misses };
+      saved += views === null ? 0 : 1;
     }
 
     await db().insert(appSettings).values({ key: FIRST_TWO_DAYS_KEY, value: stored }).onConflictDoUpdate({ target: appSettings.key, set: { value: stored, updatedAt: new Date() } });
 
-    const attempted = Math.min(due.length, EARLY_VIEWS_PER_RUN);
+    const attempted = Math.min(due.length, perRun);
     const done = `lượt xem sớm: đã đọc ${saved}/${attempted} video`;
 
     return done;

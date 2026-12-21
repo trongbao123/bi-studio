@@ -116,3 +116,14 @@ describe("syncHealthHistory", () => {
     expect(Object.keys(m.saved.yt_channel_health_history as object).sort()).toEqual(["all", "chuyen-doi", "lich-su"]);
   });
 });
+
+describe("syncEarlyViews khi Analytics lỗi", () => {
+  it("AC-22: gọi Analytics ném lỗi (mạng, token) không tính là hụt và không lưu mục nào", async () => {
+    m.rows = [video("a", 10)];
+    m.views.mockRejectedValue(new Error("boom"));
+
+    await syncEarlyViews(Date.now() + 60_000);
+
+    expect(Object.keys((m.saved.yt_views_first2d as object) ?? {})).toEqual([]);
+  });
+});

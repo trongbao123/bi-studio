@@ -1,9 +1,14 @@
 #!/usr/bin/env bash
-# REACH-1 (UI-FLOW): bảng Truyện / Hôm nay chỉ hiện chương của 2 kênh đang chạy (chuyen-doi, lich-su) và phải có chương thật trên DB prod (chỉ đọc).
-# ĐIỀU KIỆN: src/lib/story-flow/board.ts:82
+# REACH-1: "Giờ đẹp" có số thật trên dữ liệu prod (chỉ đọc, transaction READ ONLY, không in secret).
+# ĐIỀU KIỆN: src/lib/home/best-hour.ts:60 — khung giờ VN có >= 2 video trong yt_views_first2d của hai kênh chủ lực; TOTAL = video dài đã đăng >= 3 ngày.
 # NGUỒN: prod-ro
-# TRUY VẤN: pnpm exec tsx --env-file=.env.local --tsconfig tsconfig.json reach-checks/reach-1.mts
+# TRUY VẤN: node reach-checks/reach-1.mjs
 set -euo pipefail
-cd "$(git rev-parse --show-toplevel)"
-[[ -f .env.local ]] || { echo "thiếu .env.local (DB prod chỉ đọc)" >&2; exit 77; }
-pnpm exec tsx --env-file=.env.local --tsconfig tsconfig.json reach-checks/reach-1.mts
+cd "$(dirname "$0")/.."
+if [ -f .env.local ]; then
+  set -a
+  # shellcheck disable=SC1091
+  source <(grep -E '^(DB_URL|DATABASE_URL)=' .env.local)
+  set +a
+fi
+node reach-checks/reach-1.mjs

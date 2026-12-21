@@ -1,3 +1,5 @@
+import { isWorkbenchPath } from "@/lib/studio/full-bleed-route";
+
 /** Số mili giây một giây. */
 const MS_PER_SECOND = 1000;
 
@@ -104,12 +106,12 @@ export function nextQuality(quality: AmbientQualityInput): AmbientQuality {
 }
 
 /**
- * Có dựng nền không: không ở trang đăng nhập/công khai và chủ kênh chưa tắt.
+ * Có dựng nền không: không ở trang đăng nhập/công khai, không ở xưởng phim nền đục, và chủ kênh chưa tắt.
  * @param state - đường dẫn và cờ tắt
  * @returns true khi dựng nền
  */
 export function isAmbientEnabled(state: AmbientEnabledInput): boolean {
-  if (state.isOff) {
+  if (state.isOff || isWorkbenchPath(state.pathname)) {
     return false;
   }
 

@@ -6,7 +6,7 @@ import { aiStatusSummary, buildLamps, EXHAUSTED_LAMP, isImageQuotaExhausted } fr
 import { levelOf, type LimitLevel, type LimitRow } from "@/lib/limits";
 import { ACTIVE_CHANNELS } from "@/lib/story-flow/board";
 import { needsReconnect } from "@/lib/youtube";
-import { readLive, readMonetization } from "./home-reads";
+import { readLive, readMonetization } from "@/lib/home/home-reads";
 
 /** Cảnh báo kèm chip tóm tắt. */
 export interface HomeAlerts {

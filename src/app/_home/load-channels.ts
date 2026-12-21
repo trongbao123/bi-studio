@@ -14,7 +14,7 @@ import { coverOf } from "@/lib/studio";
 import { ACTIVE_CHANNELS } from "@/lib/story-flow/board";
 import { reconnectFlagsOf } from "./load-alerts";
 import type { VideoInsightsSnapshot } from "@/lib/video-insights-snapshot";
-import { loadHomeScope, readHistory, readInsights, readMonetization, readStats } from "./home-reads";
+import { loadHomeScope, readHistory, readInsights, readMonetization, readStats } from "@/lib/home/home-reads";
 
 /** Số ngày của cửa sổ KPI. */
 const KPI_WINDOW_DAYS = 28;

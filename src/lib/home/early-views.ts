@@ -1,51 +1,53 @@
-import { ISO_DAY_LENGTH, MS_PER_DAY, MS_PER_HOUR, VN_OFFSET_HOURS } from "./constants/home.constant";
+import { ISO_DAY_LENGTH, MS_PER_DAY } from "./constants/home.constant";
 
 /** Khoảng ngày của lượt xem sớm, dạng yyyy-mm-dd. */
 export interface EarlyViewsWindow {
-  /** Ngày VN đầu tiên, tức ngày đăng. */
+  /** Ngày Pacific đầu tiên, tức ngày đăng. */
   startDate: string;
-  /** Ngày VN thứ hai. */
+  /** Ngày Pacific thứ hai. */
   endDate: string;
 }
 
 /** Số ngày chờ sau ngày đăng để số liệu 2 ngày đầu chốt xong. */
 const SETTLE_DAYS = 3;
 
+/** Kiểu in tháng/ngày hai chữ số. */
+const TWO_DIGIT = "2-digit" as const;
+
+/** Múi giờ ngày của YouTube Analytics. */
+const ANALYTICS_TIME_ZONE = "America/Los_Angeles";
+
 /**
- * 00:00 giờ VN của ngày chứa thời điểm, mili giây UTC.
+ * Ngày lịch Pacific của một thời điểm, dạng yyyy-mm-dd (Analytics gom số liệu theo ngày Pacific).
  * @param date - thời điểm
- * @returns mili giây UTC của 00:00 VN cùng ngày
+ * @returns chữ ngày
  */
-function vnDayStartMs(date: Date): number {
-  const offsetMs = VN_OFFSET_HOURS * MS_PER_HOUR;
-  const shiftedMs = date.getTime() + offsetMs;
+function pacificDate(date: Date): string {
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: ANALYTICS_TIME_ZONE, year: "numeric", month: TWO_DIGIT, day: TWO_DIGIT }).format(date);
 
-  return Math.floor(shiftedMs / MS_PER_DAY) * MS_PER_DAY - offsetMs;
+  return parts;
 }
 
 /**
- * Chữ ngày VN của một mốc 00:00 VN.
- * @param dayStartMs - mili giây UTC của 00:00 VN
- * @returns yyyy-mm-dd
+ * Ngày kế tiếp của một chữ ngày yyyy-mm-dd.
+ * @param day - ngày
+ * @returns ngày sau
  */
-function vnDateText(dayStartMs: number): string {
-  const offsetMs = VN_OFFSET_HOURS * MS_PER_HOUR;
-  const shifted = new Date(dayStartMs + offsetMs);
+function nextDay(day: string): string {
+  const nextMs = Date.parse(`${day}T00:00:00Z`) + MS_PER_DAY;
 
-  return shifted.toISOString().slice(0, ISO_DAY_LENGTH);
+  return new Date(nextMs).toISOString().slice(0, ISO_DAY_LENGTH);
 }
 
 /**
- * Hai ngày lịch đầu theo giờ Việt Nam kể từ ngày đăng.
+ * Hai ngày lịch đầu theo giờ Pacific (múi giờ của Analytics) kể từ ngày đăng.
  * @param publishedAt - giờ đăng
  * @returns ngày bắt đầu và kết thúc
  */
 export function earlyViewsWindow(publishedAt: Date): EarlyViewsWindow {
-  const startMs = vnDayStartMs(publishedAt);
+  const startDate = pacificDate(publishedAt);
 
-  const nextDayMs = startMs + MS_PER_DAY;
-
-  return { startDate: vnDateText(startMs), endDate: vnDateText(nextDayMs) };
+  return { startDate, endDate: nextDay(startDate) };
 }
 
 /**

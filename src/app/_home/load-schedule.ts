@@ -5,7 +5,7 @@ import { SCHEDULED_UPLOAD } from "@/lib/home/constants/home.constant";
 import { weekBounds, weekRangeLabel, weekSchedule, eventStatusOf, type WeekDay, type WeekEventInput } from "@/lib/home/week-schedule";
 import { ACTIVE_CHANNELS } from "@/lib/story-flow/board";
 import { readFirstTwoDayViews } from "@/lib/video-insights-snapshot";
-import { loadHomeScope } from "./home-reads";
+import { loadHomeScope } from "@/lib/home/home-reads";
 
 /** Lịch tuần đã tính xong. */
 export interface HomeSchedule {
@@ -30,8 +30,8 @@ async function loadBestHour(channels: string[]): Promise<BestHour | null> {
   const stored = await readFirstTwoDayViews();
   const wanted = new Set(channels);
   const samples = Object.values(stored)
-    .filter((entry) => wanted.has(entry.channel))
-    .map((entry) => ({ publishedAt: new Date(entry.publishedAt), views: entry.views }));
+    .filter((entry) => wanted.has(entry.channel) && entry.views !== null)
+    .map((entry) => ({ publishedAt: new Date(entry.publishedAt), views: entry.views ?? 0 }));
 
   return bestPublishHour(samples);
 }

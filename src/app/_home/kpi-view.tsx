@@ -5,7 +5,7 @@ import { KPI_LABELS, MISSING_TEXT } from "@/lib/home/constants/home.constant";
 import { KpiKey } from "@/lib/home/enums/KpiKey.enum";
 import type { KpiCard } from "@/lib/home/kpi-model";
 import { HOME_HREF, RELOAD_LABEL } from "./constants/home-view.constant";
-import { loadHomeScope } from "./home-reads";
+import { loadHomeScope } from "@/lib/home/home-reads";
 import { loadHomeKpis } from "./load-channels";
 import { SectionStatus } from "./enums/SectionStatus.enum";
 import { settleSection } from "./section";

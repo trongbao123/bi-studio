@@ -33,7 +33,7 @@ describe("cỡ chữ tối thiểu của dashboard", () => {
 
 describe("bố cục dòng việc ở màn laptop", () => {
   it("≤1500px đưa điểm/chip/nút xuống hàng dưới (tw main / foot foot) để tiêu đề đọc đủ", () => {
-    const block = HOME_CSS.slice(HOME_CSS.indexOf("@media (max-width: 1500px) {\n  .ui-task"));
+    const block = HOME_CSS.match(/@media \(max-width: 1500px\) \{\s*\.ui-task[^}]*\}/)?.[0] ?? "";
     expect(block).toMatch(/grid-template-areas:\s*"tw main" "foot foot"/);
   });
 });

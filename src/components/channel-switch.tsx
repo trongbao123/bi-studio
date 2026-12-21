@@ -1,5 +1,5 @@
 import { connection } from "next/server";
-import { countOwnerByChannel, loadAllRows, loadHomeScope } from "@/app/_home/home-reads";
+import { countOwnerByChannel, loadAllRows, loadHomeScope } from "@/lib/home/home-reads";
 import { SidebarChannelPicker } from "@/components/shell/sidebar-channel";
 import { isStudioAuthorized } from "@/lib/studio-auth";
 

@@ -1,6 +1,6 @@
 import { connection } from "next/server";
 import { isStudioAuthorized } from "@/lib/studio-auth";
-import { readLive } from "@/app/_home/home-reads";
+import { readLive } from "@/lib/home/home-reads";
 import { SidebarMachine } from "./sidebar-machine";
 
 /**

@@ -255,4 +255,4 @@
 .ui-account-name b, .ui-account-name small { white-space: nowrap; }
 .studio-shell-sidebar[data-collapsed=true] .ui-foot-tools { flex-direction: column; }
 .ui-machine-alert { display: block; padding: var(--ui-s2) var(--ui-s3); font-size: 13.5px; font-weight: 600; color: var(--ui-bad); border: 1px solid color-mix(in srgb, var(--ui-bad) 40%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--ui-bad) 10%, transparent); }
-.studio-shell-sidebar[data-collapsed=true] .ui-machine-alert { display: none; }
+.studio-shell-sidebar[data-collapsed=true] .ui-machine-alert { display: block; width: 12px; height: 12px; padding: 0; margin: 0 auto; border-radius: 50%; font-size: 0; background: var(--ui-bad); border: 0; }
