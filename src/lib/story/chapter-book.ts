@@ -337,6 +337,28 @@ export interface PendingJumpInput {
   complete: boolean;
 }
 
+/** Kết quả đo đã lưu kèm chữ ký bố cục lúc đo. */
+export interface StoredMeasures<T> {
+  /** Chữ ký bố cục lúc đo. */
+  signature: string;
+  /** Kết quả từng đoạn, null khi chưa đo. */
+  items: (T | null)[];
+}
+
+/**
+ * Kết quả đo còn dùng được: chỉ khi chữ ký bố cục và số đoạn dàn trang đều khớp, ngược lại đo lại từ đầu.
+ * @param measured - Kết quả đo đã lưu kèm chữ ký lúc đo.
+ * @param signature - Chữ ký bố cục hiện tại.
+ * @param chunkCount - Số đoạn dàn trang hiện tại.
+ * @returns Mảng kết quả đúng `chunkCount` phần tử.
+ */
+export function reusableMeasures<T>(measured: StoredMeasures<T>, signature: string, chunkCount: number): (T | null)[] {
+  const reusable = measured.signature === signature && measured.items.length === chunkCount;
+  const fresh = Array.from({ length: chunkCount }, (): T | null => null);
+
+  return reusable ? measured.items : fresh;
+}
+
 /**
  * Chia các đoạn văn thành các đoạn dàn trang theo số từ, mỗi đoạn ít nhất một đoạn văn; không có đoạn văn vẫn trả một đoạn rỗng.
  * @param wordCounts - Số từ từng đoạn văn.

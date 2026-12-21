@@ -8,6 +8,15 @@ import { useChapterNav } from "./chapter-nav";
 /** Kích thước biểu tượng nút đóng. */
 const CLOSE_SIZE = 16;
 
+/**
+ * Lỗi của server action đẩy lên dải thông báo; thành công hoặc rỗng thì không.
+ * @param result - Kết quả của hành động, có thể vắng.
+ * @returns Thông báo lỗi hoặc null.
+ */
+export function noticeFromResult(result: ActionState | null | undefined): ActionState | null {
+  return result?.error ? { error: result.error } : null;
+}
+
 /** Đầu vào dải thông báo. */
 interface NoticeStripProps {
   /** Kết quả của hành động vừa chạy, null khi không có. */

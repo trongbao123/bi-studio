@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { BOOK_RESIZE_DEBOUNCE_MS } from "@/lib/story/constants/chapter-page.constant";
-import { alignBookIndex, bookLayout, bookPageCount, chunkStartPages, pageLocation, type BookLayout, type PageLocation } from "@/lib/story/chapter-book";
+import { alignBookIndex, bookLayout, bookPageCount, chunkStartPages, pageLocation, reusableMeasures, type BookLayout, type PageLocation } from "@/lib/story/chapter-book";
 
 /** Kết quả đo một đoạn dàn trang. */
 interface ChunkMeasure {
@@ -111,7 +111,7 @@ export function useBookPaging(pagingOptions: BookPagingInput): BookPagingState {
   const [fontsTick, setFontsTick] = useState(0);
   const { chunkWeights, contentKey } = pagingOptions;
   const signature = `${layout ? Object.values(layout).join(",") : ""}|${contentKey}|${fontsTick}`;
-  const items = useMemo(() => (measured.signature === signature ? measured.items : chunkWeights.map((): null => null)), [measured, signature, chunkWeights]);
+  const items = useMemo(() => reusableMeasures(measured, signature, chunkWeights.length), [measured, signature, chunkWeights.length]);
   const perView = layout?.perView ?? 2;
 
   const measureFrame = useCallback(() => {

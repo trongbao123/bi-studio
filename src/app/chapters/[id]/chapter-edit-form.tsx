@@ -1,6 +1,8 @@
 "use client";
 
 import { ActionForm } from "@/components/action-form";
+import { noticeFromResult } from "./chapter-notice";
+import { useChapterNav } from "./chapter-nav";
 import type { ActionState } from "@/app/actions";
 import { ChapterDraftField } from "@/lib/story/enums/ChapterDraftField.enum";
 
@@ -32,9 +34,20 @@ interface ChapterEditFormProps {
  * @returns Form sửa chương.
  */
 export function ChapterEditForm({ action, title, outline, content, summary, onCancel }: ChapterEditFormProps) {
+  const nav = useChapterNav();
+  const saveWithNotice = async (state: ActionState, form: FormData): Promise<ActionState> => {
+    const saved = await action(state, form);
+    const notice = noticeFromResult(saved);
+    if (notice) {
+      nav.setNotice(notice);
+    }
+
+    return saved;
+  };
+
   return (
     <div className="ch-page">
-      <ActionForm action={action} submitLabel="Lưu chỉnh sửa" variant="secondary" className="ch-edit">
+      <ActionForm action={saveWithNotice} submitLabel="Lưu chỉnh sửa" variant="secondary" className="ch-edit">
         <div>
           <label className="label" htmlFor={ChapterDraftField.Title}>Tiêu đề</label>
           <input id={ChapterDraftField.Title} name={ChapterDraftField.Title} type="text" className="field" defaultValue={title} />

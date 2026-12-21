@@ -138,7 +138,7 @@ export function ChapterReader({ content, title, seriesTitle, chapterNumber, prom
             {measuringRange && (
               <BookText
                 paragraphs={paragraphs} range={measuringRange} withFront={book.measuring === 0} title={title} seriesTitle={seriesTitle} chapterNumber={chapterNumber}
-                promise={promise} facts={facts} actStarts={actStarts} names={names} writing={false} stopped={false}
+                promise={promise} facts={facts} actStarts={actStarts} names={names} writing={false} stopped={stopped}
               />
             )}
           </div>

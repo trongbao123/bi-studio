@@ -2,6 +2,8 @@
 
 import { useActionState, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { noticeFromResult } from "./chapter-notice";
+import { useChapterNav } from "./chapter-nav";
 import { retryHeldChapterAction } from "@/app/actions";
 import { HELD_EDIT_FORM_ID, HELD_PENDING_EVENT } from "@/lib/story/constants/chapter-page.constant";
 
@@ -28,6 +30,15 @@ export function HeldChapterEditor({ source, content, issues, invitation }: Edito
   const [result, submit, pending] = useActionState(retryHeldChapterAction.bind(null, source), {});
   const [draft, setDraft] = useState(content);
   const editor = useRef<HTMLTextAreaElement>(null);
+  const nav = useChapterNav();
+  const { setNotice } = nav;
+
+  useEffect(() => {
+    const notice = noticeFromResult(result);
+    if (notice) {
+      setNotice(notice);
+    }
+  }, [result, setNotice]);
 
   useEffect(() => {
     window.dispatchEvent(new CustomEvent<boolean>(HELD_PENDING_EVENT, { detail: pending }));
