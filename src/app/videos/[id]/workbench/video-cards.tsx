@@ -1,18 +1,8 @@
-import { assetUrl } from "@/lib/asset-url";
-import { describeQcHold } from "@/lib/video-review";
-import { videoTitle } from "@/components/studio-cards";
-import { VideoPhase } from "@/lib/story-flow/enums/VideoPhase.enum";
-import { QcVerdict } from "./enums/QcVerdict.enum";
-import { PosterImage } from "./poster-image";
-import { ReviewExtras } from "./review-extras";
-import type { VideoDetail } from "./load-video-detail";
-import { describeOwnerBox, describeQcRows, qcMarkers, type QcRow } from "./video-detail";
-import { VideoHeader } from "./video-header";
-import { VideoTabs } from "./video-tabs";
-import { RenderStatus } from "./timeline/enums/RenderStatus.enum";
-import { pipelineRefreshMs, runningFraction, runningLine, stepStrip } from "./timeline/step-strip";
-import { buildTimelineModel } from "./timeline/timeline-data";
-import { TimelineView, type PlayerSource } from "./timeline/timeline-view";
+import { PosterImage } from "../poster-image";
+import { QcVerdict } from "../enums/QcVerdict.enum";
+import type { VideoDetail } from "../load-video-detail";
+import { qcMarkers, type QcRow } from "../video-detail";
+import type { PlayerSource } from "./player-source";
 
 /** Thẻ nền đặc chứa một nhóm thông tin. */
 const CARD_CLASS = "rounded-2xl border border-border-strong bg-panel p-5";
@@ -66,7 +56,7 @@ function QcRowView({ row }: { row: QcRow }) {
  * @param props - các dòng QC, lời nhắc khi AI chưa chấm, lý do chưa có điểm
  * @returns thẻ
  */
-function QcCard({ rows, aiNote, emptyText }: { rows: QcRow[]; aiNote: string | null; emptyText: string }) {
+export function QcCard({ rows, aiNote, emptyText }: { rows: QcRow[]; aiNote: string | null; emptyText: string }) {
   return (
     <section aria-label="Máy QC nhận xét" className={CARD_CLASS}>
       <h2 className="text-base font-bold">Máy QC nhận xét</h2>
@@ -83,7 +73,7 @@ function QcCard({ rows, aiNote, emptyText }: { rows: QcRow[]; aiNote: string | n
  * @param poster - ảnh bìa
  * @returns nguồn phát, null khi chưa có bản xuất
  */
-function playerSourceOf(detail: VideoDetail, poster: string | undefined): PlayerSource | null {
+export function playerSourceOf(detail: VideoDetail, poster: string | undefined): PlayerSource | null {
   const { card, longAssetId } = detail.panel;
   if (!longAssetId) {
     return null;
@@ -100,11 +90,11 @@ function playerSourceOf(detail: VideoDetail, poster: string | undefined): Player
  * @param props - tiêu đề, ảnh bìa
  * @returns thẻ
  */
-function TitleCard({ title, poster }: { title: string; poster: string | undefined }) {
+export function TitleCard({ title, poster }: { title: string; poster: string | undefined }) {
   return (
     <section aria-label="Tiêu đề và ảnh bìa" className={`${CARD_CLASS} space-y-4`}>
       <h2 className="text-base font-bold">Tiêu đề và ảnh bìa</h2>
-      <div className="grid gap-4 sm:grid-cols-[minmax(0,260px)_1fr]">
+      <div className="grid gap-4">
         <PosterImage src={poster} />
         <div className="space-y-1">
           <p className="text-sm text-muted">Tiêu đề trên YouTube</p>
@@ -122,42 +112,4 @@ function TitleCard({ title, poster }: { title: string; poster: string | undefine
  */
 export function qcEmptyText(hasExport: boolean): string {
   return hasExport ? "Chưa có nhận xét QC cho bản này." : "Chưa kiểm tra vì video chưa dựng xong.";
-}
-
-/**
- * Tab Tổng quan của một video.
- * @param props - dữ liệu đã gom
- * @returns trang
- */
-export function VideoOverview({ detail }: { detail: VideoDetail }) {
-  const { panel, flow, qc, passScore, now } = detail;
-  const { card, longAssetId } = panel;
-  const byCriterion = qc?.byCriterion ?? null;
-  const issues = qc?.issues ?? [];
-  const rows = describeQcRows({ byCriterion, passScore, issues });
-  const holdInput = { score: qc?.score ?? null, passScore, aiUnavailable: qc?.aiUnavailable ?? null, cpuBudgetExhausted: Boolean(qc?.cpuBudgetExhausted), issues };
-  const hold = describeQcHold(holdInput);
-  const box = describeOwnerBox({
-    flow, phase: detail.phase, videoId: card.id, chapterId: panel.chapterId, hasExport: Boolean(longAssetId),
-    canApprove: detail.canApprove, canRerender: detail.canRerender, canRepublish: detail.canRepublish, isLoginExpired: detail.isLoginExpired, qcRows: rows, editChapterHref: detail.editChapterHref, now,
-  });
-  const poster = card.ytThumb ?? (card.hasThumb ? assetUrl(card.id, card.thumbFile, card.thumbVersion) : undefined);
-  const title = detail.title ?? videoTitle(card);
-
-  const status = card.status;
-  const model = buildTimelineModel({ videoId: card.id, index: detail.storyboard, longAssetId, progress: detail.progress });
-  const refreshMs = pipelineRefreshMs({ progress: detail.progress, status, updatedAt: detail.panel.updatedAt, nowMs: now.getTime() });
-
-  return (
-    <div className="page-wrap space-y-6">
-      <VideoHeader card={card} now={now} />
-      <VideoTabs videoId={card.id} active="overview" />
-      <TimelineView videoId={card.id} steps={stepStrip(detail.progress, status)} runningLine={runningLine(detail.progress)} runningFraction={runningFraction(detail.progress)} refreshMs={refreshMs}
-        model={model} player={playerSourceOf(detail, poster)} emptyPlayerText={box.body} box={box} assetId={longAssetId}>
-        <ReviewExtras detail={detail} hold={hold} />
-        <QcCard rows={rows} aiNote={detail.phase === VideoPhase.Published || detail.canApprove ? null : hold.aiNote} emptyText={qcEmptyText(Boolean(longAssetId))} />
-        <TitleCard title={title} poster={poster} />
-      </TimelineView>
-    </div>
-  );
 }
