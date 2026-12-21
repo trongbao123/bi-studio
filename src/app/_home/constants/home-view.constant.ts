@@ -43,3 +43,33 @@ export const HOME_HREF = "/";
 
 /** Cỡ dấu × của chip lọc kênh. */
 export const FILTER_ICON_SIZE = 14;
+
+/** Cỡ biểu tượng trong tiêu đề thẻ. */
+export const HEAD_ICON_SIZE = 18;
+
+/** Nhãn thẻ đang dựng. */
+export const RENDER_ARIA_LABEL = "Đang dựng";
+
+/** Chữ khi máy rảnh. */
+export const MACHINE_IDLE_TITLE = "Máy rảnh";
+
+/** Trang theo dõi hàng dựng. */
+export const MONITOR_PATH = "/studio/monitor";
+
+/** Trang Kênh. */
+export const ANALYTICS_PATH = "/studio/analytics";
+
+/** Trang danh sách video. */
+export const VIDEOS_PATH = "/videos";
+
+/** Trang lịch trong bảng Truyện. */
+export const SCHEDULE_PATH = "/stories";
+
+/** Số khung xương của bảng video. */
+export const VIDEO_SKELETON_ROWS = 4;
+
+/** Số khung xương của danh sách truyện. */
+export const STORY_SKELETON_ROWS = 3;
+
+/** Số khung xương của danh sách cảnh báo. */
+export const ALERT_SKELETON_ROWS = 3;

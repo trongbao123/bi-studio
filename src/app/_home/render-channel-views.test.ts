@@ -5,7 +5,7 @@ import { DeltaDirection } from "@/lib/home/enums/DeltaDirection.enum";
 import { KpiTone } from "@/lib/home/enums/KpiTone.enum";
 import type { ChannelCardModel } from "@/lib/home/channel-card-model";
 import type { RenderCardModel } from "@/lib/home/render-card-model";
-import { ChannelCardView, ChannelCardEmptyView } from "./channel-card";
+import { ChannelCardView, ChannelCardError } from "./channel-card";
 import { RenderCardError, RenderCardView } from "./render-card";
 
 const IDLE: RenderCardModel = { isIdle: true, pct: null, stepText: null, queued: 0, chapterNo: null, title: null, channel: null, videoHref: null, queueHref: "/studio/monitor", web: null };
@@ -85,6 +85,6 @@ describe("ChannelCardView", () => {
   });
 
   it("AC-18: thẻ kênh lỗi có role=alert", () => {
-    expect(renderToStaticMarkup(createElement(ChannelCardEmptyView, { name: "Sử Ký Kể Chuyện" }))).toContain('role="alert"');
+    expect(renderToStaticMarkup(createElement(ChannelCardError, { name: "Sử Ký Kể Chuyện" }))).toContain('role="alert"');
   });
 });
