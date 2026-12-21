@@ -4,7 +4,7 @@ import { SeriesPauseControl } from "@/components/series-pause-control";
 import { channelName } from "@/lib/channel-filter";
 import type { StoryRow } from "@/lib/story-flow/board";
 import type { SeriesCard } from "@/lib/studio";
-import { BUCKET_STYLE } from "./constants/stories.constant";
+import { BUCKET_STYLE, WORD_COUNT_FORMAT } from "./constants/stories.constant";
 import { coverUrlOf, nextTaskOf, progressOf } from "./shelf-view";
 import { PRIMARY_BUTTON_CLASS } from "./story-style";
 
@@ -35,6 +35,8 @@ interface ShelfCardProps {
   card: SeriesCard;
   /** Chương của bộ, đã xếp gấp trước. */
   rows: StoryRow[];
+  /** Lượt xem 28 ngày từ snapshot, null khi chưa có số. */
+  views: number | null;
 }
 
 /**
@@ -105,7 +107,7 @@ function NextTask(props: { rows: StoryRow[]; total: number }) {
  * @returns thẻ
  */
 export function ShelfCard(props: ShelfCardProps) {
-  const { card, rows } = props;
+  const { card, rows, views } = props;
   const dot = CHANNEL_DOT[card.channel] ?? OTHER_CHANNEL_DOT;
 
   return (
@@ -117,6 +119,7 @@ export function ShelfCard(props: ShelfCardProps) {
         {card.autopilot && <span className="inline-flex w-fit items-center gap-1 rounded-full bg-[var(--ok,#34d399)]/15 px-2.5 py-1 text-[13.5px] font-semibold text-[var(--ok,#34d399)]"><Radio size={CHIP_ICON_SIZE} aria-hidden="true" />Tự viết {card.chaptersPerDay}/ngày</span>}
         {rows.length > 0 && <ProgressBar rows={rows} />}
         <NextTask rows={rows} total={card.total} />
+        {views !== null && <p className="text-[13.5px] text-muted"><span className="font-semibold text-foreground tabular-nums">{WORD_COUNT_FORMAT.format(views)}</span> lượt xem 28 ngày</p>}
         <SeriesPauseControl seriesId={card.id} autopilot={card.autopilot} />
       </div>
     </article>

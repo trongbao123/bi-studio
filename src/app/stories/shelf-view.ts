@@ -3,7 +3,9 @@ import type { StoryRow } from "@/lib/story-flow/board";
 import { StoryStage } from "@/lib/story-flow/enums/StoryStage.enum";
 import { Urgency } from "@/lib/story-flow/enums/Urgency.enum";
 import { MINE_URGENCIES } from "./constants/stories.constant";
+import type { VideoInsightsSnapshot } from "@/lib/video-insights-snapshot";
 import { ProgressBucket } from "./enums/ProgressBucket.enum";
+import { ShelfFilter } from "./enums/ShelfFilter.enum";
 import { StoryTab } from "./enums/StoryTab.enum";
 
 /** Tên file ảnh bìa của video. */
@@ -137,4 +139,85 @@ export function nextTaskOf(rows: StoryRow[]): SeriesNextTask | null {
   const machine = rows.find((row) => tabOf(row) === StoryTab.Machine);
 
   return machine ? { text: `Máy đang làm Ch.${machine.chapterNo}`, action: null, isMine: false } : null;
+}
+
+/** Ô bộ truyện cần để lọc Kệ. */
+interface ShelfFilterSource {
+  /** Đang bật tự viết. */
+  autopilot: boolean;
+  /** Tổng số chương. */
+  total: number;
+}
+
+/** Video đã đăng thuộc một bộ. */
+export interface SeriesVideoRef {
+  /** Bộ truyện. */
+  seriesId: number;
+  /** Id video YouTube; chỉ video đã có id (đã đăng hoặc hẹn giờ) mới vào danh sách. */
+  youtubeVideoId: string;
+}
+
+/**
+ * Bộ truyện có khớp chip lọc của Kệ không.
+ * @param filter - chip đang chọn
+ * @param card - bộ truyện
+ * @param rows - chương của bộ
+ * @returns true khi giữ lại
+ */
+export function matchesShelfFilter(filter: ShelfFilter, card: ShelfFilterSource, rows: StoryRow[]): boolean {
+  const isAllPublished = card.total > 0 && rows.length === card.total && rows.every((row) => tabOf(row) === StoryTab.Done);
+  const predicates: Record<ShelfFilter, boolean> = {
+    [ShelfFilter.All]: true,
+    [ShelfFilter.Mine]: rows.some((row) => tabOf(row) === StoryTab.Mine),
+    [ShelfFilter.Autowrite]: card.autopilot,
+    [ShelfFilter.Paused]: !card.autopilot,
+    [ShelfFilter.Done]: isAllPublished,
+  };
+
+  return predicates[filter];
+}
+
+/**
+ * Tổng lượt xem 28 ngày theo bộ, từ snapshot đã đồng bộ; bộ không có số nào thì vắng.
+ * @param refs - video đã đăng kèm bộ
+ * @param snapshot - snapshot insights theo id YouTube
+ * @returns map bộ → lượt xem
+ */
+export function viewsBySeries(refs: SeriesVideoRef[], snapshot: VideoInsightsSnapshot): Map<number, number> {
+  const totals = new Map<number, number>();
+  for (const ref of refs) {
+    const views = snapshot[ref.youtubeVideoId]?.views ?? null;
+    if (views !== null) {
+      totals.set(ref.seriesId, (totals.get(ref.seriesId) ?? 0) + views);
+    }
+  }
+
+  return totals;
+}
+
+/** Ô Kanban theo nhãn bước của chương (chưa tính lượt viết). */
+const KANBAN_BUCKET_BY_LABEL: Record<string, ProgressBucket> = {
+  "Dàn ý": ProgressBucket.Outline,
+  "Chờ duyệt chương": ProgressBucket.Review,
+  "Chờ duyệt video": ProgressBucket.Review,
+  "Đã duyệt": ProgressBucket.Rendering,
+  "Chờ dựng": ProgressBucket.Rendering,
+  "Đang dựng": ProgressBucket.Rendering,
+  "Chờ đăng": ProgressBucket.Rendering,
+  "Video lỗi": ProgressBucket.Rendering,
+  "Đã đăng": ProgressBucket.Published,
+};
+
+/**
+ * Cột Kanban của chương: đang có lượt viết thì Đang viết, không thì theo nhãn bước.
+ * @param stepLabel - nhãn bước của chương
+ * @param isWriting - chương đang có lượt viết chạy
+ * @returns ô Kanban
+ */
+export function kanbanBucketOf(stepLabel: string, isWriting: boolean): ProgressBucket {
+  if (isWriting) {
+    return ProgressBucket.Writing;
+  }
+
+  return KANBAN_BUCKET_BY_LABEL[stepLabel] ?? ProgressBucket.Outline;
 }

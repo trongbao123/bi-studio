@@ -6,6 +6,7 @@ import { COMBINING_MARKS, D_STROKE, FLAG_ON, MINE_URGENCIES, STORIES_PATH } from
 import { tabOf } from "./shelf-view";
 import { RowGroup } from "./enums/RowGroup.enum";
 import { StoriesParam } from "./enums/StoriesParam.enum";
+import { ShelfFilter } from "./enums/ShelfFilter.enum";
 import { StoriesView } from "./enums/StoriesView.enum";
 import { StoryTab } from "./enums/StoryTab.enum";
 
@@ -17,6 +18,8 @@ export interface StoriesQuery {
   tab: StoryTab;
   /** Kiểu xem: kệ hoặc bảng. */
   view: StoriesView;
+  /** Chip lọc của Kệ. */
+  shelf: ShelfFilter;
   /** Từ khoá tên chương (đã cắt khoảng trắng). */
   search: string;
   /** Xem các kênh đã dừng. */
@@ -65,9 +68,10 @@ export function parseStoriesQuery(raw: RawParams, activeChannels: readonly strin
   const channel = isKnownChannel ? channelValue : null;
   const tab = enumValueOr(StoryTab, firstValue(raw, StoriesParam.Tab), StoryTab.Mine);
   const view = enumValueOr(StoriesView, firstValue(raw, StoriesParam.View), StoriesView.Shelf);
+  const shelf = enumValueOr(ShelfFilter, firstValue(raw, StoriesParam.Shelf), ShelfFilter.All);
   const search = firstValue(raw, StoriesParam.Search).trim();
 
-  return { channel, tab, view, search, paused };
+  return { channel, tab, view, shelf, search, paused };
 }
 
 /**
@@ -168,6 +172,9 @@ export function storiesHref(query: StoriesQuery, patch: Partial<StoriesQuery>): 
   }
   if (next.view !== StoriesView.Shelf) {
     params.set(StoriesParam.View, next.view);
+  }
+  if (next.shelf !== ShelfFilter.All) {
+    params.set(StoriesParam.Shelf, next.shelf);
   }
   if (next.search) {
     params.set(StoriesParam.Search, next.search);

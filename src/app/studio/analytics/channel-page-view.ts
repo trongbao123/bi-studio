@@ -1,3 +1,4 @@
+import { ShelfFilter } from "@/app/stories/enums/ShelfFilter.enum";
 import { StoriesView } from "@/app/stories/enums/StoriesView.enum";
 import { StoryTab } from "@/app/stories/enums/StoryTab.enum";
 import { storiesHref, type StoriesQuery } from "@/app/stories/story-board-view";
@@ -578,7 +579,7 @@ function highlightOf(id: string, highlighted: HighlightedIds): VideoHighlight | 
  * @returns đường dẫn
  */
 function pendingHrefOf(channel: string): string {
-  const query: StoriesQuery = { channel, tab: StoryTab.Mine, view: StoriesView.Table, search: "", paused: false };
+  const query: StoriesQuery = { channel, tab: StoryTab.Mine, view: StoriesView.Table, shelf: ShelfFilter.All, search: "", paused: false };
 
   return storiesHref(query, {});
 }

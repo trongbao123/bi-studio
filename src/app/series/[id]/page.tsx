@@ -24,30 +24,17 @@ import { chapterStep, type ChapterVideoState } from "@/lib/story/chapter-step";
 import { HISTORY_GENRE, isHistoryStory } from "@/lib/story/history";
 import { isLifeStory } from "@/lib/story/life";
 import { latestCriticScores, seriesCover } from "@/lib/story/series-view";
+import { loadActiveWriteProgress } from "@/lib/story/write-progress-query";
 import { listChapterRows } from "@/lib/story/service";
 import { BUCKET_STYLE } from "@/app/stories/constants/stories.constant";
-import { ProgressBucket } from "@/app/stories/enums/ProgressBucket.enum";
-import { averageScore, coverUrlOf } from "@/app/stories/shelf-view";
+import { averageScore, coverUrlOf, kanbanBucketOf } from "@/app/stories/shelf-view";
 
 const BADGE_ICON_SIZE = 14;
 /** Lớp thẻ nền của trang bộ truyện. */
 const PANEL = "rounded-[var(--r-card,16px)] border border-[var(--line,#232835)] bg-[var(--panel,#12151c)]";
 
 /** Cột Kanban theo thứ tự luồng việc. */
-const KANBAN_COLUMNS = BUCKET_STYLE.filter(({ bucket }) => bucket !== ProgressBucket.Writing).slice().reverse();
-
-/** Ô tiến độ theo nhãn bước của chương. */
-const BUCKET_BY_STEP_LABEL: Record<string, ProgressBucket> = {
-  "Dàn ý": ProgressBucket.Outline,
-  "Chờ duyệt chương": ProgressBucket.Review,
-  "Chờ duyệt video": ProgressBucket.Review,
-  "Đã duyệt": ProgressBucket.Rendering,
-  "Chờ dựng": ProgressBucket.Rendering,
-  "Đang dựng": ProgressBucket.Rendering,
-  "Chờ đăng": ProgressBucket.Rendering,
-  "Video lỗi": ProgressBucket.Rendering,
-  "Đã đăng": ProgressBucket.Published,
-};
+const KANBAN_COLUMNS = BUCKET_STYLE.slice().reverse();
 
 /**
  * Lớp của nút tab.
@@ -108,7 +95,10 @@ async function SeriesDetail({ params, searchParams }: { params: Promise<{ id: st
   ]);
   if (!s) notFound();
   const narratorKind = narratorKindOf({ life: isLifeStory(s), history: isHistoryStory(s) });
-  const scores = await latestCriticScores(list.map((c) => c.id));
+  const chapterIds = list.map((c) => c.id);
+  const [scores, activeWriting] = await Promise.all([latestCriticScores(chapterIds), loadActiveWriteProgress()]);
+  const writingChapterIds = activeWriting.map((item) => item.chapterId);
+  const writingIds = new Set(writingChapterIds);
   // Chương có nhiều bản (dựng lại) → lấy bản mới nhất.
   const videoByChapter = new Map<number, ChapterVideoState>(videoRows.map(({ chapterId, ...v }) => [chapterId, v]));
   const steps = list.map((c) => ({ chapter: c, step: chapterStep(c, videoByChapter.get(c.id)), score: scores.get(c.id) ?? null }))
@@ -120,7 +110,7 @@ async function SeriesDetail({ params, searchParams }: { params: Promise<{ id: st
   const isSettings = tab === "settings";
   const knownScores = steps.flatMap((x) => (x.score === null ? [] : [x.score]));
   const average = averageScore(knownScores);
-  const byColumn = Map.groupBy(steps, (x) => BUCKET_BY_STEP_LABEL[x.step.label] ?? ProgressBucket.Outline);
+  const byColumn = Map.groupBy(steps, (x) => kanbanBucketOf(x.step.label, writingIds.has(x.chapter.id)));
   const coverSrc = cover ? coverUrlOf({ coverVideoId: cover.videoId, coverVersion: cover.version }) : null;
 
   return (

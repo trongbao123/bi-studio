@@ -6,6 +6,8 @@ export enum StoriesParam {
   Tab = "tab",
   /** Kiểu xem. */
   View = "view",
+  /** Chip lọc Kệ. */
+  Shelf = "shelf",
   /** Từ khoá tên. */
   Search = "q",
   /** Xem kênh đã dừng. */

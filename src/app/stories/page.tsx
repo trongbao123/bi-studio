@@ -6,12 +6,14 @@ import { ACTIVE_CHANNELS, loadStoryBoard, type StoryRow } from "@/lib/story-flow
 import { STAGE_LABELS, STORY_STAGES } from "@/lib/story-flow/flow";
 import type { SeriesCard } from "@/lib/studio";
 import { NEW_SERIES_HREF, STORIES_PATH, TAB_LABELS, TAB_ORDER } from "./constants/stories.constant";
+import { ShelfFilter } from "./enums/ShelfFilter.enum";
 import { StoriesView } from "./enums/StoriesView.enum";
 import { StoryTab } from "./enums/StoryTab.enum";
 import { FilterBar } from "./filter-bar";
 import { countPausedChannels } from "./paused-channels";
 import { ShelfCard } from "./shelf-card";
-import { tabCounts } from "./shelf-view";
+import { matchesShelfFilter, tabCounts } from "./shelf-view";
+import { loadSeriesViews } from "./series-views";
 import { StoriesKpiRow } from "./stories-kpi-row";
 import { loadStoriesKpi } from "./stories-kpi";
 import { StoryBoardRow } from "./story-board-row";
@@ -23,6 +25,15 @@ const ICON_SIZE = 16;
 
 /** Cỡ biểu tượng trạng thái rỗng. */
 const EMPTY_ICON_SIZE = 24;
+
+/** Chip lọc của Kệ theo thứ tự hiển thị. */
+const SHELF_CHIPS: readonly { filter: ShelfFilter; label: string }[] = [
+  { filter: ShelfFilter.All, label: "Tất cả" },
+  { filter: ShelfFilter.Mine, label: "Có việc cần bạn" },
+  { filter: ShelfFilter.Autowrite, label: "Đang tự viết" },
+  { filter: ShelfFilter.Paused, label: "Tạm dừng" },
+  { filter: ShelfFilter.Done, label: "Hoàn thành" },
+];
 
 /** Lớp chung của thẻ trang. */
 const PANEL_CLASS = "rounded-[var(--r-card,16px)] border border-[var(--line,#232835)] bg-[var(--panel,#12151c)]";
@@ -135,11 +146,31 @@ function TabBar(props: { query: StoriesQuery; counts: Record<StoryTab, number> }
 }
 
 /**
+ * Chip lọc của Kệ.
+ * @param props - bộ lọc hiện tại
+ * @returns hàng chip
+ */
+function ShelfChips(props: { query: StoriesQuery }) {
+  const { query } = props;
+
+  return (
+    <nav aria-label="Lọc bộ truyện" className="flex flex-wrap gap-2">
+      {SHELF_CHIPS.map(({ filter, label }) => {
+        const isSelected = query.shelf === filter;
+        const selectedClass = isSelected ? "border-[var(--accent,#7c5cff)] bg-[var(--sel,rgba(124,92,255,.18))] text-foreground" : "border-[var(--line,#232835)] text-muted";
+
+        return <Link key={filter} href={storiesHref(query, { shelf: filter })} aria-current={isSelected ? "page" : undefined} className={`inline-flex min-h-10 items-center rounded-full border px-4 text-[14px] font-semibold ${selectedClass}`}>{label}</Link>;
+      })}
+    </nav>
+  );
+}
+
+/**
  * Kệ truyện: lưới thẻ bộ truyện.
  * @param props - bộ truyện và chương theo bộ
  * @returns lưới hoặc trạng thái rỗng
  */
-function Shelf(props: { cards: SeriesCard[]; rowsBySeries: Map<number, StoryRow[]> }) {
+function Shelf(props: { cards: SeriesCard[]; rowsBySeries: Map<number, StoryRow[]>; viewsBySeries: Map<number, number> }) {
   if (props.cards.length === 0) {
     return (
       <div className={`${PANEL_CLASS} px-5 py-16 text-center`}>
@@ -152,7 +183,7 @@ function Shelf(props: { cards: SeriesCard[]; rowsBySeries: Map<number, StoryRow[
 
   return (
     <ul className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,520px),1fr))]">
-      {props.cards.map((card) => <li key={card.id}><ShelfCard card={card} rows={props.rowsBySeries.get(card.id) ?? []} /></li>)}
+      {props.cards.map((card) => <li key={card.id}><ShelfCard card={card} rows={props.rowsBySeries.get(card.id) ?? []} views={props.viewsBySeries.get(card.id) ?? null} /></li>)}
     </ul>
   );
 }
@@ -194,8 +225,11 @@ export default async function StoriesPage(props: PageProps<"/stories">) {
   const counts = tabCounts(channelRows);
   const tableRows = filterRows(allRows, query);
   const isActiveCard = (card: SeriesCard) => ACTIVE_CHANNELS.includes(card.channel) !== query.paused && (!query.channel || card.channel === query.channel);
-  const visibleCards = cards.filter(isActiveCard).filter((card) => !query.search || card.title.toLowerCase().includes(query.search.toLowerCase()));
   const rowsBySeries = Map.groupBy(channelRows, (row) => row.seriesId);
+  const isTitleMatch = (card: SeriesCard) => !query.search || card.title.toLowerCase().includes(query.search.toLowerCase());
+  const isShelfMatch = (card: SeriesCard) => matchesShelfFilter(query.shelf, card, rowsBySeries.get(card.id) ?? []);
+  const visibleCards = cards.filter(isActiveCard).filter(isTitleMatch).filter(isShelfMatch);
+  const seriesViews = await loadSeriesViews();
   const kpi = await loadStoriesKpi(channelRows, now);
   const title = query.paused ? "Truyện · kênh đã dừng" : "Truyện";
   const isShelf = query.view === StoriesView.Shelf;
@@ -208,7 +242,8 @@ export default async function StoriesPage(props: PageProps<"/stories">) {
         {!isShelf && <TabBar query={query} counts={counts} />}
         <FilterBar query={query} needsByChannel={needsByChannel} />
       </div>
-      {isShelf && <Shelf cards={visibleCards} rowsBySeries={rowsBySeries} />}
+      {isShelf && <ShelfChips query={query} />}
+      {isShelf && <Shelf cards={visibleCards} rowsBySeries={rowsBySeries} viewsBySeries={seriesViews} />}
       {!isShelf && <ChapterTable rows={tableRows} hasAny={allRows.length > 0} now={now} />}
       <PausedToggle query={query} pausedCount={pausedCount} />
     </div>

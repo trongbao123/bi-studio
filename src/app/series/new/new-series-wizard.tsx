@@ -5,7 +5,7 @@ import { useActionState, useState } from "react";
 import { createSeriesAction } from "@/app/actions";
 import { Select } from "@/components/ui/select";
 import { defaultTargetWords } from "@/lib/story/default-words";
-import { IDEA_ROWS, MAX_TARGET_WORDS, MIN_IDEA_LENGTH, MIN_TARGET_WORDS, SAMPLE_IDEAS, STEPS, TARGET_WORDS_STEP, WORDS_PER_MINUTE } from "./wizard.constant";
+import { AI_PREPARES, IDEA_ROWS, MAX_TARGET_WORDS, MIN_IDEA_LENGTH, MIN_TARGET_WORDS, SAMPLE_IDEAS, STEPS, TARGET_WORDS_STEP, WORDS_PER_MINUTE } from "./wizard.constant";
 
 /** Một lựa chọn kênh. */
 export interface ChannelChoice {
@@ -100,6 +100,13 @@ export function NewSeriesWizard(props: NewSeriesWizardProps) {
         </div>
       </div>
 
+      <div className="space-y-4">
+      <aside aria-label="AI sẽ dựng sẵn" className={`${PANEL_CLASS} h-fit space-y-3 p-5`}>
+        <h2 className="text-[15px] font-bold">AI sẽ dựng sẵn</h2>
+        <ul className="space-y-3">
+          {AI_PREPARES.map((item) => <li key={item.title}><p className="text-[15px] font-semibold">{item.title}</p><p className="text-[13.5px] text-muted">{item.hint}</p></li>)}
+        </ul>
+      </aside>
       <aside aria-label="Bạn đã chọn" className={`${PANEL_CLASS} h-fit space-y-3 p-5`}>
         <h2 className="text-[15px] font-bold">Bạn đã chọn</h2>
         <dl className="grid grid-cols-[90px_1fr] gap-y-2 text-[13.5px]">
@@ -109,6 +116,7 @@ export function NewSeriesWizard(props: NewSeriesWizardProps) {
           <dt className="text-muted">Mỗi chương</dt><dd className="font-semibold tabular-nums">{words.toLocaleString("vi-VN")} từ, khoảng {minutes} phút</dd>
         </dl>
       </aside>
+      </div>
     </form>
   );
 }

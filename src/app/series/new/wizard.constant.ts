@@ -29,3 +29,11 @@ export const SAMPLE_IDEAS: readonly string[] = [
   "Ông giáo về hưu bán nhà trả nợ cho con trai, đêm đó ngủ ngoài hiên chùa",
   "Con dâu giấu sổ đỏ vào gối, bà cụ lặng lẽ đổi khóa cửa nhà",
 ];
+
+/** Những thứ AI dựng sẵn từ ý tưởng (chỉ để thông tin). */
+export const AI_PREPARES: readonly { title: string; hint: string }[] = [
+  { title: "Nhân vật và quan hệ", hint: "Người chính, người thân, người đối lập" },
+  { title: "Bối cảnh và luật kênh", hint: "Nơi chốn, thời gian, điều không được viết" },
+  { title: "Tuyến truyện và giọng văn", hint: "Mạch chính, nhịp từng chương, cách kể" },
+  { title: "Dàn ý chương đầu", hint: "Mỗi chương một dòng tóm tắt, chờ bạn duyệt" },
+];
