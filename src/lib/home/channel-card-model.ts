@@ -4,6 +4,7 @@ import { describePublishAt } from "@/lib/home-schedule";
 import type { ChannelMonetization } from "@/lib/monetization-snapshot";
 import { describeChannelProgress } from "@/lib/story-flow/today";
 import { ANALYTICS_HREF, SPARK_HEIGHT, SPARK_WIDTH } from "./constants/home.constant";
+import { sumDailyViews } from "./daily-views";
 import { DeltaUnit } from "./enums/DeltaUnit.enum";
 import { KpiMetric } from "./enums/KpiMetric.enum";
 import type { KpiTone } from "./enums/KpiTone.enum";
@@ -82,19 +83,6 @@ export interface ChannelCardModel {
 }
 
 /**
- * Tổng lượt xem các ngày.
- * @param daily - lượt xem theo ngày
- * @returns tổng; null khi chưa có ngày nào
- */
-function sumViews(daily: { views: number }[] | null | undefined): number | null {
-  if (!daily || daily.length === 0) {
-    return null;
-  }
-
-  return daily.reduce((sum, point) => sum + point.views, 0);
-}
-
-/**
  * Chữ "đã có / mốc"; thiếu số đã có thì chỉ hiện dấu gạch.
  * @param reached - số đã có; null khi chưa có
  * @param goal - mốc
@@ -119,7 +107,7 @@ function progressText(reached: number | null, goal: number): string {
 export function buildChannelCard(source: ChannelCardSource, now: Date): ChannelCardModel {
   const { monetization, health } = source;
   const daily = monetization?.daily ?? null;
-  const totalViews = sumViews(daily);
+  const totalViews = sumDailyViews(daily);
   const hours = monetization?.progress?.hours ?? null;
   const goalHours = monetization?.progress?.goalHours ?? 0;
   const subs = monetization?.subscribers ?? null;
