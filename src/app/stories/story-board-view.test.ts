@@ -3,6 +3,7 @@ import type { StoryRow } from "@/lib/story-flow/board";
 import { StageState } from "@/lib/story-flow/enums/StageState.enum";
 import { StoryStage } from "@/lib/story-flow/enums/StoryStage.enum";
 import { Urgency } from "@/lib/story-flow/enums/Urgency.enum";
+import { ShelfFilter } from "./enums/ShelfFilter.enum";
 import { StoriesView } from "./enums/StoriesView.enum";
 import { StoryTab } from "./enums/StoryTab.enum";
 import { countNeedsByChannel, describeRowDeadline, filterRows, groupRows, parseStoriesQuery, storiesHref, type StoriesQuery } from "./story-board-view";
@@ -33,7 +34,7 @@ function row(patch: { id: number; urgency: Urgency; channel?: string; title?: st
  * @returns bộ lọc
  */
 function query(patch: Partial<StoriesQuery>): StoriesQuery {
-  return { channel: null, tab: StoryTab.Mine, view: StoriesView.Shelf, search: "", paused: false, ...patch };
+  return { channel: null, tab: StoryTab.Mine, view: StoriesView.Shelf, shelf: ShelfFilter.All, search: "", paused: false, ...patch };
 }
 
 describe("parseStoriesQuery", () => {
@@ -43,9 +44,9 @@ describe("parseStoriesQuery", () => {
   });
 
   it("AC-3 đọc tab, view, paused và cắt khoảng trắng ô tìm; giá trị lạ về mặc định", () => {
-    const parsed = parseStoriesQuery({ tab: "done", view: "table", paused: "1", q: "  bạch đằng " }, CHANNELS);
+    const parsed = parseStoriesQuery({ tab: "done", view: "table", shelf: "paused", paused: "1", q: "  bạch đằng " }, CHANNELS);
 
-    expect(parsed).toEqual({ channel: null, tab: StoryTab.Done, view: StoriesView.Table, paused: true, search: "bạch đằng" });
+    expect(parsed).toEqual({ channel: null, tab: StoryTab.Done, view: StoriesView.Table, shelf: ShelfFilter.Paused, paused: true, search: "bạch đằng" });
     expect(parseStoriesQuery({ tab: "x", view: "y" }, CHANNELS)).toMatchObject({ tab: StoryTab.Mine, view: StoriesView.Shelf });
   });
 
@@ -114,6 +115,7 @@ describe("storiesHref", () => {
     expect(storiesHref(query({ channel: "lich-su", tab: StoryTab.Done }), { tab: StoryTab.Mine })).toBe("/stories?channel=lich-su");
     expect(storiesHref(query({ search: "a b" }), { paused: true })).toBe("/stories?q=a+b&paused=1");
     expect(storiesHref(query({ view: StoriesView.Table }), { tab: StoryTab.All })).toBe("/stories?tab=all&view=table");
+    expect(storiesHref(query({}), { shelf: ShelfFilter.Mine })).toBe("/stories?shelf=mine");
   });
 });
 
