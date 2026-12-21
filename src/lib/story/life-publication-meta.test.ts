@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { cleanTags } from "@/lib/youtube-tags";
+import { AI_NOTE } from "@/lib/seo-optimize";
 import { LIFE_GENRE_TAGS } from "./constants/life-seo.constant";
-import { composeLifePublication, lifePublicationProblems } from "./life-publication-meta";
+import { appendLifeTimestampLines, composeLifePublication, lifePublicationProblems } from "./life-publication-meta";
 
 const title = "10 năm sau, con trai đóng sầm cổng hỏi tôi: “Ông là ai?”";
 const channel = { name: "Chuyện Đời Lắng Đọng", url: "https://www.youtube.com/@ChuyenDoi" };
@@ -171,7 +172,7 @@ describe("SEO-RIVAL mô tả khớp thẻ SEO theo mẫu đối thủ (fixture #
     for (const junk of ["lạt tre xương cá", "chái bếp bỏ trống", "170 đơn cận Tết", "Bánh Tét Nhà Má"]) {
       expect(meta.tags).not.toContain(junk);
     }
-    expect(meta.tags.length).toBeLessThanOrEqual(18);
+    expect(meta.tags.length).toBeLessThanOrEqual(16);
   });
 
   it("AC-4 chỉ có hai cụm đạt thì báo thiếu thẻ riêng của truyện", () => {
@@ -212,5 +213,55 @@ describe("SEO-RIVAL mô tả khớp thẻ SEO theo mẫu đối thủ (fixture #
   it("AC-1 loại tóm tắt có hashtag tự viết", () => {
     const description = draft10100.description + " #chuyengiadinh";
     expect(lifePublicationProblems({ ...request10100, draft: { ...draft10100, description } })).not.toHaveLength(0);
+  });
+});
+
+describe("SEO-RIVAL AC-4 thẻ quan hệ phải bám nội dung truyện và trần 16 thẻ", () => {
+  const fatherStory = "10 năm sau, con trai đóng sầm cổng. Ông là ai? Người cha già trắng tay trở về làng và đứng ngoài cổng nhìn con.";
+  const fatherDraft = {
+    title,
+    description: "Người cha già trở về làng sau 10 năm. Con trai đóng sầm cổng khi thấy cha. Liệu ông còn đường về?",
+    tags: ["mẹ chồng nàng dâu", "cha già bị con bỏ", "con dâu bất hiếu", "con trai bất hiếu", "mẹ già bị con đuổi", "cha con hối hận"],
+  };
+  const fatherRequest = { ...request, story: fatherStory, draft: fatherDraft };
+
+  it("AC-4 loại thẻ kể mẹ chồng, con dâu khi truyện chỉ có cha và con", () => {
+    const meta = composeLifePublication(fatherRequest);
+    expect(meta.tags).toEqual([channel.name, "cha già bị con bỏ", "con trai bất hiếu", "cha con hối hận", ...genreTags]);
+  });
+
+  it("AC-4 chỉ còn hai thẻ bám truyện thì báo thiếu thẻ riêng", () => {
+    const tags = ["mẹ chồng nàng dâu", "con dâu bất hiếu", "mẹ già bị con đuổi", "cha già bị con bỏ", "con trai bất hiếu"];
+    expect(lifePublicationProblems({ ...fatherRequest, draft: { ...fatherDraft, tags } })).toContainEqual(expect.stringContaining("Tags"));
+  });
+
+  it("AC-4 nhận má chồng trong truyện là mẹ chồng trong thẻ", () => {
+    const meta = composeLifePublication(request10100);
+    expect(meta.tags).toContain("mẹ chồng nàng dâu");
+  });
+
+  it("AC-4 tối đa 16 thẻ nhưng vẫn đủ tên kênh và cả bộ thể loại", () => {
+    const tags = ["mẹ chồng nàng dâu", "con dâu bất hiếu", "mẹ chồng đuổi con dâu", "con dâu bị đuổi", "mẹ già bị con đuổi", "mẹ chồng bất hiếu"];
+    const meta = composeLifePublication({ ...request10100, draft: { ...draft10100, tags } });
+    expect(meta.tags.length).toBeLessThanOrEqual(16);
+    expect(meta.tags[0]).toBe(channel.name);
+    expect(meta.tags).toEqual(expect.arrayContaining([...genreTags]));
+  });
+});
+
+describe("SEO-RIVAL AC-7 mục lục trên đường render tôn trọng trần byte", () => {
+  const baseDescription = ["Tóm tắt ngắn.", AI_NOTE, "Đăng ký kênh."].join("\n\n");
+  const bigLines = Array.from({ length: 80 }, (_item, index) => `${String(Math.floor(index / 60)).padStart(2, "0")}:${String(index % 60).padStart(2, "0")} Cảnh chuyển biến ${"dài ".repeat(8)}${index}`).join("\n");
+
+  it("AC-7 bỏ mục lục khi chèn làm mô tả vượt 5000 byte trừ phần dành cho ghi công", () => {
+    const result = appendLifeTimestampLines({ description: baseDescription, lines: bigLines });
+    expect(result).toBe(baseDescription);
+  });
+
+  it("AC-6 vẫn chèn mục lục đạt chuẩn khi còn chỗ", () => {
+    const lines = "00:00 Mở đầu\n01:05 Cổng đóng\n03:10 Cha ra đi";
+    const result = appendLifeTimestampLines({ description: baseDescription, lines });
+    expect(result).toContain(lines);
+    expect(result.indexOf(lines)).toBeLessThan(result.indexOf(AI_NOTE));
   });
 });

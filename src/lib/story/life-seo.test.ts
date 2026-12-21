@@ -65,4 +65,8 @@ describe("SEO-RIVAL AC-1 lời dẫn kết bằng câu hỏi bỏ lửng", () =>
   it("đòi viết lại khi câu cuối không phải câu hỏi", () => {
     expect(lifeSummaryHookProblem("Bà Hai bị đuổi khỏi bếp. Con dâu bỏ đi.")).toEqual(expect.stringContaining("câu hỏi"));
   });
+
+  it.each(["Liệu con dâu còn đường về?..", "Liệu con dâu còn đường về?!", "Liệu con dâu còn đường về?\u2026"])("nhận lời dẫn kết bằng dấu hỏi kèm dấu chấm hoặc than: %s", ending => {
+    expect(lifeSummaryHookProblem(`Bà Hai bị đuổi khỏi bếp. ${ending}`)).toBeUndefined();
+  });
 });

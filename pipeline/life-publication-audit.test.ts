@@ -78,6 +78,16 @@ describe("LIFE-META-FROM-RIVALS AC5 independent final copy audit", () => {
     expect(result.description).toContain(reviewedCopy.description);
   });
 
+  it.each([
+    ["hashtag tự viết", "Liên không nhìn anh. #chuyengiadinh", /hashtag/u],
+    ["vượt trần byte", "Liên không nhìn anh. ".repeat(400), /5000 byte/u],
+  ])("SEO-RIVAL báo ngay bản chủ kênh đã duyệt %s, không chạy vòng sửa AI", async (_name, description, message) => {
+    const reviewedCopy = { title, description, thumbnailText: "CON ĐÓNG CỔNG", thumbnailTextConfront: "CHA TRỞ VỀ", thumbnailTextReversal: "TÔI TRẮNG TAY" };
+    generateJson.mockResolvedValueOnce(draft).mockResolvedValueOnce(passed);
+    await expect(videoMeta({ series, chapter, publication: { ...publication, reviewedCopy } })).rejects.toThrow(message);
+    expect(generateJson).toHaveBeenCalledTimes(1);
+  });
+
   it.each(["10 NĂM CỔNG SẮT QUÁN VỢ ĐÓNG SẦM", "MẸ CHỒNG SỔ ĐỎ CĂN NHÀ", "CHỒNG TIN NHẮN ĐIỆN THOẠI"])("rewrites a noun stack rejected by the independent editor: %s", async caption => {
     const finding = "Các cụm danh từ đứng cạnh nhau chưa thành câu.";
     generateJson.mockResolvedValueOnce({ ...draft, thumbnailText: caption }).mockResolvedValueOnce({ ...passed, thumbnailText: [finding] }).mockResolvedValueOnce(draft).mockResolvedValueOnce(passed);
