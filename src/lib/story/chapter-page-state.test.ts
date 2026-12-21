@@ -14,6 +14,7 @@ import {
   defaultStageView,
   sideTabOf,
   stageViewOf,
+  writeJustSettled,
   type ChapterProgressSnapshot,
 } from "./chapter-page-state";
 import { ChapterMenuItem } from "./enums/ChapterMenuItem.enum";
@@ -172,5 +173,21 @@ describe("AC-5/AC-7 mặc định chế độ giữa và tab phải, ?view ?tab 
     expect(sideTabOf("", "outline")).toBe(ChapterSideTab.Tools);
     expect(sideTabOf("constructor", "draft")).toBe(ChapterSideTab.Feedback);
     expect(sideTabOf(undefined, "draft")).toBe(ChapterSideTab.Feedback);
+  });
+});
+
+describe("AC-13 writeJustSettled: tự làm mới trang khi lượt viết vừa xong", () => {
+  const item = (status: WriteProgressStatus) => ({ status });
+
+  it("đang chạy rồi không còn chạy (xong, lỗi hoặc biến mất) → làm mới", () => {
+    expect(writeJustSettled(true, [item(WriteProgressStatus.Done)])).toBe(true);
+    expect(writeJustSettled(true, [item(WriteProgressStatus.Failed)])).toBe(true);
+    expect(writeJustSettled(true, [])).toBe(true);
+  });
+
+  it("vẫn đang chạy, hoặc trước đó cũng không chạy → không làm mới", () => {
+    expect(writeJustSettled(true, [item(WriteProgressStatus.Running)])).toBe(false);
+    expect(writeJustSettled(false, [item(WriteProgressStatus.Done)])).toBe(false);
+    expect(writeJustSettled(false, [])).toBe(false);
   });
 });
