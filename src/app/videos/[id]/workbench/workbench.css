@@ -285,7 +285,7 @@
 .wb-blk.wb-vo .wb-du { align-self: flex-end; color: #9fd9c8; }
 .wb-blk.wb-vo.wb-nt { background: linear-gradient(180deg, color-mix(in srgb, var(--warn) 34%, #241c08), color-mix(in srgb, var(--warn) 20%, #1a1406)); border-color: var(--warn); color: #fff1c2; }
 .wb-blk.wb-vo.wb-nt .wb-du { color: var(--warn); font-weight: 600; }
-.wb-blk.wb-sr { background: color-mix(in srgb, var(--accent) 24%, #120f24); border-color: color-mix(in srgb, var(--accent) 60%, transparent); padding: 2px 6px; font-size: 13.5px; line-height: 1.3; color: #e4defd; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.wb-blk.wb-sr { background: color-mix(in srgb, var(--accent) 24%, #120f24); border-color: color-mix(in srgb, var(--accent) 60%, transparent); padding: 2px 6px; font-size: 13.5px; line-height: 1.3; color: #e4defd; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .wb-blk.wb-sr.wb-nt { border-color: var(--warn); }
 .wb-blk.wb-mu { top: 4px; bottom: 4px; cursor: default; background: color-mix(in srgb, #5b86c9 22%, #0e1420); border-color: color-mix(in srgb, #5b86c9 55%, transparent); display: flex; align-items: center; padding: 0 10px; font-size: 13.5px; color: #cfe0fb; white-space: nowrap; }
 .wb-blk.wb-mu.wb-none { background: repeating-linear-gradient(135deg, #171b25 0 8px, #12151e 8px 16px); border: 1px dashed var(--wb-line-strong); color: var(--muted); }
@@ -379,7 +379,8 @@
 .wb-video-panel > * { min-width: 0; }
 
 @media (min-height: 1000px) {
-  .wb-root { --h-sc: 76px; --h-vo: 56px; --h-sr: 56px; --h-mu: 36px; }
+  .wb-root { --h-sc: 76px; --h-vo: 56px; --h-sr: 64px; --h-mu: 36px; }
+  .wb-blk.wb-sr { -webkit-line-clamp: 3; }
 }
 
 /* Chữ của cột chi tiết dùng lại màn sửa cũ: nâng lên đúng cỡ chữ của xưởng */
