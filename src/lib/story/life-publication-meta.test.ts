@@ -265,3 +265,23 @@ describe("SEO-RIVAL AC-7 mục lục trên đường render tôn trọng trần 
     expect(result.indexOf(lines)).toBeLessThan(result.indexOf(AI_NOTE));
   });
 });
+
+describe("SEO-RIVAL AC-4 từ chỉ quan hệ không đoán bừa", () => {
+  const storyHead = "10 năm sau, con trai đóng sầm cổng. Ông là ai? ";
+  const baseTags = ["mẹ già bị con đuổi", "con trai bất hiếu", "mẹ con hối hận"];
+  const relationDraft = { title, description: "Người mẹ già bị đuổi khỏi nhà sau 10 năm. Con trai đóng sầm cổng. Liệu bà còn đường về?", tags: baseTags };
+
+  it.each([
+    ["ba là số đếm (Ba năm sau)", "Ba năm sau, mẹ già bị con trai đuổi khỏi nhà.", "cha già bị con bỏ", false],
+    ["ba là cha (Ba bỏ đi)", "Ba bỏ đi, mẹ già bị con trai đuổi khỏi nhà.", "cha già bị con bỏ", true],
+    ["thẻ mẹ kế khi truyện chỉ có mẹ ruột", "Mẹ già bị con trai đuổi khỏi nhà.", "mẹ kế bất hiếu", false],
+    ["thẻ mẹ kế khi truyện có mẹ kế", "Mẹ kế già bị con trai đuổi khỏi nhà.", "mẹ kế bất hiếu", true],
+    ["nàng dâu khi truyện chỉ có hái dâu", "Mẹ già hái dâu, bị con trai đuổi.", "nàng dâu bất hiếu", false],
+    ["nàng dâu khi truyện có con dâu", "Mẹ già bị con dâu đuổi khỏi nhà.", "nàng dâu bất hiếu", true],
+    ["nhà chồng khi nhà và chồng đứng rời", "Mẹ già bị con trai đuổi, nhà bên chồng.", "chuyện nhà chồng bất hiếu", false],
+    ["nhà chồng khi truyện có nhà chồng", "Mẹ già bị con trai đuổi về nhà chồng.", "chuyện nhà chồng bất hiếu", true],
+  ])("AC-4 %s", (_name, storyTail, extraTag, expected) => {
+    const meta = composeLifePublication({ ...request, story: storyHead + storyTail, draft: { ...relationDraft, tags: [...baseTags, extraTag] } });
+    expect(meta.tags.includes(extraTag)).toBe(expected);
+  });
+});
