@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -10,8 +9,6 @@ import { OwnerTone } from "../enums/OwnerTone.enum";
 import type { OwnerBox } from "../video-detail";
 import { OwnerBoxView } from "../owner-box";
 import { pipelineRefreshMs, runningFraction, runningLine, stepStrip } from "./step-strip";
-import { playFromSegmentStart } from "./segment-panel";
-import { TimelineView, type TimelineViewProps } from "./timeline-view";
 import { buildTimelineModel, collectSegmentNotes } from "./timeline-data";
 import { LIVE_REFRESH_MS, LIVE_SLOW_REFRESH_MS, startLiveRefresh } from "./use-live-progress";
 
@@ -63,30 +60,6 @@ const OWNER_BOX: OwnerBox = {
   tone: OwnerTone.Waiting, badge: "Chờ bạn", heading: "Video đã dựng xong", body: "Xem rồi duyệt.",
   primary: { kind: OwnerActionKind.Approve, label: "Duyệt và đăng", href: null, lockedReason: null }, secondary: null, canReturn: true,
 };
-
-/**
- * Props mẫu của trang: video đã dựng, có chỉ mục khớp.
- * @param patch - trường cần đổi
- * @returns props
- */
-function viewProps(patch: Partial<TimelineViewProps>): TimelineViewProps {
-  const model = buildTimelineModel({ videoId: 10100, index: indexOf({}), longAssetId: LONG_ASSET_ID, progress: progressOf({}) });
-
-  return {
-    videoId: 10100, steps: stepStrip(progressOf({}), "awaiting_approval"), runningLine: null, runningFraction: null, refreshMs: null, model,
-    player: { src: `/api/videos/10100/long.mp4?v=${LONG_ASSET_ID}`, poster: undefined, markers: [] }, emptyPlayerText: "Chưa dựng xong.",
-    box: OWNER_BOX, assetId: LONG_ASSET_ID, ...patch,
-  };
-}
-
-/**
- * HTML của trang dòng thời gian.
- * @param patch - props cần đổi
- * @returns markup
- */
-function htmlOf(patch: Partial<TimelineViewProps>): string {
-  return renderToStaticMarkup(createElement(TimelineView, viewProps(patch)));
-}
 
 describe("stepStrip", () => {
   it("đang đọc giọng: bước 1-2 xong, bước 3 chạy, bước 4-6 chờ, đủ 6 nhãn", () => {
@@ -198,18 +171,9 @@ describe("buildTimelineModel — video đã dựng nhưng thiếu storyboard (AC
     expect(model.isFramesMissing).toBe(true);
   });
 
-  it("HTML: nhãn và chú thích ghi Chưa có khung hình, không ghi Chưa tới", () => {
-    const progress = progressOf({ tts: { state: "done", long: { done: 5, total: 5 }, log: [] } });
-    const model = buildTimelineModel({ videoId: 10100, index: null, longAssetId: LONG_ASSET_ID, progress });
-    const html = htmlOf({ model });
-    expect(html).toContain("Chưa có khung hình");
-    expect(html).not.toContain("Chưa tới");
-  });
-
-  it("video đang dựng (chưa có long.mp4): ô sọc vẫn là Chưa tới", () => {
+  it("video đang dựng (chưa có long.mp4): chưa báo thiếu khung hình", () => {
     const model = buildTimelineModel({ videoId: 10100, index: null, longAssetId: null, progress: ttsRunning() });
     expect(model.isFramesMissing).toBe(false);
-    expect(htmlOf({ model })).toContain("Chưa tới");
   });
 });
 
@@ -218,53 +182,6 @@ describe("collectSegmentNotes", () => {
     const model = buildTimelineModel({ videoId: 10100, index: indexOf({}), longAssetId: LONG_ASSET_ID, progress: progressOf({}) });
     const notes = collectSegmentNotes(model.cells, { 2: " ảnh sai ", 1: "   ", 0: "câu đọc lỗi" });
     expect(notes).toEqual([{ at: 0, until: 20, note: "câu đọc lỗi" }, { at: 41, until: 70, note: "ảnh sai" }]);
-  });
-});
-
-describe("TimelineView", () => {
-  it("chỉ mục khớp: đúng một địa chỉ ảnh lưới storyboard.jpg trong HTML", () => {
-    const html = htmlOf({});
-    expect(html.match(/storyboard\.jpg/g)).toHaveLength(1);
-    expect(html).toContain(`v=${SPRITE_ASSET_ID}`);
-    expect(html).toContain("Bà Lài ngồi lặng sau vách tôn.");
-  });
-
-  it("chỉ mục lệch assetId: không có địa chỉ ảnh lưới, ô sọc", () => {
-    const model = buildTimelineModel({ videoId: 10100, index: indexOf({ sourceAssetId: 999 }), longAssetId: LONG_ASSET_ID, progress: ttsRunning() });
-    const html = htmlOf({ model });
-    expect(html).not.toContain("storyboard.jpg");
-    expect(html).toContain('data-state="wait"');
-    expect(html).toContain('data-state="run"');
-  });
-
-  it("không có bước nào và không có đoạn: câu Chưa có đoạn nào", () => {
-    const model = buildTimelineModel({ videoId: 10100, index: null, longAssetId: null, progress: progressOf({}) });
-    expect(htmlOf({ model, player: null })).toContain("Chưa có đoạn nào");
-  });
-
-  it("có nút Phát đoạn này, ô ghi chú theo đoạn và trình phát", () => {
-    const html = htmlOf({});
-    expect(html).toContain("Phát đoạn này");
-    expect(html).toContain("data-qc-player");
-    expect(html).toContain("Ghi chú cho đoạn này");
-  });
-
-  it("dòng tiến độ hiện khi có bước chạy", () => {
-    expect(htmlOf({ runningLine: "Đọc giọng: đoạn 168/272", runningFraction: 0.6, refreshMs: LIVE_REFRESH_MS })).toContain("Đọc giọng: đoạn 168/272");
-  });
-});
-
-describe("playFromSegmentStart", () => {
-  it("đặt currentTime đúng mốc bắt đầu đoạn rồi phát", () => {
-    const play = vi.fn().mockResolvedValue(undefined);
-    const player = { currentTime: 0, play } as unknown as HTMLVideoElement;
-    playFromSegmentStart(player, 2470);
-    expect(player.currentTime).toBe(2470);
-    expect(play).toHaveBeenCalledTimes(1);
-  });
-
-  it("không có trình phát thì không ném lỗi", () => {
-    expect(() => playFromSegmentStart(null, 10)).not.toThrow();
   });
 });
 
@@ -296,30 +213,6 @@ describe("startLiveRefresh", () => {
   });
 });
 
-describe("trang chính video", () => {
-  it("không còn render sơ đồ FlowStudio ở tab Tổng quan, vẫn còn ở tab Nâng cao", () => {
-    const overview = readFileSync(new URL("../video-overview.tsx", import.meta.url), "utf8");
-    const advanced = readFileSync(new URL("../video-advanced.tsx", import.meta.url), "utf8");
-    expect(overview).not.toContain("FlowStudio");
-    expect(overview).toContain("TimelineView");
-    expect(advanced).toContain("FlowStudio");
-  });
-});
-
-describe("ghi chú đoạn chỉ hiện khi Trả về dùng được", () => {
-  it("canReturn false: ẩn ô ghi chú, có một dòng giải thích", () => {
-    const html = htmlOf({ box: { ...OWNER_BOX, canReturn: false } });
-    expect(html).not.toContain("Ghi chú cho đoạn này");
-    expect(html).toContain("Ghi chú đoạn dùng được khi video chờ bạn duyệt.");
-  });
-
-  it("canReturn true: có ô ghi chú, không có dòng giải thích", () => {
-    const html = htmlOf({});
-    expect(html).toContain("Ghi chú cho đoạn này");
-    expect(html).not.toContain("Ghi chú đoạn dùng được khi");
-  });
-});
-
 describe("OwnerBoxView với ghi chú theo đoạn", () => {
   const notes = [{ at: 0, until: 20, note: "ảnh lệch" }, { at: 41, until: 70, note: "câu đọc sai" }];
 
@@ -339,7 +232,7 @@ describe("OwnerBoxView với ghi chú theo đoạn", () => {
 
 describe("qcEmptyText", () => {
   it("chỉ nói chưa dựng xong khi thật sự chưa có bản dựng", async () => {
-    const { qcEmptyText } = await import("../video-overview");
+    const { qcEmptyText } = await import("../workbench/video-cards");
     expect(qcEmptyText(false)).toBe("Chưa kiểm tra vì video chưa dựng xong.");
     expect(qcEmptyText(true)).toBe("Chưa có nhận xét QC cho bản này.");
   });
