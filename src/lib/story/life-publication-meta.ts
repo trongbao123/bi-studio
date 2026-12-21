@@ -4,7 +4,7 @@ import { AI_NOTE } from "@/lib/seo-optimize";
 import { cleanTags, youtubeTagText } from "@/lib/youtube-tags";
 import { DESCRIPTION_BYTE_LIMIT } from "./constants/visual-format.constant";
 import { LIFE_DESCRIPTION_CREDIT_RESERVE_BYTES } from "./constants/life-seo.constant";
-import { isSearchableStoryTag, isStoryGroundedTag, lifeChannelIntro, lifeClockSeconds, lifeHashtags, publishableChapterLines, wordsOf } from "./life-seo";
+import { foldLifeStory, isSearchableStoryTag, isStoryGroundedTag, lifeChannelIntro, lifeClockSeconds, lifeHashtags, publishableChapterLines, wordsOf } from "./life-seo";
 import { FICTION_NOTICE, LARGER_SPOKEN_QUANTITY_PREFIX, QUANTITY_TENS, QUANTITY_PREFIX_CONTEXT_CHARS, SPOKEN_SOURCE_QUANTITY, SPOKEN_TEN, VIETNAMESE_QUANTITY_DIGITS, MAX_PUBLIC_TAGS, MAX_STORY_TAGS, MIN_PUBLIC_TAGS, MIN_STORY_TAGS, LIFE_SUMMARY_SENTENCE_WORD_LIMIT, LIFE_PUBLIC_TITLE_LIMIT } from "./constants/life-publication.constant";
 
 /** Tên hiển thị và URL của chính kênh phát hành. */
@@ -87,18 +87,19 @@ export function lifeTimestampLines(marks: readonly LifeTimestamp[]): string {
 }
 
 /**
- * Chọn tối đa sáu cụm tìm kiếm theo chủ đề do AI đề xuất, sau khi loại tên kênh, thẻ thể loại và chi tiết rời của truyện.
+ * Chọn tối đa `MAX_STORY_TAGS` cụm tìm kiếm theo chủ đề do AI đề xuất, sau khi loại tên kênh, thẻ thể loại và chi tiết rời của truyện.
  * @param publication - Bản nháp, kênh và bộ thẻ thể loại.
  * @returns Các cụm riêng của truyện, giữ nguyên chữ AI viết.
  */
 function storyTagSelection(publication: LifePublicationInput) {
   const reservedNames = [publication.channel.name, ...publication.genreTags].map(wordsOf);
   const reserved = new Set(reservedNames);
+  const story = foldLifeStory(publication.story);
   const storyTags: string[] = [];
   for (const tag of publication.draft.tags) {
     const phrase = wordsOf(tag);
     const isNew = !reserved.has(phrase);
-    const isStoryTag = isNew && isSearchableStoryTag(tag) && isStoryGroundedTag({ tag, story: publication.story });
+    const isStoryTag = isNew && isSearchableStoryTag(tag) && isStoryGroundedTag({ tag, story });
     if (isStoryTag) {
       storyTags.push(tag.trim());
       reserved.add(phrase);

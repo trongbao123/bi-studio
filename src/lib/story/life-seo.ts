@@ -1,6 +1,11 @@
 import { UNICODE_FORM } from "./life-promise";
 import {
   LIFE_HASHTAG_COUNT,
+  LIFE_COUNT_UNIT_WORDS,
+  LIFE_CHILD_WORD,
+  LIFE_DAUGHTER_IN_LAW_PREFIX,
+  LIFE_DAUGHTER_IN_LAW_WORD,
+  LIFE_FATHER_OR_COUNT_WORD,
   LIFE_MIN_CHAPTERS,
   LIFE_RELATION_COMPOUNDS,
   LIFE_RELATION_WORDS,
@@ -68,12 +73,20 @@ export function lifeHashtags(genreTags: readonly string[]): string[] {
   return selected;
 }
 
+/** Truyện đã chuẩn hoá một lần để đối chiếu nhiều thẻ. */
+export interface LifeFoldedStory {
+  /** Mọi từ (đã quy từ quan hệ) xuất hiện trong truyện. */
+  vocabulary: ReadonlySet<string>;
+  /** Cả truyện thành một chuỗi từ cách nhau một dấu cách, bọc dấu cách hai đầu để tìm cụm nguyên từ. */
+  text: string;
+}
+
 /** Thẻ cần đối chiếu với truyện. */
 interface LifeGroundedTagInput {
   /** Cụm thô do AI đề xuất. */
   tag: string;
-  /** Nội dung truyện gốc, nguồn sự thật duy nhất. */
-  story: string;
+  /** Truyện gốc đã chuẩn hoá, nguồn sự thật duy nhất. */
+  story: LifeFoldedStory;
 }
 
 /** Tên kênh và bộ thẻ thể loại để dựng đoạn giới thiệu. */
@@ -143,14 +156,49 @@ export function isSearchableStoryTag(tag: string): boolean {
 }
 
 /**
- * Chuẩn hoá từ chỉ quan hệ về một dạng ("má" thành "mẹ", "bố" thành "cha").
+ * Quy một từ về dạng chuẩn: "má" thành "mẹ", "bố" thành "cha", "nàng dâu" thành "con dâu"; "ba" chỉ là cha khi từ kế không phải đơn vị đếm.
+ * @param words - Các từ của văn bản đã chuẩn hoá chữ thường.
+ * @param index - Vị trí của từ cần quy.
+ * @returns Dạng chuẩn của từ.
+ */
+function foldedWord(words: readonly string[], index: number): string {
+  const word = words[index];
+  const next = words[index + 1] ?? "";
+  const isCount = word === LIFE_FATHER_OR_COUNT_WORD && LIFE_COUNT_UNIT_WORDS.has(next);
+  const isDaughterInLaw = word === LIFE_DAUGHTER_IN_LAW_PREFIX && next === LIFE_DAUGHTER_IN_LAW_WORD;
+
+  if (isCount) {
+    return word;
+  }
+  if (isDaughterInLaw) {
+    return LIFE_CHILD_WORD;
+  }
+
+  return LIFE_RELATION_WORDS[word] ?? word;
+}
+
+/**
+ * Chuẩn hoá từ chỉ quan hệ của một văn bản về một dạng.
  * @param text - Văn bản gốc.
- * @returns Các từ chuẩn hoá cách nhau một dấu cách.
+ * @returns Các từ đã quy dạng chuẩn, theo thứ tự xuất hiện.
  */
 function relationFoldedWords(text: string): string[] {
-  const words = wordsOf(text).split(" ").map(word => LIFE_RELATION_WORDS[word] ?? word);
+  const words = wordsOf(text).split(" ");
+  const folded = words.map((_word, index) => foldedWord(words, index));
 
-  return words;
+  return folded;
+}
+
+/**
+ * Chuẩn hoá truyện một lần để đối chiếu mọi thẻ của một lượt.
+ * @param story - Nội dung truyện gốc.
+ * @returns Từ vựng và chuỗi từ đã quy dạng chuẩn.
+ */
+export function foldLifeStory(story: string): LifeFoldedStory {
+  const words = relationFoldedWords(story);
+  const folded = { vocabulary: new Set(words), text: ` ${words.join(" ")} ` };
+
+  return folded;
 }
 
 /**
@@ -159,14 +207,11 @@ function relationFoldedWords(text: string): string[] {
  * @returns true khi mọi quan hệ trong thẻ có trong truyện.
  */
 export function isStoryGroundedTag({ tag, story }: LifeGroundedTagInput): boolean {
-  const storyWords = relationFoldedWords(story);
-  const storyVocabulary = new Set(storyWords);
-  const storyText = ` ${storyWords.join(" ")} `;
   const tagWords = relationFoldedWords(tag);
   const tagText = ` ${tagWords.join(" ")} `;
   const relationsInTag = tagWords.filter(word => RELATION_FORMS.has(word));
-  const missingRelation = relationsInTag.some(word => !storyVocabulary.has(word));
-  const missingCompound = LIFE_RELATION_COMPOUNDS.some(compound => tagText.includes(` ${compound} `) && !storyText.includes(` ${compound} `));
+  const missingRelation = relationsInTag.some(word => !story.vocabulary.has(word));
+  const missingCompound = LIFE_RELATION_COMPOUNDS.some(compound => tagText.includes(` ${compound} `) && !story.text.includes(` ${compound} `));
 
   return !missingRelation && !missingCompound;
 }

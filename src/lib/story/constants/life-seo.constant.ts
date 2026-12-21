@@ -43,8 +43,24 @@ export const LIFE_RELATION_WORDS: Readonly<Record<string, string>> = {
   "dâu": "dâu", "rể": "rể", "chồng": "chồng", "vợ": "vợ", "anh": "anh", "chị": "chị", "em": "em", "dì": "dì", "nội": "nội", "ngoại": "ngoại",
 };
 
+/** Từ "ba" đứng trước các từ này là số đếm ("ba năm", "ba đứa"), không phải cha. */
+export const LIFE_COUNT_UNIT_WORDS: ReadonlySet<string> = new Set([
+  "năm", "ngày", "tháng", "tuần", "đêm", "giờ", "phút", "giây", "tuổi", "lần", "đứa", "người", "cái", "con", "chiếc", "căn", "mảnh", "đồng", "lượng", "chỉ", "tờ", "cuốn", "cây",
+]);
+
+/** Từ vừa là cha (miền Nam) vừa là số đếm; chỉ quy về cha khi không đứng trước đơn vị đếm. */
+export const LIFE_FATHER_OR_COUNT_WORD = "ba";
+/** Từ "nàng" đứng trước "dâu" là cách gọi khác của con dâu. */
+export const LIFE_DAUGHTER_IN_LAW_PREFIX = "nàng";
+/** Từ "dâu" theo sau "nàng" trong "nàng dâu". */
+export const LIFE_DAUGHTER_IN_LAW_WORD = "dâu";
+/** Dạng chuẩn thay "nàng" trong "nàng dâu", để thành "con dâu". */
+export const LIFE_CHILD_WORD = "con";
+
 /** Cặp quan hệ ghép phải đứng liền nhau trong truyện, vì "mẹ" và "chồng" rời nhau chưa đủ chứng minh có mẹ chồng. */
-export const LIFE_RELATION_COMPOUNDS: readonly string[] = ["mẹ chồng", "cha chồng", "mẹ vợ", "cha vợ", "con dâu", "con rể"];
+export const LIFE_RELATION_COMPOUNDS: readonly string[] = [
+  "mẹ chồng", "cha chồng", "mẹ vợ", "cha vợ", "con dâu", "con rể", "mẹ kế", "cha dượng", "dì ghẻ", "mẹ ghẻ", "nhà chồng",
+];
 
 /** Câu mở đầu đoạn giới thiệu kênh, đứng trước tên kênh. */
 export const LIFE_INTRO_LEAD = "Kênh";
