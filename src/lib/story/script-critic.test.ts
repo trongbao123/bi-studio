@@ -64,7 +64,7 @@ describe("runScriptCriticRounds — Doctor rewrites the weakest act", () => {
     return vi.fn(async (_ai: Ai, _input: { text: string }) => {
       void _ai;
       void _input;
-      return { score: scores[Math.min(index++, scores.length - 1)], issues: [issue()], weakestAct: { act: 2, startPara: 1, endPara: 1 }, findings: [{ location: "hồi 2", problem: "thiếu đối đầu", severity: "major" as const, fix: "nhân vật tự lựa chọn" }], reasons: ["xung đột yếu"] };
+      return { score: scores[Math.min(index++, scores.length - 1)], issues: [issue()], weakestAct: { act: 2, startPara: 1, endPara: 1 }, findings: [{ location: "hồi 1", problem: "thiếu đối đầu", severity: "major" as const, fix: "nhân vật tự lựa chọn" }], reasons: ["xung đột yếu"] };
     });
   }
   function writer(responses: ReadonlyArray<string | Error>, wholeScriptEdits: unknown = { paragraphs: [] }) {

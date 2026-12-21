@@ -33,15 +33,15 @@ const critical = (location: string) => ({ severity: "critical" as const, locatio
 const input = (text: string, notes: object) => ({ text, notes, rules: ["luật"] });
 
 describe("AC-B1 chia hồi", () => {
-  it("20 đoạn đều nhau chia 2/5/5/5/3 theo tỷ lệ 10/25/25/25/15", () => {
+  it("20 đoạn đều nhau chia 4/3/2/7/4 theo tỷ lệ 20/17/9/34/20", () => {
     const segments = splitLifeRevisionSegments(paras(20));
-    expect(segments.map((s) => [s.act, s.startPara, s.endPara])).toEqual([[1, 0, 1], [2, 2, 6], [3, 7, 11], [4, 12, 16], [5, 17, 19]]);
+    expect(segments.map((s) => [s.act, s.startPara, s.endPara])).toEqual([[1, 0, 3], [2, 4, 6], [3, 7, 8], [4, 9, 15], [5, 16, 19]]);
   });
 
   it("hồi dài hơn trần số từ được cắt thành các phần ≤ trần ở ranh giới đoạn", () => {
     const segments = splitLifeRevisionSegments(paras(100, 400));
     for (const segment of segments) expect(segment.words).toBeLessThanOrEqual(LIFE_DOCTOR_SEGMENT_MAX_WORDS);
-    expect(segments.filter((s) => s.act === 3).length).toBeGreaterThan(1);
+    expect(segments.filter((s) => s.act === 4).length).toBeGreaterThan(1);
     expect(segments.at(0)?.startPara).toBe(0);
     expect(segments.at(-1)?.endPara).toBe(99);
     segments.slice(1).forEach((s, i) => expect(s.startPara).toBe(segments[i].endPara + 1));
@@ -49,13 +49,13 @@ describe("AC-B1 chia hồi", () => {
 });
 
 describe("AC-B2 sửa theo hồi", () => {
-  it("finding trỏ đoạn 9 → chỉ 1 lượt, chỉ gửi hồi 3 + tóm tắt hồi khác, ghép đúng đoạn", async () => {
+  it("finding trỏ đoạn 9 → chỉ 1 lượt, chỉ gửi hồi 4 + tóm tắt hồi khác, ghép đúng đoạn", async () => {
     const original = paras(20);
     const { ai, calls } = fakeAi(() => ({ paragraphs: [{ para: 9, text: "ĐÃ SỬA 9" }] }));
     const out = await reviseLifeScriptByAct(ai, input(joined(original), { findings: [critical("đoạn 9")] }));
     expect(calls).toHaveLength(1);
     expect(calls[0].prompt).toContain("P9 ");
-    expect(calls[0].prompt).toContain("P7 ");
+    expect(calls[0].prompt).toContain("P11 ");
     expect(calls[0].prompt).not.toContain("P3 chữ chữ chữ chữ chữ chữ chữ chữ chữ chữ chữ chữ");
     expect(calls[0].prompt).toContain("Hồi 1");
     expect(calls[0].maxOutputTokens).toBeLessThanOrEqual(12_000);
@@ -84,7 +84,7 @@ describe("AC-B2 sửa theo hồi", () => {
     const notes = { findings: [critical("hồi 2"), { severity: "minor", location: "hồi 4", problem: "x", fix: "y" }], issues: [{ para: 12, kind: "k", note: "n" }] };
     await reviseLifeScriptByAct(ai, input(joined(paras(20)), notes));
     expect(calls).toHaveLength(2);
-    expect(calls[0].prompt).toContain("P2 ");
+    expect(calls[0].prompt).toContain("P5 ");
     expect(calls[1].prompt).toContain("P12 ");
   });
 
@@ -101,7 +101,7 @@ describe("AC-B2 sửa theo hồi", () => {
     expect(calls).toHaveLength(LIFE_DOCTOR_MAX_ACT_REVISIONS_PER_ROUND);
     const sent = calls.map((c) => c.prompt).join("\n");
     for (const index of [8, 18, 0]) expect(sent).toContain(`[${index}] P${index} `);
-    for (const index of [3, 13]) expect(sent).not.toContain(`[${index}] `);
+    for (const index of [5, 13]) expect(sent).not.toContain(`[${index}] `);
   });
 
   it("không có việc nào → không gọi AI, trả nguyên văn", async () => {
@@ -122,7 +122,7 @@ describe("AC-B2 sửa theo hồi", () => {
     const { ai } = fakeAi(() => ({ paragraphs: [] }));
     const seen: number[] = [];
     await reviseLifeScriptByAct(ai, { ...input(joined(paras(20)), { findings: [critical("đoạn 9")] }), onSegment: (segment) => void seen.push(segment.act) });
-    expect(seen).toEqual([3]);
+    expect(seen).toEqual([4]);
   });
 });
 

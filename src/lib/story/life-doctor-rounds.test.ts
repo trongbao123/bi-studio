@@ -23,7 +23,7 @@ const recorder = {
 } as never;
 
 describe("AC-B/D vòng Doctor sửa theo hồi + ghi tiến độ", () => {
-  it("vòng 1 sửa riêng hồi 3, báo 'Doctor vòng 1 – sửa hồi 3', vòng 2 chấm bản đã sửa", async () => {
+  it("vòng 1 sửa riêng hồi 4, báo 'Doctor vòng 1 – sửa hồi 4', vòng 2 chấm bản đã sửa", async () => {
     const requests: { prompt: string }[] = [];
     const ai = {
       lastModel: "fake",
@@ -52,7 +52,7 @@ describe("AC-B/D vòng Doctor sửa theo hồi + ghi tiến độ", () => {
     expect(out.gate).toBeNull();
     expect(out.text.split("\n\n")[9]).toBe("ĐÃ SỬA 9");
     const details = progress.mock.calls.map((call) => (call as unknown as [number, { detail?: string | null }])[1].detail).filter(Boolean);
-    expect(details).toContain("Doctor vòng 1 – sửa hồi 3");
+    expect(details).toContain("Doctor vòng 1 – sửa hồi 4");
     expect(progress.mock.calls.some((call) => (call as unknown as [number, { step?: WriteProgressStep }])[1].step === WriteProgressStep.Doctor)).toBe(true);
   });
 });

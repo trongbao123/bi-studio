@@ -154,7 +154,7 @@ function doctorVerdict(total: number, issues: { para: number; kind: string; note
     breakdown[axis.id] = Math.min(axis.max, remaining);
     remaining -= breakdown[axis.id];
   }
-  return { breakdown, weakestAct: { act: 2, startPara: 1, endPara: 1 }, findings: [{ location: "toàn truyện", problem: `tổng ${total}`, severity: "major", fix: "sửa" }], disqualifiers: [], bibleConflicts: [], issues };
+  return { breakdown, weakestAct: { act: 4, startPara: 1, endPara: 1 }, findings: [{ location: "toàn truyện", problem: `tổng ${total}`, severity: "major", fix: "sửa" }], disqualifiers: [], bibleConflicts: [], issues };
 }
 
 /** Tác giả sửa hồi không đổi đoạn nào → vòng chấm lùi về viết lại hồi yếu nhất. */
@@ -216,12 +216,12 @@ describe("writeChapterStep — Script Doctor + Script Editor toàn kịch bản 
     generateJson.mockResolvedValueOnce(doctorVerdict(76));
     queueNoActEdits(generateJson);
     generateJson.mockResolvedValueOnce(doctorVerdict(74));
-    generateText.mockResolvedValueOnce("Bản 75.").mockResolvedValueOnce("Bản 76.").mockResolvedValueOnce("Bản 74.").mockResolvedValueOnce("tóm tắt");
+    generateText.mockResolvedValueOnce("Bản 75 kể chuyện đời.").mockResolvedValueOnce("Bản 76 kể chuyện đời.").mockResolvedValueOnce("Bản 74 kể chuyện đời.").mockResolvedValueOnce("tóm tắt");
     const { writeChapterStep, hasUnresolvedOpeningGate } = await import("./service");
     const result = await writeChapterStep(10, "finish", fakeRecorder().recorder);
     expect(result.blocked).toBe(true);
     expect(result.warning).toContain("76/100");
-    expect(state.chapter.content).toContain("Bản 76.");
+    expect(state.chapter.content).toContain("Bản 76 kể chuyện đời.");
     expect(state.chapter.status).toBe("draft");
     expect(hasUnresolvedOpeningGate([result])).toBe(true);
     expect(generateText.mock.calls.filter(call => call[0].job === "script-doctor")).toHaveLength(3);
