@@ -1,0 +1,19 @@
+import { ChapterPageState } from "../enums/ChapterPageState.enum";
+
+/** Trạng thái mà form sửa chữ bị tắt. */
+export const CHAPTER_TEXT_LOCKED_STATES: readonly ChapterPageState[] = [ChapterPageState.Writing, ChapterPageState.Held, ChapterPageState.Approved];
+
+/** Nhãn nút chính khi AI đang viết nhưng chưa biết phần nào. */
+export const CHAPTER_WRITING_LABEL = "Đang viết…";
+
+/** Nhãn nút chính theo từng việc. */
+export const CHAPTER_PRIMARY_LABELS = {
+  rewrite: "Viết lại",
+  write: "Viết chương",
+  saveHeld: "Lưu và dựng lại",
+  approve: "Duyệt chương",
+  viewVideo: "Xem video",
+} as const;
+
+/** Lý do nút duyệt bị tắt khi chương chưa có chữ. */
+export const CHAPTER_NO_CONTENT_REASON = "Chương chưa có chữ để duyệt.";
