@@ -53,7 +53,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         {/* Nền 3D chỉ dựng ở trang công khai (fixed, z-0); trang làm việc nền phẳng. Shell nằm trên (z-10). */}
         <WorkspaceNavigationHistory />
         <AmbientBackground />
-        <AmbientBg />
+        <Suspense fallback={null}><AmbientBg /></Suspense>
         <AppShell
           pause={<Suspense fallback={null}><StudioPauseHeader /></Suspense>}
           todayBadge={<Suspense fallback={null}><TodayBadge /></Suspense>}
