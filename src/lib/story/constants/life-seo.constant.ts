@@ -43,30 +43,37 @@ export const LIFE_RELATION_WORDS: Readonly<Record<string, string>> = {
   "dâu": "dâu", "rể": "rể", "chồng": "chồng", "vợ": "vợ", "anh": "anh", "chị": "chị", "em": "em", "dì": "dì", "nội": "nội", "ngoại": "ngoại",
 };
 
-/** "ba" đứng trước các từ này là số đếm ("ba năm", "ba đứa", "ba anh em"), dù từ trước là xưng hô ("với ba đứa con"); "ba anh" nghĩa cha của anh bị bỏ sót — chấp nhận. */
-export const LIFE_COUNT_UNIT_WORDS: ReadonlySet<string> = new Set([
-  "năm", "ngày", "tháng", "tuần", "đêm", "giờ", "phút", "giây", "tuổi", "lần", "đứa", "người", "cái", "con", "chiếc", "căn", "mảnh",
-  "đồng", "lượng", "chỉ", "tờ", "cuốn", "cây", "mươi", "chục", "trăm", "nghìn", "ngàn", "vạn", "triệu", "tỷ", "tỉ", "hôm", "bữa", "buổi",
-  "sào", "mẫu", "thước", "mét", "dặm", "xu", "câu", "điều", "miếng", "quả", "đôi", "chén", "bát", "thằng", "chuyến", "trận",
-  "anh", "chị", "em", "bà", "ông", "cô", "chú", "cậu", "mợ", "dì", "bác", "thím", "cháu",
+/** Từ ngay sau "ba" chỉ có thể là xưng hô cha ("ba ơi", "ba tôi", "ba ruột"). */
+export const LIFE_FATHER_NEXT_WORDS: ReadonlySet<string> = new Set(["ơi", "tôi", "nó", "mày", "tao", "ruột", "dượng"]);
+
+/** "ba mẹ"/"ba má" chỉ là cha mẹ khi theo sau là người sở hữu ("ba mẹ tôi"); "ba mẹ con" là ba người. */
+export const LIFE_FATHER_PARENT_PAIR_WORDS: ReadonlySet<string> = new Set(["mẹ", "má"]);
+
+/** Người sở hữu đứng sau "ba mẹ"/"ba má" ("ba mẹ tôi", "ba má nó"). */
+export const LIFE_FATHER_PARENT_PAIR_OWNERS: ReadonlySet<string> = new Set(["tôi", "nó", "mày", "tao", "em", "anh", "chị", "mình", "ơi"]);
+
+/** Từ trước "ba" có thể nhận cha làm tân ngữ ("của ba", "nhớ ba", "giỗ ba") — chỉ tính khi sau "ba" là hết mệnh đề hoặc hư từ. */
+export const LIFE_FATHER_OBJECT_VERBS: ReadonlySet<string> = new Set(["của", "với", "thương", "nhớ", "gọi", "thờ", "giỗ", "mộ"]);
+
+/** Hư từ theo sau "ba" khi "ba" là tân ngữ chỉ người ("nhớ ba lắm", "của ba bị bán"); danh từ theo sau thì "ba" là số đếm. */
+export const LIFE_FATHER_OBJECT_FOLLOWERS: ReadonlySet<string> = new Set([
+  "bị", "được", "đã", "vẫn", "cũng", "sẽ", "đang", "rồi", "nữa", "lắm", "quá", "mà", "thì", "không", "chứ", "à", "ạ", "nhé", "đi",
 ]);
 
-/** "ba mẹ con", "ba má con": từ thứ hai sau "ba" là "con" thì là ba người (mẹ và hai con), không phải cha. */
-export const LIFE_COUNT_GROUP_TAIL = "con";
-
-/** Từ đứng ngay sau "ba" cho thấy đang gọi/xưng cha ("ba ơi", "ba mẹ", "ba tôi"). */
-export const LIFE_FATHER_NEXT_WORDS: ReadonlySet<string> = new Set([
-  "ơi", "mẹ", "má", "tôi", "nó", "mày", "tao", "của", "ruột", "dượng", "già",
+/** Từ trước "ba" biến nó thành số thứ tự/ngày tháng/phân số ("thứ ba", "tháng ba", "chia làm ba", "hai ba"). */
+export const LIFE_ORDINAL_PREVIOUS_WORDS: ReadonlySet<string> = new Set([
+  "thứ", "tháng", "mùng", "mồng", "lớp", "hạng", "làm", "phần", "một", "hai", "bốn", "năm", "sáu", "bảy", "tám", "chín", "mười",
 ]);
 
-/** Từ đứng ngay trước "ba" cho thấy đang nói về cha ("của ba", "với ba", "gọi ba"). */
-export const LIFE_FATHER_PREVIOUS_WORDS: ReadonlySet<string> = new Set([
-  "của", "với", "gọi", "nhớ", "thương", "giỗ", "mộ", "bàn", "thờ",
-]);
+/** Ranh giới mệnh đề: dấu câu và xuống dòng; quy tắc từ trước/từ sau không được vượt qua ("Thứ ba, mẹ" không thành "ba mẹ"). */
+export const LIFE_CLAUSE_BREAK = /[^\p{L}\p{M}\p{N}\s]+|\n+/u;
+
+/** Dấu ngăn giữa các mệnh đề khi ghép lại để so cụm ghép ("nhà, chồng" không thành "nhà chồng"). */
+export const LIFE_CLAUSE_JOINER = " | ";
 
 /**
  * Từ vừa là cha (miền Nam) vừa là số đếm/thành ngữ ("ba năm", "ba chân bốn cẳng", "ba lô").
- * Trong truyện chỉ quy về cha khi đứng cạnh từ xưng hô; thà bỏ sót thẻ "cha" còn hơn gắn thẻ cha cho truyện không có cha.
+ * Trong truyện chỉ quy về cha ở vài mẫu xưng hô rõ ràng (xem các tập LIFE_FATHER_*); thà bỏ sót thẻ "cha" còn hơn gắn thẻ cha cho truyện không có cha.
  */
 export const LIFE_FATHER_OR_COUNT_WORD = "ba";
 /** Từ "nàng" đứng trước "dâu" là cách gọi khác của con dâu. */

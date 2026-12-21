@@ -4,11 +4,15 @@ import {
   LIFE_CHILD_WORD,
   LIFE_DAUGHTER_IN_LAW_PREFIX,
   LIFE_DAUGHTER_IN_LAW_WORD,
-  LIFE_COUNT_GROUP_TAIL,
-  LIFE_COUNT_UNIT_WORDS,
+  LIFE_CLAUSE_BREAK,
+  LIFE_CLAUSE_JOINER,
   LIFE_FATHER_NEXT_WORDS,
+  LIFE_FATHER_OBJECT_FOLLOWERS,
+  LIFE_FATHER_OBJECT_VERBS,
+  LIFE_FATHER_PARENT_PAIR_OWNERS,
+  LIFE_FATHER_PARENT_PAIR_WORDS,
+  LIFE_ORDINAL_PREVIOUS_WORDS,
   LIFE_FATHER_OR_COUNT_WORD,
-  LIFE_FATHER_PREVIOUS_WORDS,
   LIFE_MIN_CHAPTERS,
   LIFE_RELATION_COMPOUNDS,
   LIFE_RELATION_WORDS,
@@ -159,20 +163,34 @@ export function isSearchableStoryTag(tag: string): boolean {
 }
 
 /**
+ * "ba" trong một mệnh đề truyện có chắc là cha không: chỉ các mẫu xưng hô rõ ràng, không bao giờ sau từ chỉ thứ tự/số.
+ * @param clause - Các từ của một mệnh đề (không chứa dấu câu).
+ * @param index - Vị trí của "ba" trong mệnh đề.
+ * @returns true khi "ba" là cha.
+ */
+function isFatherBa(clause: readonly string[], index: number): boolean {
+  const previous = clause[index - 1] ?? "";
+  const next = clause[index + 1] ?? "";
+  const afterNext = clause[index + 2] ?? "";
+  const isOrdinal = LIFE_ORDINAL_PREVIOUS_WORDS.has(previous);
+  const isAddress = LIFE_FATHER_NEXT_WORDS.has(next);
+  const isOwnedParents = LIFE_FATHER_PARENT_PAIR_WORDS.has(next) && LIFE_FATHER_PARENT_PAIR_OWNERS.has(afterNext);
+  const isObject = LIFE_FATHER_OBJECT_VERBS.has(previous) && (next === "" || LIFE_FATHER_OBJECT_FOLLOWERS.has(next));
+
+  return !isOrdinal && (isAddress || isOwnedParents || isObject);
+}
+
+/**
  * Quy một từ về dạng chuẩn: "má" thành "mẹ", "bố" thành "cha", "nàng dâu" thành "con dâu".
- * @param words - Các từ của văn bản đã chuẩn hoá chữ thường.
+ * @param words - Các từ của một mệnh đề đã chuẩn hoá chữ thường.
  * @param index - Vị trí của từ cần quy.
- * @param isAddressOnlyFather - true với truyện: "ba" chỉ là cha khi đứng cạnh từ xưng hô và không đứng trước đơn vị đếm hay "… con" ("ba mẹ con"); với thẻ (ngắn, do AI viết) "ba" luôn là cha.
+ * @param isAddressOnlyFather - true với truyện: "ba" chỉ là cha khi `isFatherBa`; với thẻ (ngắn, do AI viết) "ba" luôn là cha.
  * @returns Dạng chuẩn của từ.
  */
 function foldedWord(words: readonly string[], index: number, isAddressOnlyFather: boolean): string {
   const word = words[index];
   const next = words[index + 1] ?? "";
-  const previous = words[index - 1] ?? "";
-  const isAddressed = LIFE_FATHER_NEXT_WORDS.has(next) || LIFE_FATHER_PREVIOUS_WORDS.has(previous);
-  const isCountGroup = LIFE_COUNT_UNIT_WORDS.has(next) || words[index + 2] === LIFE_COUNT_GROUP_TAIL;
-  const isFatherInStory = isAddressed && !isCountGroup;
-  const isCountOrIdiom = word === LIFE_FATHER_OR_COUNT_WORD && isAddressOnlyFather && !isFatherInStory;
+  const isCountOrIdiom = word === LIFE_FATHER_OR_COUNT_WORD && isAddressOnlyFather && !isFatherBa(words, index);
   const isDaughterInLaw = word === LIFE_DAUGHTER_IN_LAW_PREFIX && next === LIFE_DAUGHTER_IN_LAW_WORD;
 
   if (isCountOrIdiom) {
@@ -186,28 +204,29 @@ function foldedWord(words: readonly string[], index: number, isAddressOnlyFather
 }
 
 /**
- * Chuẩn hoá từ chỉ quan hệ của một văn bản về một dạng.
- * @param text - Văn bản gốc.
+ * Chuẩn hoá từ chỉ quan hệ của một mệnh đề về một dạng.
+ * @param text - Một mệnh đề hoặc một thẻ.
  * @param isAddressOnlyFather - true với truyện, false với thẻ (xem `foldedWord`).
  * @returns Các từ đã quy dạng chuẩn, theo thứ tự xuất hiện.
  */
 function relationFoldedWords(text: string, isAddressOnlyFather: boolean): string[] {
-  const words = wordsOf(text).split(" ");
+  const words = wordsOf(text).split(" ").filter(Boolean);
   const folded = words.map((_word, index) => foldedWord(words, index, isAddressOnlyFather));
 
   return folded;
 }
 
 /**
- * Chuẩn hoá truyện một lần để đối chiếu mọi thẻ của một lượt.
+ * Chuẩn hoá truyện một lần để đối chiếu mọi thẻ của một lượt; từng mệnh đề riêng để quy tắc từ trước/sau và cụm ghép không vượt dấu câu.
  * @param story - Nội dung truyện gốc.
  * @returns Từ vựng và chuỗi từ đã quy dạng chuẩn.
  */
 export function foldLifeStory(story: string): LifeFoldedStory {
-  const words = relationFoldedWords(story, true);
-  const folded = { vocabulary: new Set(words), text: ` ${words.join(" ")} ` };
+  const clauses = story.split(LIFE_CLAUSE_BREAK).map(clause => relationFoldedWords(clause, true));
+  const vocabulary = new Set(clauses.flat());
+  const text = ` ${clauses.map(words => words.join(" ")).join(LIFE_CLAUSE_JOINER)} `;
 
-  return folded;
+  return { vocabulary, text };
 }
 
 /**

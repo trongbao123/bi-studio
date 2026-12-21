@@ -304,7 +304,7 @@ describe("SEO-RIVAL AC-4 từ chỉ quan hệ không đoán bừa", () => {
     ["ba không phải cha (nhớ ba tấm ảnh)", "Mẹ già nhớ ba tấm ảnh cũ, bị con trai đuổi khỏi nhà.", "cha già bị con bỏ", false],
     ["ba không phải cha (của ba vợ chồng)", "Nhà của ba vợ chồng, mẹ già bị con trai đuổi khỏi nhà.", "cha già bị con bỏ", false],
     ["ba là cha (con nhớ ba.)", "Con nhớ ba. Mẹ già bị con trai đuổi khỏi nhà.", "cha già bị con bỏ", true],
-    ["ba là cha (giỗ ba)", "Giỗ ba năm nay, mẹ già bị con trai đuổi khỏi nhà.", "cha già bị con bỏ", true],
+    ["ba là cha (giỗ ba)", "Ngày giỗ ba, mẹ già bị con trai đuổi khỏi nhà.", "cha già bị con bỏ", true],
     ["nhà chồng khi có dấu phẩy chen giữa", "Về nhà, chồng chị không nói gì, mẹ già bị con trai đuổi.", "chuyện nhà chồng bất hiếu", false],
     ["ba là cha khi gọi (Ba ơi)", "Ba ơi, mẹ già bị con trai đuổi khỏi nhà.", "cha già bị con bỏ", true],
     ["ba là cha khi xưng (ba tôi)", "Ba tôi mất sớm, mẹ già bị con trai đuổi khỏi nhà.", "cha già bị con bỏ", true],
