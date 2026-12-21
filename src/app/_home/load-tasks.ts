@@ -33,6 +33,8 @@ export interface HomeTasks {
   totalByTab: Record<TaskTab, number>;
   /** Kênh đang lọc; null = cả hai. */
   channelFilter: string | null;
+  /** Tên hiển thị của kênh đang lọc; null khi không lọc. */
+  channelFilterName: string | null;
 }
 
 /** Cách hiện ngày hôm nay: thứ, ngày/tháng theo giờ Việt Nam. */
@@ -106,5 +108,7 @@ export async function loadHomeTasks(now: Date): Promise<HomeTasks> {
   const totalByTab = Object.fromEntries(totalEntries) as Record<TaskTab, number>;
   const defaultTab = defaultTaskTab(rows);
 
-  return { tabs, defaultTab, rowsByTab, totalByTab, channelFilter: scope.channel };
+  const channelFilterName = scope.options.find((option) => option.key === scope.channel)?.name ?? null;
+
+  return { tabs, defaultTab, rowsByTab, totalByTab, channelFilter: scope.channel, channelFilterName };
 }

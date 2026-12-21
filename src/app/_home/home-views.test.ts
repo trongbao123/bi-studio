@@ -40,7 +40,9 @@ function tasksOf(rows = ownerRows, channelFilter: string | null = null): HomeTas
   const rowsByTab = Object.fromEntries(tabs.map((tab) => [tab.tab, rows.filter((row) => taskTabs([row]).find((entry) => entry.tab === tab.tab)?.count === 1).map((row) => buildTaskRow(row, NO_SCORES, NOW))]));
   const totalByTab = Object.fromEntries(tabs.map((tab) => [tab.tab, tab.count]));
 
-  return { tabs, defaultTab: defaultTaskTab(rows), rowsByTab, totalByTab, channelFilter } as unknown as HomeTasks;
+  const channelFilterName = channelFilter ? "Chuyện Đời Lắng Đọng" : null;
+
+  return { tabs, defaultTab: defaultTaskTab(rows), rowsByTab, totalByTab, channelFilter, channelFilterName } as unknown as HomeTasks;
 }
 
 const kpiCard = (key: KpiKey, patch: Partial<KpiCard> = {}): KpiCard => ({ key, label: "Nhãn", valueText: "3.696", tone: KpiTone.Neutral, delta: null, compareText: null, ...patch });

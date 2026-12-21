@@ -58,6 +58,10 @@ export interface TaskRowModel {
   coverUrl: string | null;
   /** Dải tám bước quy trình. */
   steps: FlowStep[];
+  /** Bước hiện tại, chọn biểu tượng góc ô thumbnail. */
+  stageIcon: StoryStage;
+  /** Số thứ tự chọn màu nền ô chữ thumbnail. */
+  tileIndex: number;
 }
 
 /** Màu chip theo trạng thái bước. */
@@ -104,6 +108,6 @@ export function buildTaskRow(row: StoryRow, scores: TaskScores, now: Date): Task
     key: `task-${row.chapterId}`, tab: taskTabOf(row), title: `Ch.${row.chapterNo}: ${row.title}`, channel: row.channel, channelName: row.channelLabel,
     stageLabel: STAGE_LABELS[flow.stage], reason: flow.reason, chipLabel: flow.stateLabel, chipTone: CHIP_TONE_BY_STATE[flow.state], isUrgent,
     action: flow.action, score: scoreOf(row, scores), age: taskAge(row, now), deadline: describeDeadline(flow, now), thumbText: thumbTextOf(row.title),
-    coverUrl: coverUrlOf(row.videoId, row.cover), steps: flowStepsOf(flow),
+    coverUrl: coverUrlOf(row.videoId, row.cover), steps: flowStepsOf(flow), stageIcon: flow.stage, tileIndex: row.chapterId,
   };
 }

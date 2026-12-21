@@ -1,0 +1,45 @@
+import { ClipboardCheck, Film, PenLine, Upload, type LucideIcon } from "lucide-react";
+import { StoryStage } from "@/lib/story-flow/enums/StoryStage.enum";
+
+/** Biểu tượng nhỏ ở góc ô thumbnail theo bước của chương. */
+export const STAGE_ICONS: Record<StoryStage, LucideIcon> = {
+  [StoryStage.Outline]: PenLine,
+  [StoryStage.Write]: PenLine,
+  [StoryStage.ReviewStory]: ClipboardCheck,
+  [StoryStage.Render]: Film,
+  [StoryStage.ReviewVideo]: ClipboardCheck,
+  [StoryStage.Publish]: Upload,
+};
+
+/** Cỡ biểu tượng trong nút và chip. */
+export const ICON_SIZE = 16;
+
+/** Cỡ biểu tượng nhỏ ở góc ô thumbnail. */
+export const BADGE_ICON_SIZE = 11;
+
+/** Trang tiến độ từng chương. */
+export const STORIES_HREF = "/stories";
+
+/** Trang viết truyện mới. */
+export const NEW_STORY_PATH = "/series/new";
+
+/** Trang tiến độ khi hết việc. */
+export const PROGRESS_LABEL = "Xem tiến độ";
+
+/** Nhãn của thẻ việc. */
+export const TASKS_ARIA_LABEL = "Việc cần bạn";
+
+/** Số khung xương của khối việc khi đang tải. */
+export const TASK_SKELETON_ROWS = 4;
+
+/** Số ô màu nền thumbnail luân phiên. */
+export const TILE_KEYS: readonly string[] = ["a", "b", "c", "d"];
+
+/** Chữ nút chung của thẻ lỗi. */
+export const RELOAD_LABEL = "Tải lại";
+
+/** Đường dẫn tải lại trang. */
+export const HOME_HREF = "/";
+
+/** Cỡ dấu × của chip lọc kênh. */
+export const FILTER_ICON_SIZE = 14;
