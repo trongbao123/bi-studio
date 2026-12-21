@@ -98,10 +98,10 @@ function direction(over: Partial<LifeStoryDirection> = {}): LifeStoryDirection {
 const MECHANISMS = lifeClimaxMechanisms().slice(0, 5).map((m) => m.id);
 const fiveDirections = () => MECHANISMS.map((climaxMechanism) => direction({ climaxMechanism }));
 
-describe("5 hồi theo định hướng: tỷ lệ 10/25/25/25/15", () => {
+describe("5 hồi theo định hướng: tỷ lệ 20/17/9/34/20", () => {
   it("LIFE_ACTS có 5 hồi, tỷ lệ cộng 100, mỗi hồi ghi tỷ lệ", () => {
     expect(lifeActs()).toHaveLength(5);
-    expect(LIFE_ACT_SHARES).toEqual([10, 25, 25, 25, 15]);
+    expect(LIFE_ACT_SHARES).toEqual([20, 17, 9, 34, 20]);
     lifeActs().forEach((act, i) => {
       expect(act).toContain(`HỒI ${i + 1}`);
       expect(act).toContain(`(${LIFE_ACT_SHARES[i]}%`);
@@ -110,12 +110,12 @@ describe("5 hồi theo định hướng: tỷ lệ 10/25/25/25/15", () => {
   });
 
   it("số từ mỗi hồi của truyện 25.000 từ: 2.500/6.250/6.250/6.250/3.750", () => {
-    expect(lifeActWords(LIFE_AB_WORDS[60])).toEqual([2500, 6250, 6250, 6250, 3750]);
+    expect(lifeActWords(LIFE_AB_WORDS[60])).toEqual([5000, 4250, 2250, 8500, 5000]);
   });
 
   it("prompt viết truyện ghi số từ từng hồi theo targetWords", () => {
     const chapter = { id: 1, number: 3, title: "T", outline: "O", storyBible: null } as unknown as Chapter;
-    expect(lifeChapterPrompt(series, chapter).prompt).toContain("HỒI 2 — [life.act_names#2] (25%, ≈2750 từ)");
+    expect(lifeChapterPrompt(series, chapter).prompt).toContain("HỒI 2 — [life.act_names#2] (17%, ≈1870 từ)");
   });
 
   it("chia lượt viết 25.000 từ: 9 lượt, tổng đúng mục tiêu, vừa trong maxContinues", () => {
