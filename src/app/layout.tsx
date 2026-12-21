@@ -9,6 +9,7 @@ import { TopStatus } from "@/components/top-status";
 import { StudioPauseHeader } from "@/components/crew/studio-pause-header";
 import "./globals.css";
 import "./studio/shell.css";
+import "./ui-tokens.css";
 
 const font = Be_Vietnam_Pro({
   variable: "--font-be-vietnam",
