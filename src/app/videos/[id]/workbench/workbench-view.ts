@@ -1,6 +1,7 @@
 import { assetUrl } from "@/lib/asset-url";
 import { videoTitle } from "@/components/studio-cards";
 import { channelName } from "@/lib/channel-filter";
+import { chapterHref } from "@/lib/story-flow/flow";
 import { describeQcHold } from "@/lib/video-review";
 import { VideoPhase } from "@/lib/story-flow/enums/VideoPhase.enum";
 import type { VideoDetail } from "../load-video-detail";
@@ -17,6 +18,10 @@ export interface WorkbenchDetailView {
   title: string;
   /** Tên kênh. */
   channel: string;
+  /** Tên chương: "Chương N · tên". */
+  chapterTitle: string;
+  /** Đích mở chương. */
+  chapterHref: string;
   /** Số chương. */
   chapterNo: number;
   /** Giai đoạn của video. */
@@ -77,8 +82,9 @@ export function describeWorkbenchView(detail: VideoDetail): WorkbenchViewParts {
   const title = detail.title ?? videoTitle(card);
   const refreshMs = pipelineRefreshMs({ progress: detail.progress, status: card.status, updatedAt: panel.updatedAt, nowMs: now.getTime() });
   const failureText = phase === VideoPhase.Failed ? box.body : null;
+  const chapterTitle = `Chương ${card.chapterNo} · ${card.chapterTitle}`;
   const view: WorkbenchDetailView = {
-    videoId: card.id, title: videoTitle(card), channel: channelName(card.channel), chapterNo: card.chapterNo, phase, box,
+    videoId: card.id, title: videoTitle(card), channel: channelName(card.channel), chapterTitle, chapterHref: chapterHref(panel.chapterId), chapterNo: card.chapterNo, phase, box,
     steps: stepStrip(detail.progress, card.status), runningLine: runningLine(detail.progress), runningFraction: runningFraction(detail.progress), refreshMs,
     player: playerSourceOf(detail, poster), assetId: longAssetId, failureText,
   };

@@ -19,6 +19,7 @@ import { loadWorkbench } from "./workbench/load-workbench";
 import { NoSource } from "./workbench/no-source";
 import { StaleExport } from "./workbench/stale-export";
 import { reviewLabelOf, savedLabelOf, workbenchSubtitle } from "./workbench/build-detail-view";
+import { narrationUrlOf } from "./workbench/stage-model";
 import { Workbench } from "./workbench/workbench";
 import { describeWorkbenchView } from "./workbench/workbench-view";
 
@@ -74,6 +75,7 @@ async function WorkbenchPage({ videoId, search }: { videoId: number; search: Edi
   const subtitle = workbenchSubtitle({ channel: view.channel, chapterNo: view.chapterNo, videoId, savedLabel });
   const reviewedFacts = editor ? { reviewedAssetId: editor.model.reviewedAssetId, currentAssetId: editor.model.currentAssetId } : null;
   const reviewLabel = reviewLabelOf(reviewedFacts);
+  const narrationUrl = editor ? narrationUrlOf({ videoId, assets: editor.assets }) : null;
   const aiNote = detail.phase === VideoPhase.Published || detail.canApprove ? null : hold.aiNote;
   const noSource = editor && tracks.segments.length === 0 ? <NoSource editor={editor} /> : null;
   const videoPanel = (
@@ -84,7 +86,7 @@ async function WorkbenchPage({ videoId, search }: { videoId: number; search: Edi
     </>
   );
 
-  return <Workbench view={view} tracks={tracks} editor={editor} subtitle={subtitle} reviewLabel={reviewLabel} videoPanel={videoPanel} noSource={noSource} />;
+  return <Workbench view={view} tracks={tracks} editor={editor} narrationUrl={narrationUrl} subtitle={subtitle} reviewLabel={reviewLabel} videoPanel={videoPanel} noSource={noSource} />;
 }
 
 async function VideoCrew({ id }: { id: number }) {

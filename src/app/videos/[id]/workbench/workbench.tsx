@@ -1,6 +1,9 @@
 "use client";
 
 import { useState, type CSSProperties, type ReactNode } from "react";
+import { ResourcePane } from "./resource-pane";
+import { countScriptWords } from "./stage-model";
+import { WorkbenchStage } from "./stage";
 import { TimelineLanes } from "./timeline-lanes";
 import { adjacentSegmentIndex } from "./timeline-model";
 import { legacyEditorHref, videoEditorHref } from "@/lib/studio/editor-href";
@@ -28,6 +31,8 @@ export interface WorkbenchProps {
   tracks: WorkbenchTracks;
   /** Dữ liệu biên tập Chuyện đời, null với kênh khác. */
   editor: WorkbenchEditorBundle | null;
+  /** Đường nghe bản thu giọng, null khi chưa có. */
+  narrationUrl: string | null;
   /** Dòng phụ dưới tên video. */
   subtitle: string;
   /** Chữ chip Đã soát/Chưa soát, null khi không có editor. */
@@ -63,7 +68,7 @@ function menuLinksOf(view: WorkbenchDetailView, editor: WorkbenchEditorBundle | 
  * @param props - Dữ liệu đã tải ở server.
  * @returns Màn xưởng.
  */
-export function Workbench({ view, tracks, editor, subtitle, reviewLabel, videoPanel, noSource }: WorkbenchProps) {
+export function Workbench({ view, tracks, editor, narrationUrl, subtitle, reviewLabel, videoPanel, noSource }: WorkbenchProps) {
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [scale, setScale] = useState(DEFAULT_SCALE);
 
@@ -73,7 +78,7 @@ export function Workbench({ view, tracks, editor, subtitle, reviewLabel, videoPa
   const initialTime = selectedSegment?.start ?? 0;
   const { duration, segments } = tracks;
   const hasVideo = view.player !== null;
-  const { mediaRef, needleRef, mediaEvents, time, seek, togglePlay, playing } = useWorkbenchPlayback({
+  const { mediaRef, needleRef, mediaEvents, time, seek, togglePlay, playing, message } = useWorkbenchPlayback({
     duration, segments, selectedSegment, hasVideo, initialTime, scale, onSegmentChange: selection.follow,
   });
   const actions = useWorkbenchActions({ videoId: view.videoId, assetId: view.assetId, editor });
@@ -90,10 +95,15 @@ export function Workbench({ view, tracks, editor, subtitle, reviewLabel, videoPa
     const next = adjacentSegmentIndex({ segments: tracks.segments, currentIndex: selection.segmentIndex, direction });
     if (next !== undefined) chooseSegment(next);
   };
+  const playSelectedSegment = () => {
+    if (!selectedSegment) return;
+
+    seek(selectedSegment.start);
+    if (!playing) void togglePlay();
+  };
   const jumpToRetell = firstRetellCue ? () => chooseSegment(firstRetellCue.segmentIndex, firstRetellCue.index) : null;
   const waveformUrl = downloadHref ?? view.player?.src ?? null;
   const sheetStyle = tracks.spriteUrl ? ({ "--storyboard": `url(${tracks.spriteUrl})` } as CSSProperties) : undefined;
-  const clock = Math.floor(time);
 
   return (
     <div className="wb-root" style={sheetStyle}>
@@ -104,15 +114,18 @@ export function Workbench({ view, tracks, editor, subtitle, reviewLabel, videoPa
       />
       <div><WorkbenchStatusBar view={chrome.stripView} onJumpToRetell={jumpToRetell} /></div>
       <main className="wb-main">
-        <aside className="wb-pane wb-left" aria-label="Tài nguyên">
-          <div className="wb-pane-h"><span className="wb-t1">Tài nguyên</span><span className="wb-t3">{tracks.segments.length} đoạn</span></div>
-        </aside>
+        <ResourcePane
+          chapterTitle={view.chapterTitle} chapterHref={view.chapterHref} narrationUrl={narrationUrl} narratorLabel="" segments={tracks.segments}
+          cueCount={tracks.cues.length} wordCount={countScriptWords(tracks.cues)} duration={tracks.duration} music={tracks.music}
+          hasPortraits={(editor?.model.portraits.length ?? 0) > 0} selectedSegment={selection.segmentIndex} onSelect={chooseSegment}
+        />
         <section className="wb-center" aria-label="Trình phát">
-          <div className="wb-stage">
-            {noSource ?? (
-              <video ref={mediaRef} src={view.player?.src} poster={view.player?.poster} controls {...mediaEvents} data-clock={clock} />
-            )}
-          </div>
+          {noSource ? <div className="wb-stage">{noSource}</div> : (
+            <WorkbenchStage
+              player={view.player} emptyText={view.box.body} mediaRef={mediaRef} mediaEvents={mediaEvents} time={time} duration={tracks.duration} isPlaying={playing}
+              message={message} segment={selectedSegment} onSeek={seek} onStep={stepSegment} onTogglePlay={togglePlay} onPlaySegment={playSelectedSegment}
+            />
+          )}
         </section>
         <aside className="wb-pane wb-right" aria-label="Chi tiết">
           <div className="wb-pane-h"><span className="wb-t1">Cả video</span></div>

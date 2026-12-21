@@ -155,3 +155,27 @@ export const DEFAULT_VIEW_WIDTH_PX = 800;
 
 /** Nhãn nút Ẩn/Hiện làn. */
 export const LANE_TOGGLE_LABEL = "Ẩn hoặc hiện làn";
+
+/** Tiêu đề khung trình phát khi chưa có video. */
+export const STAGE_EMPTY_TITLE = "Chưa có video để xem";
+
+/** Tiêu đề khung trình phát khi không mở được video. */
+export const STAGE_FAILED_TITLE = "Chưa mở được video";
+
+/** Hướng dẫn khi không mở được video. */
+export const STAGE_FAILED_HINT = "Tệp video chưa tải được. Tải lại trang, hoặc dựng lại nếu vẫn lỗi.";
+
+/** Lý do nút Phát đoạn này bị khoá. */
+export const PLAY_SEGMENT_LOCKED_REASON = "Phát được khi video đã dựng xong và đoạn có mốc giờ.";
+
+/** Phần trăm đầy đủ. */
+export const FULL_PERCENT = 100;
+
+/** Nhãn mặc định của giọng người kể khi dữ liệu không ghi tên giọng. */
+export const NARRATOR_DEFAULT_LABEL = "Giọng người kể";
+
+/** Chữ khi video không có ảnh nhân vật riêng. */
+export const NO_PORTRAITS_TEXT = "Video này không có ảnh nhân vật riêng.";
+
+/** Tên file bản thu giọng trên Release. */
+export const NARRATION_FILE = "narration.m4a";

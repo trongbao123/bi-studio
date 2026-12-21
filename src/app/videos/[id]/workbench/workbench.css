@@ -300,3 +300,44 @@
 @media (prefers-reduced-motion: reduce) {
   .wb-blk.wb-sc.wb-run { animation: none; }
 }
+
+/* ===== Trình phát ===== */
+.wb-center { container-type: size; }
+.wb-stage { flex: 1; min-height: 0; container-type: size; display: grid; place-items: center; padding: var(--wb-s3); }
+.wb-frame { position: relative; width: min(calc(100cqw - 24px), calc((100cqh - 24px) * 16 / 9)); aspect-ratio: 16 / 9; border-radius: 8px; border: 1px solid var(--wb-line-strong); overflow: hidden; background: #05060a; }
+.wb-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; cursor: pointer; }
+.wb-tag { position: absolute; left: 10px; top: 10px; font-size: 12px; padding: 2px 8px; border-radius: var(--wb-r); background: rgba(8, 10, 14, 0.72); border: 1px solid rgba(255, 255, 255, 0.14); z-index: 2; }
+.wb-blank { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: var(--wb-s5); background: repeating-linear-gradient(135deg, #10131a 0 10px, #0c0f15 10px 20px); }
+.wb-blank-box { max-width: 380px; display: flex; flex-direction: column; align-items: center; gap: var(--wb-s2); color: var(--muted); }
+.wb-blank-box b { color: var(--foreground); font-size: 14px; }
+.wb-ctl { display: flex; align-items: center; gap: var(--wb-s3); padding: 0 var(--wb-s4); height: 44px; border-top: 1px solid var(--wb-line); background: var(--wb-panel); flex: none; }
+.wb-time { font-size: 13px; white-space: nowrap; }
+.wb-scrub { position: relative; flex: 1; height: 6px; border-radius: 3px; background: var(--wb-line-strong); min-width: 80px; cursor: pointer; touch-action: none; }
+.wb-scrub > i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: var(--jade); }
+.wb-scrub > b { position: absolute; top: -4px; width: 12px; height: 14px; margin-left: -6px; border-radius: 4px; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6); }
+.wb-qcm { position: absolute; top: -3px; width: 10px; height: 12px; margin-left: -5px; padding: 0; border: 0; background: transparent; cursor: pointer; }
+.wb-qcm::after { content: ""; position: absolute; left: 4px; top: 0; width: 2px; height: 12px; background: var(--bad); border-radius: 1px; }
+.wb-ctl-note { font-size: 12px; color: var(--warn); max-width: 280px; }
+.wb-no-source { width: min(100%, 720px); display: flex; flex-direction: column; gap: var(--wb-s3); align-self: start; }
+
+/* ===== Cột tài nguyên ===== */
+.wb-res { padding: var(--wb-s3); border-bottom: 1px solid var(--wb-line); display: flex; flex-direction: column; gap: var(--wb-s2); }
+.wb-res-tight { border-bottom: 0; padding-bottom: var(--wb-s2); }
+.wb-res-last { border-top: 1px solid var(--wb-line); border-bottom: 0; }
+.wb-res-h { display: flex; align-items: center; gap: var(--wb-s2); font-weight: 600; font-size: 13px; }
+.wb-res-h svg { color: var(--muted); }
+.wb-push { margin-left: auto; font-weight: 400; }
+.wb-lnk { margin-left: auto; color: var(--run); text-decoration: none; font-size: 12px; font-weight: 400; white-space: nowrap; }
+.wb-lnk:hover { text-decoration: underline; }
+.wb-rowc { display: flex; align-items: center; gap: var(--wb-s2); min-width: 0; }
+.wb-grow { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wb-play { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--wb-line-strong); background: var(--wb-panel-2); display: grid; place-items: center; flex: none; }
+.wb-one { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wb-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; padding: 0 var(--wb-s3) var(--wb-s3); }
+.wb-th { position: relative; aspect-ratio: 16 / 9; border-radius: var(--wb-r); border: 1px solid var(--wb-line); background-color: var(--wb-panel-2); background-size: cover; background-position: center; overflow: hidden; cursor: pointer; padding: 0; }
+.wb-th span { position: absolute; left: 5px; bottom: 3px; font-size: 12px; font-weight: 600; color: #fff; text-shadow: 0 1px 2px #000; }
+.wb-th[aria-pressed="true"] { outline: 2px solid #fff; outline-offset: -1px; }
+.wb-th.wb-wait { background-image: repeating-linear-gradient(135deg, #1a1e29 0 6px, #141822 6px 12px) !important; }
+.wb-dot { position: absolute; right: 3px; top: 3px; width: 8px; height: 8px; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5); }
+.wb-dot.wb-warn { background: var(--warn); }
+.wb-dot.wb-run { background: var(--run); }
