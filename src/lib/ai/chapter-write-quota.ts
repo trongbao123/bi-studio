@@ -183,6 +183,20 @@ async function readToday(now: Date): Promise<DayState & { limit: number }> {
   }
 }
 
+/**
+ * Số lượt viết chương đã dùng hôm nay (giờ VN) và trần đang áp, để hiển thị.
+ * @param now - Thời điểm xác định ngày VN.
+ * @returns `readable=false` khi bộ đếm hỏng hoặc DB lỗi.
+ */
+export async function readChapterWriteUsage(now = new Date()): Promise<{ used: number; limit: number; readable: boolean }> {
+  const today = await readToday(now);
+  const readable = today.count !== Number.MAX_SAFE_INTEGER;
+
+  const used = readable ? today.count : 0;
+
+  return { used, limit: today.limit, readable };
+}
+
 /** Còn suất cho việc chưa gắn chương cụ thể (vd lên dàn ý) không? `heldIds`: chương ứng viên — chương đã giữ hôm nay thì không bị chặn. */
 export async function chapterWritesRemain(heldIds: readonly number[] = [], now = new Date()): Promise<boolean> {
   const today = await readToday(now);
