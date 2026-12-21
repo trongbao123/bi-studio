@@ -43,14 +43,20 @@ export const LIFE_RELATION_WORDS: Readonly<Record<string, string>> = {
   "dâu": "dâu", "rể": "rể", "chồng": "chồng", "vợ": "vợ", "anh": "anh", "chị": "chị", "em": "em", "dì": "dì", "nội": "nội", "ngoại": "ngoại",
 };
 
-/** Từ "ba" đứng trước các từ này là số đếm ("ba năm", "ba đứa"), không phải cha. */
-export const LIFE_COUNT_UNIT_WORDS: ReadonlySet<string> = new Set([
-  "năm", "ngày", "tháng", "tuần", "đêm", "giờ", "phút", "giây", "tuổi", "lần", "đứa", "người", "cái", "con", "chiếc", "căn", "mảnh", "đồng", "lượng", "chỉ", "tờ", "cuốn", "cây",
-  "mươi", "chục", "trăm", "nghìn", "ngàn", "triệu", "tỷ", "tỉ", "hôm", "bữa", "buổi", "mùa", "sào", "mẫu", "công", "thước", "mét", "ký", "cân",
-  "bát", "chén", "gói", "túi", "bao", "thằng", "bước", "tiếng", "gian", "phòng", "đời", "kiếp", "chuyến", "trận",
+/** Từ đứng ngay sau "ba" cho thấy đang gọi/xưng cha ("ba ơi", "ba mẹ", "ba tôi"). */
+export const LIFE_FATHER_NEXT_WORDS: ReadonlySet<string> = new Set([
+  "ơi", "mẹ", "má", "tôi", "nó", "mày", "tao", "của", "ruột", "dượng", "già",
 ]);
 
-/** Từ vừa là cha (miền Nam) vừa là số đếm; chỉ quy về cha khi không đứng trước đơn vị đếm. */
+/** Từ đứng ngay trước "ba" cho thấy đang nói về cha ("của ba", "với ba", "gọi ba"). */
+export const LIFE_FATHER_PREVIOUS_WORDS: ReadonlySet<string> = new Set([
+  "của", "với", "gọi", "nhớ", "thương", "giỗ", "mộ", "bàn", "thờ",
+]);
+
+/**
+ * Từ vừa là cha (miền Nam) vừa là số đếm/thành ngữ ("ba năm", "ba chân bốn cẳng", "ba lô").
+ * Trong truyện chỉ quy về cha khi đứng cạnh từ xưng hô; thà bỏ sót thẻ "cha" còn hơn gắn thẻ cha cho truyện không có cha.
+ */
 export const LIFE_FATHER_OR_COUNT_WORD = "ba";
 /** Từ "nàng" đứng trước "dâu" là cách gọi khác của con dâu. */
 export const LIFE_DAUGHTER_IN_LAW_PREFIX = "nàng";

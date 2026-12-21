@@ -1,11 +1,12 @@
 import { UNICODE_FORM } from "./life-promise";
 import {
   LIFE_HASHTAG_COUNT,
-  LIFE_COUNT_UNIT_WORDS,
   LIFE_CHILD_WORD,
   LIFE_DAUGHTER_IN_LAW_PREFIX,
   LIFE_DAUGHTER_IN_LAW_WORD,
+  LIFE_FATHER_NEXT_WORDS,
   LIFE_FATHER_OR_COUNT_WORD,
+  LIFE_FATHER_PREVIOUS_WORDS,
   LIFE_MIN_CHAPTERS,
   LIFE_RELATION_COMPOUNDS,
   LIFE_RELATION_WORDS,
@@ -156,18 +157,21 @@ export function isSearchableStoryTag(tag: string): boolean {
 }
 
 /**
- * Quy một từ về dạng chuẩn: "má" thành "mẹ", "bố" thành "cha", "nàng dâu" thành "con dâu"; "ba" chỉ là cha khi từ kế không phải đơn vị đếm.
+ * Quy một từ về dạng chuẩn: "má" thành "mẹ", "bố" thành "cha", "nàng dâu" thành "con dâu".
  * @param words - Các từ của văn bản đã chuẩn hoá chữ thường.
  * @param index - Vị trí của từ cần quy.
+ * @param isAddressOnlyFather - true với truyện: "ba" chỉ là cha khi đứng cạnh từ xưng hô; với thẻ (ngắn, do AI viết) "ba" luôn là cha.
  * @returns Dạng chuẩn của từ.
  */
-function foldedWord(words: readonly string[], index: number): string {
+function foldedWord(words: readonly string[], index: number, isAddressOnlyFather: boolean): string {
   const word = words[index];
   const next = words[index + 1] ?? "";
-  const isCount = word === LIFE_FATHER_OR_COUNT_WORD && LIFE_COUNT_UNIT_WORDS.has(next);
+  const previous = words[index - 1] ?? "";
+  const isAddressed = LIFE_FATHER_NEXT_WORDS.has(next) || LIFE_FATHER_PREVIOUS_WORDS.has(previous);
+  const isCountOrIdiom = word === LIFE_FATHER_OR_COUNT_WORD && isAddressOnlyFather && !isAddressed;
   const isDaughterInLaw = word === LIFE_DAUGHTER_IN_LAW_PREFIX && next === LIFE_DAUGHTER_IN_LAW_WORD;
 
-  if (isCount) {
+  if (isCountOrIdiom) {
     return word;
   }
   if (isDaughterInLaw) {
@@ -180,11 +184,12 @@ function foldedWord(words: readonly string[], index: number): string {
 /**
  * Chuẩn hoá từ chỉ quan hệ của một văn bản về một dạng.
  * @param text - Văn bản gốc.
+ * @param isAddressOnlyFather - true với truyện, false với thẻ (xem `foldedWord`).
  * @returns Các từ đã quy dạng chuẩn, theo thứ tự xuất hiện.
  */
-function relationFoldedWords(text: string): string[] {
+function relationFoldedWords(text: string, isAddressOnlyFather: boolean): string[] {
   const words = wordsOf(text).split(" ");
-  const folded = words.map((_word, index) => foldedWord(words, index));
+  const folded = words.map((_word, index) => foldedWord(words, index, isAddressOnlyFather));
 
   return folded;
 }
@@ -195,7 +200,7 @@ function relationFoldedWords(text: string): string[] {
  * @returns Từ vựng và chuỗi từ đã quy dạng chuẩn.
  */
 export function foldLifeStory(story: string): LifeFoldedStory {
-  const words = relationFoldedWords(story);
+  const words = relationFoldedWords(story, true);
   const folded = { vocabulary: new Set(words), text: ` ${words.join(" ")} ` };
 
   return folded;
@@ -207,7 +212,7 @@ export function foldLifeStory(story: string): LifeFoldedStory {
  * @returns true khi mọi quan hệ trong thẻ có trong truyện.
  */
 export function isStoryGroundedTag({ tag, story }: LifeGroundedTagInput): boolean {
-  const tagWords = relationFoldedWords(tag);
+  const tagWords = relationFoldedWords(tag, false);
   const tagText = ` ${tagWords.join(" ")} `;
   const relationsInTag = tagWords.filter(word => RELATION_FORMS.has(word));
   const missingRelation = relationsInTag.some(word => !story.vocabulary.has(word));
