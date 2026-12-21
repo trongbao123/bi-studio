@@ -3,7 +3,7 @@ import { isLifeStory, lifeTargetWords } from "./life";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isDeepStrictEqual } from "node:util";
 import { chapters, type Chapter } from "@/db/schema";
-import { OWNER_REWRITE_LOCK_NAMESPACE } from "./constants/owner-feedback.constant";
+import { OWNER_REWRITE_LEASE_MINUTES, OWNER_REWRITE_LOCK_NAMESPACE } from "./constants/owner-feedback.constant";
 import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
@@ -95,7 +95,7 @@ export async function acceptOwnerRewrite(request: OwnerRewriteRequest): Promise<
     const key = `ownerRewriteClaim:${source.id}`;
     const token = randomUUID();
     const lease = await connection.execute(sql`insert into app_settings(key,value) values (${key},to_jsonb(${token}::text))
-      on conflict(key) do update set value=excluded.value,updated_at=now() where app_settings.updated_at < now()-interval '2 hours' returning key`);
+      on conflict(key) do update set value=excluded.value,updated_at=now() where app_settings.updated_at < now()-make_interval(mins => ${OWNER_REWRITE_LEASE_MINUTES}::integer) returning key`);
     if (!lease.length) {
       throw new Error("Chương đang được viết lại.");
     }
