@@ -64,6 +64,23 @@ function vnDayOf(at: number): number {
 }
 
 /**
+ * Lịch sử chỉ còn khoá và điểm đúng dạng.
+ * @param history - lịch sử đọc từ DB (chưa tin cậy)
+ * @returns lịch sử sạch
+ */
+export function sanitizeHealthHistory(history: HealthHistory): HealthHistory {
+  const clean: HealthHistory = {};
+  for (const [key, raw] of Object.entries(history)) {
+    const points = Array.isArray(raw) ? raw.map(parsePoint).filter((point) => point !== null) : [];
+    if (points.length > 0) {
+      clean[key] = points;
+    }
+  }
+
+  return clean;
+}
+
+/**
  * Thêm số đo hôm nay vào lịch sử: cùng ngày VN thì ghi đè, giữ tối đa 60 điểm mới nhất; khoá/điểm sai dạng bị bỏ.
  * @param history - lịch sử đọc từ DB (chưa tin cậy)
  * @param measures - số đo mới theo khoá
@@ -71,13 +88,7 @@ function vnDayOf(at: number): number {
  * @returns lịch sử mới
  */
 export function appendHealthHistory(history: HealthHistory, measures: Record<string, HealthMeasure>, nowMs: number): HealthHistory {
-  const next: HealthHistory = {};
-  for (const [key, raw] of Object.entries(history)) {
-    const points = Array.isArray(raw) ? raw.map(parsePoint).filter((point) => point !== null) : [];
-    if (points.length > 0) {
-      next[key] = points;
-    }
-  }
+  const next = sanitizeHealthHistory(history);
 
   const today = vnDayOf(nowMs);
   for (const [key, measure] of Object.entries(measures)) {

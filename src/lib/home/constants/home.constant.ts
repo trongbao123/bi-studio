@@ -263,5 +263,14 @@ export const VIDEO_STATUS_PUBLISHED = "Đã đăng";
 /** Chữ trạng thái video hẹn giờ. */
 export const VIDEO_STATUS_SCHEDULED = "Hẹn giờ";
 
+/** Trạng thái đăng khi video đã lên lịch trên YouTube. */
+export const SCHEDULED_UPLOAD = "scheduled" as const;
+
+/** Vai của lượt chấm kịch bản. */
+export const CRITIC_ROLE = "critic" as const;
+
+/** Vai của lượt chấm dàn ý. */
+export const OUTLINE_DOCTOR_ROLE = "outline-doctor" as const;
+
 /** Số video gần đây hiện trong bảng. */
 export const RECENT_VIDEO_LIMIT = 6;

@@ -8,6 +8,7 @@
 import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { db } from "@/db";
 import { appSettings, chapters, series, videos } from "@/db/schema";
+import { sanitizeHealthHistory, type HealthHistory } from "./home/health-history";
 import { durationForYoutubeId, saveRetentionCurve } from "./retention-store";
 import { retentionPercentAt } from "./retention-math";
 import { retentionCurve, videoStats } from "./youtube-analytics";
@@ -174,4 +175,82 @@ export async function syncVideoInsightsSnapshot(deadlineAt?: number): Promise<st
   } catch (error) {
     return `video insights: lỗi — ${error instanceof Error ? error.message : error}`;
   }
+}
+
+/** Khoá `app_settings` lưu lịch sử CTR và giữ chân theo ngày để so với 7 ngày trước. */
+export const HEALTH_HISTORY_KEY = "yt_channel_health_history";
+
+/** Khoá `app_settings` lưu lượt xem trong 2 ngày lịch đầu của từng video đã đăng. */
+export const FIRST_TWO_DAYS_KEY = "yt_views_first2d";
+
+/** Lượt xem 2 ngày lịch đầu của một video. */
+export type FirstTwoDayViews = {
+  /** Khoá kênh của video. */
+  channel: string;
+  /** Giờ đăng, mili giây. */
+  publishedAt: number;
+  /** Lượt xem trong 2 ngày lịch đầu. */
+  views: number;
+  /** Mốc đồng bộ, mili giây. */
+  at: number;
+};
+
+/**
+ * Giá trị JSON của một khoá `app_settings`.
+ * @param key - khoá
+ * @returns giá trị; undefined khi chưa có
+ */
+async function readSettingValue(key: string): Promise<unknown> {
+  const [row] = await db().select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, key));
+
+  return row?.value;
+}
+
+/**
+ * Đọc lịch sử CTR/giữ chân đã lưu; sai dạng thì coi như rỗng.
+ * @returns lịch sử theo khoá nhóm kênh
+ */
+export async function readHealthHistory(): Promise<HealthHistory> {
+  const stored = await readSettingValue(HEALTH_HISTORY_KEY);
+  if (typeof stored !== "object" || stored === null) {
+    return {};
+  }
+
+  return sanitizeHealthHistory(stored as HealthHistory);
+}
+
+/**
+ * Một dòng lượt xem 2 ngày đầu đúng dạng.
+ * @param raw - giá trị chưa tin cậy
+ * @returns dòng hợp lệ; null khi sai dạng
+ */
+function parseFirstTwoDay(raw: unknown): FirstTwoDayViews | null {
+  if (typeof raw !== "object" || raw === null) {
+    return null;
+  }
+
+  const entry = raw as Record<string, unknown>;
+  const { channel, publishedAt, views, at } = entry;
+  const hasNumbers = typeof publishedAt === "number" && typeof views === "number" && typeof at === "number";
+  if (typeof channel !== "string" || !hasNumbers) {
+    return null;
+  }
+
+  return { channel, publishedAt, views, at };
+}
+
+/**
+ * Đọc lượt xem 2 ngày đầu đã lưu; dòng sai dạng bị bỏ.
+ * @returns lượt xem theo id video YouTube
+ */
+export async function readFirstTwoDayViews(): Promise<Record<string, FirstTwoDayViews>> {
+  const stored = await readSettingValue(FIRST_TWO_DAYS_KEY);
+  if (typeof stored !== "object" || stored === null) {
+    return {};
+  }
+
+  const parsed = Object.entries(stored).map(([videoId, raw]) => [videoId, parseFirstTwoDay(raw)] as const);
+  const valid = parsed.flatMap(([videoId, entry]) => (entry ? [[videoId, entry] as const] : []));
+
+  return Object.fromEntries(valid);
 }
