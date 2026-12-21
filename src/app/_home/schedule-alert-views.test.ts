@@ -57,8 +57,24 @@ describe("ScheduleView", () => {
     const html = renderToStaticMarkup(createElement(ScheduleView, { data: SCHEDULE }));
 
     expect(html).toContain("Thiếu Sử Ký Kể Chuyện");
-    expect(html).toContain("Trống — chưa hẹn video nào");
+    expect(html).toContain("T4 trống");
     expect(html.match(/Xếp video/g)).toHaveLength(2);
+  });
+
+  it("AC-15: nhiều ngày trống gom thành MỘT dòng gọn 'T4, T6, CN trống' kèm một link Xếp video, không lặp từng ngày", () => {
+    const days = [
+      DAY({ isToday: true, events: [EVENT] }),
+      DAY({ weekday: "T4", dayOfMonth: 23, gap: DayGap.Empty }),
+      DAY({ weekday: "T5", dayOfMonth: 24, events: [EVENT] }),
+      DAY({ weekday: "T6", dayOfMonth: 25, gap: DayGap.Empty }),
+      DAY({ weekday: "CN", dayOfMonth: 27, gap: DayGap.Empty }),
+    ];
+
+    const html = renderToStaticMarkup(createElement(ScheduleView, { data: { ...SCHEDULE, days } }));
+
+    expect(html).toContain("T4, T6, CN trống");
+    expect(html.match(/Xếp video/g)).toHaveLength(1);
+    expect(html).not.toContain("chưa hẹn video nào");
   });
 
   it("AC-16: giờ đẹp hiện khi có; không có thì ẩn hẳn", () => {

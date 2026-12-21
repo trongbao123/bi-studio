@@ -2,9 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const DAY = 86_400_000;
 
-const m = vi.hoisted(() => ({ rows: [] as unknown[], settings: {} as Record<string, unknown>, saved: {} as Record<string, unknown>, views: vi.fn(), failDb: false }));
+const m = vi.hoisted(() => ({ reconnect: new Set<string>(), rows: [] as unknown[], settings: {} as Record<string, unknown>, saved: {} as Record<string, unknown>, views: vi.fn(), failDb: false }));
 
 vi.mock("./youtube-analytics", () => ({ videoViewsBetween: (...a: unknown[]) => m.views(...a), retentionCurve: vi.fn(), videoStats: vi.fn() }));
+
+vi.mock("./youtube", () => ({ needsReconnect: async (channel: string) => m.reconnect.has(channel) }));
 
 vi.mock("@/db", () => ({
   db: () => ({
@@ -28,6 +30,7 @@ beforeEach(() => {
   m.settings = {};
   m.saved = {};
   m.failDb = false;
+  m.reconnect.clear();
   m.views.mockReset();
 });
 
@@ -125,5 +128,28 @@ describe("syncEarlyViews khi Analytics lỗi", () => {
     await syncEarlyViews(Date.now() + 60_000);
 
     expect(Object.keys((m.saved.yt_views_first2d as object) ?? {})).toEqual([]);
+  });
+});
+
+describe("syncEarlyViews — kênh cần kết nối lại và chạy thử", () => {
+  it("AC-22: kênh đang cần kết nối lại thì bỏ qua, không gọi Analytics và không tính hụt", async () => {
+    m.reconnect.add("lich-su");
+    m.rows = [video("a", 10)];
+
+    await syncEarlyViews(Date.now() + 60_000);
+
+    expect(m.views).not.toHaveBeenCalled();
+    expect(Object.keys((m.saved.yt_views_first2d as object) ?? {})).toEqual([]);
+  });
+
+  it("AC-22: chạy thử (dryRun) chỉ liệt kê, không gọi Analytics và không ghi gì", async () => {
+    m.rows = [video("a", 10), video("b", 10)];
+
+    const log = await syncEarlyViews(Date.now() + 60_000, { dryRun: true });
+
+    expect(m.views).not.toHaveBeenCalled();
+    expect(m.saved.yt_views_first2d).toBeUndefined();
+    expect(log).toContain("chạy thử");
+    expect(log).toContain("2");
   });
 });
