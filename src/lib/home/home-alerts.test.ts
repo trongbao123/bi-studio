@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { AlertId } from "./enums/AlertId.enum";
 import { AlertLevel } from "./enums/AlertLevel.enum";
+import { LimitFlagLevel } from "./enums/LimitFlagLevel.enum";
 import { buildHomeAlerts, summarizeAlerts, type HomeAlertInput } from "./home-alerts";
 import { HOUR_MS, NOW } from "./__tests__/fixtures";
 
@@ -30,7 +31,7 @@ describe("buildHomeAlerts", () => {
   it("AC-17: thứ tự snapshot → kết nối lại → ảnh → nguồn AI → Kaggle/vidIQ, link đích đúng trang", () => {
     const alerts = buildHomeAlerts(withInput({
       snapshotAtMs: null, reconnectChannels: ["Sử Ký Kể Chuyện"], isImageQuotaExhausted: true, exhaustedAiSources: ["Claude"],
-      limits: [{ id: "kaggle", label: "Kaggle GPU", level: "danger", detail: "Đã dùng 92%" }],
+      limits: [{ id: "kaggle", label: "Kaggle GPU", level: LimitFlagLevel.Danger, detail: "Đã dùng 92%" }],
     }));
 
     expect(ids(alerts)).toEqual([AlertId.StaleSnapshot, AlertId.Reconnect, AlertId.ImageQuota, AlertId.AiSource, AlertId.Kaggle]);
@@ -42,8 +43,8 @@ describe("buildHomeAlerts", () => {
   it("AC-17: Kaggle/vidIQ chỉ cảnh báo khi mức warn hoặc danger; danger là lỗi, warn là cần xem", () => {
     const alerts = buildHomeAlerts(withInput({
       limits: [
-        { id: "kaggle", label: "Kaggle GPU", level: "ok", detail: "Đã dùng 10%" },
-        { id: "vidiq", label: "vidIQ", level: "warn", detail: "Đã dùng 70%" },
+        { id: "kaggle", label: "Kaggle GPU", level: LimitFlagLevel.Ok, detail: "Đã dùng 10%" },
+        { id: "vidiq", label: "vidIQ", level: LimitFlagLevel.Warn, detail: "Đã dùng 70%" },
       ],
     }));
 
@@ -54,7 +55,7 @@ describe("buildHomeAlerts", () => {
   it("AC-17: tối đa 5 cảnh báo, giữ thứ tự ưu tiên", () => {
     const alerts = buildHomeAlerts(withInput({
       snapshotAtMs: null, reconnectChannels: ["A", "B"], isImageQuotaExhausted: true, exhaustedAiSources: ["Claude"],
-      limits: [{ id: "kaggle", label: "Kaggle", level: "danger", detail: "x" }, { id: "vidiq", label: "vidIQ", level: "danger", detail: "y" }],
+      limits: [{ id: "kaggle", label: "Kaggle", level: LimitFlagLevel.Danger, detail: "x" }, { id: "vidiq", label: "vidIQ", level: LimitFlagLevel.Danger, detail: "y" }],
     }));
 
     expect(alerts).toHaveLength(5);
