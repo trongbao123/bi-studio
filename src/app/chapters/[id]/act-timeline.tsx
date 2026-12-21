@@ -42,15 +42,16 @@ export function ActTimeline({ acts, totalWords, targetWords }: ActTimelineProps)
       <div className="ch-tl-track">
         {acts.map((entry) => {
           const written = `${formatWords(entry.written)} / ${formatWords(entry.target)}`;
+          const writtenLine = `${formatWords(entry.written)} / ≈${formatWords(entry.target)}`;
           const label = `Hồi ${entry.act}, ${entry.share}%, ${CHAPTER_ACT_STATE_ARIA[entry.state]}`;
           const percent = wordPercent(entry.written, entry.target);
           const stateClass = actStateClass(entry.state);
 
           const block = (
             <ActJumpButton key={`timeline-act-${entry.act}`} act={entry.act} label={label} title={`${written} từ`} className={`ch-tl-act ${stateClass}`} style={{ flex: `${entry.share} 1 0` }}>
-              <span className="h"><span>Hồi {entry.act}</span><span>{entry.share}% · ≈{formatWords(entry.target)}</span></span>
+              <span className="h"><span>Hồi {entry.act}</span><span>{entry.share}%</span></span>
               {entry.beats.slice(0, TIMELINE_MAX_BEATS).map((beat) => <span key={beat} className="beat">{beat}</span>)}
-              <span className="t3">{written}</span>
+              <span className="t3">{writtenLine}</span>
               <span className={`ch-wbar ${stateClass}`} style={{ gridColumn: "auto", marginTop: 0 }}><i style={{ width: `${percent}%` }} /></span>
             </ActJumpButton>
           );

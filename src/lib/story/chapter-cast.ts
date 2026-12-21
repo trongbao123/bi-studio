@@ -79,7 +79,25 @@ function memberFromBible(character: CastCharacter): CastMember {
 }
 
 /**
- * Danh sách nhân vật của chương: hồ sơ truyện, rồi tên tách từ tiêu đề và dàn ý, rồi rỗng.
+ * Tên riêng đứng sau danh xưng, tìm từng dòng dàn ý (không nối xuyên dòng); chỉ khi dàn ý không có tên nào mới xét tiêu đề.
+ * Tiêu đề viết hoa từng chữ ("Mẹ Ra Bến Xe") dễ cho tên giả nên là nguồn cuối.
+ * @param title - Tiêu đề chương.
+ * @param outline - Dàn ý chương.
+ * @returns Tên riêng không trùng, theo thứ tự xuất hiện.
+ */
+function namesFromOutlineOrTitle(title: string, outline: string): string[] {
+  const lines = outline.split(/\r?\n/u);
+  const fromLines = lines.flatMap((line) => lifeStoryNames({ title: line, storyBible: null }));
+  const unique = [...new Set(fromLines)];
+  if (unique.length > 0) {
+    return unique;
+  }
+
+  return lifeStoryNames({ title, storyBible: null });
+}
+
+/**
+ * Danh sách nhân vật của chương: hồ sơ truyện, rồi tên tách từ dàn ý (tiêu đề khi dàn ý không có), rồi rỗng.
  * @param castInput - Tiêu đề, dàn ý và hồ sơ truyện hiện hành.
  * @returns Nguồn và các nhân vật.
  */
@@ -91,7 +109,7 @@ export function chapterCast(castInput: ChapterCastInput): ChapterCast {
     return { source: ChapterCastSource.Bible, members };
   }
 
-  const names = lifeStoryNames({ title: `${castInput.title}\n${castInput.outline}`, storyBible: null });
+  const names = namesFromOutlineOrTitle(castInput.title, castInput.outline);
   if (names.length === 0) {
     return { source: ChapterCastSource.None, members: [] };
   }

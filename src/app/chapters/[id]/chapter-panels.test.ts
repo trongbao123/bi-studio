@@ -45,7 +45,7 @@ describe("AC-8/AC-16 ActTimeline", () => {
     expect(html).toContain("nhịp 1a");
     expect(html).toContain("nhịp 1b");
     expect(html).not.toContain("nhịp 1c");
-    expect(html).toContain("1.000 / 2.000");
+    expect(html).toContain("1.000 / ≈2.000");
     expect(html).toContain("6.000 / ≈ 25.000 từ");
     expect(html).toContain("20 · 17 · 9 · 34 · 20");
     expect(html).toContain("Doctor yếu nhất");

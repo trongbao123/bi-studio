@@ -1,6 +1,6 @@
 "use client";
 
-import { Copy, Pencil } from "lucide-react";
+import { Copy, Maximize2, Pencil } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import type { ActionState } from "@/app/actions";
@@ -131,10 +131,10 @@ export function ChapterStage(props: ChapterStageProps) {
         {isBook && (
           <>
             <span className="ch-seg" role="group" aria-label="Màu giấy">
-              <button type="button" aria-pressed={paper === BookPaper.Dark} onClick={() => setPaper(BookPaper.Dark)}>Giấy tối</button>
-              <button type="button" aria-pressed={paper === BookPaper.Cream} onClick={() => setPaper(BookPaper.Cream)}>Giấy kem</button>
+              <button type="button" aria-label="Giấy tối" aria-pressed={paper === BookPaper.Dark} onClick={() => setPaper(BookPaper.Dark)}><span className="lbl">Giấy </span>tối</button>
+              <button type="button" aria-label="Giấy kem" aria-pressed={paper === BookPaper.Cream} onClick={() => setPaper(BookPaper.Cream)}><span className="lbl">Giấy </span>kem</button>
             </span>
-            <button type="button" className="ch-btn ghost" aria-pressed={nav.focus} title="Ẩn hai cột bên để đọc rộng hơn" onClick={() => nav.setFocus(!nav.focus)}>Tập trung</button>
+            <button type="button" className="ch-btn ghost" aria-label="Tập trung" aria-pressed={nav.focus} title="Ẩn hai cột bên để đọc rộng hơn" onClick={() => nav.setFocus(!nav.focus)}><Maximize2 size={ICON_SIZE} aria-hidden="true" /><span className="lbl">Tập trung</span></button>
           </>
         )}
         <span className="t2"><b>{props.words.toLocaleString("vi-VN")}</b> <span className="t3">từ{writing ? " (đang tăng)" : ""}</span></span>

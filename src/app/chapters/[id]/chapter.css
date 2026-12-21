@@ -150,7 +150,7 @@
 .ch .ch-wbar.writing i { background: var(--run); } .ch .ch-wbar.weak i { background: var(--warn); }
 
 /* Giữa: toolbar */
-.ch .ch-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ch-s3); min-height: var(--ch-sub-h); flex: none; padding: var(--ch-s2) var(--ch-s4); background: var(--ch-bg); border-bottom: 1px solid var(--ch-line); }
+.ch .ch-toolbar { display: flex; flex-wrap: wrap; row-gap: var(--ch-s1); align-items: center; gap: var(--ch-s3); min-height: var(--ch-sub-h); flex: none; padding: var(--ch-s2) var(--ch-s4); background: var(--ch-bg); border-bottom: 1px solid var(--ch-line); }
 .ch .ch-body { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
 .ch .ch-wide { width: min(100% - 2 * var(--ch-s5), 980px); margin: var(--ch-s5) auto var(--ch-s6); }
 .ch .ch-page { width: min(100% - 2 * var(--ch-s5), 720px); margin: var(--ch-s5) auto var(--ch-s6); background: var(--ch-page); border: 1px solid var(--ch-line); border-radius: var(--ch-r); padding: var(--ch-s6) clamp(24px, 5vw, 56px) 40px; }
@@ -212,10 +212,10 @@
 .ch .ch-tl-act.done { border-top-color: var(--jade); }
 .ch .ch-tl-act.writing { border-top-color: var(--run); background: color-mix(in srgb, var(--run) 9%, var(--ch-panel-2)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--run) 55%, transparent); }
 .ch .ch-tl-act.weak { border-top-color: var(--ch-note); box-shadow: 0 0 0 1px color-mix(in srgb, var(--ch-note) 55%, transparent); }
-.ch .ch-tl-act .wr { display: flex; justify-content: space-between; gap: var(--ch-s2); margin-top: auto; }
 .ch .ch-tl-act .h { display: flex; justify-content: space-between; gap: var(--ch-s2); font-weight: 600; white-space: nowrap; }
 .ch .ch-tl-act .h span:last-child { color: var(--muted); font-weight: 400; }
 .ch .ch-tl-act .beat { font-size: 13.5px; line-height: 1.35; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+.ch .ch-tl-act > .t3 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ch .ch-tl-act.writing .beat, .ch .ch-tl-act.done .beat { color: var(--foreground); }
 
 /* Quyển sách */
@@ -304,6 +304,7 @@
   .ch .ch-step { min-width: 0; padding: 0 var(--ch-s2); }
   .ch .ch-toolbar { gap: var(--ch-s2); padding-inline: var(--ch-s3); }
   .ch .ch-toolbar .lbl { display: none; }
+  .ch .ch-toolbar .ch-seg button { padding: 0 var(--ch-s2); }
   .ch .ch-bar { padding-inline: var(--ch-s3); }
 }
 @media (max-height: 900px) and (min-width: 1280px) {
@@ -312,6 +313,7 @@
 }
 /* Dưới 1280px: xếp chồng thanh trên, dải quy trình, giữa, phải, trái, timeline; vùng chạm tối thiểu 44px */
 @media (max-width: 1279px) {
+  .ch .ch-step { min-width: 132px; }
   .ch :is(.ch-btn, .btn-secondary, .btn-primary, .ch-cta) { min-height: 44px; height: auto; }
   .ch .ch-seg button { min-height: 44px; }
   .ch .ch-desk { padding: var(--ch-s3); }

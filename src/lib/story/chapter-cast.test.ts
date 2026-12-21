@@ -22,10 +22,10 @@ describe("AC-11 chapterCast", () => {
     ]);
   });
 
-  it("không hồ sơ: tên tách từ tiêu đề và dàn ý (sau danh xưng), không đặc điểm, ghi nguồn dàn ý", () => {
+  it("không hồ sơ: tên tách từ dàn ý (sau danh xưng), không đặc điểm, ghi nguồn dàn ý", () => {
     const cast = chapterCast({ title: "Ông Bảy Bị Vu", outline: "Người kể: ngôi thứ ba về bà Sen, 73 tuổi\n- ông Bảy gặp bà Sen", bible: null });
     expect(cast.source).toBe(ChapterCastSource.Outline);
-    expect(cast.members.map((member) => member.name)).toEqual(["Bảy", "Sen"]);
+    expect(cast.members.map((member) => member.name)).toEqual(["Sen", "Bảy"]);
     expect(cast.members.every((member) => member.role === null && member.traits.length === 0)).toBe(true);
   });
 
@@ -38,6 +38,11 @@ describe("AC-11 chapterCast", () => {
   it("không hồ sơ, không tên → nguồn None, danh sách rỗng", () => {
     const cast = chapterCast({ title: "Hàng xóm đổ bê tông", outline: "- một nhịp", bible: null });
     expect(cast).toEqual({ source: ChapterCastSource.None, members: [] });
+  });
+
+  it("tiêu đề viết hoa từng chữ không sinh tên giả khi dàn ý đã có tên; dòng cuối không nối với dòng sau", () => {
+    const cast = chapterCast({ title: "Hai Con Trai Đẩy Lượt Nuôi Mẹ Ra Bến Xe, Bà Tự Đi Thuê", outline: "Người kể: ngôi thứ ba về bà Sen\nXung đột: con dâu lập lịch nuôi mẹ\nHành động gây xung đột: chia việc", bible: null });
+    expect(cast.members.map((member) => member.name)).toEqual(["Sen"]);
   });
 
   it("tên trùng chỉ giữ một lần", () => {

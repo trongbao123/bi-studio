@@ -11,7 +11,9 @@ export function ScrollToCurrent() {
     const current = document.querySelector<HTMLElement>("[aria-current='page']");
     const column = current?.closest<HTMLElement>(".ch-col");
     if (current && column) {
-      column.scrollTop = current.offsetTop - column.clientHeight / 2;
+      const offset = current.getBoundingClientRect().top - column.getBoundingClientRect().top;
+
+      column.scrollTop += offset - column.clientHeight / 2;
     }
   }, []);
 
