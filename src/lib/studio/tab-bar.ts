@@ -1,6 +1,6 @@
 import { MoreGroup } from "./enums/MoreGroup.enum";
 import { TabKey } from "./enums/TabKey.enum";
-import { Activity, Bot, BookOpen, ClipboardCheck, Clapperboard, Cpu, Film, GraduationCap, House, Images, LayoutGrid, Music, PenLine, ScanText, Settings, Swords, TrendingUp, TvMinimal, Wallet, Workflow, Users, type LucideIcon } from "lucide-react";
+import { Activity, Bot, BookOpen, ClipboardCheck, Clapperboard, Cpu, Film, GraduationCap, House, Images, LayoutGrid, Music, PenLine, ScanLine, ScanText, Settings, Swords, TrendingUp, TvMinimal, Wallet, Workflow, Users, type LucideIcon } from "lucide-react";
 
 export { MoreGroup, TabKey };
 
@@ -32,13 +32,14 @@ export const MORE_DESTINATIONS: MoreDestination[] = [
   { href: "/studio/web-writer", label: "Viết bằng web", description: "Truyện đang viết trên Gemini / ChatGPT", icon: PenLine, group: MoreGroup.Daily },
   { href: "/studio/script-review", label: "Kiểm kịch bản", description: "Điểm và lỗi của kịch bản", icon: ScanText, group: MoreGroup.Daily },
   { href: "/studio/room/post", label: "Kiểm video", description: "Chấm chất lượng video đã dựng", icon: ClipboardCheck, group: MoreGroup.Daily },
-  { href: "/studio/crew", label: "Đoàn phim AI", description: "Ai đang làm việc gì", icon: Users, group: MoreGroup.Daily },
+  { href: "/studio/ai/team", label: "Đội AI", description: "Ai đang làm việc gì, model và dự phòng", icon: Users, group: MoreGroup.Daily },
   { href: "/studio/assets", label: "Thư viện ảnh", description: "Ảnh, âm thanh, kịch bản đã tạo", icon: Images, group: MoreGroup.Daily },
   { href: "/studio/music", label: "Nhạc", description: "Nhạc nền cho video", icon: Music, group: MoreGroup.Daily },
   { href: "/trends", label: "Xu hướng", description: "Chủ đề đang nổi để làm tiếp", icon: TrendingUp, group: MoreGroup.Daily },
   { href: "/usage", label: "Chi phí AI", description: "Hạn mức và tiền đã dùng", icon: Wallet, group: MoreGroup.Daily },
   { href: "/studio/workflow", label: "Quy trình", description: "Bật tắt từng bước của dây chuyền", icon: Workflow, group: MoreGroup.System },
   { href: "/studio/ai", label: "AI theo việc", description: "Chuỗi AI từng việc và thống kê dùng", icon: Bot, group: MoreGroup.System },
+  { href: "/studio/ai/trace", label: "Theo dõi AI", description: "Lượt gọi, độ trễ, lỗi và hạn mức nguồn", icon: ScanLine, group: MoreGroup.System },
   { href: "/studio/gpu", label: "GPU", description: "Máy dựng và hàng chờ", icon: Cpu, group: MoreGroup.System },
   { href: "/studio/monitor", label: "Tình trạng hệ thống", description: "Việc đang chạy và lỗi gần đây", icon: Activity, group: MoreGroup.System },
   { href: "/studio/lessons", label: "Kinh nghiệm AI", description: "Bài học AI đã rút ra", icon: GraduationCap, group: MoreGroup.System },
@@ -56,7 +57,7 @@ export const MAIN_TABS: MainTab[] = [
     { href: "/trends", label: "Xu hướng" },
     { href: "/usage", label: "Chi phí AI" },
   ] },
-  { key: TabKey.System, href: "/studio", label: "Hệ thống", icon: LayoutGrid, children: [] },
+  { key: TabKey.System, href: "/studio", label: "Hệ thống", icon: LayoutGrid, children: [{ href: "/studio/ai/team", label: "Đội AI" }, { href: "/studio/ai/trace", label: "Theo dõi AI" }] },
 ];
 
 const TAB_PREFIXES: [TabKey, string[]][] = [

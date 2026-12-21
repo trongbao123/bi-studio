@@ -6,6 +6,7 @@
 //
 // Cron trong GitHub vẫn giữ làm lưới an toàn: nếu Vercel Cron hỏng thì muộn còn hơn không. Chạy trùng cũng rẻ —
 // daily tự kiểm tồn kho rồi thoát sớm nếu không có việc.
+import { pruneCallLog } from "@/lib/ai/call-log-store";
 import { studioAiPaused } from "@/lib/ai/studio-pause";
 import { cronAuth, dispatchUrl } from "@/lib/cron-auth";
 import { syncMonetizationSnapshot } from "@/lib/monetization-snapshot";
@@ -21,6 +22,20 @@ export const maxDuration = 300;
  * `maxDuration`. Còn dư ~100s so với `maxDuration` cho dispatch GitHub + vidIQ + monetization + overhead.
  */
 const VIDEO_INSIGHTS_DEADLINE_MS = 200_000;
+
+/**
+ * Dọn nhật ký lượt gọi AI; lỗi chỉ cảnh báo để không làm hỏng cron.
+ * @returns số dòng đã xoá (0 khi lỗi)
+ */
+async function pruneCallLogQuietly(): Promise<number> {
+  try {
+    return (await pruneCallLog()) ?? 0;
+  } catch (error) {
+    console.warn("Không dọn được nhật ký lượt gọi AI:", error);
+
+    return 0;
+  }
+}
 
 export async function GET(req: Request) {
   const startedAt = Date.now();
@@ -43,6 +58,8 @@ export async function GET(req: Request) {
   });
   // GitHub trả 204 khi nhận lệnh.
   if (!res.ok) return Response.json({ error: `GitHub ${res.status}`, detail: (await res.text()).slice(0, 300) }, { status: 502 });
+
+  console.log(`Nhật ký lượt gọi AI: xoá ${await pruneCallLogQuietly()} dòng cũ.`);
   // Số liệu thật từ vidIQ (CTR, lượt xem, % xem — chỉ kênh gốc) — đi chung cron này vì gói Hobby chỉ có 2 cron. Không bao giờ ném lỗi.
   const vidiq = await syncVidiqStats();
   console.log(vidiq);

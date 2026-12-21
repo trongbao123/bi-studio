@@ -33,11 +33,6 @@ describe("activeTabKey", () => {
     expect(labels["/videos"]).toBe("Video cũ");
   });
 
-  it("AC-8 menu trái không lặp các trang của Hệ thống (đã có lưới thẻ ở /studio)", () => {
-    const system = MAIN_TABS.find(tab => tab.key === "system");
-    expect(system?.children).toEqual([]);
-  });
-
   it("does not treat a path that merely starts with a tab prefix as that tab", () => {
     expect(activeTabKey("/videos-archive")).toBe("system");
     expect(activeTabKey("/series2")).toBe("system");

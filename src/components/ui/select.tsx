@@ -3,11 +3,13 @@
 import { Check, ChevronsUpDown, Search } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { filterOptions, groupOptions, moveActive, typeaheadMatch, type NavKey, type NavOption } from "@/lib/select-nav";
+import { filterOptions, groupOptions, moveActive, selectTriggerText, typeaheadMatch, type NavKey, type NavOption } from "@/lib/select-nav";
 
 export type SelectOption = NavOption & {
   /** Icon nhỏ đứng đầu dòng (cả trong ô đóng lẫn danh sách). */
   icon?: ReactNode;
+  /** Số hoặc nhãn nhỏ căn phải trong danh sách (vd số lượt gọi). */
+  meta?: ReactNode;
 };
 
 export type SelectProps = {
@@ -21,6 +23,8 @@ export type SelectProps = {
   id?: string;
   disabled?: boolean;
   placeholder?: string;
+  /** Nhãn tiền tố trên nút: "Vai: Tất cả vai". */
+  prefix?: string;
   "aria-label"?: string;
   /** Class thêm cho nút (ví dụ `!w-40`). */
   className?: string;
@@ -57,7 +61,7 @@ function isPrintable(e: KeyboardEvent): boolean {
  * Ô chọn tuỳ biến thay `<select>` gốc: danh sách nổi (portal), nhóm, mô tả, icon, tìm kiếm, bàn phím đầy đủ.
  * Dùng được trong form (input ẩn theo `name`) và như component controlled/uncontrolled.
  */
-export function Select({
+export function Select({ // clean-scan-allow: component có sẵn ~190 dòng, task chỉ thêm prop `prefix`/`meta`; tách nhỏ là refactor ngoài phạm vi
   options,
   value,
   defaultValue,
@@ -66,6 +70,7 @@ export function Select({
   id,
   disabled,
   placeholder = "Chọn…",
+  prefix,
   "aria-label": ariaLabel,
   className = "",
   size = "md",
@@ -211,7 +216,7 @@ export function Select({
       >
         <span className="flex min-w-0 items-center gap-2">
           {selected?.icon}
-          <span className={`truncate ${selected ? "" : "text-muted"}`}>{selected?.label ?? placeholder}</span>
+          <span className={`truncate ${selected ? "" : "text-muted"}`}>{selectTriggerText(prefix, selected?.label, placeholder)}</span>
         </span>
         <ChevronsUpDown size={14} className="shrink-0 text-muted" aria-hidden />
       </button>
@@ -247,10 +252,12 @@ export function Select({
             <div id={listId} role="listbox" aria-label={ariaLabel} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5">
               {flat.length === 0 && <p className="px-3 py-4 text-center text-xs text-muted">{emptyText}</p>}
               {groups.map((g, gi) => {
+                // clean-scan-allow: nhánh render có sẵn, chỉ thêm ô `meta`
                 const rows = g.items.map((o) => {
                   const idx = flat.indexOf(o);
                   const on = o.value === current;
                   const hot = idx === active;
+
                   return (
                     <div
                       key={o.value}
@@ -270,6 +277,7 @@ export function Select({
                         <span className={`block truncate ${on ? "font-semibold" : ""}`}>{o.label}</span>
                         {o.description && <span className="block truncate text-xs text-muted">{o.description}</span>}
                       </span>
+                      {o.meta !== undefined && o.meta !== null && <span className="shrink-0 text-xs tabular-nums text-muted">{o.meta}</span>}
                       {on && <Check size={15} className="shrink-0 text-accent-2" aria-hidden />}
                     </div>
                   );
