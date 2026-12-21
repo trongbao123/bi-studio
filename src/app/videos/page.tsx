@@ -250,7 +250,7 @@ async function ListView({ q, channel, total }: { q: Query; channel: string | nul
           <div className="flex items-center gap-3 border-b border-border px-3 py-2 text-xs text-muted sm:px-4">
             <span className="max-lg:hidden"><SelectAll ids={order} /></span>
             <span className="text-sm tabular-nums lg:text-xs">{total} video</span>
-            <span className="ml-auto hidden gap-6 pr-1 md:flex"><span>Tiến độ</span><span className="w-16 text-right max-lg:hidden">CTR</span><span className="w-16 text-right max-lg:hidden">Giữ chân</span><span className="w-12 text-right">Dài</span></span>
+            <span className="ml-auto hidden gap-6 pr-1 md:flex"><span>Tiến độ</span><span className="w-16 text-right text-[13.5px] max-lg:hidden">CTR</span><span className="w-16 text-right text-[13.5px] max-lg:hidden">Giữ chân</span><span className="w-12 text-right">Dài</span></span>
           </div>
           <ul className="divide-y divide-border">
             {list.map((video) => (

@@ -4,8 +4,8 @@ import { Check } from "lucide-react";
 import { useActionState, useState } from "react";
 import { createSeriesAction } from "@/app/actions";
 import { Select } from "@/components/ui/select";
-import { defaultTargetWords } from "@/lib/story/default-words";
-import { AI_PREPARES, IDEA_ROWS, MAX_TARGET_WORDS, MIN_IDEA_LENGTH, MIN_TARGET_WORDS, SAMPLE_IDEAS, STEPS, TARGET_WORDS_STEP, WORDS_PER_MINUTE } from "./wizard.constant";
+import { AI_PREPARES, IDEA_ROWS, MAX_TARGET_WORDS, MIN_IDEA_LENGTH, MIN_TARGET_WORDS, SAMPLE_IDEAS, STEPS, TARGET_WORDS_STEP } from "./wizard.constant";
+import { canContinue, estimatedMinutes, wizardDefaults } from "./wizard-state";
 
 /** Một lựa chọn kênh. */
 export interface ChannelChoice {
@@ -42,15 +42,18 @@ export function NewSeriesWizard(props: NewSeriesWizardProps) {
   const [step, setStep] = useState(0);
   const [idea, setIdea] = useState("");
   const [channel, setChannel] = useState(props.initialChannel);
-  const [genre, setGenre] = useState("chuyện đời");
-  const [words, setWords] = useState(defaultTargetWords(props.initialChannel));
-  const isIdeaValid = idea.trim().length >= MIN_IDEA_LENGTH;
+  const [genre, setGenre] = useState(wizardDefaults(props.initialChannel).genre);
+  const [words, setWords] = useState(wizardDefaults(props.initialChannel).words);
+  const isIdeaValid = canContinue(0, idea);
   const channelLabel = props.channels.find((item) => item.value === channel)?.label ?? channel;
-  const minutes = Math.round(words / WORDS_PER_MINUTE);
+  const minutes = estimatedMinutes(words, channel);
 
   const changeChannel = (next: string) => {
+    const defaults = wizardDefaults(next);
+
     setChannel(next);
-    setWords(defaultTargetWords(next));
+    setWords(defaults.words);
+    setGenre(defaults.genre);
   };
 
   return (
@@ -95,7 +98,7 @@ export function NewSeriesWizard(props: NewSeriesWizardProps) {
         <div className="flex items-center justify-between border-t border-[var(--line,#232835)] pt-4">
           <button type="button" disabled={step === 0 || pending} onClick={() => setStep(step - 1)} className="btn-secondary min-h-11">Quay lại</button>
           {step < STEPS.length - 1
-            ? <button type="button" disabled={step === 0 && !isIdeaValid} onClick={() => setStep(step + 1)} className="btn-primary min-h-11">Tiếp tục</button>
+            ? <button type="button" disabled={!canContinue(step, idea)} onClick={() => setStep(step + 1)} className="btn-primary min-h-11">Tiếp tục</button>
             : <button type="submit" disabled={pending || !isIdeaValid} className="btn-primary min-h-11">{pending ? "AI đang thiết kế truyện…" : "Tạo bộ truyện"}</button>}
         </div>
       </div>

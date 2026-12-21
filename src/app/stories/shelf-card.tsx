@@ -5,11 +5,9 @@ import { channelName } from "@/lib/channel-filter";
 import type { StoryRow } from "@/lib/story-flow/board";
 import type { SeriesCard } from "@/lib/studio";
 import { BUCKET_STYLE, WORD_COUNT_FORMAT } from "./constants/stories.constant";
-import { coverUrlOf, nextTaskOf, progressOf } from "./shelf-view";
+import { coverUrlOf, nextTaskOf, progressOf, type SeriesInsight } from "./shelf-view";
+import { ProgressBar } from "./progress-bar";
 import { PRIMARY_BUTTON_CLASS } from "./story-style";
-
-/** Đổi tỉ lệ sang phần trăm. */
-const PERCENT = 100;
 
 /** Chiều rộng bìa (px). */
 const COVER_WIDTH = 132;
@@ -35,8 +33,8 @@ interface ShelfCardProps {
   card: SeriesCard;
   /** Chương của bộ, đã xếp gấp trước. */
   rows: StoryRow[];
-  /** Lượt xem 28 ngày từ snapshot, null khi chưa có số. */
-  views: number | null;
+  /** Số liệu YouTube từ snapshot, null khi chưa có số. */
+  insight: SeriesInsight | null;
 }
 
 /**
@@ -62,25 +60,12 @@ function Cover(props: { card: SeriesCard }) {
 }
 
 /**
- * Thanh tiến độ năm màu kèm số chương từng ô.
- * @param props - số chương theo ô
- * @returns thanh và chú thích
+ * Chữ khi bộ không còn việc kế tiếp.
+ * @param total - tổng số chương
+ * @returns câu hiển thị
  */
-function ProgressBar(props: { rows: StoryRow[] }) {
-  const progress = progressOf(props.rows);
-  const total = props.rows.length;
-  const filled = BUCKET_STYLE.filter(({ bucket }) => progress[bucket] > 0);
-  const segments = filled.map(({ bucket, color }) => <span key={bucket} style={{ width: `${(progress[bucket] / total) * PERCENT}%`, background: color }} />);
-  const legend = filled.map(({ bucket, label, color }) => (
-    <li key={bucket} title={label} className="flex items-center gap-1"><span className="size-2 rounded-sm" style={{ background: color }} />{progress[bucket]}<span className="sr-only">{label}</span></li>
-  ));
-
-  return (
-    <div>
-      <div className="flex h-2 gap-px overflow-hidden rounded-full bg-[var(--line,#232835)]" role="img" aria-label={`Tiến độ ${total} chương`}>{segments}</div>
-      <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[13.5px] tabular-nums">{legend}</ul>
-    </div>
-  );
+function idleTextOf(total: number): string {
+  return total === 0 ? "Chưa có chương nào" : `Đã đủ ${total} chương`;
 }
 
 /**
@@ -88,15 +73,16 @@ function ProgressBar(props: { rows: StoryRow[] }) {
  * @param props - các chương của bộ
  * @returns khối việc
  */
-function NextTask(props: { rows: StoryRow[]; total: number }) {
+function NextTask(props: { rows: StoryRow[]; total: number; seriesId: number }) {
   const task = nextTaskOf(props.rows);
   const borderClass = task?.isMine ? "border-[var(--warn,#fbbf24)]" : "border-[var(--line,#232835)]";
-  const text = task?.text ?? `Đã đủ ${props.total} chương`;
+  const text = task?.text ?? idleTextOf(props.total);
+  const action = task?.action ?? (props.total === 0 ? { label: "Lên dàn ý", href: `/series/${props.seriesId}` } : null);
 
   return (
     <div className={`flex items-center justify-between gap-3 rounded-[var(--r-box,12px)] border ${borderClass} bg-[var(--panel-2,#181c26)] px-3 py-2 text-[14px]`}>
       <span className="min-w-0 truncate">{text}</span>
-      {task?.action && <Link href={task.action.href} className={`${PRIMARY_BUTTON_CLASS} !min-h-9 shrink-0`}>{task.action.label}</Link>}
+      {action && <Link href={action.href} className={`${PRIMARY_BUTTON_CLASS} !min-h-9 shrink-0`}>{action.label}</Link>}
     </div>
   );
 }
@@ -107,7 +93,7 @@ function NextTask(props: { rows: StoryRow[]; total: number }) {
  * @returns thẻ
  */
 export function ShelfCard(props: ShelfCardProps) {
-  const { card, rows, views } = props;
+  const { card, rows, insight } = props;
   const dot = CHANNEL_DOT[card.channel] ?? OTHER_CHANNEL_DOT;
 
   return (
@@ -117,9 +103,9 @@ export function ShelfCard(props: ShelfCardProps) {
         <Link href={`/series/${card.id}`} className="line-clamp-2 text-[15px] font-bold hover:underline">{card.title}</Link>
         <p className="flex items-center gap-2 text-[13.5px] text-muted"><span className="size-2 rounded-full" style={{ background: dot }} />{channelName(card.channel)} · {card.genre}</p>
         {card.autopilot && <span className="inline-flex w-fit items-center gap-1 rounded-full bg-[var(--ok,#34d399)]/15 px-2.5 py-1 text-[13.5px] font-semibold text-[var(--ok,#34d399)]"><Radio size={CHIP_ICON_SIZE} aria-hidden="true" />Tự viết {card.chaptersPerDay}/ngày</span>}
-        {rows.length > 0 && <ProgressBar rows={rows} />}
-        <NextTask rows={rows} total={card.total} />
-        {views !== null && <p className="text-[13.5px] text-muted"><span className="font-semibold text-foreground tabular-nums">{WORD_COUNT_FORMAT.format(views)}</span> lượt xem 28 ngày</p>}
+        {rows.length > 0 && <ProgressBar progress={progressOf(rows)} total={rows.length} />}
+        <NextTask rows={rows} total={card.total} seriesId={card.id} />
+        {insight?.views != null && <p className="text-[13.5px] text-muted"><span className="font-semibold text-foreground tabular-nums">{WORD_COUNT_FORMAT.format(insight.views)}</span> lượt xem 28 ngày</p>}
         <SeriesPauseControl seriesId={card.id} autopilot={card.autopilot} />
       </div>
     </article>

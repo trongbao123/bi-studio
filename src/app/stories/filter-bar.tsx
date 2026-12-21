@@ -85,6 +85,7 @@ function SearchForm(props: { query: StoriesQuery }) {
       {query.channel && <input type="hidden" name={StoriesParam.Channel} value={query.channel} />}
       <input type="hidden" name={StoriesParam.Tab} value={query.tab} />
       <input type="hidden" name={StoriesParam.View} value={query.view} />
+      <input type="hidden" name={StoriesParam.Shelf} value={query.shelf} />
       {query.paused && <input type="hidden" name={StoriesParam.Paused} value={FLAG_ON} />}
       <Search size={SEARCH_ICON_SIZE} aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" />
       <input type="search" name={StoriesParam.Search} defaultValue={query.search} maxLength={MAX_SEARCH_LENGTH} placeholder="Tìm theo tên…" aria-label="Tìm theo tên"

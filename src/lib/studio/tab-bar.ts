@@ -65,7 +65,7 @@ const TAB_PREFIXES: [TabKey, string[]][] = [
   [TabKey.Channel, ["/studio/analytics", "/trends", "/usage"]],
 ];
 
-/** Trang một video (và Xưởng phim của nó) thuộc Truyện; danh sách /videos cũ thuộc Hệ thống. */
+/** Trang một video (và Xưởng phim của nó) thuộc Truyện; danh sách /videos thuộc mục Video. */
 const VIDEO_DETAIL_PATH = /^\/videos\/\d+(\/|$)/u;
 
 function pathIn(pathname: string, prefix: string): boolean {

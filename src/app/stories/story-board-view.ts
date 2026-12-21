@@ -4,7 +4,6 @@ import type { StoryFlow } from "@/lib/story-flow/flow";
 import { describeDeadline, type DeadlineLabel } from "@/lib/story-flow/today";
 import { COMBINING_MARKS, D_STROKE, FLAG_ON, MINE_URGENCIES, STORIES_PATH } from "./constants/stories.constant";
 import { tabOf } from "./shelf-view";
-import { RowGroup } from "./enums/RowGroup.enum";
 import { StoriesParam } from "./enums/StoriesParam.enum";
 import { ShelfFilter } from "./enums/ShelfFilter.enum";
 import { StoriesView } from "./enums/StoriesView.enum";
@@ -96,49 +95,47 @@ function isMine(row: StoryRow): boolean {
 }
 
 /**
+ * Tên có chứa từ khoá không, bỏ dấu và hoa thường; từ khoá rỗng khớp mọi tên.
+ * @param text - tên cần kiểm
+ * @param search - từ khoá
+ * @returns true khi khớp
+ */
+export function matchesSearch(text: string, search: string): boolean {
+  const needle = foldText(search);
+
+  return !needle || foldText(text).includes(needle);
+}
+
+/**
+ * Các kênh KPI tính trên: kênh đang chọn, hoặc các kênh đang chạy; xem kênh đã dừng thì không có.
+ * @param query - bộ lọc
+ * @param activeChannels - các kênh đang chạy
+ * @returns khoá kênh
+ */
+export function kpiChannels(query: StoriesQuery, activeChannels: readonly string[]): string[] {
+  if (query.paused) {
+    return [];
+  }
+
+  return query.channel ? [query.channel] : [...activeChannels];
+}
+
+/**
  * Lọc hàng theo kênh, "chỉ việc cần tôi" và tên chương.
  * @param rows - mọi hàng đang xem
  * @param query - bộ lọc
  * @returns hàng còn lại, giữ thứ tự
  */
 export function filterRows(rows: StoryRow[], query: StoriesQuery): StoryRow[] {
-  const needle = foldText(query.search);
   const matches = (row: StoryRow): boolean => {
     const isChannelMatch = !query.channel || row.channel === query.channel;
     const isOwnerMatch = query.tab === StoryTab.All || tabOf(row) === query.tab;
-    const isTitleMatch = !needle || foldText(row.title).includes(needle);
+    const isTitleMatch = matchesSearch(row.title, query.search);
 
     return isChannelMatch && isOwnerMatch && isTitleMatch;
   };
 
   return rows.filter(matches);
-}
-
-/**
- * Nhóm của một hàng.
- * @param row - hàng bảng
- * @returns nhóm hiển thị
- */
-function groupOf(row: StoryRow): RowGroup {
-  if (isMine(row)) {
-    return RowGroup.Mine;
-  }
-
-  return row.flow.urgency === Urgency.Done ? RowGroup.Done : RowGroup.Machine;
-}
-
-/**
- * Chia hàng thành ba nhóm, giữ thứ tự.
- * @param rows - hàng đã lọc
- * @returns hàng theo nhóm
- */
-export function groupRows(rows: StoryRow[]): Record<RowGroup, StoryRow[]> {
-  const grouped: Record<RowGroup, StoryRow[]> = { [RowGroup.Mine]: [], [RowGroup.Machine]: [], [RowGroup.Done]: [] };
-  for (const row of rows) {
-    grouped[groupOf(row)].push(row);
-  }
-
-  return grouped;
 }
 
 /**

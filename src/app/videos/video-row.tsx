@@ -13,7 +13,8 @@ import type { VideoCard } from "@/lib/studio";
 import type { YtStatsMap } from "@/lib/live/types";
 import type { VideoInsight, VideoInsightsSnapshot } from "@/lib/video-insights-snapshot";
 import { MetricTone } from "@/lib/studio/enums/MetricTone.enum";
-import { ctrTone, retentionTone } from "@/lib/studio/metric-tone";
+import { TONE_COLOR } from "@/lib/studio/constants/metric-tone.constant";
+import { ctrTone, percentText, retentionTone } from "@/lib/studio/metric-tone";
 
 const REASON_ICON_SIZE = 12;
 const CLOCK_ICON_SIZE = 14;
@@ -101,21 +102,13 @@ function StageChip({ video, className }: { video: VideoCard; className: string }
   );
 }
 
-/** Màu chữ số liệu theo mức, dùng biến token chung. */
-const TONE_COLOR: Record<MetricTone, string> = {
-  [MetricTone.Good]: "var(--ok,#34d399)",
-  [MetricTone.Mid]: "var(--fg,#eceaf6)",
-  [MetricTone.Low]: "var(--bad,#fb7185)",
-  [MetricTone.None]: "var(--muted,#a9a8bd)",
-};
-
 /**
  * Một ô số liệu phần trăm tô theo ngưỡng; thiếu số hiện dấu gạch.
  * @param props - giá trị, mức và nhãn
  * @returns ô số liệu
  */
 function MetricCell({ value, tone, label }: { value: number | null; tone: MetricTone; label: string }) {
-  const text = value === null ? "—" : `${value.toFixed(1).replace(".", ",")}%`;
+  const text = percentText(value);
   return <span className="hidden w-16 shrink-0 text-right text-sm tabular-nums lg:block" style={{ color: TONE_COLOR[tone] }} title={label}><span className="sr-only">{label} </span>{text}</span>;
 }
 

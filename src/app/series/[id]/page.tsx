@@ -26,15 +26,24 @@ import { isLifeStory } from "@/lib/story/life";
 import { latestCriticScores, seriesCover } from "@/lib/story/series-view";
 import { loadActiveWriteProgress } from "@/lib/story/write-progress-query";
 import { listChapterRows } from "@/lib/story/service";
-import { BUCKET_STYLE } from "@/app/stories/constants/stories.constant";
-import { averageScore, coverUrlOf, kanbanBucketOf } from "@/app/stories/shelf-view";
+import { ProgressBucket } from "@/app/stories/enums/ProgressBucket.enum";
+import { WORD_COUNT_FORMAT } from "@/app/stories/constants/stories.constant";
+import { ProgressBar } from "@/app/stories/progress-bar";
+import { loadSeriesViews } from "@/app/stories/series-views";
+import { averageScore, coverUrlOf, kanbanBucketOf, needsOwner, progressFromBuckets } from "@/app/stories/shelf-view";
+import { matchesSearch } from "@/app/stories/story-board-view";
+import { MetricTone } from "@/lib/studio/enums/MetricTone.enum";
+import { TONE_COLOR } from "@/lib/studio/constants/metric-tone.constant";
+import { ctrTone, percentText, retentionTone } from "@/lib/studio/metric-tone";
+import { BoardToolbar } from "./board-toolbar";
+import { parseBoardQuery } from "./board-query";
+import { BoardView } from "./enums/BoardView.enum";
+import { KanbanView, TableView, type BoardChapter } from "./chapter-board";
 
+/** Cỡ biểu tượng chip. */
 const BADGE_ICON_SIZE = 14;
 /** Lớp thẻ nền của trang bộ truyện. */
 const PANEL = "rounded-[var(--r-card,16px)] border border-[var(--line,#232835)] bg-[var(--panel,#12151c)]";
-
-/** Cột Kanban theo thứ tự luồng việc. */
-const KANBAN_COLUMNS = BUCKET_STYLE.slice().reverse();
 
 /**
  * Lớp của nút tab.
@@ -49,14 +58,16 @@ function tabClass(isSelected: boolean): string {
 
 /**
  * Thẻ một chỉ số của bộ.
- * @param props - nhãn và giá trị
+ * @param props - nhãn, giá trị và mức tô màu
  * @returns thẻ
  */
-function Kpi(props: { label: string; value: string }) {
+function Kpi(props: { label: string; value: string; tone?: MetricTone }) {
+  const color = TONE_COLOR[props.tone ?? MetricTone.None];
+
   return (
     <div className={`${PANEL} p-5`}>
       <p className="text-[13.5px] text-muted">{props.label}</p>
-      <p className="mt-1 text-[30px] leading-tight font-bold tabular-nums">{props.value}</p>
+      <p className="mt-1 text-[30px] leading-tight font-bold tabular-nums" style={{ color }}>{props.value}</p>
     </div>
   );
 }
@@ -84,7 +95,7 @@ export default function SeriesPage({ params, searchParams }: PageProps<"/series/
 
 async function SeriesDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: PageProps<"/series/[id]">["searchParams"] }) {
   await connection();
-  const [{ id: rawId }, { tab }] = await Promise.all([params, searchParams]);
+  const [{ id: rawId }, { tab, view, mine, q }] = await Promise.all([params, searchParams]);
   const id = parseId(rawId);
   const [[s], list, videoRows, cover] = await Promise.all([
     db().select().from(series).where(eq(series.id, id)),
@@ -104,14 +115,27 @@ async function SeriesDetail({ params, searchParams }: { params: Promise<{ id: st
   const steps = list.map((c) => ({ chapter: c, step: chapterStep(c, videoByChapter.get(c.id)), score: scores.get(c.id) ?? null }))
     .map((row) => ({ ...row, scoreVerdict: row.score === null ? null : scriptScoreVerdict(row.score, narratorKind) }));
   const countOf = (label: string) => steps.filter((x) => x.step.label === label).length;
-  const pendingChapters = countOf("Chờ duyệt chương");
-  const failed = countOf("Video lỗi");
 
   const isSettings = tab === "settings";
+  const query = parseBoardQuery({ view, mine, q });
+  const toBoardChapter = (row: typeof steps[number]): BoardChapter => {
+    const video = videoByChapter.get(row.chapter.id) ?? null;
+    const isWriting = writingIds.has(row.chapter.id);
+    const bucket = kanbanBucketOf({ chapterStatus: row.chapter.status, video, isWriting });
+
+    return { chapter: row.chapter, step: row.step, score: row.score, verdict: row.scoreVerdict, bucket, canWrite: bucket === ProgressBucket.Outline };
+  };
+  const items = steps.map(toBoardChapter);
+  const videoOf = (item: BoardChapter) => videoByChapter.get(item.chapter.id) ?? null;
+  const isMine = (item: BoardChapter) => needsOwner({ chapterStatus: item.chapter.status, video: videoOf(item) });
+  const mineCount = items.filter(isMine).length;
+  const visibleItems = items.filter((item) => matchesSearch(item.chapter.title, query.search) && (!query.onlyMine || isMine(item)));
+  const itemBuckets = items.map((item) => item.bucket);
+  const progress = progressFromBuckets(itemBuckets);
   const knownScores = steps.flatMap((x) => (x.score === null ? [] : [x.score]));
   const average = averageScore(knownScores);
-  const byColumn = Map.groupBy(steps, (x) => kanbanBucketOf(x.step.label, writingIds.has(x.chapter.id)));
   const coverSrc = cover ? coverUrlOf({ coverVideoId: cover.videoId, coverVersion: cover.version }) : null;
+  const metrics = (await loadSeriesViews()).get(id) ?? null;
 
   return (
     <div className="page-wrap space-y-5 pb-8">
@@ -133,15 +157,16 @@ async function SeriesDetail({ params, searchParams }: { params: Promise<{ id: st
             </div>
             <p className="line-clamp-3 text-[13.5px] text-muted">{s.premise}</p>
             <p className="text-[13.5px] text-muted">Mỗi chương <span className="tabular-nums text-foreground">{s.targetWords.toLocaleString("vi-VN")}</span> từ</p>
+            {list.length > 0 && <ProgressBar progress={progress} total={list.length} />}
             <SeriesPauseControl seriesId={s.id} autopilot={s.autopilot} />
-            {s.genre === HISTORY_GENRE && <Link className="inline-flex min-h-11 items-center text-[14px] text-gold" href={`/lich-su?series=${id}`}>Kho đề tài lịch sử</Link>}
+            {s.genre === HISTORY_GENRE && <Link className="inline-flex min-h-11 items-center text-[15px] text-gold" href={`/lich-su?series=${id}`}>Kho đề tài lịch sử</Link>}
           </div>
         </section>
         <section aria-label="Số liệu bộ" className="grid grid-cols-2 gap-4">
           <Kpi label="Chương đã đăng" value={`${countOf("Đã đăng")}/${list.length}`} />
-          <Kpi label="Chờ duyệt" value={String(pendingChapters)} />
-          <Kpi label="Điểm Doctor trung bình" value={average === null ? "—" : String(average)} />
-          <Kpi label="Video lỗi" value={String(failed)} />
+          <Kpi label="Lượt xem 28 ngày" value={metrics?.views == null ? "—" : WORD_COUNT_FORMAT.format(metrics.views)} />
+          <Kpi label="CTR của bộ" value={percentText(metrics?.ctr ?? null)} tone={ctrTone(metrics?.ctr ?? null)} />
+          <Kpi label="Giữ chân phút 2" value={percentText(metrics?.min2 ?? null)} tone={retentionTone(metrics?.min2 ?? null)} />
         </section>
       </div>
 
@@ -151,7 +176,8 @@ async function SeriesDetail({ params, searchParams }: { params: Promise<{ id: st
       </nav>
 
       {!isSettings && (
-        <Section title={`Chương (${list.length})`}>
+        <Section title={`Chương (${list.length}) · điểm Doctor trung bình ${average ?? "—"}`}>
+          <BoardToolbar seriesId={id} query={query} mineCount={mineCount} />
           <details className="group rounded-xl bg-white/[.04]">
             <summary className="flex min-h-12 cursor-pointer list-none items-center px-3 text-base font-medium [&::-webkit-details-marker]:hidden">Lên dàn ý thêm chương</summary>
             <ActionForm action={planChaptersAction.bind(null, id)} submitLabel="Lên dàn ý tiếp" pendingLabel="AI đang lên dàn ý…" className="space-y-3 p-3" buttonClassName={BUTTON_CLASS}>
@@ -159,35 +185,10 @@ async function SeriesDetail({ params, searchParams }: { params: Promise<{ id: st
               <input id="plan-count" name="count" type="number" min={1} max={MAX_PLAN_COUNT} defaultValue={DEFAULT_PLAN_COUNT} className={FIELD_CLASS} />
             </ActionForm>
           </details>
-          {list.length === 0 ? (
-            <EmptyNote title="Chưa có chương nào" hint="Mở “Lên dàn ý thêm chương” để AI lên dàn ý các chương đầu." />
-          ) : (
-            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-              {KANBAN_COLUMNS.map((column) => (
-                <section key={column.bucket} aria-label={column.label} className="space-y-3">
-                  <h3 className="flex items-center gap-2 text-[15px] font-bold"><span className="size-2.5 rounded-sm" style={{ background: column.color }} />{column.label} <span className="font-normal text-muted tabular-nums">{byColumn.get(column.bucket)?.length ?? 0}</span></h3>
-                  <ul className="space-y-3">
-                    {(byColumn.get(column.bucket) ?? []).map(({ chapter: c, step, score, scoreVerdict }) => (
-                      <li key={c.id} className="space-y-2 rounded-[var(--r-box,12px)] border border-[var(--line,#232835)] bg-[var(--panel,#12151c)] p-3">
-                        <div className="flex items-center justify-between text-[13.5px] text-muted">
-                          <span className="tabular-nums">Ch.{c.number}</span>
-                          {score !== null && <span><span className="font-semibold text-foreground tabular-nums">{Math.round(score)}</span> Doctor{scoreVerdict && <Chip tone={scoreVerdict.tone}>{scoreVerdict.label}</Chip>}</span>}
-                        </div>
-                        <Link href={`/chapters/${c.id}`} className="line-clamp-3 min-h-11 text-[15px] font-semibold leading-snug hover:text-accent-2">{c.title}</Link>
-                        <Chip tone={step.tone}>{step.label}</Chip>
-                        <span className="flex [&_a]:min-h-11 [&_button]:min-h-11 [&_a]:!text-[14px] [&_button]:!text-[14px] [&_a]:w-full [&_button]:w-full">
-                          {/* clean-scan-allow: giá trị pgEnum chapter_status */}
-                          {c.status === "outline" && !videoByChapter.has(c.id)
-                            ? <WriteButton chapterId={c.id} label="Viết" />
-                            : step.href && <Link href={step.href} className="btn-secondary inline-flex items-center justify-center">{step.cta}</Link>}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              ))}
-            </div>
-          )}
+          {list.length === 0 && <EmptyNote title="Chưa có chương nào" hint="Mở “Lên dàn ý thêm chương” để AI lên dàn ý các chương đầu." />}
+          {list.length > 0 && visibleItems.length === 0 && <EmptyNote title="Không có chương nào khớp" hint="Bỏ bớt bộ lọc hoặc đổi từ khoá." />}
+          {visibleItems.length > 0 && query.view === BoardView.Kanban && <KanbanView items={visibleItems} />}
+          {visibleItems.length > 0 && query.view === BoardView.Table && <TableView items={visibleItems} />}
         </Section>
       )}
 

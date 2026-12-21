@@ -13,8 +13,8 @@ export const MAX_TARGET_WORDS = 30000;
 /** Bước nhảy của ô số từ. */
 export const TARGET_WORDS_STEP = 500;
 
-/** Số từ đọc được mỗi phút, để ước thời lượng. */
-export const WORDS_PER_MINUTE = 800;
+/** Thể loại mặc định của kênh chuyện đời. */
+export const DEFAULT_GENRE = "chuyện đời";
 
 /** Ba bước của form. */
 export const STEPS: readonly { title: string; hint: string }[] = [

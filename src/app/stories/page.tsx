@@ -14,10 +14,11 @@ import { countPausedChannels } from "./paused-channels";
 import { ShelfCard } from "./shelf-card";
 import { matchesShelfFilter, tabCounts } from "./shelf-view";
 import { loadSeriesViews } from "./series-views";
+import type { SeriesInsight } from "./shelf-view";
 import { StoriesKpiRow } from "./stories-kpi-row";
 import { loadStoriesKpi } from "./stories-kpi";
 import { StoryBoardRow } from "./story-board-row";
-import { countNeedsByChannel, filterRows, parseStoriesQuery, storiesHref, type StoriesQuery } from "./story-board-view";
+import { countNeedsByChannel, filterRows, kpiChannels, matchesSearch, parseStoriesQuery, storiesHref, type StoriesQuery } from "./story-board-view";
 import { BOARD_GRID_CLASS, PRIMARY_BUTTON_CLASS, SECONDARY_BUTTON_CLASS } from "./story-style";
 
 /** Cỡ biểu tượng nút. */
@@ -170,7 +171,7 @@ function ShelfChips(props: { query: StoriesQuery }) {
  * @param props - bộ truyện và chương theo bộ
  * @returns lưới hoặc trạng thái rỗng
  */
-function Shelf(props: { cards: SeriesCard[]; rowsBySeries: Map<number, StoryRow[]>; viewsBySeries: Map<number, number> }) {
+function Shelf(props: { cards: SeriesCard[]; rowsBySeries: Map<number, StoryRow[]>; insights: Map<number, SeriesInsight> }) {
   if (props.cards.length === 0) {
     return (
       <div className={`${PANEL_CLASS} px-5 py-16 text-center`}>
@@ -183,7 +184,7 @@ function Shelf(props: { cards: SeriesCard[]; rowsBySeries: Map<number, StoryRow[
 
   return (
     <ul className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,520px),1fr))]">
-      {props.cards.map((card) => <li key={card.id}><ShelfCard card={card} rows={props.rowsBySeries.get(card.id) ?? []} views={props.viewsBySeries.get(card.id) ?? null} /></li>)}
+      {props.cards.map((card) => <li key={card.id}><ShelfCard card={card} rows={props.rowsBySeries.get(card.id) ?? []} insight={props.insights.get(card.id) ?? null} /></li>)}
     </ul>
   );
 }
@@ -226,13 +227,14 @@ export default async function StoriesPage(props: PageProps<"/stories">) {
   const tableRows = filterRows(allRows, query);
   const isActiveCard = (card: SeriesCard) => ACTIVE_CHANNELS.includes(card.channel) !== query.paused && (!query.channel || card.channel === query.channel);
   const rowsBySeries = Map.groupBy(channelRows, (row) => row.seriesId);
-  const isTitleMatch = (card: SeriesCard) => !query.search || card.title.toLowerCase().includes(query.search.toLowerCase());
+  const isTitleMatch = (card: SeriesCard) => matchesSearch(card.title, query.search);
   const isShelfMatch = (card: SeriesCard) => matchesShelfFilter(query.shelf, card, rowsBySeries.get(card.id) ?? []);
   const visibleCards = cards.filter(isActiveCard).filter(isTitleMatch).filter(isShelfMatch);
-  const seriesViews = await loadSeriesViews();
-  const kpi = await loadStoriesKpi(channelRows, now);
-  const title = query.paused ? "Truyện · kênh đã dừng" : "Truyện";
   const isShelf = query.view === StoriesView.Shelf;
+  const insightsLoad = isShelf ? loadSeriesViews() : Promise.resolve(new Map<number, SeriesInsight>());
+  const kpiLoad = loadStoriesKpi(channelRows, now, kpiChannels(query, ACTIVE_CHANNELS));
+  const [kpi, seriesInsights] = await Promise.all([kpiLoad, insightsLoad]);
+  const title = query.paused ? "Truyện · kênh đã dừng" : "Truyện";
 
   return (
     <div className="page-wrap space-y-5 pb-10">
@@ -243,7 +245,7 @@ export default async function StoriesPage(props: PageProps<"/stories">) {
         <FilterBar query={query} needsByChannel={needsByChannel} />
       </div>
       {isShelf && <ShelfChips query={query} />}
-      {isShelf && <Shelf cards={visibleCards} rowsBySeries={rowsBySeries} viewsBySeries={seriesViews} />}
+      {isShelf && <Shelf cards={visibleCards} rowsBySeries={rowsBySeries} insights={seriesInsights} />}
       {!isShelf && <ChapterTable rows={tableRows} hasAny={allRows.length > 0} now={now} />}
       <PausedToggle query={query} pausedCount={pausedCount} />
     </div>

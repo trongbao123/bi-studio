@@ -1,4 +1,5 @@
 import { MetricTone } from "./enums/MetricTone.enum";
+import { NO_VALUE_TEXT, PERCENT_FORMAT } from "./constants/metric-tone.constant";
 
 /** CTR (%) từ mức này là tốt. */
 export const CTR_GOOD = 4;
@@ -47,4 +48,19 @@ export function ctrTone(value: number | null): MetricTone {
  */
 export function retentionTone(value: number | null): MetricTone {
   return toneOf(value, RETENTION_GOOD, RETENTION_LOW);
+}
+
+/**
+ * Chữ phần trăm một chữ số thập phân kiểu Việt.
+ * @param percent - số liệu (%), null khi chưa có
+ * @returns chữ hiển thị, dấu gạch khi chưa có số
+ */
+export function percentText(percent: number | null): string {
+  if (percent === null) {
+    return NO_VALUE_TEXT;
+  }
+
+  const formatted = PERCENT_FORMAT.format(percent);
+
+  return `${formatted}%`;
 }
