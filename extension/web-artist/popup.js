@@ -1,11 +1,17 @@
+import { summarizeProgress } from "./lib.mjs";
+
 const STATE_KEY = "webArtistState";
 const LABELS = { running: "Đang chạy", stopped: "Đã dừng", idle: "Hết việc", error: "Lỗi" };
+const EMPTY_STATE = { status: "stopped", done: 0, total: 0, storiesDone: 0, write: null, lastError: "" };
 
 function render(state) {
-  const current = state ?? { status: "stopped", done: 0, total: 0, lastError: "" };
+  const current = state ?? EMPTY_STATE;
+  const lines = summarizeProgress(current);
   document.getElementById("status").textContent = LABELS[current.status] ?? current.status;
-  document.getElementById("progress").textContent = current.total > 0 ? `Ảnh: ${current.done}/${current.total}` : "";
-  document.getElementById("error").textContent = current.lastError ?? "";
+  document.getElementById("progress").textContent = lines.imageLine;
+  document.getElementById("writing").textContent = lines.writeLine;
+  document.getElementById("stories").textContent = lines.doneLine;
+  document.getElementById("error").textContent = lines.errorLine;
 }
 
 async function refresh() {

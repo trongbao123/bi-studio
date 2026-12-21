@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "BI Studio Web Artist",
-  "version": "0.1.0",
-  "description": "Vẽ ảnh cho video chờ vẽ bằng ChatGPT trên trình duyệt đã đăng nhập, rồi gửi ảnh về Studio.",
+  "name": "BI Studio Web",
+  "version": "0.2.0",
+  "description": "Vẽ ảnh cho video chờ vẽ và viết truyện chuyện đời bằng ChatGPT/Gemini trên trình duyệt đã đăng nhập, rồi gửi về Studio.",
   "permissions": ["storage", "tabs", "scripting", "alarms", "notifications"],
   "host_permissions": [
     "https://bistudio.vercel.app/*",
@@ -10,6 +10,7 @@
     "https://ma-ton-studio.vercel.app/*",
     "http://localhost:3000/*",
     "https://chatgpt.com/*",
+    "https://gemini.google.com/*",
     "https://*.oaiusercontent.com/*"
   ],
   "optional_host_permissions": ["https://*/*"],
@@ -17,13 +18,18 @@
   "content_scripts": [
     {
       "matches": ["https://chatgpt.com/*"],
-      "js": ["chatgpt.js"],
+      "js": ["content-common.js", "chatgpt.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://gemini.google.com/*"],
+      "js": ["content-common.js", "gemini.js"],
       "run_at": "document_idle"
     }
   ],
   "web_accessible_resources": [
-    { "resources": ["lib.mjs"], "matches": ["https://chatgpt.com/*"] }
+    { "resources": ["lib.mjs"], "matches": ["https://chatgpt.com/*", "https://gemini.google.com/*"] }
   ],
-  "action": { "default_popup": "popup.html", "default_title": "Web Artist" },
+  "action": { "default_popup": "popup.html", "default_title": "BI Studio Web" },
   "options_page": "options.html"
 }

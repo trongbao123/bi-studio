@@ -67,7 +67,7 @@ describe("AC-7: nhóm trang ở tab Hệ thống", () => {
   const labelsOf = (group: MoreGroup) => MORE_DESTINATIONS.filter(item => item.group === group).map(item => item.label);
 
   it("nhóm 'Hay dùng' đúng 9 mục theo thứ tự", () => {
-    expect(labelsOf(MoreGroup.Daily)).toEqual(["Video cũ", "Kiểm kịch bản", "Kiểm video", "Đoàn phim AI", "Thư viện ảnh", "Nhạc", "Xu hướng", "Chi phí AI"]);
+    expect(labelsOf(MoreGroup.Daily)).toEqual(["Video cũ", "Viết bằng web", "Kiểm kịch bản", "Kiểm video", "Đoàn phim AI", "Thư viện ảnh", "Nhạc", "Xu hướng", "Chi phí AI"]);
   });
 
   it("nhóm 'Cài đặt & hệ thống' đúng 7 mục theo thứ tự", () => {

@@ -6,4 +6,6 @@ export enum ChapterDraftField {
   Outline = "outline",
   /** Full draft content. */
   Content = "content",
+  /** Raw story or JSON pasted from a web AI. */
+  Paste = "paste",
 }
