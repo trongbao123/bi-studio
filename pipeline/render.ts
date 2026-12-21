@@ -1152,9 +1152,23 @@ export function finalPassRanges(seconds: number, segments: number): { start: num
 
 type SegmentedFinalPass = { silent: string; audio: string; vf: string; crf: number; seconds: number; segments: number; out: string };
 
-type ConcatPartsInput = { partsList: string; audio: string; seconds: number; out: string };
+/** Đầu vào lệnh nối đoạn pass cuối. */
+type ConcatPartsInput = {
+  /** File danh sách đoạn cho demuxer concat. */
+  partsList: string;
+  /** Tiếng đã trộn sẵn, ghép nguyên (copy). */
+  audio: string;
+  /** Tổng thời lượng video (giây), dùng làm trần `-t`. */
+  seconds: number;
+  /** File video đầu ra. */
+  out: string;
+};
 
-/** Lệnh nối các đoạn đã encode + ghép tiếng đã trộn (copy); cắt theo `-t` thay vì `-shortest` vì copy-shortest có lúc rụng khung cuối. */
+/**
+ * Dựng lệnh nối các đoạn đã encode và ghép tiếng đã trộn (copy); cắt bằng `-t` thay `-shortest` vì copy-shortest có lúc rụng khung cuối.
+ * @param o - Đường dẫn vào/ra và tổng thời lượng.
+ * @returns Danh sách đối số cho ffmpeg.
+ */
 export function concatPartsArgs(o: ConcatPartsInput): string[] {
   return ["-f", "concat", "-safe", "0", "-i", o.partsList, "-i", o.audio, "-map", "0:v", "-map", "1:a", "-c", "copy", "-t", String(o.seconds), "-movflags", "+faststart", o.out];
 }
