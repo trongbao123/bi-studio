@@ -1,6 +1,7 @@
 /** Số liệu Theo dõi AI từ nhật ký lượt gọi — thuần, không đụng DB. */
 import { AiCallOutcome, AiErrorCause, type CallLogRow } from "./call-log";
 import { AiSourceId } from "./enums/AiSourceId.enum";
+import type { JobUsageSummary } from "./job-usage";
 import { TraceRange } from "./enums/TraceRange.enum";
 
 export { AiSourceId, TraceRange };
@@ -258,4 +259,53 @@ export function traceTotals(calls: readonly TraceCall[]): TraceTotals {
   const totals: TraceTotals = { calls: calls.length, okRate, avgMs: average(durations), p95Ms: p95(durations), failed: calls.length - okCount, quota };
 
   return totals;
+}
+
+/** Số liệu cộng dồn theo ngày từ `ai_job_usage` (token, chi phí quy đổi). */
+export type UsageTotals = {
+  /** Tổng lượt gọi. */
+  calls: number;
+  /** Tổng lượt lỗi. */
+  failures: number;
+  /** Token vào; null khi không nguồn nào trả. */
+  tokensIn: number | null;
+  /** Token ra; null khi không nguồn nào trả. */
+  tokensOut: number | null;
+  /** Chi phí quy đổi (USD); null khi không có giá. */
+  costUsd: number | null;
+};
+
+/** Micro-USD trong một USD. */
+const MICROS_PER_USD = 1_000_000;
+
+/**
+ * Cộng số đã biết, null chỉ khi mọi giá trị đều null.
+ * @param values - các giá trị có thể thiếu
+ * @returns tổng, hoặc null khi không có giá trị nào
+ */
+function sumKnown(values: readonly (number | null)[]): number | null {
+  const known = values.filter((value): value is number => value !== null);
+
+  if (known.length === 0) return null;
+
+  return known.reduce((sum, value) => sum + value, 0);
+}
+
+/**
+ * Tổng lượt, token và chi phí từ thống kê theo việc — token/chi phí chỉ gồm nguồn có trả số.
+ * @param summary - thống kê theo việc trong cửa sổ
+ * @returns tổng cộng
+ */
+export function usageTotals(summary: readonly JobUsageSummary[]): UsageTotals {
+  const costs = summary.map((row) => row.costMicros);
+  const inTokens = summary.map((row) => row.tokensIn);
+  const outTokens = summary.map((row) => row.tokensOut);
+  const tokensIn = sumKnown(inTokens);
+  const tokensOut = sumKnown(outTokens);
+  const costMicros = sumKnown(costs);
+  const costUsd = costMicros === null ? null : costMicros / MICROS_PER_USD;
+  const calls = summary.reduce((sum, row) => sum + row.calls, 0);
+  const failures = summary.reduce((sum, row) => sum + row.failures, 0);
+
+  return { calls, failures, tokensIn, tokensOut, costUsd };
 }
