@@ -32,7 +32,7 @@ export function SettingsGroup({ title, hint, icon, status, defaultOpen = false, 
         <ChevronDown size={CHEVRON_SIZE} aria-hidden="true" className="shrink-0 text-muted transition-transform group-open:rotate-180" />
       </summary>
       <div className="space-y-4 border-t border-[var(--line,#232835)] px-4 py-4">
-        {hint && <p className="text-base leading-relaxed text-muted">{hint}</p>}
+        {hint && <p className="text-[15px] leading-relaxed text-[var(--muted,#a9a8bd)]">{hint}</p>}
         {children}
       </div>
     </details>
