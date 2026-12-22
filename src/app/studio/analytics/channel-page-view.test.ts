@@ -38,7 +38,7 @@ function dailyOf(views: number[]): ChannelDailyView[] {
 function publication(patch: Partial<PublicationInput> & { id: string }): PublicationInput {
   return {
     episodeId: 1, title: `Video ${patch.id}`, channel: "chuyen-doi", isShort: false, publishAt: "2026-12-01T00:00:00Z",
-    views: 100, min2: null, insight: null, ...patch,
+    views: 100, ctr: null, min2: null, insight: null, ...patch,
   };
 }
 

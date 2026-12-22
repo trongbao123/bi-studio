@@ -15,7 +15,7 @@ const CHANNELS = [{ key: "chuyen-doi", name: "Chuyện Đời Lắng Đọng" },
 function publication(patch: Partial<PublicationInput> & { id: string }): PublicationInput {
   return {
     episodeId: 1, title: `Video ${patch.id}`, channel: "chuyen-doi", isShort: false, publishAt: "2026-12-01T00:00:00Z",
-    views: 100, min2: 50, insight: null, ...patch,
+    views: 100, ctr: null, min2: 50, insight: null, ...patch,
   };
 }
 
@@ -65,6 +65,35 @@ describe("VideoTable", () => {
 
   it("AC-12: video thiếu giữ chân → Chưa có số, không câu so sánh", () => {
     expect(markup).toContain("Chưa có số");
+  });
+
+  it("AC-8: có cột CTR, số theo kiểu Việt và màu theo ngưỡng 4/3", () => {
+    const withCtr = tableMarkup([
+      publication({ id: "good", episodeId: 21, ctr: 4.2 }),
+      publication({ id: "mid", episodeId: 22, ctr: 3.5 }),
+      publication({ id: "low", episodeId: 23, ctr: 2.9 }),
+      publication({ id: "none", episodeId: 24, ctr: null }),
+    ]);
+
+    expect(withCtr.match(/>CTR</g)).toHaveLength(1);
+    expect(withCtr).toContain("4,2%");
+    expect(withCtr).toContain("3,5%");
+    expect(withCtr).toContain("2,9%");
+    expect(withCtr).toContain("color:var(--ok,#34d399)");
+    expect(withCtr).toContain("color:var(--bad,#fb7185)");
+  });
+
+  it("AC-8: giữ chân phút 2 tô màu theo ngưỡng 45/35, thiếu số hiện Chưa có số", () => {
+    const retention = tableMarkup([publication({ id: "hi", episodeId: 31, min2: 60 }), publication({ id: "lo", episodeId: 32, min2: 30 })]);
+
+    expect(retention).toContain("color:var(--ok,#34d399)");
+    expect(retention).toContain("color:var(--bad,#fb7185)");
+  });
+
+  it("AC-8: thiếu CTR hiện dấu gạch", () => {
+    const missing = tableMarkup([publication({ id: "only", episodeId: 41, ctr: null })]);
+
+    expect(missing).toContain("data-ctr=\"none\"");
   });
 
   it("AC-9: kênh không có video → câu giải thích và nút phụ tới video đang chờ duyệt", () => {
