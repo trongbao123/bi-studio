@@ -17,4 +17,10 @@ describe("AC-11 nhóm cài đặt dùng token chung", () => {
     expect(markup).toContain("text-[15px]");
     expect(markup).not.toMatch(/text-\[1[0-2](\.\d+)?px\]/);
   });
+
+  it("AC-11 mô tả nhóm dùng màu chữ phụ từ token chung, cỡ 15px", () => {
+    const hinted = renderToStaticMarkup(createElement(SettingsGroup, { ...props, hint: "Giải thích ngắn" }));
+
+    expect(hinted).toMatch(/<p class="[^"]*text-\[15px\][^"]*text-\[var\(--muted,[^"]*">Giải thích ngắn/);
+  });
 });
