@@ -15,8 +15,25 @@ const SECRET_PATTERNS: readonly RegExp[] = [
   /\b(?:Bearer|Basic)\s+\S+/gi,
   /\b(?:api[_-]?key|token|secret|password|authorization)\s*[=:]\s*\S{6,}/gi,
   /\b(?:sk|pk|ghp|gho|xox[a-z])[-_]\S{4,}/gi,
-  /[A-Za-z0-9+/_-]{20,}={0,2}/g,
 ];
+
+/** Chuỗi liền dài chỉ bị che khi có cả chữ lẫn số và không bắt đầu bằng "/" (đường dẫn file giữ nguyên). */
+const LONG_TOKEN = /[A-Za-z0-9+/_-]{20,}={0,2}/g;
+
+/**
+ * Che chuỗi dài giống khoá/token (base64, hex) nhưng giữ đường dẫn file.
+ * @param text - thông điệp đã che các dạng khoá rõ ràng
+ * @returns thông điệp đã che thêm chuỗi dài giống khoá
+ */
+function maskLongTokens(text: string): string {
+  const mask = (match: string): string => {
+    const looksLikeKey = /\d/.test(match) && /[A-Za-z]/.test(match) && !match.startsWith("/");
+
+    return looksLikeKey ? REDACTED : match;
+  };
+
+  return text.replace(LONG_TOKEN, mask);
+}
 
 /** Quy tắc phân loại theo thứ tự ưu tiên: cái đầu khớp thì dùng. */
 const CAUSE_RULES: readonly { cause: AiErrorCause; pattern: RegExp }[] = [
@@ -44,7 +61,8 @@ export function classifyAiError(message: string): AiErrorCause {
  */
 export function trimErrorMessage(message: string): string {
   const collapsed = message.replace(/\s+/g, " ").trim();
-  const redacted = SECRET_PATTERNS.reduce((text, pattern) => text.replace(pattern, REDACTED), collapsed);
+  const explicit = SECRET_PATTERNS.reduce((text, pattern) => text.replace(pattern, REDACTED), collapsed);
+  const redacted = maskLongTokens(explicit);
 
   return redacted.slice(0, ERROR_MESSAGE_MAX_LENGTH);
 }
