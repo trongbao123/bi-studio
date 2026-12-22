@@ -67,7 +67,7 @@ export function QuotaSummary({ rows }: QuotaSummaryProps) {
 
   return (
     <div className="space-y-4">
-      <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 min-[1700px]:grid-cols-4">
+      <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 2xl:grid-cols-4">
         {cards.map((card) => <SummaryCardView key={card.id} card={card} />)}
       </ul>
       <AttentionList rows={rows} />
