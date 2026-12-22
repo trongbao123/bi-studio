@@ -65,7 +65,7 @@ function AgendaEvent({ event, channelName }: { event: WeekEvent; channelName: st
  * @returns dòng gạch đứt
  */
 function AgendaGap({ gap, names }: { gap: DayGap; names: string[] }) {
-  const text = gap === DayGap.Empty ? "Trống — chưa hẹn video nào" : `Thiếu ${names.join(", ")}`;
+  const text = gap === DayGap.Empty ? "Chưa hẹn video" : `Thiếu ${names.join(", ")}`;
 
   return (
     <div className="ui-ag-gap">

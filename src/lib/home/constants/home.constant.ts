@@ -213,6 +213,12 @@ export const THUMB_WORDS = 3;
 /** Số ký tự tối đa của ô chữ thumbnail. */
 export const THUMB_MAX_CHARS = 18;
 
+/** Địa chỉ gốc ảnh thumbnail YouTube. */
+export const YOUTUBE_THUMB_BASE = "https://i.ytimg.com/vi";
+
+/** Cỡ ảnh thumbnail YouTube dùng cho ô nhỏ. */
+export const YOUTUBE_THUMB_FILE = "mqdefault.jpg";
+
 /** Số màu nền ô chữ thumbnail luân phiên. */
 export const THUMB_TILE_COUNT = 4;
 

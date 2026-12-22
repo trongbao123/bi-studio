@@ -50,6 +50,8 @@ export interface StoryRow {
   videoId: number | null;
   /** Độ dài video (giây). */
   durationSec: number | null;
+  /** Id video YouTube của video mới nhất; null khi chưa lên. */
+  youtubeVideoId: string | null;
   /** Ảnh bìa video: tên file + phiên bản, null khi chưa có. */
   cover: { file: string; version: number } | null;
   /** Vòng đời chương. */
@@ -173,7 +175,7 @@ export async function loadStoryBoard(query: StoryBoardQuery): Promise<StoryRow[]
     return {
       chapterId: row.chapterId, chapterNo: row.chapterNo, title: row.title, seriesId: row.seriesId, seriesTitle: row.seriesTitle,
       channel: row.channel, channelLabel: channelName(row.channel), words, videoId: video?.id ?? null,
-      durationSec: video?.durationSec ?? null, cover, flow, updatedAt,
+      durationSec: video?.durationSec ?? null, youtubeVideoId: video?.youtubeVideoId ?? null, cover, flow, updatedAt,
     };
   };
   const storyRows = rows.map(toRow);

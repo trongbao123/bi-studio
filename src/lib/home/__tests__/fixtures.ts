@@ -27,6 +27,6 @@ export function rowOf(flow: Partial<StoryFlow> = {}, row: Partial<StoryRow> = {}
 
   return {
     chapterId: 1, chapterNo: 37, title: "Chương mẫu", seriesId: 1, seriesTitle: "s", channel: "chuyen-doi", channelLabel: "Chuyện Đời Lắng Đọng",
-    words: 0, videoId: 7, durationSec: null, cover: null, flow: { ...baseFlow, ...flow }, updatedAt: NOW, ...row,
+    words: 0, videoId: 7, durationSec: null, youtubeVideoId: null, cover: null, flow: { ...baseFlow, ...flow }, updatedAt: NOW, ...row,
   };
 }

@@ -84,7 +84,7 @@ export interface ChannelPublishFacts {
   /** Giờ hẹn đăng sắp tới; null khi chưa hẹn. */
   nextPublishAt: Date | null;
   /** Video vừa đăng; null khi chưa đăng video nào. */
-  last: { videoId: number; chapterNo: number; title: string; youtubeVideoId: string | null } | null;
+  last: { videoId: number; chapterNo: number; title: string; youtubeVideoId: string | null; assets: Record<string, number> } | null;
 }
 
 /**
@@ -209,7 +209,7 @@ export async function channelPublishFacts(channels: readonly string[], now: Date
       .from(videos).innerJoin(chapters, eq(chapters.id, videos.chapterId)).innerJoin(series, eq(series.id, chapters.seriesId))
       .where(and(inArray(series.channel, [...channels]), eq(videos.uploadStatus, SCHEDULED_UPLOAD), gt(videos.publishAt, now), LONG_VIDEO_ONLY))
       .groupBy(series.channel),
-    db().selectDistinctOn([series.channel], { channel: series.channel, videoId: videos.id, chapterNo: chapters.number, title: chapters.title, youtubeVideoId: videos.youtubeVideoId })
+    db().selectDistinctOn([series.channel], { channel: series.channel, videoId: videos.id, chapterNo: chapters.number, title: chapters.title, youtubeVideoId: videos.youtubeVideoId, assets: videos.assets })
       .from(videos).innerJoin(chapters, eq(chapters.id, videos.chapterId)).innerJoin(series, eq(series.id, chapters.seriesId))
       .where(and(inArray(series.channel, [...channels]), isNotNull(videos.youtubeVideoId), lte(videos.publishAt, now), LONG_VIDEO_ONLY))
       .orderBy(series.channel, desc(videos.publishAt)),
@@ -223,7 +223,7 @@ export async function channelPublishFacts(channels: readonly string[], now: Date
   }
 
   for (const row of lastRows) {
-    const last = { videoId: row.videoId, chapterNo: row.chapterNo, title: row.title, youtubeVideoId: row.youtubeVideoId };
+    const last = { videoId: row.videoId, chapterNo: row.chapterNo, title: row.title, youtubeVideoId: row.youtubeVideoId, assets: row.assets };
     const previousNext = facts.get(row.channel)?.nextPublishAt ?? null;
     facts.set(row.channel, { nextPublishAt: previousNext, last });
   }

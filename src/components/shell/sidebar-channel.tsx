@@ -66,7 +66,7 @@ export function SidebarChannelPicker({ options, current, counts }: SidebarChanne
 
   return (
     <div ref={rootRef} className="ui-channel-switch" data-pending={isPending}>
-      <button type="button" className="ui-channel-trigger" aria-haspopup="menu" aria-expanded={isOpen} onClick={() => setOpen((open) => !open)}>
+      <button type="button" className="ui-channel-trigger" aria-label={`Kênh: ${label}`} aria-haspopup="menu" aria-expanded={isOpen} onClick={() => setOpen((open) => !open)}>
         <ChannelMark brand={brand} />
         <span className="ui-mname"><b>{label}</b><small>{hint}</small></span>
         <ChevronDown size={SIDE_ICON_SIZE} aria-hidden="true" className="ui-mchevron" />
