@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { VIDEO_HIGHLIGHT_LABELS } from "./constants/channel-page.constant";
+import { TONE_COLOR } from "@/lib/studio/constants/metric-tone.constant";
+import { ctrTone, percentText, retentionTone } from "@/lib/studio/metric-tone";
 import { Min2GapTone } from "./enums/Min2GapTone.enum";
 import { VideoHighlight } from "./enums/VideoHighlight.enum";
 import { filterVideoGroups, type VideoGroup, type VideoRowModel } from "./channel-page-view";
@@ -17,7 +19,7 @@ const NO_FIGURE_TEXT = "Chưa có số";
 const NO_VIEWS_TEXT = "—";
 
 /** Cột của dòng video ở màn rộng: tên, lượt xem, giữ chân, ngày đăng, nút. */
-const ROW_COLUMNS_CLASS = "sm:grid-cols-[minmax(0,1fr)_6rem_11rem_6.5rem_7.5rem]";
+const ROW_COLUMNS_CLASS = "sm:grid-cols-[minmax(0,1fr)_6rem_5rem_11rem_6.5rem_7.5rem]";
 
 /** Class chung của nút chọn kênh. */
 const CHIP_BASE_CLASS = "inline-flex min-h-10 items-center gap-2 rounded-lg px-3 text-sm font-semibold";
@@ -87,15 +89,29 @@ function Min2Cell({ row }: { row: VideoRowModel }) {
     return <span className="text-muted">{NO_FIGURE_TEXT}</span>;
   }
 
-  const percentText = `${Math.round(row.min2)}%`;
+  const min2Text = `${Math.round(row.min2)}%`;
+  const min2Color = TONE_COLOR[retentionTone(row.min2)];
   const gapClass = row.min2GapTone ? GAP_TONE_CLASSES[row.min2GapTone] : "text-muted";
 
   return (
     <span>
-      <span className="tabular font-semibold">{percentText}</span>
+      <span className="tabular font-semibold" style={{ color: min2Color }}>{min2Text}</span>
       {row.min2Gap ? <span className={`block text-sm ${gapClass}`}>{row.min2Gap}</span> : null}
     </span>
   );
+}
+
+/**
+ * Ô CTR: số phần trăm tô màu theo ngưỡng chủ kênh chốt; thiếu số thì dấu gạch.
+ * @param props - dòng video
+ * @returns ô CTR
+ */
+function CtrCell({ row }: { row: VideoRowModel }) {
+  const toneKey = ctrTone(row.ctr);
+  const ctrColor = TONE_COLOR[toneKey];
+  const ctrText = percentText(row.ctr);
+
+  return <span data-ctr={row.ctr === null ? "none" : "value"} className="tabular font-semibold" style={{ color: ctrColor }}>{ctrText}</span>;
 }
 
 /**
@@ -142,6 +158,7 @@ function VideoRow({ row, maxViews }: { row: VideoRowModel; maxViews: number }) {
         <p className="flex justify-between sm:block"><span className="text-muted sm:hidden">Lượt xem</span>{formatViews(row.views)}</p>
         <ViewsBar views={row.views} maxViews={maxViews} />
       </div>
+      <p className="flex justify-between gap-3 text-sm sm:block"><span className="text-muted sm:hidden">CTR 28 ngày</span><CtrCell row={row} /></p>
       <div className="flex justify-between gap-3 text-sm sm:block"><span className="text-muted sm:hidden">Giữ chân</span><Min2Cell row={row} /></div>
       <p className="tabular flex justify-between text-sm sm:block"><span className="text-muted sm:hidden">Đăng</span>{row.publishedLabel}</p>
       <Link href={`/videos/${row.episodeId}`} prefetch={false} className="btn-solid w-full">Xem video</Link>
@@ -210,6 +227,7 @@ function ColumnHeader() {
     <div aria-hidden="true" className={`hidden gap-x-4 border-b border-border px-5 py-2 text-sm font-semibold text-muted sm:grid ${ROW_COLUMNS_CLASS}`}>
       <span>Video</span>
       <span className="text-right">Lượt xem</span>
+      <span>CTR</span>
       <span>Còn xem tới phút 2</span>
       <span>Đăng</span>
       <span />

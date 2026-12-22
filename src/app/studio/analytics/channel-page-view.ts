@@ -121,6 +121,8 @@ export interface PublicationInput {
   publishAt: string | null;
   /** Lượt xem; null khi chưa có số. */
   views: number | null;
+  /** CTR (%) trong cửa sổ insights; null khi chưa có số. */
+  ctr: number | null;
   /** % người xem còn ở phút 2; null khi chưa có số. */
   min2: number | null;
   /** Nhận định một câu của người phân tích; null khi chưa có. */
@@ -139,6 +141,8 @@ export interface VideoRowModel {
   isShort: boolean;
   /** Lượt xem; null khi chưa có số. */
   views: number | null;
+  /** CTR (%); null khi chưa có số. */
+  ctr: number | null;
   /** % người xem còn ở phút 2; null khi chưa có số. */
   min2: number | null;
   /** So với mức chung của kênh bằng chữ; null khi thiếu số của video hoặc kênh. */
@@ -609,13 +613,13 @@ function buildVideoGroup(channel: ChannelRef, groupsInput: VideoGroupsInput): Vi
  * @returns dòng đã tính xong
  */
 function toVideoRow(publication: PublicationInput, channelAverageMin2: number | null, highlighted: HighlightedIds): VideoRowModel {
-  const { id, episodeId, title, isShort, views, min2, insight } = publication;
+  const { id, episodeId, title, isShort, views, ctr, min2, insight } = publication;
   const min2Gap = describeMin2Gap(min2, channelAverageMin2);
   const min2GapTone = describeMin2GapTone(min2, channelAverageMin2);
   const publishedLabel = formatPublishedDate(publication.publishAt);
   const highlight = highlightOf(id, highlighted);
 
-  return { id, episodeId, title, isShort, views, min2, min2Gap, min2GapTone, publishedLabel, insight, highlight };
+  return { id, episodeId, title, isShort, views, ctr, min2, min2Gap, min2GapTone, publishedLabel, insight, highlight };
 }
 
 /**
