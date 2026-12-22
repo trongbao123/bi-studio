@@ -8,6 +8,7 @@
 // daily tự kiểm tồn kho rồi thoát sớm nếu không có việc.
 import { studioAiPaused } from "@/lib/ai/studio-pause";
 import { cronAuth, dispatchUrl } from "@/lib/cron-auth";
+import { runQuotaAlert } from "@/lib/quota-alert-run";
 import { syncMonetizationSnapshot } from "@/lib/monetization-snapshot";
 import { syncVideoInsightsSnapshot } from "@/lib/video-insights-snapshot";
 import { syncVidiqStats } from "@/lib/vidiq-stats";
@@ -54,5 +55,6 @@ export async function GET(req: Request) {
   // theo từng video lúc mở trang. Có hạn chót riêng — hết giờ thì dừng êm, lưu phần đã đọc, không chặn response.
   const videoInsights = await syncVideoInsightsSnapshot(startedAt + VIDEO_INSIGHTS_DEADLINE_MS);
   console.log(videoInsights);
+  await runQuotaAlert(new Date());
   return Response.json({ ok: true, at: new Date().toISOString(), maintenanceOnly, vidiq, monetization, videoInsights });
 }
