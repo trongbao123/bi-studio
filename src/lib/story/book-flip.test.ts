@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { chunkStartPages } from "./chapter-book";
 import { BookFrameRole } from "./enums/BookFrameRole.enum";
-import { flipPages, frameRole, pageSource, spareChunks, spreadChunks } from "./book-flip";
+import { frameRole, pageSource, spareChunks, spreadChunks } from "./book-flip";
 
 const PAGES_PER_CHUNK = [7, 5];
 const { starts, total } = chunkStartPages(PAGES_PER_CHUNK);
@@ -29,16 +29,13 @@ describe("BOOK-FLICKER AC-3 spreadChunks: các đoạn nằm trong một cặp t
     expect(spreadChunks({ starts, total, index: 8, perView: 2 })).toEqual([1]);
   });
 
+  it("BOOK-FLICKER: đoạn đuôi chưa đo thật thì chưa dựng (số trang còn là ước lượng, tránh chồng chữ)", () => {
+    expect(spreadChunks({ starts, total, index: 6, perView: 2, measured: [true, false] })).toEqual([0]);
+    expect(spreadChunks({ starts, total, index: 6, perView: 2, measured: [true, true] })).toEqual([0, 1]);
+  });
+
   it("một trang/lượt → luôn một đoạn", () => {
     expect(spreadChunks({ starts, total, index: 7, perView: 1 })).toEqual([1]);
-  });
-});
-
-describe("BOOK-FLICKER AC-1 flipPages: các trang cần dựng sẵn trước khi lật", () => {
-  it("hai trang: cặp hiện tại và cặp đích; một trang: trang hiện tại và trang đích", () => {
-    expect(flipPages({ index: 4, target: 6, perView: 2 })).toEqual([4, 5, 6, 7]);
-    expect(flipPages({ index: 6, target: 4, perView: 2 })).toEqual([6, 7, 4, 5]);
-    expect(flipPages({ index: 3, target: 4, perView: 1 })).toEqual([3, 4]);
   });
 });
 

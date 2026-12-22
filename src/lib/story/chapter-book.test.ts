@@ -184,7 +184,6 @@ describe("AC-6 sách dàn trang lười theo đoạn: không còn trần cứng 
   });
 
   it("BOOK-FLICKER AC-4: chunkStartPages nối liền, chunk sau mở ngay trang kế (không trang trống cuối đoạn)", () => {
-    expect(chunkStartPages([5, 3])).toEqual({ starts: [0, 5], total: 8 });
     expect(chunkStartPages([7, 5])).toEqual({ starts: [0, 7], total: 12 });
     expect(chunkStartPages([5, 3])).toEqual({ starts: [0, 5], total: 8 });
     expect(chunkStartPages([])).toEqual({ starts: [], total: 0 });
