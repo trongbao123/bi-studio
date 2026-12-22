@@ -120,9 +120,10 @@ export function ChapterReader({ content, title, seriesTitle, chapterNumber, prom
   const pageNumber = (page: number) => (page === 0 || page >= paging.pages ? "" : String(page + 1));
   const spreadStyle = layout ? ({ "--padx": `${layout.padX}px` } as CSSProperties) : undefined;
   const viewport = layout ? { left: layout.padX, top: layout.padTop, width: layout.viewWidth, height: layout.viewHeight } : { left: 0, top: 0, width: 0, height: 0 };
-  const spreadInput = { starts: book.chunkStarts, total: paging.pages, index, perView };
+  const spreadInput = { starts: book.chunkStarts, total: paging.pages, index, perView, measured: book.chunkMeasured };
   const shown = spreadChunks(spreadInput);
   const frameChunks = [...new Set([...spareChunks(spreadInput), ...shown])].sort((left, right) => left - right);
+  const peek = (chunk: number) => (frameRole(chunk, shown) === BookFrameRole.Tail ? { "aria-hidden": true, inert: true } : {});
   const frameStyle = (chunk: number): CSSProperties | undefined => {
     if (!layout) {
       return undefined;
@@ -147,7 +148,7 @@ export function ChapterReader({ content, title, seriesTitle, chapterNumber, prom
         {perView === 2 && <div className="ch-pg"><div className="rh">{headOf(index + 1, false)}</div><div className="pn">{pageNumber(index + 1)}</div></div>}
         <div ref={vpRef} className={`ch-vp ${turn.fading ? "ch-fadein" : ""}`} style={viewport} onAnimationEnd={turn.endFade}>
           {frameChunks.map((chunk) => (
-            <div key={chunk} {...{ [BOOK_CHUNK_ATTRIBUTE]: chunk }} className={`ch-cols ${frameRole(chunk, shown) === BookFrameRole.Spare ? "ch-spare" : ""}`} style={frameStyle(chunk)}>
+            <div key={chunk} {...{ [BOOK_CHUNK_ATTRIBUTE]: chunk }} className={`ch-cols ${frameRole(chunk, shown) === BookFrameRole.Spare ? "ch-spare" : ""}`} style={frameStyle(chunk)} {...peek(chunk)}>
               <BookText
                 paragraphs={paragraphs} range={chunks[chunk]} withFront={chunk === 0} title={title} seriesTitle={seriesTitle} chapterNumber={chapterNumber} promise={promise} facts={facts}
                 actStarts={actStarts} names={names} writing={writing} stopped={stopped}

@@ -23,16 +23,8 @@ export interface SpreadInput {
   index: number;
   /** Số trang hiện cùng lúc. */
   perView: number;
-}
-
-/** Đầu vào liệt kê trang tham gia một lượt lật. */
-export interface FlipPagesInput {
-  /** Trang đầu hiện tại. */
-  index: number;
-  /** Trang đầu sau khi lật. */
-  target: number;
-  /** Số trang hiện cùng lúc. */
-  perView: number;
+  /** Từng đoạn đã đo thật (false = số trang còn ước lượng); bỏ qua thì coi mọi đoạn đã đo. */
+  measured?: readonly boolean[];
 }
 
 /**
@@ -55,7 +47,7 @@ export function pageSource(lookup: PageSourceInput): PageLocation | null {
 }
 
 /**
- * Các đoạn dàn trang có mặt trong một cặp trang, theo thứ tự tăng; cặp vắt qua ranh đoạn có hai đoạn.
+ * Các đoạn dàn trang có mặt trong một cặp trang, theo thứ tự tăng; cặp vắt qua ranh đoạn có hai đoạn khi cả hai đã đo thật.
  * @param spread - Vị trí đoạn, tổng trang, trang đầu cặp và số trang hiện cùng lúc.
  * @returns Chỉ số các đoạn.
  */
@@ -65,8 +57,10 @@ export function spreadChunks(spread: SpreadInput): number[] {
   const first = pageLocation(starts, total, index).chunk;
   const last = pageLocation(starts, total, lastPage).chunk;
   const chunks = [first];
+  const straddles = last !== first;
+  const bothMeasured = (spread.measured?.[first] ?? true) && (spread.measured?.[last] ?? true);
 
-  if (last !== first) {
+  if (straddles && bothMeasured) {
     chunks.push(last);
   }
 
@@ -86,20 +80,6 @@ export function spareChunks(spread: SpreadInput): number[] {
   const candidates = [before, after];
 
   return candidates.filter((chunk) => chunk >= 0 && chunk < chunkCount);
-}
-
-/**
- * Các trang cần dựng mặt trước khi lật: cặp hiện tại rồi cặp đích.
- * @param input - Trang đầu hiện tại, trang đầu đích và số trang hiện cùng lúc.
- * @returns Danh sách trang toàn cục theo thứ tự dựng.
- */
-export function flipPages(input: FlipPagesInput): number[] {
-  const { index, target, perView } = input;
-  const span = Array.from({ length: perView }, (_unused, offset) => offset);
-  const current = span.map((offset) => index + offset);
-  const wanted = span.map((offset) => target + offset);
-
-  return [...current, ...wanted];
 }
 
 /**
