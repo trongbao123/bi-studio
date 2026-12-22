@@ -3,20 +3,20 @@
 import { createPortal } from "react-dom";
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-
-const SIDEBAR_KEY = "studio.sidebar.collapsed";
+import { SIDE_CELL_ICON_SIZE } from "@/components/shell/constants/shell.constant";
+import { readStoredSidebarCollapsed, storeSidebarCollapsed } from "@/components/shell/sidebar-collapse";
 
 export function useStudioSidebar() {
   const [collapsed, setCollapsed] = useState(false);
   useEffect(() => {
     const restore = requestAnimationFrame(() => {
-      try { setCollapsed(localStorage.getItem(SIDEBAR_KEY) === "1"); } catch { /* Storage is optional. */ }
+      setCollapsed(readStoredSidebarCollapsed());
     });
     return () => cancelAnimationFrame(restore);
   }, []);
   function toggleSidebar() {
     setCollapsed(!collapsed);
-    try { localStorage.setItem(SIDEBAR_KEY, collapsed ? "0" : "1"); } catch { /* Keep the current session usable. */ }
+    storeSidebarCollapsed(!collapsed);
   }
   return { collapsed, toggleSidebar };
 }
@@ -25,8 +25,19 @@ export function StudioSidebarToggle({ collapsed, toggleSidebar }: ReturnType<typ
   const Toggle = collapsed ? PanelLeftOpen : PanelLeftClose;
   return <button type="button" className="studio-sidebar-toggle" onClick={toggleSidebar}
         aria-controls="workspace-sidebar" aria-label={collapsed ? "Mở rộng menu Studio" : "Thu gọn menu Studio"} aria-expanded={!collapsed}>
-        <Toggle size={16} />
+        <Toggle size={SIDE_CELL_ICON_SIZE} />
       </button>;
+}
+
+/**
+ * Tên hiện trong tooltip: data-tip, rồi aria-label, rồi chữ của mục.
+ * @param control - mục được rê chuột
+ * @returns tên; rỗng khi mục không có tên
+ */
+function controlNameOf(control: Element): string | undefined {
+  const names = [control.getAttribute("data-tip"), control.getAttribute("aria-label"), control.textContent?.trim()];
+
+  return names.find(Boolean) || undefined;
 }
 
 /**
@@ -37,8 +48,8 @@ export function StudioSidebarToggle({ collapsed, toggleSidebar }: ReturnType<typ
 export function StudioSidebar({ children, footer, collapsed }: { children: ReactNode; footer: ReactNode; collapsed: boolean }) {
   const [hint, setHint] = useState<{ text: string; left: number; top: number } | null>(null);
   function showControlName(target: EventTarget | null) {
-    const control = target instanceof Element ? target.closest("a,button,summary") : null;
-    const text = control?.getAttribute("aria-label") || control?.textContent?.trim();
+    const control = target instanceof Element ? target.closest("a,button,summary,[data-tip]") : null;
+    const text = control ? controlNameOf(control) : undefined;
     if (!collapsed || !control || !text || !window.matchMedia("(min-width: 1024px)").matches) {
       setHint(null);
       return;

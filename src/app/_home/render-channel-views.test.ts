@@ -17,7 +17,7 @@ const CARD: ChannelCardModel = {
   key: "chuyen-doi", name: "Chuyện Đời Lắng Đọng", hasData: true, viewsText: "3.482", weekDelta: { direction: DeltaDirection.Up, text: "▲ 12%" },
   spark: { solidPath: "M0 10L5 5", dashedPath: "M5 5L9 4", areaPath: "M0 10Z", width: 280, height: 48 }, ctrText: "4,2%", ctrTone: KpiTone.Good, min2Text: "33%", min2Tone: KpiTone.Low,
   hoursPercent: 25, hoursText: "1.000 / 4.000", subsPercent: 25, subsText: "250 / 1.000", nextText: "Hôm nay 21:00",
-  last: { chapterNo: 36, title: "Sổ đỏ", viewsText: "3.480", thumbText: "SỔ ĐỎ" }, reconnectHref: null,
+  last: { chapterNo: 36, title: "Sổ đỏ", viewsText: "3.480", thumbText: "SỔ ĐỎ", coverUrl: null }, reconnectHref: null,
 };
 
 describe("RenderCardView", () => {

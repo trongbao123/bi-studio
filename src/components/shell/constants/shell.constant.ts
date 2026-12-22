@@ -54,3 +54,9 @@ export const SIDE_BRAND_SIZE = 28;
 
 /** Thang phần trăm của thanh tiến độ. */
 export const PROGRESS_FULL = 100;
+
+/** Dấu nối các phần trong tooltip. */
+export const TOOLTIP_SEPARATOR = " · ";
+
+/** Cỡ biểu tượng ô vuông trong menu thu gọn. */
+export const SIDE_CELL_ICON_SIZE = 18;

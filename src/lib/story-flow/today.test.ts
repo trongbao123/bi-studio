@@ -22,7 +22,7 @@ function rowOf(flow: Partial<StoryFlow>): StoryRow {
 
   return {
     chapterId: 1, chapterNo: 1, title: "t", seriesId: 1, seriesTitle: "s", channel: "lich-su", channelLabel: "Sử Ký", words: 0, videoId: 1,
-    durationSec: null, cover: null, flow: { ...baseFlow, ...flow }, updatedAt: NOON_VN,
+    durationSec: null, youtubeVideoId: null, cover: null, flow: { ...baseFlow, ...flow }, updatedAt: NOON_VN,
   };
 }
 

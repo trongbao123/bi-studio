@@ -57,7 +57,7 @@ function TabGroup({ tab, active, pathname, badge }: { tab: MainTab; active: bool
 
   return (
     <div className="grid gap-0.5">
-      <Link href={href} aria-label={label} title={label} aria-current={active && !childCurrent ? "page" : undefined}
+      <Link href={href} aria-label={label} title={label} data-active={active} aria-current={active && !childCurrent ? "page" : undefined}
         className={`flex min-h-10 items-center gap-2.5 rounded-md border px-2.5 py-1.5 text-[15px] font-semibold transition-colors lg:[[data-collapsed=true]_&]:justify-center lg:[[data-collapsed=true]_&]:px-0
           ${active ? "border-indigo-300/20 bg-indigo-400/15 text-white" : "border-transparent text-zinc-300 hover:border-white/10 hover:bg-white/5 hover:text-foreground"}`}>
         <Icon aria-hidden="true" className="size-[18px] shrink-0 text-indigo-300" />
