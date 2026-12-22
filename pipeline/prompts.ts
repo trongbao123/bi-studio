@@ -1,6 +1,6 @@
 import type { LifeElderReviewCopy } from "@/lib/story/life-elder-review-copy";
 import { loadLifeMetaPlaybookSettings, nearestLifeMetaExamples, type LifeMetaPlaybook } from "@/lib/story/life-meta-playbook";
-import { composeLifePublication, lifeDescriptionShapeProblems, lifeTimestampLines, lifePublicTitleProblem, lifePublicationProblems, storedLifeTimestamps, type LifeMetadataChannel, type LifeTimestamp } from "@/lib/story/life-publication-meta";
+import { assembleLifePublication, composeLifePublication, lifeDescriptionShapeProblems, lifeTimestampLines, lifePublicTitleProblem, lifePublicationProblems, storedLifeTimestamps, type LifeMetadataChannel, type LifeTimestamp } from "@/lib/story/life-publication-meta";
 import { LIFE_THUMB_SENTENCE_FIELD, LIFE_CAPTION_FIELDS, LIFE_PUBLIC_META_BASE_SYSTEM, LIFE_PUBLIC_META_SYSTEM, LIFE_PUBLIC_TITLE_ALTERNATIVES } from "@/lib/story/constants/life-publication.constant";
 import { loadLifeMetadataChannel } from "@/lib/youtube";
 import { LIFE_GENRE_TAGS } from "@/lib/story/constants/life-seo.constant";
@@ -136,6 +136,31 @@ const PATTERN_SEPARATOR = " | ";
 /** Meta chuyện đời AI sinh ra. */
 type LifeMeta = z.infer<ReturnType<typeof lifeMetaSchema>>;
 
+/** Metadata chuyện đời kèm lỗi kiểm định còn lại khi hết lượt sửa. */
+interface LifeMetaOutcome {
+  /** Lỗi kiểm định chưa sửa hết; thiếu khi metadata đạt. Có giá trị thì video phải giữ chờ chủ kênh. */
+  metadataIssues?: string[];
+}
+
+/** Một lượt sinh metadata đã chấm: bản nháp và số lỗi còn lại. */
+interface LifeMetaAttempt {
+  /** Bản nháp của lượt này, tiêu đề đã thay bằng tiêu đề chương nếu tiêu đề AI bị chấm sai. */
+  draft: LifeMeta;
+  /** Lỗi kiểm định của lượt này. */
+  issues: string[];
+}
+
+/**
+ * Chọn lượt ít lỗi nhất; hoà thì lấy lượt sau vì đã được sửa theo lỗi trước.
+ * @param attempts - Các lượt đã chấm, có ít nhất một lượt.
+ * @returns Lượt tốt nhất.
+ */
+function bestLifeMetaAttempt(attempts: readonly LifeMetaAttempt[]): LifeMetaAttempt {
+  const best = attempts.reduce((current, next) => (next.issues.length <= current.issues.length ? next : current));
+
+  return best;
+}
+
 /** Yêu cầu sinh meta: prompt đã dựng (`metaRequest`) cộng bài học của vai SEO. */
 type MetaGeneration<T> = {
   /** Cặp system + prompt gốc. */
@@ -205,8 +230,13 @@ function retainedLifeCaptionProblems(captions: LifePublicationContext["published
   return problems;
 }
 
-/** Kiểm đúng các trường được dùng; tiêu đề lỗi được mở khoá, caption cũ sai thì dừng. */
-async function lifeMeta({ chapter, generation: gen, context }: LifeMetaGeneration): Promise<LifeMeta & Pick<VideoMeta, "lifePublicationAudit">> {
+/**
+ * Kiểm đúng các trường được dùng; tiêu đề lỗi được mở khoá, caption cũ sai thì dừng.
+ * Hết lượt sửa vẫn còn lỗi thì trả bản tốt nhất kèm `metadataIssues` để video giữ chờ chủ kênh.
+ * @param input - Chương, cấu hình sinh và ngữ cảnh phát hành.
+ * @returns Metadata đã kiểm, hoặc bản tốt nhất kèm lỗi còn lại.
+ */
+async function lifeMeta({ chapter, generation: gen, context }: LifeMetaGeneration): Promise<LifeMeta & LifeMetaOutcome & Pick<VideoMeta, "lifePublicationAudit">> {
   const story = chapter.content;
   if (!story.trim()) {
     throw new Error("Không có chapter.content để kiểm định metadata.");
@@ -232,6 +262,7 @@ async function lifeMeta({ chapter, generation: gen, context }: LifeMetaGeneratio
   const schema = lifeMetaSchema(context.playbook, Boolean(chapter.elderProfile));
   const notes: string[] = [];
   const attemptedCopies: Partial<LifePublicationCopy>[] = [];
+  const attempts: LifeMetaAttempt[] = [];
   for (let attempt = 0; attempt <= FACT_FIX_ROUNDS; attempt += 1) {
     const correction = notes.length ? `Viết lại bản công khai trước theo lỗi kiểm định:\n${JSON.stringify({ previousFinalCopy: attemptedCopies.at(-1), issues: notes })}` : "";
     const prompt = [gen.request.prompt, correction].filter(Boolean).join("\n\n");
@@ -277,6 +308,10 @@ async function lifeMeta({ chapter, generation: gen, context }: LifeMetaGeneratio
       timestamps.splice(0, timestamps.length, ...neutralMarks);
     }
 
+    const aiTitleFailed = Boolean(lifePublicTitleProblem({ title: draft.title, story })) || auditIssues.some(issue => issue.startsWith(`${LifePublicationField.Title}:`));
+    const attemptDraft = aiTitleFailed ? { ...draft, title: chapter.title } : draft;
+    attempts.push({ draft: attemptDraft, issues: [...notes] });
+
     if (!notes.length) {
       const publicMeta = composeLifePublication({ ...publication, draft });
       const allCaptionsKnown = captionFields.length === LIFE_CAPTION_FIELDS.length;
@@ -287,11 +322,18 @@ async function lifeMeta({ chapter, generation: gen, context }: LifeMetaGeneratio
     }
   }
 
-  throw new Error(`Metadata chưa đạt sau ${FACT_FIX_ROUNDS} lượt sửa: ${notes.join(" ")}`);
+  const best = bestLifeMetaAttempt(attempts);
+  const fallbackMeta = assembleLifePublication({ ...publication, draft: best.draft });
+
+  return { ...best.draft, ...fallbackMeta, metadataIssues: best.issues, lifePublicationAudit: undefined };
 }
 
-/** Sinh metadata YouTube theo thể loại và hồ sơ kênh phát hành. */
-export async function videoMeta(source: VideoMetadataRequest): Promise<z.infer<ReturnType<typeof metaSchema>> & Partial<LifeMeta> & Pick<VideoMeta, "lifePublicationAudit">> {
+/**
+ * Sinh metadata YouTube theo thể loại và hồ sơ kênh phát hành.
+ * @param source - Truyện, chương và ngữ cảnh phát hành.
+ * @returns Metadata; chuyện đời có thể kèm `metadataIssues` khi chưa đạt kiểm định.
+ */
+export async function videoMeta(source: VideoMetadataRequest): Promise<z.infer<ReturnType<typeof metaSchema>> & Partial<LifeMeta> & LifeMetaOutcome & Pick<VideoMeta, "lifePublicationAudit">> {
   const { series: s, chapter: c } = source;
   const lessons = await lessonsFor({ role: "seo", channel: s.channel });
   if (isLifeStory(s)) {

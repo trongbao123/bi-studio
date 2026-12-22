@@ -1,4 +1,5 @@
 // clean-scan-allow: file-length — file điều phối render có từ trước (~1.100 dòng logic); tách là việc riêng. Lệnh CLI mới đặt ở new-series.ts (seriesCommand).
+import { METADATA_HOLD_NOTIFY_CHARS, metadataHold } from "./life-meta-hold";
 import { LIFE_LONG_CAPTION } from "./constants/life-caption.constant";
 import { IMAGE_PROGRESS_NODE, IMAGE_ARTIST_ROLE, LONG_VIDEO_PROGRESS } from "./constants/image-progress.constant";
 import { channelProfile } from "@/lib/channel-profile";
@@ -2701,6 +2702,15 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
     // Đã có trên YouTube (render lại sau khi đăng): giữ lịch + trạng thái cũ, YouTube vẫn giữ bản đã upload.
     const onYoutube = Boolean(v.youtubeVideoId);
     if (onYoutube) track.log("video", "Video đã có trên YouTube — YouTube giữ bản cũ, bản mới chỉ để tải về");
+    const metadataIssues = onYoutube ? undefined : m.metadataIssues;
+    const metadataGate = metadataHold({ decision: qcDecision, issues: metadataIssues });
+    qcDecision = metadataGate.decision;
+    qcProblems = [...qcProblems, ...metadataGate.problems];
+    if (metadataGate.problems.length) {
+      const holdText = metadataGate.problems.join("\n").slice(0, METADATA_HOLD_NOTIFY_CHARS);
+      const holdReason = escapeHtml(holdText);
+      await notify(`⚠️ <b>Video #${videoId} giữ chờ chủ kênh</b>\n${holdReason}\n👉 ${WEB_URL}/videos/${videoId}`);
+    }
     // Lịch cũ đã qua (render lại muộn) thì lấy khung giờ mới.
     const ordered = !onYoutube && claimed.publishAt && claimed.reservedSlot === claimed.publishAt.toISOString();
     const publishAt = (onYoutube || ordered) && claimed.publishAt ? claimed.publishAt : await keepOrNextSlot(claimed.publishAt, s.channel);
