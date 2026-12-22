@@ -24,7 +24,7 @@ const FACEBOOK_REEL_URL = "https://www.facebook.com/reel/";
 const CONNECTION_ROW_CLASS = "flex min-h-11 flex-1 flex-wrap items-center justify-between gap-3 border-t border-border py-2 first:border-t-0 md:border-t-0";
 
 /** Class liên kết phụ. */
-const TEXT_LINK_CLASS = "inline-flex min-h-10 items-center text-sm font-semibold text-gold hover:underline";
+const TEXT_LINK_CLASS = "inline-flex min-h-10 items-center whitespace-nowrap text-sm font-semibold text-gold hover:underline";
 
 /** Thuộc tính nội dung trang Kênh. */
 interface ChannelPageContentProps {
@@ -49,7 +49,7 @@ function ConnectionRow({ connection }: { connection: ChannelConnection }) {
 
   return (
     <li className={CONNECTION_ROW_CLASS}>
-      <span className="text-base font-medium">{connection.name}</span>
+      <span className="min-w-0 text-base font-medium">{connection.name}</span>
       {link}
     </li>
   );

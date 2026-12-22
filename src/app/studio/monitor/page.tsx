@@ -13,7 +13,7 @@ import { RENDER_IDLE_WARN_MINUTES } from "@/lib/studio/render-progress";
 import { ATTEMPT_STATE_LABELS } from "@/lib/studio/task-state";
 import { loadStudioMonitor, snapshotFingerprint, type MonitorSnapshot } from "@/lib/studio/telemetry";
 import { cachedLimits } from "@/lib/cached";
-import { quotaBalance } from "@/lib/limits";
+import { AiQuotaView } from "./ai-quota-view";
 import { SURFACE_CARD_CLASS } from "@/lib/studio/constants/surface.constant";
 import { isQuotaAlarm } from "@/lib/studio/quota-tone";
 
@@ -254,25 +254,14 @@ function Providers({ monitor }: { monitor: MonitorSnapshot }) {
   );
 }
 
-/** Hạn mức AI gói: chỉ dòng đã đo/xác minh; phần chưa đo gom một dòng. */
+/**
+ * Hạn mức AI gói đã đọc từ cache.
+ * @returns khối hạn mức
+ */
 async function AiQuota() {
   const providers = await cachedLimits();
-  const known = providers.filter((p) => p.source === "api" || p.source === "measured");
-  const unknown = providers.filter((p) => !known.includes(p));
-  return (
-    <section className={`${PANEL} p-4`}>
-      <h2 className="text-xl font-bold">Hạn mức AI</h2>
-      <ul className="mt-1 max-h-32 divide-y divide-white/5 overflow-y-auto text-sm">
-        {known.map((p) => (
-          <li key={p.id} className="flex items-baseline justify-between gap-3 py-1" title={p.note ?? undefined}>
-            <span className="min-w-0 truncate text-zinc-200">{p.name}</span>
-            <span className="shrink-0 text-right text-muted">{p.windows.map((w) => `${w.label} · ${quotaBalance(p.source, w) ?? "chưa đo"}`).join(" · ")}</span>
-          </li>
-        ))}
-      </ul>
-      {unknown.length > 0 && <p className="mt-1 truncate text-sm text-muted" title={unknown.map((p) => p.name).join(", ")}>Chưa đo: {unknown.map((p) => p.name).join(", ")}</p>}
-    </section>
-  );
+
+  return <AiQuotaView providers={providers} />;
 }
 
 async function MonitorContent() {
