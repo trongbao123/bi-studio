@@ -74,6 +74,12 @@ describe("buildTaskRow", () => {
     expect(withCover.coverUrl).toContain("thumbnail.jpg");
   });
 
+  it("AC-6 [YC-1]: video đã lên YouTube mà chưa có ảnh bìa asset thì dòng việc dùng ảnh YouTube", () => {
+    const model = buildTaskRow(rowOf({}, { youtubeVideoId: "yt9", videoId: 9, cover: null }), NO_SCORES, NOW);
+
+    expect(model.coverUrl).toBe("https://i.ytimg.com/vi/yt9/mqdefault.jpg");
+  });
+
   it("AC-7: dải quy trình đủ tám bước", () => {
     expect(buildTaskRow(rowOf(), NO_SCORES, NOW).steps).toHaveLength(8);
   });

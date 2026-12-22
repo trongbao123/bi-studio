@@ -22,6 +22,8 @@ export interface LastPublished {
   views: number | null;
   /** Chữ ô thumbnail. */
   thumbText: string;
+  /** Ảnh thật của video; null khi chỉ có ô chữ. */
+  coverUrl: string | null;
 }
 
 /** Dữ liệu một thẻ kênh. */
@@ -77,7 +79,7 @@ export interface ChannelCardModel {
   /** Chữ video kế tiếp. */
   nextText: string;
   /** Video vừa đăng; null khi chưa đăng. */
-  last: { chapterNo: number; title: string; viewsText: string; thumbText: string } | null;
+  last: { chapterNo: number; title: string; viewsText: string; thumbText: string; coverUrl: string | null } | null;
   /** Link cấp lại quyền; null khi không cần. */
   reconnectHref: string | null;
 }
@@ -122,7 +124,7 @@ export function buildChannelCard(source: ChannelCardSource, now: Date): ChannelC
     spark: buildSparkline(daily, SPARK_WIDTH, SPARK_HEIGHT), ctrText: formatPercentOneDecimal(health.ctr), ctrTone: kpiTone(KpiMetric.Ctr, health.ctr),
     min2Text: formatPercentInt(health.min2), min2Tone: kpiTone(KpiMetric.Retention, health.min2), hoursPercent: progress.hoursPercent,
     hoursText: progressText(hours, goalHours), subsPercent: progress.subsPercent, subsText: progressText(subs, source.goalSubs),
-    nextText, last: last ? { chapterNo: last.chapterNo, title: last.title, viewsText: formatInt(last.views), thumbText: last.thumbText } : null,
+    nextText, last: last ? { chapterNo: last.chapterNo, title: last.title, viewsText: formatInt(last.views), thumbText: last.thumbText, coverUrl: last.coverUrl } : null,
     reconnectHref: source.isReconnect ? ANALYTICS_HREF : null,
   };
 

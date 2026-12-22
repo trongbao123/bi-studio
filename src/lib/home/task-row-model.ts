@@ -7,7 +7,7 @@ import { describeDeadline, type DeadlineLabel } from "@/lib/story-flow/today";
 import { ScoreKind } from "./enums/ScoreKind.enum";
 import { StateTone } from "./enums/StateTone.enum";
 import { flowStepsOf, type FlowStep } from "./flow-steps";
-import { coverUrlOf, thumbTextOf } from "./recent-videos";
+import { publishedCoverUrlOf, thumbTextOf } from "./recent-videos";
 import { describeScore, type ScoreView } from "./score";
 import { taskAge, taskTabOf, type TaskAge } from "./task-tabs";
 import type { TaskTab } from "./enums/TaskTab.enum";
@@ -108,6 +108,6 @@ export function buildTaskRow(row: StoryRow, scores: TaskScores, now: Date): Task
     key: `task-${row.chapterId}`, tab: taskTabOf(row), title: `Ch.${row.chapterNo}: ${row.title}`, channel: row.channel, channelName: row.channelLabel,
     stageLabel: STAGE_LABELS[flow.stage], reason: flow.reason, chipLabel: flow.stateLabel, chipTone: CHIP_TONE_BY_STATE[flow.state], isUrgent,
     action: flow.action, score: scoreOf(row, scores), age: taskAge(row, now), deadline: describeDeadline(flow, now), thumbText: thumbTextOf(row.title),
-    coverUrl: coverUrlOf(row.videoId, row.cover), steps: flowStepsOf(flow), stageIcon: flow.stage, tileIndex: row.chapterId,
+    coverUrl: publishedCoverUrlOf({ videoId: row.videoId, cover: row.cover, youtubeVideoId: row.youtubeVideoId }), steps: flowStepsOf(flow), stageIcon: flow.stage, tileIndex: row.chapterId,
   };
 }

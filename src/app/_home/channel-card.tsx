@@ -6,6 +6,7 @@ import { ALL_CHANNELS_VALUE, CHANNEL_BRANDS } from "@/components/shell/constants
 import type { ChannelCardModel } from "@/lib/home/channel-card-model";
 import type { Sparkline } from "@/lib/home/sparkline";
 import { CardFrame, ErrorBody, ProgressBar } from "./card-states";
+import { CoverImage } from "./cover-image";
 import { ANALYTICS_PATH, HEAD_ICON_SIZE, ICON_SIZE } from "./constants/home-view.constant";
 import { SectionStatus } from "./enums/SectionStatus.enum";
 import { loadChannelCards } from "./load-channels";
@@ -74,7 +75,7 @@ export function ChannelCardView({ model, isDimmed }: { model: ChannelCardModel; 
           <div className="ui-kv ui-t4"><span>Video kế tiếp</span><b className="ui-b">{model.nextText}</b></div>
           {model.last ? (
             <div className="ui-last">
-              <div className="ui-thumb ui-thumb-sm" data-tile="a" aria-hidden="true">{model.last.thumbText}</div>
+              <CoverImage src={model.last.coverUrl} text={model.last.thumbText} tile="a" className="ui-thumb-sm" />
               <div><p className="ui-b ui-clamp1">Vừa đăng · Ch.{model.last.chapterNo}</p><p className="ui-t4">{model.last.viewsText} lượt xem</p></div>
             </div>
           ) : <p className="ui-t4">Chưa đăng video nào</p>}

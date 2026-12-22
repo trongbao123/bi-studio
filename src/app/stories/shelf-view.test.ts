@@ -18,7 +18,7 @@ import { averageScore, coverUrlOf, insightsBySeries, kanbanBucketOf, matchesShel
 function row(id: number, stage: StoryStage, urgency: Urgency): StoryRow {
   const flow = { stage, state: StageState.Todo, stateLabel: "", reason: "", action: null, urgency, isOverdue: false, doneStages: [], waitingForWebArt: false, publishAt: null };
 
-  return { chapterId: id, chapterNo: id, title: "T", seriesId: 1, seriesTitle: "B", channel: "chuyen-doi", channelLabel: "K", words: 0, videoId: null, durationSec: null, cover: null, flow, updatedAt: new Date(0) };
+  return { chapterId: id, chapterNo: id, title: "T", seriesId: 1, seriesTitle: "B", channel: "chuyen-doi", channelLabel: "K", words: 0, videoId: null, durationSec: null, youtubeVideoId: null, cover: null, flow, updatedAt: new Date(0) };
 }
 
 const MIXED = [
