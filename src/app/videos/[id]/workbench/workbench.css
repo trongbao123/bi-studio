@@ -9,6 +9,9 @@
   --wb-muted: var(--muted, #bfaeb4);
   --wb-dim: var(--dim, #a8979e);
   --wb-accent: var(--ui-accent, #f2c46d);
+  --accent: var(--ui-accent, #f2c46d);
+  --btn: var(--ui-cta, #f6e3b8);
+  --btn-hover: var(--ui-cta-hover, #fff0cf);
   --wb-ok: var(--ok, #7fd19f);
   --wb-warn: var(--warn, #f5a63d);
   --wb-bad: var(--bad, #ff7a80);

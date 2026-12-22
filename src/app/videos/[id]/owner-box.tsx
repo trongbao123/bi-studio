@@ -21,7 +21,7 @@ const TONE_STYLE: Record<OwnerTone, { border: string; badge: string }> = {
 };
 
 /** Nút chính: màu đặc, không gradient. */
-const PRIMARY_CLASS = "flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-btn px-4 text-base font-semibold text-white hover:bg-[var(--btn-hover)] disabled:cursor-not-allowed disabled:opacity-60";
+const PRIMARY_CLASS = "flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-btn px-4 text-base font-semibold text-[var(--ui-cta-fg,#1b1208)] hover:bg-[var(--btn-hover)] disabled:cursor-not-allowed disabled:opacity-60";
 
 /** Nút phụ: có viền rõ. */
 const SECONDARY_CLASS = "flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-border-strong bg-transparent px-4 text-base font-semibold hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-60";
