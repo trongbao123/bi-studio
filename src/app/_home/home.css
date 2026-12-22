@@ -233,7 +233,7 @@ img.ui-thumb { display: block; padding: 0; }
 .ui-goal { display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; gap: var(--ui-s3); align-items: center; font-size: 13.5px; }
 .ui-last { display: flex; align-items: center; gap: var(--ui-s3); min-width: 0; }
 .ui-last > div:last-child { min-width: 0; }
-.ui-thumb-sm { width: 56px; height: 32px; padding: 2px; font-size: 10px; line-height: 1.1; }
+.ui-thumb-sm { width: 72px; height: 40px; padding: 2px 4px; font-size: 13.5px; line-height: 1.1; }
 .ui-reconnect { margin: 0 0 var(--ui-s3); font-size: 13.5px; color: var(--ui-warn); }
 .ui-reconnect a { font-weight: 700; text-decoration: underline; }
 

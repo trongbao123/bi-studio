@@ -267,7 +267,7 @@
   .studio-shell-sidebar[data-collapsed=true] .workspace-menu a > svg { color: inherit; width: 18px; height: 18px; }
   .studio-shell-sidebar[data-collapsed=true] .studio-sidebar-controls section button svg { width: 18px; height: 18px; }
   .studio-shell-sidebar[data-collapsed=true] .workspace-menu a > span:not(.today-badge, [role=status]) { display: none; }
-  .studio-shell-sidebar[data-collapsed=true] :is(.ui-mname, .ui-mchevron, .ui-find-label, .ui-find kbd, .ui-account-name, .ui-machine-row, .ui-machine small, .ui-bar, .ui-machine-alert, .studio-sidebar-controls section > span, .studio-sidebar-controls section details, .studio-sidebar-controls section > p) { display: none; }
+  .studio-shell-sidebar[data-collapsed=true] :is(.ui-mname, .ui-mchevron, .ui-find-label, .ui-find kbd, .ui-account-name, .ui-machine-row, .ui-machine small, .ui-bar, .studio-sidebar-controls section > span, .studio-sidebar-controls section details, .studio-sidebar-controls section > p) { display: none; }
   .studio-shell-sidebar[data-collapsed=true] .ui-find svg, .studio-shell-sidebar[data-collapsed=true] .ui-account button svg { width: 18px; height: 18px; }
   .studio-shell-sidebar[data-collapsed=true] .ui-account form { margin: 0; }
   .studio-shell-sidebar[data-collapsed=true] .ui-avatar { width: 32px; height: 32px; margin: 4px; }
@@ -276,6 +276,7 @@
     display: block; position: absolute; top: 7px; right: 7px; min-width: 0; width: 8px; height: 8px; padding: 0; margin: 0; border-radius: 50%; font-size: 0;
   }
   .studio-shell-sidebar[data-collapsed=true] .workspace-menu a > [role=status] { position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; }
+  .studio-shell-sidebar[data-collapsed=true] .ui-machine-alert { display: block; width: 12px; height: 12px; padding: 0; margin: 0 auto; border-radius: 50%; font-size: 0; background: var(--ui-bad); border: 0; }
   .studio-shell-sidebar[data-collapsed=true] .ui-machine-ico { display: block; width: 18px; height: 18px; }
   .studio-shell-sidebar[data-collapsed=true] .ui-machine-dot { display: block; position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--ui-dim); }
   .studio-shell-sidebar[data-collapsed=true] .ui-machine-dot[data-state=run] { background: var(--ui-ok); }
