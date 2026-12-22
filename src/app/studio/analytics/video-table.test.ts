@@ -75,7 +75,8 @@ describe("VideoTable", () => {
       publication({ id: "none", episodeId: 24, ctr: null }),
     ]);
 
-    expect(withCtr.match(/>CTR</g)).toHaveLength(1);
+    expect(withCtr).not.toContain(">CTR<");
+    expect(withCtr).toContain(">CTR 28 ngày<");
     expect(withCtr).toContain("4,2%");
     expect(withCtr).toContain("3,5%");
     expect(withCtr).toContain("2,9%");
@@ -88,6 +89,14 @@ describe("VideoTable", () => {
 
     expect(retention).toContain("color:var(--ok,#34d399)");
     expect(retention).toContain("color:var(--bad,#fb7185)");
+  });
+
+  it("AC-8: màu theo số đã làm tròn như chữ hiện — 34,6% hiện 35% không đỏ, CTR 3,96 hiện 4,0% xanh", () => {
+    const rounded = tableMarkup([publication({ id: "r1", episodeId: 51, min2: 34.6, ctr: 3.96 })]);
+
+    expect(rounded).toContain("35%");
+    expect(rounded).toContain("4,0%");
+    expect(rounded).not.toContain("color:var(--bad,#fb7185)");
   });
 
   it("AC-8: thiếu CTR hiện dấu gạch", () => {

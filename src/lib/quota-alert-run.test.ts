@@ -7,7 +7,7 @@ const { readPref, readLastDay, writeLastDay, loadRows, notify } = vi.hoisted(() 
 
 vi.mock("@/lib/quota-alert-store", () => ({ readQuotaAlertPref: readPref, readQuotaAlertLastDay: readLastDay, writeQuotaAlertLastDay: writeLastDay }));
 vi.mock("@/lib/cached", () => ({ cachedLimits: loadRows }));
-vi.mock("@/lib/notify", () => ({ notify }));
+vi.mock("@/lib/notify", () => ({ notifyDelivered: notify }));
 
 import { runQuotaAlert } from "./quota-alert-run";
 
@@ -54,6 +54,21 @@ describe("AC-7 runQuotaAlert nối cron daily", () => {
     loadRows.mockRejectedValue(new Error("boom"));
 
     await expect(runQuotaAlert(new Date("2026-12-22T01:00:00Z"))).resolves.toBeUndefined();
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("AC-7 Telegram thiếu nhưng push đã tới (notifyDelivered true) thì vẫn ghi ngày đã báo", async () => {
+    notify.mockResolvedValue(true);
+
+    await runQuotaAlert(new Date("2026-12-22T01:00:00Z"));
+
+    expect(writeLastDay).toHaveBeenCalledWith("2026-12-22");
+  });
+
+  it("AC-7 đọc hạn mức treo quá hạn thì bỏ qua, không treo cron", async () => {
+    loadRows.mockReturnValue(new Promise(() => {}));
+
+    await expect(runQuotaAlert(new Date("2026-12-22T01:00:00Z"), 30)).resolves.toBeUndefined();
     expect(notify).not.toHaveBeenCalled();
   });
 });

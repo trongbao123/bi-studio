@@ -58,15 +58,19 @@ describe("AC-4 bốn thẻ tóm tắt", () => {
 });
 
 describe("AC-5 mục Cần để ý", () => {
-  it("chỉ nguồn từ 90% trở lên, theo thứ tự đã cho", () => {
-    const alerts = nearEmptyAlerts([rowOf("a", [windowOf(95)], "A"), rowOf("b", [windowOf(89)], "B"), rowOf("c", [windowOf(null)], "C"), rowOf("d", [windowOf(100)], "D")]);
+  it("chỉ 4 nguồn chính từ 90% trở lên, theo thứ tự đã cho", () => {
+    const alerts = nearEmptyAlerts([rowOf("kaggle", [windowOf(95)], "A"), rowOf("vidiq", [windowOf(89)], "B"), rowOf("claude-plan", [windowOf(null)], "C"), rowOf("chatgpt-image", [windowOf(100)], "D")]);
 
     expect(alerts.map(alert => alert.name)).toEqual(["A", "D"]);
     expect(alerts.map(alert => alert.tone)).toEqual([QuotaTone.NearlyOut, QuotaTone.Out]);
   });
 
+  it("nguồn ngoài 4 thẻ (Gemini miễn phí, YouTube...) không vào Cần để ý", () => {
+    expect(nearEmptyAlerts([rowOf("gemini-free", [windowOf(99)]), rowOf("youtube", [windowOf(100)])])).toEqual([]);
+  });
+
   it("rỗng khi mọi nguồn ổn", () => {
-    expect(nearEmptyAlerts([rowOf("a", [windowOf(10)])])).toEqual([]);
+    expect(nearEmptyAlerts([rowOf("kaggle", [windowOf(10)])])).toEqual([]);
   });
 });
 
