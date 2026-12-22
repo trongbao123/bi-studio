@@ -252,3 +252,6 @@ export const CHAPTER_VIEW_PARAM = "view";
 
 /** Tham số query giữ tab cột phải của trang chương (`?tab=people|review|tools`). */
 export const CHAPTER_TAB_PARAM = "tab";
+
+/** Thuộc tính ghi chỉ số đoạn dàn trang trên dòng cột chữ của sách. */
+export const BOOK_CHUNK_ATTRIBUTE = "data-chunk";

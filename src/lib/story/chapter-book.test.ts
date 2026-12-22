@@ -184,21 +184,22 @@ describe("AC-6 sách dàn trang lười theo đoạn: không còn trần cứng 
   });
 
   it("BOOK-FLICKER AC-4: chunkStartPages nối liền, chunk sau mở ngay trang kế (không trang trống cuối đoạn)", () => {
-    expect(chunkStartPages([5, 3], 2)).toEqual({ starts: [0, 5], total: 8 });
-    expect(chunkStartPages([7, 5], 2)).toEqual({ starts: [0, 7], total: 12 });
-    expect(chunkStartPages([5, 3], 1)).toEqual({ starts: [0, 5], total: 8 });
-    expect(chunkStartPages([], 2)).toEqual({ starts: [], total: 0 });
+    expect(chunkStartPages([5, 3])).toEqual({ starts: [0, 5], total: 8 });
+    expect(chunkStartPages([7, 5])).toEqual({ starts: [0, 7], total: 12 });
+    expect(chunkStartPages([5, 3])).toEqual({ starts: [0, 5], total: 8 });
+    expect(chunkStartPages([])).toEqual({ starts: [], total: 0 });
   });
 
   it("chunkStartPages: sách dài hơn 400 trang vẫn cộng đủ", () => {
     const pages = Array.from({ length: 12 }, () => 60);
-    expect(chunkStartPages(pages, 2).total).toBe(720);
+    expect(chunkStartPages(pages).total).toBe(720);
   });
 
   it("pageLocation: trang toàn cục → chunk và trang trong chunk; vượt cuối thì dồn về trang cuối", () => {
-    const { starts, total } = chunkStartPages([5, 3], 2);
+    const { starts, total } = chunkStartPages([5, 3]);
     expect(pageLocation(starts, total, 0)).toEqual({ chunk: 0, local: 0 });
-    expect(pageLocation(starts, total, 5)).toEqual({ chunk: 0, local: 5 });
+    expect(pageLocation(starts, total, 4)).toEqual({ chunk: 0, local: 4 });
+    expect(pageLocation(starts, total, 5)).toEqual({ chunk: 1, local: 0 });
     expect(pageLocation(starts, total, 7)).toEqual({ chunk: 1, local: 2 });
     expect(pageLocation(starts, total, 99)).toEqual({ chunk: 1, local: 2 });
     expect(pageLocation(starts, total, -4)).toEqual({ chunk: 0, local: 0 });

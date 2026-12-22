@@ -6,6 +6,9 @@ import type { BookPaper } from "@/lib/story/enums/BookPaper.enum";
 import { BookPageTurn } from "@/lib/story/enums/BookPageTurn.enum";
 import { BOOK_CHUNK_WORDS } from "@/lib/story/constants/chapter-page.constant";
 import { alignBookIndex, chunkParagraphs, pendingJumpPage, runningHead } from "@/lib/story/chapter-book";
+import { frameRole, spareChunks, spreadChunks } from "@/lib/story/book-flip";
+import { BookFrameRole } from "@/lib/story/enums/BookFrameRole.enum";
+import { BOOK_CHUNK_ATTRIBUTE } from "@/lib/story/constants/chapter-page.constant";
 import type { OutlineFact, ParagraphActStart } from "@/lib/story/chapter-acts";
 import { splitParagraphs } from "@/lib/story/paragraphs";
 import { BookText } from "./book-text";
@@ -92,7 +95,7 @@ export function ChapterReader({ content, title, seriesTitle, chapterNumber, prom
   const chunkWeights = useMemo(() => chunks.map((chunk) => 1 + sumRange(wordCounts, chunk.from, chunk.to)), [chunks, wordCounts]);
   const startAtEnd = writing || stopped;
   const book = useBookPaging({ chunkWeights, contentKey: `${paragraphs.length}:${content.length}:${facts.length}`, startAtEnd, layoutKey });
-  const { bookRef, colsRef, measureRef, layout, paging, index, location } = book;
+  const { bookRef, vpRef, measureRef, layout, paging, index, location } = book;
   const [handledJump, setHandledJump] = useState(0);
   const perView = layout?.perView ?? 2;
   const names = useMemo(() => namesByAct(actNames), [actNames]);
@@ -113,27 +116,44 @@ export function ChapterReader({ content, title, seriesTitle, chapterNumber, prom
   const actNumbers = actStarts.map((start) => start.act);
   const actsInBook = [...new Set(actNumbers)];
   const frontStyle = layout ? ({ columnWidth: layout.pageWidth, columnGap: layout.gap, width: layout.viewWidth, height: layout.viewHeight, "--fs": `${layout.fontSize}px` } as CSSProperties) : undefined;
-  const chunkIndex = location.chunk;
   const measuringRange = book.measuring === null ? null : chunks[book.measuring];
   const pageNumber = (page: number) => (page === 0 || page >= paging.pages ? "" : String(page + 1));
   const spreadStyle = layout ? ({ "--padx": `${layout.padX}px` } as CSSProperties) : undefined;
   const viewport = layout ? { left: layout.padX, top: layout.padTop, width: layout.viewWidth, height: layout.viewHeight } : { left: 0, top: 0, width: 0, height: 0 };
-  const colsStyle = layout
-    ? ({ columnWidth: layout.pageWidth, columnGap: layout.gap, width: layout.viewWidth, height: layout.viewHeight, "--fs": `${layout.fontSize}px`, transform: `translateX(${-location.local * layout.stride}px)` } as CSSProperties)
-    : undefined;
+  const spreadInput = { starts: book.chunkStarts, total: paging.pages, index, perView };
+  const shown = spreadChunks(spreadInput);
+  const frameChunks = [...new Set([...spareChunks(spreadInput), ...shown])].sort((left, right) => left - right);
+  const frameStyle = (chunk: number): CSSProperties | undefined => {
+    if (!layout) {
+      return undefined;
+    }
+
+    const base = { columnWidth: layout.pageWidth, columnGap: layout.gap, width: layout.viewWidth, height: layout.viewHeight, "--fs": `${layout.fontSize}px` };
+    const role = frameRole(chunk, shown);
+    const tail = { ...base, left: layout.stride, clipPath: `inset(0 ${layout.viewWidth - layout.pageWidth}px 0 0)` };
+    const styles: Record<BookFrameRole, CSSProperties> = {
+      [BookFrameRole.Primary]: { ...base, transform: `translateX(${-location.local * layout.stride}px)` } as CSSProperties,
+      [BookFrameRole.Tail]: tail as CSSProperties,
+      [BookFrameRole.Spare]: base as CSSProperties,
+    };
+
+    return styles[role];
+  };
 
   return (
     <div className="ch-desk">
       <div ref={bookRef} className={`ch-book ${perView === 1 ? "single" : ""}`} data-paper={paper} style={spreadStyle} onPointerDown={turn.onPointerDown} onPointerUp={turn.onPointerUp}>
         <div className="ch-pg"><div className="rh">{headOf(index, true)}</div><div className="pn">{pageNumber(index)}</div></div>
         {perView === 2 && <div className="ch-pg"><div className="rh">{headOf(index + 1, false)}</div><div className="pn">{pageNumber(index + 1)}</div></div>}
-        <div className="ch-vp" style={viewport}>
-          <div ref={colsRef} className={`ch-cols ${turn.fading ? "ch-fadein" : ""}`} onAnimationEnd={turn.endFade} style={colsStyle}>
-            <BookText
-              paragraphs={paragraphs} range={chunks[chunkIndex]} withFront={chunkIndex === 0} title={title} seriesTitle={seriesTitle} chapterNumber={chapterNumber} promise={promise} facts={facts}
-              actStarts={actStarts} names={names} writing={writing} stopped={stopped}
-            />
-          </div>
+        <div ref={vpRef} className={`ch-vp ${turn.fading ? "ch-fadein" : ""}`} style={viewport} onAnimationEnd={turn.endFade}>
+          {frameChunks.map((chunk) => (
+            <div key={chunk} {...{ [BOOK_CHUNK_ATTRIBUTE]: chunk }} className={`ch-cols ${frameRole(chunk, shown) === BookFrameRole.Spare ? "ch-spare" : ""}`} style={frameStyle(chunk)}>
+              <BookText
+                paragraphs={paragraphs} range={chunks[chunk]} withFront={chunk === 0} title={title} seriesTitle={seriesTitle} chapterNumber={chapterNumber} promise={promise} facts={facts}
+                actStarts={actStarts} names={names} writing={writing} stopped={stopped}
+              />
+            </div>
+          ))}
           <div ref={measureRef} className="ch-cols ch-measure" aria-hidden="true" style={frontStyle}>
             {measuringRange && (
               <BookText
