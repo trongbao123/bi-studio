@@ -23,7 +23,7 @@ function row(patch: { id: number; urgency: Urgency; channel?: string; title?: st
 
   return {
     chapterId: patch.id, chapterNo: patch.id, title: patch.title ?? `Chương ${patch.id}`, seriesId: 1, seriesTitle: "Bộ",
-    channel: patch.channel ?? "chuyen-doi", channelLabel: "Kênh", words: 0, videoId: null, durationSec: null, cover: null, flow,
+    channel: patch.channel ?? "chuyen-doi", channelLabel: "Kênh", words: 0, videoId: null, durationSec: null, youtubeVideoId: null, cover: null, flow,
     updatedAt: new Date("2026-12-19T00:00:00Z"),
   };
 }
