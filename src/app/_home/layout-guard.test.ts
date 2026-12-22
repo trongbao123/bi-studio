@@ -14,18 +14,18 @@ const ruleOf = (css: string, selector: string) => {
 describe("layout trang Hôm nay không gãy chữ", () => {
   const css = readHome("home.css");
 
-  it("AC-8 [YC-1]: đầu thẻ cho chip và nút xuống hàng thay vì ép cắt tiêu đề", () => {
+  it("AC-8 [YC-2]: đầu thẻ cho chip và nút xuống hàng thay vì ép cắt tiêu đề", () => {
     expect(ruleOf(css, ".ui-card-head")).toContain("flex-wrap: wrap");
   });
 
-  it("AC-8 [YC-1]: chip trạng thái nằm ngoài h2 của thẻ để không chiếm chỗ tiêu đề", () => {
+  it("AC-8 [YC-2]: chip trạng thái nằm ngoài h2 của thẻ để không chiếm chỗ tiêu đề", () => {
     const frame = readHome("card-states.tsx");
     const heading = frame.slice(frame.indexOf("<h2>"), frame.indexOf("</h2>"));
 
     expect(heading).not.toContain("{action}");
   });
 
-  it("AC-8 [YC-1]: dòng báo ngày trống dùng nhãn ngắn 'Chưa hẹn video' và cho link xuống dòng", () => {
+  it("AC-8 [YC-2]: dòng báo ngày trống dùng nhãn ngắn 'Chưa hẹn video' và cho link xuống dòng", () => {
     const view = readHome("schedule-view.tsx");
 
     expect(view).toContain('"Chưa hẹn video"');
@@ -33,7 +33,7 @@ describe("layout trang Hôm nay không gãy chữ", () => {
     expect(ruleOf(css, ".ui-ag-gap")).toContain("flex-wrap: wrap");
   });
 
-  it("AC-8 [YC-1]: tên kênh và tên video trong lịch đăng được xuống dòng, không cắt một dòng", () => {
+  it("AC-8 [YC-2]: tên kênh và tên video trong lịch đăng được xuống dòng, không cắt một dòng", () => {
     expect(ruleOf(css, ".ui-ag-ch")).not.toContain("nowrap");
     expect(ruleOf(css, ".ui-ag-top")).toContain("flex-wrap: wrap");
     expect(ruleOf(css, ".ui-ag-n")).toContain("-webkit-line-clamp: 2");
