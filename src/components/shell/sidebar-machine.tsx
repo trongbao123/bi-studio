@@ -1,10 +1,12 @@
 "use client";
 
+import { Cpu } from "lucide-react";
 import Link from "next/link";
 import { useLive } from "@/lib/live/store";
 import type { LiveStatus, RenderingNow } from "@/lib/live/types";
 import { machineAlertOf, type MachineAlert } from "./machine-alert";
-import { MACHINE_HREF, MACHINE_IDLE_TEXT, MACHINE_WAITING_TEXT, PROGRESS_FULL } from "./constants/shell.constant";
+import { machineDotOf, machineTooltipOf } from "./machine-tooltip";
+import { MACHINE_HREF, MACHINE_IDLE_TEXT, MACHINE_WAITING_TEXT, PROGRESS_FULL, SIDE_CELL_ICON_SIZE } from "./constants/shell.constant";
 
 /** Dữ liệu ô máy: video đang dựng và số video chờ. */
 export interface MachineCardViewProps {
@@ -22,6 +24,12 @@ export interface MachineCardViewProps {
  * @returns ô máy
  */
 export function MachineCardView({ rendering, queued, alert }: MachineCardViewProps) {
+  const tooltip = machineTooltipOf({ rendering, queued, alert });
+  const dot = machineDotOf({ rendering, alert });
+  const collapsedMark = <>
+    <Cpu size={SIDE_CELL_ICON_SIZE} aria-hidden="true" className="ui-machine-ico" />
+    <i className="ui-machine-dot" data-state={dot} aria-hidden="true" />
+  </>;
   const alertLink = alert ? <Link href={alert.href} className="ui-machine-alert" data-alert>{alert.text}</Link> : null;
 
   if (rendering) {
@@ -29,7 +37,8 @@ export function MachineCardView({ rendering, queued, alert }: MachineCardViewPro
 
     return (
       <>
-      <Link href={`/videos/${rendering.id}`} className="ui-machine" data-busy="true">
+      <Link href={`/videos/${rendering.id}`} className="ui-machine" data-busy="true" aria-label={tooltip}>
+        {collapsedMark}
         <span className="ui-machine-row"><span className="ui-pulse" aria-hidden="true" /><b>Máy đang dựng Ch.{rendering.number}</b></span>
         {rendering.pct !== null && <span className="ui-bar" role="progressbar" aria-valuenow={rendering.pct} aria-valuemin={0} aria-valuemax={PROGRESS_FULL}><i style={{ width: `${rendering.pct}%` }} /></span>}
         <small>{percentText ? `${percentText} · ` : ""}hàng chờ {queued}</small>
@@ -43,7 +52,8 @@ export function MachineCardView({ rendering, queued, alert }: MachineCardViewPro
 
   return (
     <>
-    <Link href={MACHINE_HREF} className="ui-machine" data-busy="false">
+    <Link href={MACHINE_HREF} className="ui-machine" data-busy="false" aria-label={tooltip}>
+      {collapsedMark}
       <span className="ui-machine-row"><span className="ui-dot" aria-hidden="true" /><b>{text}</b></span>
       {queued > 0 && <small>hàng chờ {queued}</small>}
     </Link>
