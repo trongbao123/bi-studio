@@ -137,7 +137,7 @@ export function splitWindow(calls: readonly TraceCall[], range: TraceRange, now:
  * @param job - id việc AI
  * @returns id vai, hoặc null khi việc không thuộc vai nào
  */
-function roleOfJob(job: string): CrewRoleId | null {
+export function roleOfJob(job: string): CrewRoleId | null {
   return ROLE_OF_JOB.get(job) ?? null;
 }
 

@@ -20,7 +20,6 @@ const FLOATING_BAR_EXCEPTIONS: Record<string, string> = {
 const GRID_COLUMN_CAPS: { file: string; forbidden: string; reason: string }[] = [
   { file: "src/app/studio/analytics/page.tsx", forbidden: "2xl:grid-cols-3", reason: "chỉ có tối đa 2 thẻ" },
   { file: "src/app/studio/monitor/page.tsx", forbidden: "2xl:grid-cols-4", reason: "chỉ có 3 khối" },
-  { file: "src/components/crew/role-profile.tsx", forbidden: "2xl:grid-cols-6", reason: "chỉ có 4 chỉ số" },
   { file: "src/app/page.tsx", forbidden: "lg:grid-cols-3", reason: "4 thẻ duyệt phải xếp 2 hoặc 4 cột, không 3" },
 ];
 

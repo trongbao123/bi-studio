@@ -24,10 +24,12 @@ import { MAX_RETURN_NOTE_CHARS } from "@/lib/storyboard/constants/storyboard.con
 export type SaveCrewOverrideInput = { role: string; limit?: number } & DesiredCrewOverride;
 
 /**
- * Lưu ghi đè bật-tắt / trần clip của một vai (hồ sơ `/studio/crew/[role]`, spec §10) vào
+ * Lưu ghi đè bật-tắt / trần clip của một vai (hồ sơ `/studio/ai/team/[role]`, spec §10) vào
  * `app_settings["crew_overrides"]`. Chuỗi AI không còn lưu ở đây (xem `saveJobRoutesAction`). Chỉ ghi phần THỰC SỰ
  * khác mặc định sổ nhân sự (`pruneOverrideToChanges`) — gửi đúng mặc định không tạo ghi đè. `enabled` chỉ nhận cho vai `optional`; vai khác gửi `enabled` là lỗi
  * input (không phải lỗi hạ tầng) nên trả trước khi vào `attempt`.
+ * @param override - vai và phần ghi đè muốn lưu
+ * @returns kết quả lưu (thông báo thành công hoặc lỗi)
  */
 export async function saveCrewOverrideAction(override: SaveCrewOverrideInput): Promise<ActionState> {
   if (!(await isStudioAuthorized())) return { error: "Cần đăng nhập." };
@@ -58,8 +60,8 @@ export async function saveCrewOverrideAction(override: SaveCrewOverrideInput): P
     const normalizedOverrides = normalizeCrewOverrides(saved?.value);
     setCrewOverridesCache(normalizedOverrides);
 
-    revalidatePath(`/studio/crew/${role.id}`);
-    revalidatePath("/studio/crew");
+    revalidatePath(`/studio/ai/team/${role.id}`);
+    revalidatePath("/studio/ai/team");
     return "Đã lưu.";
   });
 }
