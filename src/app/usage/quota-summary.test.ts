@@ -47,7 +47,7 @@ describe("AC-4 và AC-9 thẻ tóm tắt hạn mức", () => {
   });
 
   it("AC-5 mọi nguồn ổn thì nói ổn", () => {
-    const calm = renderToStaticMarkup(createElement(QuotaSummary, { rows: [rowOf("kaggle", "Kaggle GPU", [windowOf(10)])] }));
+    const calm = renderToStaticMarkup(createElement(QuotaSummary, { rows: [rowOf("kaggle", "Kaggle GPU", [windowOf(10)])], now: new Date("2026-12-22T00:00:00Z") }));
 
     expect(calm).toContain("Mọi nguồn còn đủ");
   });
@@ -61,5 +61,13 @@ describe("AC-4 và AC-9 thẻ tóm tắt hạn mức", () => {
     const empty = renderToStaticMarkup(createElement(QuotaSummary, { rows: [], now: new Date("2026-12-22T00:00:00Z") }));
 
     expect(empty.match(/>—</g)).toHaveLength(4);
+  });
+
+  it("AC-15 mốc đã qua thì nói Đã đặt lại, không ghi còn 0 phút", () => {
+    const stale = [rowOf("kaggle", "Kaggle GPU", [windowOf(10, { resetsAt: "2026-12-21T00:00:00.000Z" })])];
+    const past = renderToStaticMarkup(createElement(QuotaSummary, { rows: stale, now: new Date("2026-12-22T00:00:00Z") }));
+
+    expect(past).toContain("Đã đặt lại");
+    expect(past).not.toContain("còn 0 phút");
   });
 });
