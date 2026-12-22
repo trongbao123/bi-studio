@@ -1,12 +1,14 @@
-import { and, asc, eq, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { appSettings, chapters, series, type Chapter, type Series } from "@/db/schema";
+import { appSettings, chapters, series, videos, type Chapter, type Series } from "@/db/schema";
 import { saveOwnerChapterDraft } from "./chapter-edits";
 import {
   LIFE_WRITER_SOURCE_WEB, WEB_ANSWER_NO_JSON_ERROR, WEB_ANSWER_SHORT_ERROR, WEB_PART_MIN_WORDS, WEB_WRITE_CHAPTER_STATUS,
   WEB_WRITE_DRAFT_PREFIX, WEB_WRITE_JSON_INSTRUCTION, WEB_WRITE_LEASE_MS, WEB_WRITE_LEASE_PREFIX, WEB_WRITE_PART_JSON_INSTRUCTION,
   WEB_WRITER_AUTO_APPROVE_ON, WEB_WRITE_DRAFT_STATUS, WEB_WRITE_HELD_ERROR, WEB_WRITE_NOT_WAITING_ERROR, WEB_WRITE_OWNER_GUIDANCE_TITLE, WEB_WRITE_LESSON_ROLE,
 } from "./constants/web-writer.constant";
+import { MAX_PENDING_DRAFT_CHAPTERS } from "./constants/chapter-writing.constant";
+import { ChapterStatus } from "./enums/ChapterStatus.enum";
 import { PASTED_STORY_KEY } from "./constants/pasted-story.constant";
 import { LIFE_GENRE, lifeContinueTask, lifeTargetWords } from "./life";
 import { parsePastedStory, type PastedStory } from "./pasted-story";
@@ -242,8 +244,34 @@ export async function listWebWriteCandidates(): Promise<{ chapter: Chapter; seri
 }
 
 /**
+ * Đếm chương chờ duyệt (draft, chưa có dòng video nào) của từng bộ truyện; chương viết lại tuổi già đã có video held không tính.
+ * @returns số chương chờ duyệt theo id bộ truyện; bộ không có chương chờ thì vắng mặt
+ */
+async function pendingDraftCounts(): Promise<Map<number, number>> {
+  const drafts = await db().select({ id: chapters.id, seriesId: chapters.seriesId })
+    .from(chapters).where(eq(chapters.status, ChapterStatus.Draft));
+  const counts = new Map<number, number>();
+  if (drafts.length === 0) {
+    return counts;
+  }
+
+  const draftIds = drafts.map((draft) => draft.id);
+  const withVideo = await db().select({ chapterId: videos.chapterId }).from(videos).where(inArray(videos.chapterId, draftIds));
+  const videoChapterIdList = withVideo.map((row) => row.chapterId);
+  const videoChapterIds = new Set(videoChapterIdList);
+  for (const draft of drafts) {
+    if (!videoChapterIds.has(draft.id)) {
+      counts.set(draft.seriesId, (counts.get(draft.seriesId) ?? 0) + 1);
+    }
+  }
+
+  return counts;
+}
+
+/**
  * Lấy chương chuyện đời đã có dàn ý mà chưa có truyện, giữ nó và trả prompt hồi đầu cho extension.
  * Chỉ giao khi chủ kênh đã chọn web làm nguồn viết (LIFE_WRITER_SOURCE=web); không thì daily viết, extension không có việc.
+ * Bộ truyện đã có đủ MAX_PENDING_DRAFT_CHAPTERS chương chờ duyệt thì không giao thêm — chờ chủ kênh duyệt bớt.
  * @param env - biến môi trường
  * @returns việc viết, hoặc null khi web không phải nguồn viết hoặc không còn chương nào
  */
@@ -253,7 +281,13 @@ export async function claimNextWebWrite(env: WebWriterEnv = process.env): Promis
   }
 
   const candidates = await listWebWriteCandidates();
+  const pendingBySeries = await pendingDraftCounts();
   for (const candidate of candidates) {
+    const pendingCount = pendingBySeries.get(candidate.series.id) ?? 0;
+    if (pendingCount >= MAX_PENDING_DRAFT_CHAPTERS) {
+      continue;
+    }
+
     const isHeld = await hasLifeElderRewriteHold(candidate.chapter.id);
     if (isHeld) {
       continue;
@@ -315,13 +349,34 @@ async function markDraft(chapterId: number): Promise<undefined> {
 }
 
 /**
+ * Tiêu đề lưu cho chương: giữ tiêu đề YouTube của dàn ý; chỉ dùng tên web AI đặt khi chương chưa có tiêu đề.
+ * @param chapter - chương
+ * @param draft - bản nháp đầy đủ
+ * @returns tiêu đề chương
+ */
+function outlineTitleOf(chapter: Chapter, draft: WebWriteDraft): string {
+  const hasOutlineTitle = chapter.title.trim().length > 0;
+  if (hasOutlineTitle) {
+    return chapter.title;
+  }
+
+  const draftTitle = draft.title ?? "";
+  const hasDraftTitle = draftTitle.trim().length > 0;
+  if (hasDraftTitle) {
+    return draftTitle;
+  }
+
+  return chapter.title;
+}
+
+/**
  * Lưu truyện đã đủ hồi rồi duyệt để dựng; dọn bản nháp và khoá giữ chương.
  * @param chapter - chương
  * @param draft - bản nháp đầy đủ
  * @returns id video được xếp dựng
  */
 async function finishWebStory(chapter: Chapter, draft: WebWriteDraft): Promise<number | undefined> {
-  const title = draft.title ?? chapter.title;
+  const title = outlineTitleOf(chapter, draft);
   await saveOwnerChapterDraft({ chapterId: chapter.id, title, outline: chapter.outline, content: draft.content });
   const videoId = webStoryAutoApproves() ? await queueVideo(chapter.id, { ownerApproval: true }) : await markDraft(chapter.id);
 
