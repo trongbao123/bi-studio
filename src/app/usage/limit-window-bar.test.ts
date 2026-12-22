@@ -29,4 +29,12 @@ describe("AC-9 thanh hạn mức", () => {
     expect(markup).not.toContain("Sắp cạn");
     expect(markup).not.toContain("Làm mới");
   });
+
+  it("AC-15 mốc làm mới đã qua thì ghi Đã làm mới, không ghi còn 0 phút", () => {
+    const stale: LimitWindow = { ...windowAt(20), resetsAt: "2026-12-21T00:00:00.000Z" };
+    const markup = renderToStaticMarkup(createElement(LimitWindowBar, { window: stale, now: NOW }));
+
+    expect(markup).toContain("Đã làm mới");
+    expect(markup).not.toContain("còn 0 phút");
+  });
 });
