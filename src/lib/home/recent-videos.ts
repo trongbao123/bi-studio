@@ -1,5 +1,5 @@
 import { assetUrl } from "@/lib/asset-url";
-import { THUMB_MAX_CHARS, THUMB_WORDS, VIDEO_STATUS_PUBLISHED, VIDEO_STATUS_SCHEDULED } from "./constants/home.constant";
+import { THUMB_MAX_CHARS, THUMB_WORDS, VIDEO_STATUS_PUBLISHED, VIDEO_STATUS_SCHEDULED, YOUTUBE_THUMB_BASE, YOUTUBE_THUMB_FILE } from "./constants/home.constant";
 import { KpiMetric } from "./enums/KpiMetric.enum";
 import type { KpiTone } from "./enums/KpiTone.enum";
 import { formatDayMonth, formatInt, formatPercentInt, formatPercentOneDecimal } from "./format";
@@ -99,6 +99,31 @@ export function coverUrlOf(videoId: number | null, cover: { file: string; versio
   return assetUrl(videoId, cover.file, cover.version);
 }
 
+/** Dữ liệu chọn ảnh thật cho một video. */
+export interface PublishedCoverInput {
+  /** Video trong studio; null khi chưa có. */
+  videoId: number | null;
+  /** Ảnh bìa asset; null khi chưa có. */
+  cover: { file: string; version: number } | null;
+  /** Id video YouTube; null khi chưa lên. */
+  youtubeVideoId: string | null;
+}
+
+/**
+ * Ảnh thật của video: ảnh YouTube khi đã lên (luôn tải được, đúng ảnh người xem thấy), rồi ảnh asset; null khi không có ảnh nào.
+ * @param input - video, ảnh bìa asset và id YouTube
+ * @returns địa chỉ ảnh; null khi chỉ còn ô chữ
+ */
+export function publishedCoverUrlOf({ videoId, cover, youtubeVideoId }: PublishedCoverInput): string | null {
+  if (youtubeVideoId) {
+    const youtubeUrl = `${YOUTUBE_THUMB_BASE}/${encodeURIComponent(youtubeVideoId)}/${YOUTUBE_THUMB_FILE}`;
+
+    return youtubeUrl;
+  }
+
+  return coverUrlOf(videoId, cover);
+}
+
 /**
  * Dòng bảng video gần đây: gộp lượt xem, CTR, giữ chân theo id YouTube.
  * @param sources - video dài, mới nhất trước
@@ -120,7 +145,7 @@ export function buildRecentVideoRows(sources: RecentVideoSource[], stats: ViewsB
       dateText: formatDayMonth(source.publishAt), views, viewsText: formatInt(views), ctr, ctrText: formatPercentOneDecimal(ctr),
       ctrTone: kpiTone(KpiMetric.Ctr, ctr), min2, min2Text: formatPercentInt(min2), min2Tone: kpiTone(KpiMetric.Retention, min2),
       statusText: isPublished ? VIDEO_STATUS_PUBLISHED : VIDEO_STATUS_SCHEDULED, isPublished, href: `/videos/${source.videoId}`,
-      thumbText: thumbTextOf(source.title), coverUrl: coverUrlOf(source.videoId, source.cover),
+      thumbText: thumbTextOf(source.title), coverUrl: publishedCoverUrlOf({ videoId: source.videoId, cover: source.cover, youtubeVideoId: source.youtubeVideoId }),
     };
 
     return row;
