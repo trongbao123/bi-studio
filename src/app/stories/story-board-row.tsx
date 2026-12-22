@@ -52,20 +52,20 @@ function stepKindOf(row: StoryRow, stageIndex: number): StepKind {
 function StepCell(props: { row: StoryRow; stageIndex: number }) {
   const { row, stageIndex } = props;
   const kind = stepKindOf(row, stageIndex);
-  const lineColor = kind === StepKind.Done ? "bg-[var(--jade,#4fb39a)]" : "bg-[var(--border-strong,rgba(148,163,255,.24))]";
+  const lineColor = kind === StepKind.Done ? "bg-[var(--ui-muted)]" : "bg-[var(--ui-line-strong)]";
   const tileClass = STATE_TILE_CLASS[row.flow.state];
 
   return (
     <div className="relative hidden h-11 items-center justify-center md:flex">
       <span aria-hidden="true" className={`${STEP_LINE_CLASS} ${lineColor}`} />
       {kind === StepKind.Done && (
-        <span className={`${STEP_DOT_CLASS} relative bg-[var(--jade,#4fb39a)] text-[#06070b]`} role="img" aria-label="Đã xong">
+        <span className={`${STEP_DOT_CLASS} relative bg-[var(--ui-muted)] text-[var(--ui-bg)]`} role="img" aria-label="Đã xong">
           <Check size={CHECK_ICON_SIZE} strokeWidth={CHECK_STROKE_WIDTH} aria-hidden="true" />
         </span>
       )}
       {kind === StepKind.Current && <span className={`relative rounded-lg px-3 py-1 text-[14px] font-bold whitespace-nowrap ${tileClass}`}>{row.flow.stateLabel}</span>}
       {kind === StepKind.Upcoming && (
-        <span className={`${STEP_DOT_CLASS} relative border-2 border-[var(--border-strong,rgba(148,163,255,.4))] bg-[var(--panel,#12141f)]`} role="img" aria-label="Chưa tới" />
+        <span className={`${STEP_DOT_CLASS} relative border-2 border-[var(--ui-line-strong)] bg-[var(--ui-panel)]`} role="img" aria-label="Chưa tới" />
       )}
     </div>
   );
@@ -140,9 +140,9 @@ function CompactSteps(props: { row: StoryRow }) {
 function CompactDot(props: { kind: StepKind; tileClass: string }) {
   const { kind, tileClass } = props;
   const dotClass: Record<StepKind, string> = {
-    [StepKind.Done]: "bg-[var(--jade,#4fb39a)]",
+    [StepKind.Done]: "bg-[var(--ui-muted)]",
     [StepKind.Current]: tileClass,
-    [StepKind.Upcoming]: "border-2 border-[var(--border-strong,rgba(148,163,255,.4))]",
+    [StepKind.Upcoming]: "border-2 border-[var(--ui-line-strong)]",
   };
 
   return <span aria-hidden="true" className={`size-3 rounded-full ${dotClass[kind]}`} />;

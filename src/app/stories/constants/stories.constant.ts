@@ -61,9 +61,9 @@ export const TAB_ORDER: readonly StoryTab[] = [StoryTab.Mine, StoryTab.Machine, 
 
 /** Tên và màu năm ô tiến độ, theo thứ tự thanh. */
 export const BUCKET_STYLE: readonly { bucket: ProgressBucket; label: string; color: string }[] = [
-  { bucket: ProgressBucket.Published, label: "Đã đăng", color: "var(--ok,#34d399)" },
-  { bucket: ProgressBucket.Rendering, label: "Đang dựng", color: "var(--run,#22d3ee)" },
-  { bucket: ProgressBucket.Review, label: "Chờ duyệt", color: "var(--warn,#fbbf24)" },
-  { bucket: ProgressBucket.Writing, label: "Đang viết", color: "var(--accent,#7c5cff)" },
-  { bucket: ProgressBucket.Outline, label: "Dàn ý", color: "var(--dim,#8e93a6)" },
+  { bucket: ProgressBucket.Published, label: "Đã đăng", color: "var(--st-published, var(--ok, #34d399))" },
+  { bucket: ProgressBucket.Rendering, label: "Đang dựng", color: "var(--st-running, var(--run, #22d3ee))" },
+  { bucket: ProgressBucket.Review, label: "Chờ duyệt", color: "var(--st-review, var(--warn, #fbbf24))" },
+  { bucket: ProgressBucket.Writing, label: "Đang viết", color: "var(--st-writing, var(--accent))" },
+  { bucket: ProgressBucket.Outline, label: "Dàn ý", color: "var(--st-outline, var(--dim, #8e93a6))" },
 ];
