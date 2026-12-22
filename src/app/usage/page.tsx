@@ -50,6 +50,9 @@ export default function UsagePage() {
   return (
     <div className="page-wrap space-y-4">
       <PageHeader title="Hạn mức và chi phí" />
+      <Suspense fallback={null}>
+        <Summary />
+      </Suspense>
       <Suspense fallback={<p role="status" className={`${SURFACE_CARD_CLASS} p-4 ${SURFACE_MUTED_TEXT_CLASS}`}>Đang tải số lượt đã dùng…</p>}>
         <Ledger />
       </Suspense>
@@ -288,22 +291,30 @@ function LimitCard({ row, now }: { row: LimitRow; now: Date }) {
   );
 }
 
+/**
+ * Bốn thẻ tóm tắt hạn mức đầu trang, từ số đã nhớ (không gọi YouTube).
+ * @returns khối tóm tắt
+ */
+async function Summary() {
+  await connection();
+  const rows = await cachedLimits();
+
+  return <QuotaSummary rows={rows} />;
+}
+
 async function Limits() {
   await connection();
   const rows = await cachedLimits();
   const now = new Date();
 
   return (
-    <>
-      <QuotaSummary rows={rows} />
-      <UsageSection title="Hạn mức còn lại">
-        <ul className="divide-y divide-[var(--line,#232835)]">
-          {rows.map((r) => (
-            <LimitCard key={r.id} row={r} now={now} />
-          ))}
-        </ul>
-        <p className={SURFACE_MUTED_TEXT_CLASS}>Số đọc từ nhà cung cấp được nhớ 5 phút. Neon và Vercel chưa có token đọc hạn mức nên chưa hiện.</p>
-      </UsageSection>
-    </>
+    <UsageSection title="Hạn mức còn lại">
+      <ul className="divide-y divide-[var(--line,#232835)]">
+        {rows.map((r) => (
+          <LimitCard key={r.id} row={r} now={now} />
+        ))}
+      </ul>
+      <p className={SURFACE_MUTED_TEXT_CLASS}>Số đọc từ nhà cung cấp được nhớ 5 phút. Neon và Vercel chưa có token đọc hạn mức nên chưa hiện.</p>
+    </UsageSection>
   );
 }
