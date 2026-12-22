@@ -28,4 +28,11 @@ describe("recordProviderCall (việc gọi provider trực tiếp, không qua ro
     await expect(recordProviderCall(COLORIST, async () => { throw new QuotaExhaustedError("hết"); })).rejects.toBeInstanceOf(QuotaExhaustedError);
     expect(mocks.recordJobUsage.mock.calls[0][0]).toMatchObject({ failures: 0, quotaHits: 1 });
   });
+
+  it("ghi kèm dòng nhật ký: lượt lỗi có nguyên nhân + thông điệp, lượt xong thì không (AC-2)", async () => {
+    await recordProviderCall(COLORIST, async () => "xong");
+    expect(mocks.recordJobUsage.mock.calls[0][1]).toMatchObject({ job: "colorist", outcome: "ok", cause: null, errorMessage: null });
+    await expect(recordProviderCall(COLORIST, async () => { throw new Error("Extension không phản hồi"); })).rejects.toThrow();
+    expect(mocks.recordJobUsage.mock.calls[1][1]).toMatchObject({ outcome: "failed", cause: "mat-ket-noi", errorMessage: "Extension không phản hồi" });
+  });
 });

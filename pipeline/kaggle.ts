@@ -13,6 +13,7 @@ import { pipeline } from "node:stream/promises";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { aiUsage } from "@/db/schema";
+import { buildCallLogRow } from "@/lib/ai/call-log";
 import { buildUsageDelta, LOCAL_PROVIDER, recordJobUsage } from "@/lib/ai/job-usage";
 import type { AiJobId } from "@/lib/ai/jobs";
 import { WEB_URL } from "@/lib/notify";
@@ -304,7 +305,11 @@ export async function waitKernel(auth: KaggleAuth, slug: string, o: WaitKernelOp
 export async function recordGpuUsage(seconds: number, day = new Date().toISOString().slice(0, 10), job?: AiJobId): Promise<void> {
   const minutes = gpuMinutes(seconds);
   if (!minutes || !process.env.DATABASE_URL) return;
-  if (job) recordJobUsage(buildUsageDelta({ job, provider: LOCAL_PROVIDER, model: "kaggle-gpu", ok: true, limited: false, durationMs: seconds * MS_PER_SECOND, gpuSeconds: seconds }));
+
+  if (job) {
+    const call = { job, provider: LOCAL_PROVIDER, model: "kaggle-gpu", ok: true, limited: false, durationMs: seconds * MS_PER_SECOND, gpuSeconds: seconds };
+    recordJobUsage(buildUsageDelta(call), buildCallLogRow(call));
+  }
   await db()
     .insert(aiUsage)
     .values({ day, model: KAGGLE_GPU_USAGE_MODEL, calls: minutes })
