@@ -16,28 +16,40 @@ describe("MorePage (/studio)", () => {
   });
 });
 
-describe("MorePage nhóm (AC-7)", () => {
+describe("MorePage nhóm (AC-2)", () => {
   const markup = () => renderToStaticMarkup(createElement(MorePage));
 
-  it("AC-7: chia 2 nhóm 'Hay dùng' và 'Cài đặt & hệ thống'", () => {
+  it("AC-2: chia 4 nhóm đúng thứ tự", () => {
     const html = markup();
+    const positions = ["Dây chuyền làm video", "Kho và thị trường", "Máy và hạn mức", "Học hỏi và cài đặt"].map(label => html.indexOf(label));
 
-    expect(html).toContain("Hay dùng");
-    expect(html).toContain("Cài đặt &amp; hệ thống");
-    expect(html.indexOf("Hay dùng")).toBeLessThan(html.indexOf("Cài đặt &amp; hệ thống"));
-    expect(html.indexOf("Kiểm kịch bản")).toBeLessThan(html.indexOf("Cài đặt &amp; hệ thống"));
-    expect(html.indexOf("Quy trình")).toBeGreaterThan(html.indexOf("Cài đặt &amp; hệ thống"));
+    expect(positions.every(position => position >= 0)).toBe(true);
+    expect([...positions].sort((a, b) => a - b)).toEqual(positions);
   });
 
-  it("AC-7: không còn 'Truyện mới' lặp", () => {
+  it("AC-2: Hạn mức nằm sau tiêu đề Máy và hạn mức, trước Học hỏi", () => {
+    const html = markup();
+
+    expect(html.indexOf("Hạn mức và chi phí")).toBeGreaterThan(html.indexOf(">Máy và hạn mức<"));
+    expect(html.indexOf("Hạn mức và chi phí")).toBeLessThan(html.indexOf(">Học hỏi và cài đặt<"));
+  });
+
+  it("AC-2: không còn 'Truyện mới' lặp", () => {
     expect(markup()).not.toContain("Truyện mới");
   });
 
-  it("AC-7: khối tài khoản chỉ hiện dưới lg", () => {
+  it("AC-2: khối tài khoản chỉ hiện dưới lg", () => {
     const html = markup();
     const account = html.match(/<section aria-label="Tài khoản" class="([^"]*)"/);
 
     expect(account?.[1]).toContain("lg:hidden");
     expect(html).toContain("Đăng xuất");
+  });
+
+  it("AC-11: dùng biến token chung có fallback, không còn lớp glass cũ", () => {
+    const html = markup();
+
+    expect(html).toContain("var(--panel,");
+    expect(html).not.toContain("glass");
   });
 });
