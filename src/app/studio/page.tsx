@@ -5,7 +5,9 @@ import { Suspense } from "react";
 import { logoutAction } from "@/app/login/actions";
 import { StudioPauseHeader } from "@/components/crew/studio-pause-header";
 import { PageHeader } from "@/components/ui/page-header";
+import { SURFACE_CARD_CLASS as CARD_CLASS, SURFACE_ICON_BOX_CLASS as ICON_BOX_CLASS } from "@/lib/studio/constants/surface.constant";
 import { MORE_DESTINATIONS, MORE_GROUPS, type MoreDestination } from "@/lib/studio/tab-bar";
+import { HubSignals } from "./hub/hub-signals";
 
 /** Cỡ biểu tượng trong thẻ. */
 const TILE_ICON_SIZE = 22;
@@ -19,14 +21,8 @@ const HUB_ITEM_COUNT = MORE_DESTINATIONS.length + 1;
 /** Tiêu đề tab trình duyệt. */
 export const metadata: Metadata = { title: "Hệ thống" };
 
-/** Nền, viền và bo góc của thẻ, chỉ dùng biến token chung có giá trị dự phòng. */
-const CARD_CLASS = "rounded-[var(--r-card,16px)] border border-[var(--line,#232835)] bg-[var(--panel,#12151c)]";
-
 /** Thẻ bấm được: đổi nền khi rê chuột. */
 const TILE_CLASS = `${CARD_CLASS} flex h-full min-h-32 flex-col gap-2 p-5 transition-colors hover:border-[var(--line-strong,#343b4d)] hover:bg-[var(--panel-2,#181c26)]`;
-
-/** Ô biểu tượng của thẻ. */
-const ICON_BOX_CLASS = "grid size-10 place-items-center rounded-[var(--r-btn,10px)] border border-[var(--line,#232835)] bg-[var(--panel-2,#181c26)] text-[var(--muted,#a9a8bd)]";
 
 /** Nút trong khối tài khoản. */
 const ACCOUNT_ROW = "flex min-h-12 w-full items-center gap-3 rounded-[var(--r-btn,10px)] px-3 text-[15px] hover:bg-[var(--panel-2,#181c26)]";
@@ -95,6 +91,7 @@ export default function MorePage() {
     <div className="page-wrap space-y-6">
       <PageHeader title="Hệ thống" />
       <p className="-mt-3 text-[13.5px] text-[var(--muted,#a9a8bd)]">{HUB_ITEM_COUNT} mục. Bấm vào thẻ để mở.</p>
+      <Suspense fallback={null}><HubSignals /></Suspense>
       {MORE_GROUPS.map((group) => (
         <DestinationGroup key={group.key} group={group} />
       ))}

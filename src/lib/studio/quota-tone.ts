@@ -58,6 +58,17 @@ export function quotaTone(percent: number | null): QuotaTone {
 }
 
 /**
+ * Đã tới mức báo động (sắp cạn hoặc hết)?
+ * @param percent - phần trăm đã dùng, null khi thiếu số
+ * @returns true từ ngưỡng sắp cạn trở lên
+ */
+export function isQuotaAlarm(percent: number | null): boolean {
+  const tone = quotaTone(percent);
+
+  return tone === QuotaTone.NearlyOut || tone === QuotaTone.Out;
+}
+
+/**
  * Cửa sổ dùng nhiều nhất của một hàng (chỉ xét cửa sổ có phần trăm).
  * @param row - hàng hạn mức
  * @returns cửa sổ cao nhất, null khi không cửa sổ nào có số
@@ -126,10 +137,9 @@ function alertOf(row: LimitRow): QuotaAlert[] {
     return [];
   }
 
-  const isAlert = tone === QuotaTone.NearlyOut || tone === QuotaTone.Out;
   const alerts: QuotaAlert[] = [{ id: row.id, name: row.name, percent, tone }];
 
-  return isAlert ? alerts : [];
+  return isQuotaAlarm(percent) ? alerts : [];
 }
 
 /**
@@ -139,4 +149,30 @@ function alertOf(row: LimitRow): QuotaAlert[] {
  */
 export function nearEmptyAlerts(rows: LimitRow[]): QuotaAlert[] {
   return rows.flatMap(alertOf);
+}
+
+/** Id nguồn của GPU Kaggle trong hàng hạn mức. */
+const GPU_SOURCE_ID = "kaggle";
+
+/**
+ * Số giờ GPU Kaggle còn lại tuần này.
+ * @param rows - hàng hạn mức đã đo
+ * @returns chữ "N giờ", dấu gạch khi chưa đọc được số
+ */
+export function gpuHoursLeftText(rows: LimitRow[]): string {
+  const row = rows.find((candidate) => candidate.id === GPU_SOURCE_ID);
+  const window = row ? busiestWindow(row) : null;
+  if (window === null) {
+    return QUOTA_NO_VALUE_TEXT;
+  }
+
+  const { used, total } = window;
+  if (used === null || total === null) {
+    return QUOTA_NO_VALUE_TEXT;
+  }
+
+  const hoursLeft = Math.max(0, total - used);
+  const hoursText = hoursLeft.toLocaleString(QUOTA_LOCALE, { maximumFractionDigits: 1 });
+
+  return `${hoursText} giờ`;
 }

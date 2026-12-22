@@ -35,3 +35,12 @@ export const QUOTA_SUMMARY_SOURCES: { id: string; title: string }[] = [
   { id: "chatgpt-image", title: "Vẽ ảnh · ChatGPT" },
   { id: "claude-plan", title: "Claude · gói Pro" },
 ];
+
+/** Múi giờ hiện mốc làm mới. */
+export const QUOTA_TIME_ZONE = "Asia/Ho_Chi_Minh";
+
+/** Thang phần trăm của thanh. */
+export const QUOTA_PERCENT_SCALE = 100;
+
+/** Định dạng ngày giờ của mốc làm mới. */
+export const QUOTA_RESET_FORMAT: Intl.DateTimeFormatOptions = { timeZone: QUOTA_TIME_ZONE, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" };

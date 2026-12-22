@@ -14,9 +14,12 @@ import { ATTEMPT_STATE_LABELS } from "@/lib/studio/task-state";
 import { loadStudioMonitor, snapshotFingerprint, type MonitorSnapshot } from "@/lib/studio/telemetry";
 import { cachedLimits } from "@/lib/cached";
 import { quotaBalance } from "@/lib/limits";
+import { isQuotaAlarm } from "@/lib/studio/quota-tone";
 
 const pipelineStatusLabels = { ...STATUS_LABEL, uploading: ["Đang đăng"], upload_failed: ["Đăng lỗi"] };
 const SECONDS_PER_HOUR = 3600;
+/** Thang phần trăm của tỉ lệ GPU đã dùng. */
+const PERCENT_SCALE = 100;
 const GPU_STAGES = { upload: "Tải dữ liệu lên", queued: "Chờ GPU", running: "Đang xử lý", download: "Tải clip về", done: "Hoàn tất" };
 const STATUS_BAR: Partial<Record<string, string>> = {
   failed: "bg-red-400", upload_failed: "bg-red-400", queued: "bg-white/40", rendering: "bg-cyan-400", uploading: "bg-cyan-400",
@@ -71,9 +74,12 @@ async function GpuStat() {
   const used = quota.usedSeconds / SECONDS_PER_HOUR;
   const total = quota.totalSeconds / SECONDS_PER_HOUR;
   const ratio = total > 0 ? used / total : 0;
+  const percentUsed = ratio * PERCENT_SCALE;
+  const isAlarm = isQuotaAlarm(percentUsed);
+
   return (
-    <Stat label="GPU Kaggle tuần này" value={`${used.toFixed(1)}/${total.toFixed(0)} giờ`} hint={`Kỳ mới ${formatTime(quota.refreshAt)}`} alert={ratio >= 0.9}>
-      <div className="mt-1.5 h-1.5 overflow-hidden rounded bg-white/10"><div className={`h-full ${ratio >= 0.9 ? "bg-red-400" : "bg-cyan-400"}`} style={{ width: `${Math.min(100, ratio * 100)}%` }} /></div>
+    <Stat label="GPU Kaggle tuần này" value={`${used.toFixed(1)}/${total.toFixed(0)} giờ`} hint={`Kỳ mới ${formatTime(quota.refreshAt)}`} alert={isAlarm}>
+      <div className="mt-1.5 h-1.5 overflow-hidden rounded bg-white/10"><div className={`h-full ${isAlarm ? "bg-red-400" : "bg-cyan-400"}`} style={{ width: `${Math.min(PERCENT_SCALE, percentUsed)}%` }} /></div>
     </Stat>
   );
 }
