@@ -141,7 +141,7 @@ describe("WEB-WRITER-TITLE AC-1/AC-4 tiêu đề dàn ý không bị tên truy�
     expect(vi.mocked(saveOwnerChapterDraft)).toHaveBeenCalledWith(expect.objectContaining({ chapterId: 7, title: "Bà nội thức khuya sửa áo" }));
   });
 
-  it("AC-1 chương chưa có tiêu đề thì dùng tiêu đề web trả", async () => {
+  it("AC-1 chương chưa có tiêu đề thì lấy tiêu đề của bản nháp đã gom", async () => {
     const chapter = { ...outlineChapter(8), title: "  " } as Chapter;
     mocks.db.mockReturnValue(queuedDb([chapter], [{ value: saved }]));
 
@@ -151,17 +151,51 @@ describe("WEB-WRITER-TITLE AC-1/AC-4 tiêu đề dàn ý không bị tên truy�
   });
 });
 
+describe("WEB-WRITER-TITLE tiêu đề rỗng", () => {
+  it("AC-1 chương có tiêu đề rỗng hoặc toàn khoảng trắng đều coi như chưa có tiêu đề", async () => {
+    const saved = { title: "Tên bản nháp", content: "đã gom", parts: 1, finalRequested: true, lastPart: 1, nextPrompt: "P" };
+    mocks.db.mockReturnValue(queuedDb([{ ...outlineChapter(9), title: "" } as Chapter], [{ value: saved }]));
+
+    await submitWebPart({ chapterId: 9, part: 2, answer: finalPartAnswer("Tên web") });
+
+    expect(vi.mocked(saveOwnerChapterDraft)).toHaveBeenCalledWith(expect.objectContaining({ chapterId: 9, title: "Tên bản nháp" }));
+  });
+
+  it("AC-1 bản nháp có tiêu đề toàn khoảng trắng thì giữ tiêu đề chương dù chương cũng trống", async () => {
+    const saved = { title: "   ", content: "đã gom", parts: 1, finalRequested: true, lastPart: 1, nextPrompt: "P" };
+    mocks.db.mockReturnValue(queuedDb([{ ...outlineChapter(10), title: "" } as Chapter], [{ value: saved }]));
+
+    await submitWebPart({ chapterId: 10, part: 2, answer: finalPartAnswer("Tên web") });
+
+    expect(vi.mocked(saveOwnerChapterDraft)).toHaveBeenCalledWith(expect.objectContaining({ chapterId: 10, title: "" }));
+  });
+});
+
 describe("WEB-WRITER-TITLE AC-3 không giao chương mới khi bộ truyện đã đủ chương chờ duyệt", () => {
   const candidates = [{ chapter: outlineChapter(1), series: lifeSeries }];
 
+  /** Chương draft id 101.. của bộ 3. */
+  function draftRows(count: number) {
+    return Array.from({ length: count }, (_, index) => ({ id: 101 + index, seriesId: 3 }));
+  }
+
   it("bộ truyện có đủ MAX_PENDING chương draft thì không giao gì", async () => {
-    mocks.db.mockReturnValue(queuedDb(candidates, [{ seriesId: 3, count: MAX_PENDING_DRAFT_CHAPTERS }]));
+    mocks.db.mockReturnValue(queuedDb(candidates, draftRows(MAX_PENDING_DRAFT_CHAPTERS), []));
 
     expect(await claimNextWebWrite(WEB_SOURCE_ENV)).toBeNull();
   });
 
   it("dưới ngưỡng thì giao như cũ", async () => {
-    mocks.db.mockReturnValue(queuedDb(candidates, [{ seriesId: 3, count: MAX_PENDING_DRAFT_CHAPTERS - 1 }], [{ key: "lease" }]));
+    mocks.db.mockReturnValue(queuedDb(candidates, draftRows(MAX_PENDING_DRAFT_CHAPTERS - 1), [], [{ key: "lease" }]));
+
+    const job = await claimNextWebWrite(WEB_SOURCE_ENV);
+
+    expect(job?.chapterId).toBe(1);
+  });
+
+  it("chương draft đã có video (viết lại tuổi già, video held) không tính vào ngưỡng", async () => {
+    const heldVideos = [{ chapterId: 101 }];
+    mocks.db.mockReturnValue(queuedDb(candidates, draftRows(MAX_PENDING_DRAFT_CHAPTERS), heldVideos, [{ key: "lease" }]));
 
     const job = await claimNextWebWrite(WEB_SOURCE_ENV);
 
