@@ -68,3 +68,18 @@ describe("review vòng 1: bảo mật nhật ký", () => {
     expect(trimErrorMessage("Extension không phản hồi ở chatgpt.com, lần thử thứ 3")).toBe("Extension không phản hồi ở chatgpt.com, lần thử thứ 3");
   });
 });
+
+describe("review vòng 2: không che đường dẫn file", () => {
+  it.each([
+    "ENOENT: no such file '/home/app/data/long-directory-name/file.txt'",
+    "không mở được src/lib/ai/trace-model.ts tại /var/lib/application/output-directory/result",
+    "ENOENT C:/Users/admin/ma-ton-studio-feat-STUDIO-AGENTS/.env.local",
+  ])("giữ nguyên: %s", (message) => {
+    expect(trimErrorMessage(message)).toBe(message);
+  });
+  it("vẫn che chuỗi giống khoá nằm cạnh đường dẫn", () => {
+    const masked = trimErrorMessage("ENOENT /tmp/x token sk-live-AbCdEf123456 và dGhpcyBpcyBhIHRlc3Qr/Zm9v+YmFyMTIzNDU2Nzg5MA==");
+    expect(masked).toContain("ENOENT /tmp/x");
+    expect(masked).not.toMatch(/AbCdEf123456|dGhpcyBpcyBhIHRlc3Qr/);
+  });
+});
