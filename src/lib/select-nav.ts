@@ -62,3 +62,16 @@ export function typeaheadMatch(options: readonly NavOption[], buffer: string, fr
   const order = options.map((_, i) => (i + Math.max(startsAt, 0)) % options.length);
   return order.find((i) => !options[i].disabled && fold(options[i].label).startsWith(needle)) ?? -1;
 }
+
+/**
+ * Chữ trên nút của ô chọn: "Vai: Tất cả vai" khi có tiền tố, chỉ nhãn khi không, placeholder khi chưa chọn.
+ * @param prefix - nhãn tiền tố (vd "Vai")
+ * @param label - nhãn mục đang chọn
+ * @param placeholder - chữ khi chưa chọn mục nào
+ * @returns chữ hiển thị trên nút
+ */
+export function selectTriggerText(prefix: string | undefined, label: string | undefined, placeholder: string): string {
+  if (label === undefined) return placeholder;
+
+  return prefix ? `${prefix}: ${label}` : label;
+}

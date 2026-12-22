@@ -33,6 +33,9 @@ export async function saveJobRoutesAction(request: SaveJobRoutesInput): Promise<
   const routes = accountGeminiRoutes(normalizeRouteList(request.routes));
   if (routes.length !== request.routes.length) return { error: "Chuỗi AI có tuyến không hợp lệ hoặc quá dài." };
 
+  const keys = routes.map((route) => `${route.provider}\u0000${route.model}`);
+  if (new Set(keys).size !== keys.length) return { error: "Chuỗi AI có tuyến trùng nhau — mỗi nguồn chỉ nên xuất hiện một lần." };
+
   return attempt(async () => {
     const accepted = assertChainAllowed(job, routes, "reject").routes;
     const isOverride = accepted.length > 0 && !sameChain(accepted, def.chain);

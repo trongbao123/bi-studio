@@ -8,8 +8,10 @@ const mocks = vi.hoisted(() => {
 });
 vi.mock("@/db", () => ({ db: mocks.db }));
 
+import { aiCallLog } from "@/db/schema";
+import { AiCallOutcome, AiErrorCause, buildCallLogRow } from "./call-log";
 import {
-  buildUsageDelta, drainPendingUsage, USAGE_DRAIN_TIMEOUT_MS, estimateCostUsd, exitWhenUsageSettled, jobUsageSummary, mergeDeltas, recordJobUsage, vnDay,
+  buildUsageDelta, drainPendingUsage, USAGE_DRAIN_TIMEOUT_MS, estimateCostUsd, exitWhenUsageSettled, jobUsageSummary, mergeDeltas, recordJobUsage, recordLocalJob, vnDay,
   type JobUsageRow, type PriceTable,
 } from "./job-usage";
 
@@ -166,5 +168,44 @@ describe("exitWhenUsageSettled", () => {
     expect(order).toEqual(["ghi xong", "exit"]);
     expect(exit).toHaveBeenCalledWith(3);
     exit.mockRestore();
+  });
+});
+
+describe("recordJobUsage ghi nhật ký từng lượt (AC-2)", () => {
+  const failedCall = { ...baseCall, ok: false, limited: false, error: new Error("Extension không phản hồi ở chatgpt.com") } as const;
+
+  it("có dòng nhật ký thì ghi thêm vào ai_call_log cùng lúc với ai_job_usage", async () => {
+    const row = buildCallLogRow(failedCall);
+    recordJobUsage(buildUsageDelta(failedCall), row);
+    await drainPendingUsage();
+    expect(mocks.insert).toHaveBeenCalledTimes(2);
+    expect(mocks.insert).toHaveBeenCalledWith(aiCallLog);
+    expect(mocks.values).toHaveBeenCalledWith(expect.objectContaining({ outcome: AiCallOutcome.Failed, cause: AiErrorCause.Connection, job: "writer", durationMs: 1200 }));
+  });
+
+  it("không có dòng nhật ký thì chỉ ghi ai_job_usage như cũ", async () => {
+    recordJobUsage(buildUsageDelta({ ...baseCall, usage: null }));
+    await drainPendingUsage();
+    expect(mocks.insert).toHaveBeenCalledTimes(1);
+  });
+
+  it("ghi nhật ký lỗi chỉ cảnh báo, không ném và không chặn ghi thống kê", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    mocks.values.mockImplementationOnce(() => ({ onConflictDoUpdate: mocks.onConflictDoUpdate })).mockImplementationOnce((() => Promise.reject(new Error("db chết"))) as never);
+    recordJobUsage(buildUsageDelta(failedCall), buildCallLogRow(failedCall));
+    await expect(drainPendingUsage()).resolves.toBeUndefined();
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("việc local ghi nhật ký provider local, lỗi kèm thông điệp rồi ném lại (AC-2)", async () => {
+    await recordLocalJob({ job: "voice", model: "vieneu" }, async () => "xong");
+    await expect(recordLocalJob({ job: "video-qc", model: "qwen" }, async () => { throw new Error("ECONNRESET socket hang up"); })).rejects.toThrow("ECONNRESET");
+    await drainPendingUsage();
+    const logs = mocks.values.mock.calls.map(([row]) => row as Record<string, unknown>).filter((row) => "outcome" in row);
+    expect(logs).toEqual([
+      expect.objectContaining({ job: "voice", provider: "local", outcome: AiCallOutcome.Ok }),
+      expect.objectContaining({ job: "video-qc", provider: "local", outcome: AiCallOutcome.Failed, cause: AiErrorCause.Connection }),
+    ]);
   });
 });

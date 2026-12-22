@@ -1,4 +1,4 @@
-import { Activity, Archive, BookOpen, Clapperboard, ClipboardCheck, FileText, FolderOpen, GitFork, Inbox, LayoutDashboard, Network, NotebookPen, Settings2, Swords, Sparkles, TrendingUp, TvMinimal, AudioLines, Music, type LucideIcon } from "lucide-react";
+import { Activity, Archive, BookOpen, Clapperboard, ClipboardCheck, FileText, FolderOpen, GitFork, Inbox, LayoutDashboard, NotebookPen, Settings2, Swords, Sparkles, TrendingUp, TvMinimal, AudioLines, Music, type LucideIcon } from "lucide-react";
 
 export type StudioDestination = { path: string; label: string; icon: LucideIcon; view?: string; kind?: string; hash?: string };
 export type StudioGroup = { label: string; icon: LucideIcon; links: StudioDestination[] };
@@ -33,9 +33,10 @@ export const STUDIO_SECTIONS: StudioSection[] = [
     { path: "/studio/assets", label: "Tài nguyên", icon: Archive },
     { path: "/studio/music", label: "Nhạc AI", icon: Music },
   ] },
-  { path: "/studio/monitor", label: "Hệ thống", icon: Activity, also: ["/usage", "/studio/tasks", "/studio/resources", "/studio/gpu"], tabs: [
+  { path: "/studio/monitor", label: "Hệ thống", icon: Activity, also: ["/studio/ai", "/usage", "/studio/tasks", "/studio/resources", "/studio/gpu"], tabs: [
     { path: "/studio/monitor", label: "Tình trạng", icon: Activity },
-    { path: "/studio/crew", label: "Đoàn phim AI", icon: GitFork },
+    { path: "/studio/ai/team", label: "Đội AI", icon: GitFork },
+    { path: "/studio/ai/trace", label: "Theo dõi AI", icon: Activity },
     { path: "/studio/script-review", label: "Kiểm kịch bản", icon: FileText },
     { path: "/studio/room/post", label: "QC video", icon: ClipboardCheck },
   ] },
@@ -75,7 +76,6 @@ export const STUDIO_GROUPS: StudioGroup[] = [
   { label: "Điều hành", icon: LayoutDashboard, links: WORKSPACE_PRIMARY },
   ...[ANALYTICS_SECTION, ...STUDIO_SECTIONS].map(section => ({ label: section.label, icon: section.icon, links: section.tabs })),
   { label: "Chế độ xem", icon: FolderOpen, links: [
-    { path: "/studio/crew", view: "org", label: "Sơ đồ tổ chức", icon: Network },
     { path: "/studio/assets", kind: "scripts", label: "Kịch bản", icon: FileText },
     { path: "/studio/assets", kind: "media", label: "Hình ảnh & Video", icon: Archive },
     { path: "/studio/assets", kind: "audio", label: "Âm thanh", icon: AudioLines },

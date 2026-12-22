@@ -6,11 +6,12 @@
 //
 // Cron trong GitHub vẫn giữ làm lưới an toàn: nếu Vercel Cron hỏng thì muộn còn hơn không. Chạy trùng cũng rẻ —
 // daily tự kiểm tồn kho rồi thoát sớm nếu không có việc.
+import { pruneCallLog } from "@/lib/ai/call-log-store";
 import { studioAiPaused } from "@/lib/ai/studio-pause";
 import { cronAuth, dispatchUrl } from "@/lib/cron-auth";
 import { runQuotaAlert } from "@/lib/quota-alert-run";
 import { syncMonetizationSnapshot } from "@/lib/monetization-snapshot";
-import { syncVideoInsightsSnapshot } from "@/lib/video-insights-snapshot";
+import { syncEarlyViews, syncHealthHistory, syncVideoInsightsSnapshot } from "@/lib/video-insights-snapshot";
 import { syncVidiqStats } from "@/lib/vidiq-stats";
 
 // Lấy số vidIQ (vài lượt gọi MCP) sau khi đã kích hoạt GitHub — cần dư thời gian.
@@ -22,6 +23,28 @@ export const maxDuration = 300;
  * `maxDuration`. Còn dư ~100s so với `maxDuration` cho dispatch GitHub + vidIQ + monetization + overhead.
  */
 const VIDEO_INSIGHTS_DEADLINE_MS = 200_000;
+
+/** Trần chờ dọn nhật ký (ms): DB treo không được ăn hết `maxDuration`. */
+const PRUNE_TIMEOUT_MS = 10_000;
+
+/**
+ * Dọn nhật ký lượt gọi AI; lỗi chỉ cảnh báo để không làm hỏng cron.
+ * @returns số dòng đã xoá (0 khi lỗi)
+ */
+async function pruneCallLogQuietly(): Promise<number> {
+  try {
+    const timeout = new Promise<number>((resolve) => setTimeout(() => resolve(0), PRUNE_TIMEOUT_MS));
+
+    return (await Promise.race([pruneCallLog(), timeout])) ?? 0;
+  } catch (error) {
+    console.warn("Không dọn được nhật ký lượt gọi AI:", error);
+
+    return 0;
+  }
+}
+
+/** Hạn chót (từ lúc route bắt đầu) cho bước đọc lượt xem 2 ngày đầu, trước `maxDuration` 300s. */
+const EARLY_VIEWS_DEADLINE_MS = 260_000;
 
 export async function GET(req: Request) {
   const startedAt = Date.now();
@@ -46,6 +69,7 @@ export async function GET(req: Request) {
   });
   // GitHub trả 204 khi nhận lệnh.
   if (!res.ok) return Response.json({ error: `GitHub ${res.status}`, detail: (await res.text()).slice(0, 300) }, { status: 502 });
+
   // Số liệu thật từ vidIQ (CTR, lượt xem, % xem — chỉ kênh gốc) — đi chung cron này vì gói Hobby chỉ có 2 cron. Không bao giờ ném lỗi.
   const vidiq = await syncVidiqStats();
   console.log(vidiq);
@@ -57,5 +81,11 @@ export async function GET(req: Request) {
   // theo từng video lúc mở trang. Có hạn chót riêng — hết giờ thì dừng êm, lưu phần đã đọc, không chặn response.
   const videoInsights = await syncVideoInsightsSnapshot(startedAt + VIDEO_INSIGHTS_DEADLINE_MS);
   console.log(videoInsights);
-  return Response.json({ ok: true, at: new Date().toISOString(), maintenanceOnly, vidiq, monetization, videoInsights });
+  const healthHistory = await syncHealthHistory(new Date());
+  console.log(healthHistory);
+  const earlyViews = await syncEarlyViews(startedAt + EARLY_VIEWS_DEADLINE_MS);
+  console.log(earlyViews);
+  console.log(`Nhật ký lượt gọi AI: xoá ${await pruneCallLogQuietly()} dòng cũ.`);
+
+  return Response.json({ ok: true, at: new Date().toISOString(), maintenanceOnly, vidiq, monetization, videoInsights, healthHistory, earlyViews });
 }

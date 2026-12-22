@@ -33,11 +33,6 @@ describe("activeTabKey", () => {
     expect(labels["/videos"]).toBeUndefined();
   });
 
-  it("AC-8 menu trái không lặp các trang của Hệ thống (đã có lưới thẻ ở /studio)", () => {
-    const system = MAIN_TABS.find(tab => tab.key === "system");
-    expect(system?.children).toEqual([]);
-  });
-
   it("does not treat a path that merely starts with a tab prefix as that tab", () => {
     expect(activeTabKey("/videos-archive")).toBe("system");
     expect(activeTabKey("/series2")).toBe("system");
@@ -61,7 +56,7 @@ describe("tab data", () => {
 
   it("keeps every secondary page reachable from the More grid", () => {
     const hrefs = MORE_DESTINATIONS.map(item => item.href);
-    for (const href of ["/studio/workflow", "/studio/crew", "/studio/script-review", "/studio/music", "/studio/assets", "/studio/gpu", "/studio/lessons", "/trends", "/usage", "/settings/ai", "/studio/monitor", "/studio/ai"]) {
+    for (const href of ["/studio/workflow", "/studio/ai/team", "/studio/ai/trace", "/studio/script-review", "/studio/music", "/studio/assets", "/studio/gpu", "/studio/lessons", "/trends", "/usage", "/settings/ai", "/studio/monitor", "/studio/ai"]) {
       expect(hrefs).toContain(href);
     }
   });
@@ -79,6 +74,17 @@ describe("AC-1: /usage thuộc tab Hệ thống", () => {
   });
 });
 
+describe("Đội AI / Theo dõi AI (AC-7)", () => {
+  it("không còn trang Đoàn phim AI ở /studio/crew trong lưới Hệ thống", () => {
+    expect(MORE_DESTINATIONS.map(item => item.href)).not.toContain("/studio/crew");
+  });
+
+  it("tab Hệ thống có hai mục con Đội AI và Theo dõi AI", () => {
+    const system = MAIN_TABS.find(tab => tab.key === "system");
+    expect(system?.children).toEqual([{ href: "/studio/ai/team", label: "Đội AI" }, { href: "/studio/ai/trace", label: "Theo dõi AI" }]);
+  });
+});
+
 describe("AC-2: 4 nhóm ở tab Hệ thống", () => {
   const labelsOf = (groupLabel: string) => {
     const group = MORE_GROUPS.find(item => item.label === groupLabel);
@@ -91,9 +97,9 @@ describe("AC-2: 4 nhóm ở tab Hệ thống", () => {
   });
 
   it("AC-2 mục của từng nhóm theo thứ tự, Hạn mức ở Máy và hạn mức", () => {
-    expect(labelsOf("Dây chuyền làm video")).toEqual(["Quy trình", "Viết bằng web", "Kiểm kịch bản", "Kiểm video", "Đoàn phim AI"]);
+    expect(labelsOf("Dây chuyền làm video")).toEqual(["Quy trình", "Viết bằng web", "Kiểm kịch bản", "Kiểm video"]);
     expect(labelsOf("Kho và thị trường")).toEqual(["Thư viện ảnh", "Nhạc", "Xu hướng"]);
-    expect(labelsOf("Máy và hạn mức")).toEqual(["AI theo việc", "GPU", "Tình trạng hệ thống", "Hạn mức và chi phí"]);
+    expect(labelsOf("Máy và hạn mức")).toEqual(["Đội AI", "AI theo việc", "Theo dõi AI", "GPU", "Tình trạng hệ thống", "Hạn mức và chi phí"]);
     expect(labelsOf("Học hỏi và cài đặt")).toEqual(["Kinh nghiệm AI", "Đối thủ", "Cài đặt"]);
   });
 
@@ -101,6 +107,6 @@ describe("AC-2: 4 nhóm ở tab Hệ thống", () => {
     const hrefs = MORE_DESTINATIONS.map(item => item.href);
 
     expect(new Set(hrefs).size).toBe(hrefs.length);
-    expect(hrefs).toHaveLength(15);
+    expect(hrefs).toHaveLength(16);
   });
 });

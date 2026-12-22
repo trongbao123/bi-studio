@@ -246,3 +246,12 @@ export const CHAPTER_STATUS_ARIA: Record<string, string> = { outline: "Dàn ý",
 
 /** Câu mặc định khi lượt viết lỗi mà không ghi lý do. */
 export const CHAPTER_NOTE_FAILED_FALLBACK = "Không có lý do được ghi lại.";
+
+/** Tham số query giữ chế độ giữa của trang chương (`?view=cards|outline|read`). */
+export const CHAPTER_VIEW_PARAM = "view";
+
+/** Tham số query giữ tab cột phải của trang chương (`?tab=people|review|tools`). */
+export const CHAPTER_TAB_PARAM = "tab";
+
+/** Thuộc tính ghi chỉ số đoạn dàn trang trên dòng cột chữ của sách. */
+export const BOOK_CHUNK_ATTRIBUTE = "data-chunk";

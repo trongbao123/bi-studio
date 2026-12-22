@@ -1,6 +1,6 @@
 import { FRESH_INSIGHT_DAYS } from "./constants/channel-health.constant";
 import { MS_PER_DAY } from "./video-highlights";
-import type { VideoInsightsSnapshot } from "./video-insights-snapshot";
+import type { VideoInsight, VideoInsightsSnapshot } from "./video-insights-snapshot";
 
 /** Số đo gộp của các video đã đồng bộ gần đây của một kênh; `null` khi chưa có số. */
 export type ChannelHealth = {
@@ -46,6 +46,33 @@ function toHealth(channel: string, acc: HealthAccumulator): ChannelHealth {
   return { channel, views, videoCount: acc.viewsCount, ctr, min2 };
 }
 
+/** Khoá kênh của số đo gộp nhiều kênh. */
+export const COMBINED_CHANNEL = "all";
+
+/**
+ * Bộ cộng dồn mới sau khi cộng số đo một video.
+ * @param acc - bộ cộng dồn hiện có
+ * @param insight - số đo đã đồng bộ của video
+ * @returns bộ cộng dồn mới
+ */
+function addInsight(acc: HealthAccumulator, insight: VideoInsight): HealthAccumulator {
+  const { ctr, impressions, views, min2 } = insight;
+  const hasWeightedCtr = ctr !== null && impressions !== null && impressions > 0;
+  const addedImpressions = hasWeightedCtr ? impressions : 0;
+  const addedWeightedCtr = hasWeightedCtr ? ctr * impressions : 0;
+
+  const next: HealthAccumulator = {
+    views: acc.views + (views ?? 0),
+    viewsCount: acc.viewsCount + (views === null ? 0 : 1),
+    impressions: acc.impressions + addedImpressions,
+    weightedCtr: acc.weightedCtr + addedWeightedCtr,
+    min2Sum: acc.min2Sum + (min2 ?? 0),
+    min2Count: acc.min2Count + (min2 === null ? 0 : 1),
+  };
+
+  return next;
+}
+
 /** Gộp snapshot insights thành sức khoẻ từng kênh theo đúng thứ tự `channels`; chỉ tính entry đồng bộ trong 3 ngày. */
 export function channelHealth(snapshot: VideoInsightsSnapshot, channels: string[], now: number): ChannelHealth[] {
   const freshSince = now - FRESH_INSIGHT_DAYS * MS_PER_DAY;
@@ -53,26 +80,34 @@ export function channelHealth(snapshot: VideoInsightsSnapshot, channels: string[
   const accumulators = new Map<string, HealthAccumulator>(initialEntries);
 
   for (const insight of Object.values(snapshot)) {
-    const acc = insight.channel === null ? undefined : accumulators.get(insight.channel);
-    if (!acc || insight.at < freshSince) {
+    const { channel } = insight;
+    if (channel === null) {
       continue;
     }
 
-    if (insight.views !== null) {
-      acc.views += insight.views;
-      acc.viewsCount += 1;
-    }
-    const { ctr, impressions } = insight;
-    const hasWeightedCtr = ctr !== null && impressions !== null && impressions > 0;
-    if (hasWeightedCtr) {
-      acc.impressions += impressions;
-      acc.weightedCtr += ctr * impressions;
-    }
-    if (insight.min2 !== null) {
-      acc.min2Sum += insight.min2;
-      acc.min2Count += 1;
+    const current = accumulators.get(channel);
+    const isFresh = insight.at >= freshSince;
+    if (current && isFresh) {
+      accumulators.set(channel, addInsight(current, insight));
     }
   }
 
   return channels.map((channel) => toHealth(channel, accumulators.get(channel) ?? emptyAccumulator()));
+}
+
+/**
+ * Số đo gộp của nhiều kênh: CTR trọng số theo lượt hiển thị chung, giữ chân trung bình cộng mọi video.
+ * @param snapshot - snapshot insights
+ * @param channels - các kênh cần gộp
+ * @param now - bây giờ (epoch ms)
+ * @returns số đo gộp, khoá kênh là `COMBINED_CHANNEL`
+ */
+export function combinedHealth(snapshot: VideoInsightsSnapshot, channels: string[], now: number): ChannelHealth {
+  const freshSince = now - FRESH_INSIGHT_DAYS * MS_PER_DAY;
+  const wanted = new Set(channels);
+  const isCounted = (insight: VideoInsight) => insight.channel !== null && wanted.has(insight.channel) && insight.at >= freshSince;
+  const counted = Object.values(snapshot).filter(isCounted);
+  const acc = counted.reduce(addInsight, emptyAccumulator());
+
+  return toHealth(COMBINED_CHANNEL, acc);
 }

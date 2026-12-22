@@ -34,8 +34,8 @@ export interface BookPaging {
 export interface BookPagingState {
   /** Khung quyển sách, để đo kích thước. */
   bookRef: RefObject<HTMLDivElement | null>;
-  /** Dòng cột chữ đang hiện. */
-  colsRef: RefObject<HTMLDivElement | null>;
+  /** Khung nhìn chứa các dòng cột chữ của đoạn đang hiện và đoạn dựng sẵn (mỗi dòng gắn `data-chunk`). */
+  vpRef: RefObject<HTMLDivElement | null>;
   /** Dòng cột chữ ẩn dùng để đo từng đoạn. */
   measureRef: RefObject<HTMLDivElement | null>;
   /** Bố cục đã đo, null trước khi đo lần đầu. */
@@ -48,8 +48,10 @@ export interface BookPagingState {
   location: PageLocation;
   /** Trang toàn cục đầu của từng đoạn. */
   chunkStarts: number[];
-  /** Số trang đã đo của từng đoạn (làm tròn theo cặp trang), 0 khi chưa đo. */
+  /** Số trang đã đo của từng đoạn (ước lượng khi chưa đo). */
   chunkPages: number[];
+  /** Từng đoạn đã được đo thật (false = số trang mới là ước lượng). */
+  chunkMeasured: boolean[];
   /** Đoạn đang được đo trong khung ẩn, null khi đã xong. */
   measuring: number | null;
   /** Đặt chỉ số trang đầu, tự căn theo cặp trang và kẹp trong sách. */
@@ -102,7 +104,7 @@ function estimatePages(weights: readonly number[], items: readonly (ChunkMeasure
  */
 export function useBookPaging(pagingOptions: BookPagingInput): BookPagingState {
   const bookRef = useRef<HTMLDivElement>(null);
-  const colsRef = useRef<HTMLDivElement>(null);
+  const vpRef = useRef<HTMLDivElement>(null);
   const measureRef = useRef<HTMLDivElement>(null);
   const startedAtEnd = useRef(false);
   const [layout, setLayout] = useState<BookLayout | null>(null);
@@ -161,7 +163,7 @@ export function useBookPaging(pagingOptions: BookPagingInput): BookPagingState {
   }, [layout, measuringChunk, items, signature]);
 
   const pagesOfChunks = estimatePages(chunkWeights, items);
-  const { starts, total } = chunkStartPages(pagesOfChunks, perView);
+  const { starts, total } = chunkStartPages(pagesOfChunks);
   const complete = layout !== null && measuringChunk === null;
   const actPages: Record<number, number> = {};
   items.forEach((item, chunk) => {
@@ -182,5 +184,7 @@ export function useBookPaging(pagingOptions: BookPagingInput): BookPagingState {
   const goTo = (page: number) => setIndex(alignBookIndex(page, total, perView));
   const location = pageLocation(starts, total, boundedIndex);
 
-  return { bookRef, colsRef, measureRef, layout, paging: { pages: total, actPages, complete }, index: boundedIndex, location, chunkStarts: starts, chunkPages: pagesOfChunks, measuring: measuringChunk, goTo };
+  const chunkMeasured = items.map((item) => item !== null);
+
+  return { bookRef, vpRef, measureRef, layout, paging: { pages: total, actPages, complete }, index: boundedIndex, location, chunkStarts: starts, chunkPages: pagesOfChunks, chunkMeasured, measuring: measuringChunk, goTo };
 }

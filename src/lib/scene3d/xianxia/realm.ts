@@ -11,7 +11,7 @@ export type RealmId =
 export type RealmChoice = { realm: RealmId; still: boolean };
 
 /** Route công khai có nền 3D; mọi route khác là trang làm việc, nền phẳng. */
-const BACKDROP_ROUTES: readonly string[] = ["/", "/login", "/about", "/privacy"];
+const BACKDROP_ROUTES: readonly string[] = ["/login", "/about", "/privacy"];
 
 /** Cõi nền của các route công khai. */
 const BACKDROP_REALM: RealmId = "tien-canh"; // clean-scan-allow: RealmId là union dùng chung với phim, không có enum

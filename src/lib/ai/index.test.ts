@@ -57,6 +57,18 @@ describe("RouterProvider theo job", () => {
     expect(recorded.mock.calls.map(([call]) => call.model)).toEqual(["gemini-helium-high", "gemini-helium-medium", "opus", ""]);
   });
 
+  it("mỗi tuyến đã thử ghi kèm dòng nhật ký có thông điệp lỗi rút gọn (AC-2)", async () => {
+    const { textProvider } = await import("./index");
+    subscriptionCall.mockImplementation(async (kind: string) => {
+      if (kind === "codex") throw new Error("Extension không phản hồi ở chatgpt.com");
+      return kind;
+    });
+    await textProvider().generateText({ job: "seo", system: "s", prompt: "p" });
+    const logs = recorded.mock.calls.map(([, log]) => log);
+    expect(logs[0]).toMatchObject({ job: "seo", outcome: "failed", cause: "mat-ket-noi", errorMessage: "Extension không phản hồi ở chatgpt.com" });
+    expect(logs[1]).toMatchObject({ outcome: "ok", cause: null });
+  });
+
   it("seo thử đúng thứ tự mặc định [codex, gemini], chuyển sang AI kế khi lỗi thường", async () => {
     const { textProvider } = await import("./index");
     subscriptionCall.mockImplementation(async (kind: string) => {
@@ -209,4 +221,15 @@ it("AC-2 propagates a deadline reached inside a route and spends no fallback cal
   const request = { job: "seo" as const, system: "", prompt: "", signal: controller.signal };
   await expect(textProvider().generateText(request)).rejects.toBe(expired);
   expect(kindsCalled()).toEqual(["codex"]);
+});
+
+describe("review vòng 1: sensitivePrompt không lưu thông điệp lỗi thô", () => {
+  it("nhật ký có nguyên nhân nhưng errorMessage null", async () => {
+    const { textProvider } = await import("./index");
+    subscriptionCall.mockImplementation(async () => { throw new Error("Extension không phản hồi: nội dung prompt riêng tư"); });
+    await expect(textProvider().generateText({ job: "seo", system: "s", prompt: "p", sensitivePrompt: true })).rejects.toThrow();
+    const logs = recorded.mock.calls.map(([, log]) => log);
+    expect(logs.length).toBeGreaterThan(0);
+    for (const log of logs) expect(log).toMatchObject({ outcome: "failed", cause: "mat-ket-noi", errorMessage: null });
+  });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filterOptions, fold, groupOptions, moveActive, typeaheadMatch, type NavOption } from "./select-nav";
+import { filterOptions, selectTriggerText, fold, groupOptions, moveActive, typeaheadMatch, type NavOption } from "./select-nav";
 
 const opts: NavOption[] = [
   { value: "", label: "Mặc định (Thanh Bình)" },
@@ -62,5 +62,13 @@ describe("typeaheadMatch", () => {
     expect(typeaheadMatch(opts, "b", 0)).toBe(-1);
     expect(typeaheadMatch(opts, "z", 0)).toBe(-1);
     expect(typeaheadMatch(opts, "", 0)).toBe(-1);
+  });
+});
+
+describe("selectTriggerText (AC-9)", () => {
+  it("có tiền tố thì 'Vai: Tất cả vai', không có thì chỉ nhãn, chưa chọn thì placeholder", () => {
+    expect(selectTriggerText("Vai", "Tất cả vai", "Chọn…")).toBe("Vai: Tất cả vai");
+    expect(selectTriggerText(undefined, "Tất cả vai", "Chọn…")).toBe("Tất cả vai");
+    expect(selectTriggerText("Vai", undefined, "Chọn…")).toBe("Chọn…");
   });
 });

@@ -4,12 +4,14 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { AiJobsTable } from "@/components/crew/ai-jobs-table";
 import { buildAiJobsView } from "@/components/crew/ai-jobs-model";
+import { TeamTabs } from "@/components/crew/team-tabs";
 import { PageHeader } from "@/components/ui/page-header";
 import { loadJobOverrides } from "@/lib/ai/job-routing";
 import { readChapterWriteUsage } from "@/lib/ai/chapter-write-quota";
 import { loadJobUsage } from "@/lib/ai/job-usage-query";
 
-export const metadata: Metadata = { title: "AI theo việc" };
+/** Tiêu đề tab trình duyệt. */
+export const metadata: Metadata = { title: "Chuỗi AI theo việc" };
 
 const WINDOW_DAYS = [7, 30] as const;
 const DEFAULT_DAYS = 7;
@@ -23,7 +25,8 @@ const parseDays = (value: string | string[] | undefined): number => {
 export default function StudioAiPage({ searchParams }: PageProps<"/studio/ai">) {
   return (
     <section className="page-wrap min-w-0 space-y-4">
-      <PageHeader title="AI theo việc" backHref="/studio" />
+      <TeamTabs />
+      <PageHeader title="Chuỗi AI theo việc" />
       <p className="text-base text-muted">Mỗi việc có chuỗi AI riêng: thử từ trái sang phải, hết lượt thì sang AI kế. Sửa chuỗi ở cột cuối; bảng này đọc đúng chuỗi mà pipeline đang chạy.</p>
       <Suspense fallback={<p role="status" className="text-base text-muted">Đang tải chuỗi AI và thống kê…</p>}>
         <JobsBoard searchParams={searchParams} />

@@ -58,10 +58,10 @@ describe("MorePage nhóm (AC-2)", () => {
     expect(html).not.toContain("glass");
   });
 
-  it("AC-2: số mục đếm đúng thẻ hiển thị trên máy tính (15, không tính khối tài khoản)", () => {
+  it("AC-2: số mục đếm đúng thẻ hiển thị trên máy tính (16, không tính khối tài khoản)", () => {
     const html = markup();
 
-    expect(html).toContain("15 mục");
-    expect(html).not.toContain("16 mục");
+    expect(html).toContain("16 mục");
+    expect(html).not.toContain("17 mục");
   });
 });
