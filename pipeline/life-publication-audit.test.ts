@@ -97,10 +97,27 @@ describe("LIFE-META-FROM-RIVALS AC5 independent final copy audit", () => {
     expect(result.thumbnailText).toBe(draft.thumbnailText);
   });
 
-  it("blocks unresolved captions after exactly two rewrites", async () => {
+  it("META-GATE-HOLD AC-1 keeps best copy with issues after exactly two rewrites instead of throwing", async () => {
     generateJson.mockImplementation(async (request: { system: string }) => request.system.includes("KIỂM ĐỊNH ĐỘC LẬP") ? { ...passed, thumbnailTextReversal: ["Sai người hành động"] } : draft);
-    await expect(videoMeta({ series, chapter, publication })).rejects.toThrow(/Sai người hành động/u);
+    const result = await videoMeta({ series, chapter, publication });
     expect(generateJson).toHaveBeenCalledTimes(6);
+    expect(result.metadataIssues?.join(" ")).toContain("Sai người hành động");
+    expect(result.title).toBe(draft.title);
+    expect(result.lifePublicationAudit).toBeUndefined();
+  });
+
+  it("META-GATE-HOLD AC-1 falls back to the approved chapter title when the AI title fails audit", async () => {
+    generateJson.mockImplementation(async (request: { system: string }) => request.system.includes("KIỂM ĐỊNH ĐỘC LẬP") ? { ...passed, title: ["Tiêu đề sai chi tiết"] } : draft);
+    const result = await videoMeta({ series, chapter, publication });
+    expect(result.title).toBe(chapter.title);
+    expect(result.metadataIssues?.join(" ")).toContain("Tiêu đề sai chi tiết");
+  });
+
+  it("META-GATE-HOLD AC-3 passing metadata carries no issues", async () => {
+    generateJson.mockImplementation(async (request: { system: string }) => request.system.includes("KIỂM ĐỊNH ĐỘC LẬP") ? passed : draft);
+    const result = await videoMeta({ series, chapter, publication });
+    expect(result.metadataIssues).toBeUndefined();
+    expect(result.lifePublicationAudit).toBeDefined();
   });
 
   it("fails closed if the audit omits a field", async () => {

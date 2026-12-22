@@ -119,10 +119,11 @@ describe("videoMeta chuyện đời — chữ thumbnail chỉ dùng vai vế c�
     expect(meta.thumbnailText).toBe("CHỒNG GIẤU TIN NHẮN LẠ");
   });
 
-  it("AC5 sinh lại vẫn sai thì chặn, không lấy lời hứa dàn ý thay làm bằng chứng", async () => {
+  it("AC5 + META-GATE-HOLD AC-1 sinh lại vẫn sai thì giữ bản tốt nhất kèm lỗi, không lấy lời hứa dàn ý thay làm bằng chứng", async () => {
     generateDraft.mockResolvedValue(metaWith({ b: "MẸ ÉP TÁI HỢP", a: "CON TRAI ĐÒI NHÀ", c: "MẸ BÁN NHÀ" }));
     const { videoMeta } = await import("./prompts");
-    await expect(videoMeta({ series, chapter })).rejects.toThrow("Mẹ ép tái hợp không có trong lời kể");
+    const meta = await videoMeta({ series, chapter });
+    expect(meta.metadataIssues?.join(" ")).toContain("Mẹ ép tái hợp không có trong lời kể");
     expect(generateDraft).toHaveBeenCalledTimes(3);
   });
 
