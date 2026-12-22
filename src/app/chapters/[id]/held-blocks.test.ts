@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { joinBlocks, replaceBlockText, splitBlocks } from "./held-blocks";
+import { blockIndexAtOffset, countBlockWords, countEditedBlocks, groupBlocksByAct, joinBlocks, replaceBlockText, splitBlocks } from "./held-blocks";
 
 describe("splitBlocks / joinBlocks (AC-4: ghép lại đúng toàn văn)", () => {
   it("AC-4: chia theo dòng trống và giữ nguyên ký tự phân cách của từng khối", () => {
@@ -64,5 +64,42 @@ describe("splitBlocks / joinBlocks (AC-4: ghép lại đúng toàn văn)", () =>
 
     expect(joinBlocks(edited)).toBe("Một.\n\nHai đã sửa.\n\n\nBa.");
     expect(blocks[1].text).toBe("Hai.");
+  });
+});
+
+describe("nhóm khối theo hồi và vị trí cảnh báo (AC-4, AC-10)", () => {
+  it("AC-10: gộp khối liên tiếp cùng hồi thành nhóm, tên nhóm lấy từ nhãn hồi, thiếu nhãn thì 'Hồi N'", () => {
+    const groups = groupBlocksByAct([1, 1, 2, 4], ["Bữa tối đầu năm", "Tiếng đũa"]);
+
+    expect(groups).toEqual([
+      { act: 1, label: "Bữa tối đầu năm", blockIndexes: [0, 1] },
+      { act: 2, label: "Tiếng đũa", blockIndexes: [2] },
+      { act: 4, label: "Hồi 4", blockIndexes: [3] },
+    ]);
+  });
+
+  it("AC-10: không có dữ liệu hồi thì cả kịch bản là một nhóm", () => {
+    expect(groupBlocksByAct([], [])).toEqual([]);
+    expect(groupBlocksByAct([0, 0, 0].map(() => 1), [])).toEqual([{ act: 1, label: "Hồi 1", blockIndexes: [0, 1, 2] }]);
+  });
+
+  it("AC-10: tìm khối chứa một vị trí ký tự của toàn văn, -1 khi ngoài biên", () => {
+    const blocks = splitBlocks("Một.\n\nHai hai.\n\nBa.");
+
+    expect(blockIndexAtOffset(blocks, 0)).toBe(0);
+    expect(blockIndexAtOffset(blocks, 7)).toBe(1);
+    expect(blockIndexAtOffset(blocks, 17)).toBe(2);
+    expect(blockIndexAtOffset(blocks, 999)).toBe(-1);
+    expect(blockIndexAtOffset(blocks, -1)).toBe(-1);
+  });
+
+  it("AC-4: đếm khối đã sửa so với bản gốc và đếm từ của khối", () => {
+    const original = splitBlocks("Một.\n\nHai.\n\nBa.");
+    const edited = replaceBlockText(original, 2, "Ba sửa.");
+
+    expect(countEditedBlocks(edited, original)).toBe(1);
+    expect(countEditedBlocks(original, original)).toBe(0);
+    expect(countBlockWords("Bà Hạnh  đáp,\ncái muỗi")).toBe(5);
+    expect(countBlockWords("   ")).toBe(0);
   });
 });

@@ -24,8 +24,8 @@ describe("AC-1 đúng MỘT nút chính ở thanh trên", () => {
     expect(render(ChapterPageState.Outline)).toContain("Viết chương");
     expect(primaries(render(ChapterPageState.Error))).toEqual([ChapterPrimaryKind.Write]);
     expect(render(ChapterPageState.Error)).toContain("Viết lại");
-    expect(primaries(render(ChapterPageState.Held, { videoId: 9 }))).toEqual([ChapterPrimaryKind.SaveHeld]);
-    expect(render(ChapterPageState.Held, { videoId: 9 })).toContain('form="edit-held"');
+    expect(primaries(render(ChapterPageState.Held, { videoId: 9 }))).toEqual([]);
+    expect(render(ChapterPageState.Held, { videoId: 9 })).not.toContain('form="edit-held"');
     expect(primaries(render(ChapterPageState.PendingReview))).toEqual([ChapterPrimaryKind.Approve]);
     expect(primaries(render(ChapterPageState.Approved, { videoId: 9 }))).toEqual([ChapterPrimaryKind.ViewVideo]);
     expect(primaries(render(ChapterPageState.Writing))).toEqual([ChapterPrimaryKind.Busy]);
