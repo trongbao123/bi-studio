@@ -3,7 +3,7 @@ import type { Chapter, Series } from "@/db/schema";
 import { WebWriteConflictError } from "./web-write-conflict-error";
 import { claimNextWebWrite, submitWebPart, withOwnerGuidance } from "./web-writer";
 import { WEB_WRITE_OWNER_GUIDANCE_TITLE } from "./constants/web-writer.constant";
-import { MAX_PENDING_DRAFT_CHAPTERS } from "./constants/chapter-backlog.constant";
+import { MAX_PENDING_DRAFT_CHAPTERS } from "./constants/chapter-writing.constant";
 import { saveOwnerChapterDraft } from "./chapter-edits";
 
 /** Môi trường chọn web làm nguồn viết chuyện đời. */

@@ -19,7 +19,7 @@ import { maxContinues } from "@/lib/story/prompts";
 import { quotaDay } from "@/lib/ai/usage";
 import { aiUsage } from "@/db/schema";
 import { isLifeStory } from "@/lib/story/life";
-import { MAX_PENDING_DRAFT_CHAPTERS } from "@/lib/story/constants/chapter-backlog.constant";
+import { MAX_PENDING_DRAFT_CHAPTERS } from "@/lib/story/constants/chapter-writing.constant";
 import { HISTORY_GENRE, isHistoryStory } from "@/lib/story/history";
 import { FactCheckFailedError } from "@/lib/story/fact-check";
 import { loadSecrets } from "@/lib/secrets";
