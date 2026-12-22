@@ -24,7 +24,7 @@
 .stories-b :where(a, button):focus-visible { outline: 2px solid var(--ui-run); outline-offset: 2px; }
 
 /* Kệ: lưới giãn theo bề rộng màn, 2 cột ở 1440, 3 cột ở 2000 */
-.st-shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 600px), 1fr)); gap: var(--ui-s5); align-items: stretch; list-style: none; margin: 0; padding: 0; }
+.st-shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 520px), 1fr)); gap: var(--ui-s5); align-items: stretch; list-style: none; margin: 0; padding: 0; }
 .st-shelf > li { display: grid; min-width: 0; }
 .st-book { display: grid; grid-template-columns: 128px minmax(0, 1fr); grid-template-rows: 1fr auto; gap: var(--ui-s4) var(--ui-s5); padding: var(--ui-s5); border: 1px solid var(--ui-line); border-radius: var(--ui-r-card); background: var(--ui-panel); min-width: 0; }
 .st-poster-link { align-self: start; }

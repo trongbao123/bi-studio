@@ -8,7 +8,7 @@
   --wb-fg: var(--fg, #f5ede6);
   --wb-muted: var(--muted, #bfaeb4);
   --wb-dim: var(--dim, #a8979e);
-  --wb-accent: var(--accent, #f2c46d);
+  --wb-accent: var(--ui-accent, #f2c46d);
   --wb-ok: var(--ok, #7fd19f);
   --wb-warn: var(--warn, #f5a63d);
   --wb-bad: var(--bad, #ff7a80);
@@ -40,6 +40,9 @@
   font: 15px/1.45 var(--font-ui, "Archivo", var(--font-sans, "Be Vietnam Pro"), "Segoe UI", system-ui, sans-serif);
   font-variant-numeric: tabular-nums;
 }
+
+.wb-root .btn-primary { background: var(--ui-cta, #f6e3b8); border-color: var(--ui-cta, #f6e3b8); color: var(--ui-cta-fg, #1b1208); box-shadow: none; }
+.wb-root .btn-primary:hover { background: var(--ui-cta-hover, #fff0cf); }
 
 .wb-root *,
 .wb-root *::before,

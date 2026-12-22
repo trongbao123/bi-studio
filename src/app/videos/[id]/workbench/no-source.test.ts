@@ -74,7 +74,7 @@ describe("xưởng chưa có nguồn dựng (AC-6)", () => {
   it("AC-6: xưởng dùng màu nhấn bản sắc B, không kế thừa tím của globals", () => {
     const root = ruleOf(".wb-root");
 
-    expect(root).toMatch(/--wb-accent:\s*var\(--ui-accent\)/);
+    expect(root).toMatch(/--wb-accent:\s*var\(--ui-accent/);
     expect(WORKBENCH_CSS).toMatch(/\.wb-root \.btn-primary\s*\{[^}]*background:\s*var\(--ui-cta\)/);
   });
 });
