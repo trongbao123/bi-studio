@@ -9,6 +9,7 @@
 import { pruneCallLog } from "@/lib/ai/call-log-store";
 import { studioAiPaused } from "@/lib/ai/studio-pause";
 import { cronAuth, dispatchUrl } from "@/lib/cron-auth";
+import { runQuotaAlert } from "@/lib/quota-alert-run";
 import { syncMonetizationSnapshot } from "@/lib/monetization-snapshot";
 import { syncEarlyViews, syncHealthHistory, syncVideoInsightsSnapshot } from "@/lib/video-insights-snapshot";
 import { syncVidiqStats } from "@/lib/vidiq-stats";
@@ -52,6 +53,8 @@ export async function GET(req: Request) {
     // 503 khi chưa đặt secret: đó là lỗi cấu hình của mình, không phải người gọi sai.
     return Response.json({ error: why }, { status: why === "chua-dat-secret" ? 503 : 401 });
   }
+
+  await runQuotaAlert(new Date());
   const url = dispatchUrl(process.env.GITHUB_REPOSITORY ?? process.env.GH_REPO, "daily.yml");
   const token = process.env.GH_TOKEN;
   if (!url || !token) return Response.json({ error: "thiếu GH_TOKEN hoặc GITHUB_REPOSITORY" }, { status: 503 });

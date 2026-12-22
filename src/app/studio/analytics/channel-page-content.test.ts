@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@/db", () => ({ db: vi.fn() }));
 
 import { ChannelPageContent } from "./channel-page-content";
-import { buildChannelPageModel, type ChannelPageSources } from "./channel-page-model";
+import { buildChannelPageModel, type ChannelPageSources, type EpisodeRow } from "./channel-page-model";
 
 const NOW_MS = Date.parse("2026-12-19T00:00:00Z");
 
@@ -62,5 +62,24 @@ describe("ChannelPageContent", () => {
   it("AC-5: không chữ kỹ thuật, không cỡ chữ dưới 14px", () => {
     expect(markup).not.toMatch(/snapshot|vidiq|retention/i);
     expect(markup).not.toMatch(/text-xs|text-\[(?:[0-9]|1[0-3])px\]/);
+  });
+
+  it("AC-11: dòng kênh đã kết nối cho xuống hàng, tên co được, nút không xuống dòng chữ", () => {
+    const strip = markup.slice(markup.indexOf('aria-label="Kênh đã kết nối"'));
+    const row = strip.match(/<li class="([^"]*)"/);
+    const connectLink = strip.match(/<a class="([^"]*)" href="\/api\/youtube\/connect/);
+
+    expect(row?.[1]).toContain("flex-wrap");
+    expect(strip).toMatch(/<span class="[^"]*min-w-0[^"]*">Chuyện Đời Lắng Đọng/);
+    expect(connectLink?.[1]).toContain("whitespace-nowrap");
+  });
+
+  it("AC-11: liên kết Xem lượt phát và Mở Reel không gãy dòng", () => {
+    const meta = { companionShort: { clips: [{ title: "Clip", facebookReel: { id: "123" } }] } } as unknown as EpisodeRow["meta"];
+    const withReel = pageMarkup({ episodes: [{ id: 7, title: "Tập 7", channel: "lich-su", long: "v1", url: null, short: null, meta, durationSec: 600, publishAt: new Date("2026-12-01T00:00:00Z") }] });
+    const links = [...withReel.matchAll(/<a class="([^"]*)" href="[^"]*">(Xem lượt phát|Mở Reel)</g)];
+
+    expect(links).toHaveLength(2);
+    expect(links.every(link => link[1].includes("whitespace-nowrap"))).toBe(true);
   });
 });

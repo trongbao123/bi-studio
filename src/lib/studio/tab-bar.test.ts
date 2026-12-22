@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAIN_TABS, MORE_DESTINATIONS, MORE_GROUPS, MoreGroup, activeTabKey } from "./tab-bar";
+import { MAIN_TABS, MORE_DESTINATIONS, MORE_GROUPS, activeTabKey } from "./tab-bar";
 
 describe("activeTabKey", () => {
   it.each([
@@ -15,7 +15,7 @@ describe("activeTabKey", () => {
     ["/studio/pipeline/5", "system"],
     ["/studio/analytics", "channel"],
     ["/trends", "channel"],
-    ["/usage", "channel"],
+    ["/usage", "system"],
     ["/studio", "system"],
     ["/studio/music", "system"],
     ["/settings/ai", "system"],
@@ -62,6 +62,18 @@ describe("tab data", () => {
   });
 });
 
+describe("AC-1: /usage thuộc tab Hệ thống", () => {
+  it("AC-1 tab Kênh chỉ còn Hiệu quả kênh và Xu hướng", () => {
+    const channel = MAIN_TABS.find(tab => tab.key === "channel");
+
+    expect(channel?.children.map(child => child.href)).toEqual(["/studio/analytics", "/trends"]);
+  });
+
+  it("AC-1 /usage/... cũng thuộc Hệ thống", () => {
+    expect(activeTabKey("/usage/anything")).toBe("system");
+  });
+});
+
 describe("Đội AI / Theo dõi AI (AC-7)", () => {
   it("không còn trang Đoàn phim AI ở /studio/crew trong lưới Hệ thống", () => {
     expect(MORE_DESTINATIONS.map(item => item.href)).not.toContain("/studio/crew");
@@ -73,19 +85,28 @@ describe("Đội AI / Theo dõi AI (AC-7)", () => {
   });
 });
 
-describe("AC-7: nhóm trang ở tab Hệ thống", () => {
-  const labelsOf = (group: MoreGroup) => MORE_DESTINATIONS.filter(item => item.group === group).map(item => item.label);
+describe("AC-2: 4 nhóm ở tab Hệ thống", () => {
+  const labelsOf = (groupLabel: string) => {
+    const group = MORE_GROUPS.find(item => item.label === groupLabel);
 
-  it("nhóm 'Hay dùng' đúng 8 mục theo thứ tự", () => {
-    expect(labelsOf(MoreGroup.Daily)).toEqual(["Viết bằng web", "Kiểm kịch bản", "Kiểm video", "Đội AI", "Thư viện ảnh", "Nhạc", "Xu hướng", "Chi phí AI"]);
+    return MORE_DESTINATIONS.filter(item => item.group === group?.key).map(item => item.label);
+  };
+
+  it("AC-2 đúng 4 nhóm theo thứ tự", () => {
+    expect(MORE_GROUPS.map(group => group.label)).toEqual(["Dây chuyền làm video", "Kho và thị trường", "Máy và hạn mức", "Học hỏi và cài đặt"]);
   });
 
-  it("nhóm 'Cài đặt & hệ thống' đúng 8 mục theo thứ tự", () => {
-    expect(labelsOf(MoreGroup.System)).toEqual(["Quy trình", "AI theo việc", "Theo dõi AI", "GPU", "Tình trạng hệ thống", "Kinh nghiệm AI", "Đối thủ", "Cài đặt"]);
+  it("AC-2 mục của từng nhóm theo thứ tự, Hạn mức ở Máy và hạn mức", () => {
+    expect(labelsOf("Dây chuyền làm video")).toEqual(["Quy trình", "Viết bằng web", "Kiểm kịch bản", "Kiểm video"]);
+    expect(labelsOf("Kho và thị trường")).toEqual(["Thư viện ảnh", "Nhạc", "Xu hướng"]);
+    expect(labelsOf("Máy và hạn mức")).toEqual(["Đội AI", "AI theo việc", "Theo dõi AI", "GPU", "Tình trạng hệ thống", "Hạn mức và chi phí"]);
+    expect(labelsOf("Học hỏi và cài đặt")).toEqual(["Kinh nghiệm AI", "Đối thủ", "Cài đặt"]);
   });
 
-  it("mọi trang thuộc đúng một nhóm và nhãn nhóm đúng chữ", () => {
-    expect(labelsOf(MoreGroup.Daily).length + labelsOf(MoreGroup.System).length).toBe(MORE_DESTINATIONS.length);
-    expect(MORE_GROUPS.map(group => group.label)).toEqual(["Hay dùng", "Cài đặt & hệ thống"]);
+  it("AC-2 mọi trang cũ có đúng một thẻ", () => {
+    const hrefs = MORE_DESTINATIONS.map(item => item.href);
+
+    expect(new Set(hrefs).size).toBe(hrefs.length);
+    expect(hrefs).toHaveLength(16);
   });
 });

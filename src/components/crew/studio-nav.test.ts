@@ -29,7 +29,7 @@ describe("Studio sidebar navigation", () => {
     ["/studio/ai/team", "Đội AI"],
     ["/studio/ai/trace", "Theo dõi AI"],
     ["/studio/tasks", "Hệ thống"],
-    ["/usage", "Chi phí AI"],
+    ["/usage", "Hệ thống"],
     ["/studio/assets", "Hệ thống"],
     ["/studio/lessons", "Hệ thống"],
     ["/lich-su", "Truyện"],

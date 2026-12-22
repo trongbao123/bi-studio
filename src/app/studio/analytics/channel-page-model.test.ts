@@ -104,6 +104,13 @@ describe("buildChannelPageModel", () => {
     expect(model.groups[0].rows[0].insight).toBe("Có tỉ lệ bấm xem 3,2% thấp.");
   });
 
+  it("AC-8: CTR của dòng video lấy từ snapshot insights, thiếu thì null", () => {
+    const model = buildChannelPageModel(sources({ insights: { v1: insightOf({ min2: 60, ctr: 3.9 }) }, episodes: [episode({ id: 7, long: "v1" }), episode({ id: 8, long: "v2" })] }));
+    const byId = Object.fromEntries(model.groups[0].rows.map((row) => [row.id, row.ctr]));
+
+    expect(byId).toEqual({ v1: 3.9, v2: null });
+  });
+
   it("AC-3: video dài và Short của tập thành các dòng, lượt xem/giữ chân/nhận định gắn đúng id và kênh", () => {
     const meta = { companionShort: { clips: [{ youtubeId: "s1" }] } } as unknown as VideoMeta;
     const diagnoses = new Map<string, PublicationDiagnosis>([

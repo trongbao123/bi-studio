@@ -214,7 +214,7 @@ function toVideoInputs(publications: EpisodePublication[], sources: ChannelPageS
 
   return publications.map((publication) => ({
     id: publication.id, episodeId: publication.episodeId, title: publication.title, channel: publication.channel, isShort: publication.isShort,
-    publishAt: publication.publishAt, views: stats[publication.id]?.views ?? null, min2: insights[publication.id]?.min2 ?? null,
+    publishAt: publication.publishAt, views: stats[publication.id]?.views ?? null, ctr: insights[publication.id]?.ctr ?? null, min2: insights[publication.id]?.min2 ?? null,
     insight: toInsightSentence(diagnoses.get(diagnosisKey(publication.channel, publication.id))?.insight ?? null),
   }));
 }

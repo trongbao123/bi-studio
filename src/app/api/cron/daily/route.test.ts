@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GET } from "./route";
 
-const mocks = vi.hoisted(() => ({ paused: vi.fn(), sync: vi.fn(), prune: vi.fn(), insights: vi.fn(), history: vi.fn(), early: vi.fn() }));
+const mocks = vi.hoisted(() => ({ paused: vi.fn(), sync: vi.fn(), prune: vi.fn(), insights: vi.fn(), history: vi.fn(), early: vi.fn(), quotaAlert: vi.fn() }));
+vi.mock("@/lib/quota-alert-run", () => ({ runQuotaAlert: mocks.quotaAlert }));
 vi.mock("@/lib/ai/call-log-store", () => ({ pruneCallLog: mocks.prune }));
 vi.mock("@/lib/video-insights-snapshot", () => ({ syncVideoInsightsSnapshot: mocks.insights, syncHealthHistory: mocks.history, syncEarlyViews: mocks.early }));
 vi.mock("@/lib/ai/studio-pause", () => ({ studioAiPaused: mocks.paused }));
@@ -28,6 +29,20 @@ describe("daily cron pause", () => {
     const body = { ref: "main", ...(paused ? { inputs: { maintenance_only: true } } : {}) };
     expect(dispatch).toHaveBeenCalledWith(expect.stringContaining("daily.yml/dispatches"), expect.objectContaining({ body: JSON.stringify(body) }));
     expect(mocks.sync).toHaveBeenCalledOnce();
+  });
+
+  it("AC-7 báo hạn mức sắp cạn vẫn chạy khi GitHub trả lỗi hoặc fetch ném lỗi", async () => {
+    vi.stubEnv("CRON_SECRET", "cron-fixture");
+    vi.stubEnv("GITHUB_REPOSITORY", "test/repo");
+    vi.stubEnv("GH_TOKEN", "fixture-token");
+    mocks.paused.mockResolvedValue(false);
+    const request = () => new Request("http://127.0.0.1/api/cron/daily", { headers: { authorization: "Bearer cron-fixture" } });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("x", { status: 500 })));
+    expect((await GET(request())).status).toBe(502);
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("timeout")));
+    await GET(request()).catch(() => undefined);
+
+    expect(mocks.quotaAlert).toHaveBeenCalledTimes(2);
   });
 
   it("AC-22: sau insights chạy lịch sử health rồi lượt xem sớm với hạn chót riêng (≤ 260s từ lúc bắt đầu), kết quả có trong body", async () => {
