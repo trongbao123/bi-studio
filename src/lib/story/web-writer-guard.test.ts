@@ -3,6 +3,7 @@ import type { Chapter, Series } from "@/db/schema";
 import { WebWriteConflictError } from "./web-write-conflict-error";
 import { claimNextWebWrite, submitWebPart, withOwnerGuidance } from "./web-writer";
 import { WEB_WRITE_OWNER_GUIDANCE_TITLE } from "./constants/web-writer.constant";
+import { MAX_PENDING_DRAFT_CHAPTERS } from "./constants/chapter-backlog.constant";
 import { saveOwnerChapterDraft } from "./chapter-edits";
 
 /** Môi trường chọn web làm nguồn viết chuyện đời. */
@@ -151,7 +152,6 @@ describe("WEB-WRITER-TITLE AC-1/AC-4 tiêu đề dàn ý không bị tên truy�
 });
 
 describe("WEB-WRITER-TITLE AC-3 không giao chương mới khi bộ truyện đã đủ chương chờ duyệt", () => {
-  const MAX_PENDING_DRAFT_CHAPTERS = 3;
   const candidates = [{ chapter: outlineChapter(1), series: lifeSeries }];
 
   it("bộ truyện có đủ MAX_PENDING chương draft thì không giao gì", async () => {
