@@ -70,4 +70,11 @@ describe("xưởng chưa có nguồn dựng (AC-6)", () => {
     expect(WORKBENCH_CSS).toMatch(/--wb-right-w:\s*clamp\(3[4-9]\dpx/);
     expect(ruleOf(".wb-scroll")).toMatch(/overflow-x:\s*hidden/);
   });
+
+  it("AC-6: xưởng dùng màu nhấn bản sắc B, không kế thừa tím của globals", () => {
+    const root = ruleOf(".wb-root");
+
+    expect(root).toMatch(/--wb-accent:\s*var\(--ui-accent\)/);
+    expect(WORKBENCH_CSS).toMatch(/\.wb-root \.btn-primary\s*\{[^}]*background:\s*var\(--ui-cta\)/);
+  });
 });

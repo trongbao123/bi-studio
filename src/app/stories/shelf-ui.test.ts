@@ -92,10 +92,10 @@ describe("bản sắc B của trang Truyện (AC-7, AC-8)", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("AC-7: lưới giãn theo màn (cột tối thiểu 600px) trong khung tối đa 1920px", () => {
+  it("AC-7: lưới giãn theo màn (cột tối thiểu 520px: 2 cột ở 1440, 3 cột ở 2000 sau khi trừ menu trái) trong khung tối đa 1920px", () => {
     const css = readFileSync(path.join(STORIES_DIR, "stories.css"), "utf8");
 
-    expect(css).toMatch(/\.st-shelf\s*\{[^}]*repeat\(auto-fill,\s*minmax\(min\(100%,\s*600px\),\s*1fr\)\)/);
+    expect(css).toMatch(/\.st-shelf\s*\{[^}]*repeat\(auto-fill,\s*minmax\(min\(100%,\s*520px\),\s*1fr\)\)/);
     expect(css).toMatch(/\.stories-b\s*\{[^}]*max-width:\s*1920px/);
   });
 
