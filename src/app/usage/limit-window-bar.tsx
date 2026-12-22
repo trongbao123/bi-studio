@@ -61,6 +61,10 @@ function resetTextOf(resetsAt: string | null, now: Date): string {
 
   const resetDate = new Date(resetsAt);
   const clock = resetClockText(resetDate);
+  if (resetDate.getTime() <= now.getTime()) {
+    return `Đã làm mới ${clock}`;
+  }
+
   const remaining = untilText(resetDate, now);
 
   return `Làm mới ${clock} · ${remaining}`;
