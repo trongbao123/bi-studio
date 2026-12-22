@@ -236,7 +236,7 @@
 
 /* ===== Menu trái thu gọn: 64px, mọi mục là ô vuông 40px cùng kiểu (không viền, hover nền --ui-panel-2, mục đang ở nền --ui-sel + icon --ui-accent) ===== */
 .ui-machine-ico, .ui-machine-dot { display: none; }
-.studio-shell-sidebar .workspace-menu a { border-color: transparent; border-radius: var(--ui-r-btn); background: transparent; color: var(--ui-fg); box-shadow: none; }
+.studio-shell-sidebar .workspace-menu a[data-active] { border-color: transparent; border-radius: var(--ui-r-btn); background: transparent; color: var(--ui-fg); box-shadow: none; }
 .studio-shell-sidebar .workspace-menu a > svg:first-child { color: var(--ui-muted); }
 .studio-shell-sidebar .workspace-menu a[data-active=true] { background: var(--ui-sel); box-shadow: inset 0 -2px 0 var(--ui-accent); }
 .studio-shell-sidebar .workspace-menu a[data-active=true] > svg:first-child { color: var(--ui-accent); }
