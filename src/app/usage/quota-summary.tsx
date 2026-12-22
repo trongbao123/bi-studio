@@ -23,12 +23,12 @@ function SummaryCardView({ card }: { card: QuotaSummaryCard }) {
 
   return (
     <li className={`${SURFACE_CARD_CLASS} space-y-2 p-5`} style={{ borderColor }}>
-      <div className="flex items-center justify-between gap-3">
-        <h3 className={SURFACE_TITLE_CLASS}>{card.title}</h3>
-        <span className="rounded-full px-2.5 py-0.5 text-[13.5px] font-semibold" style={{ color }}>{QUOTA_TONE_LABEL[card.tone]}</span>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <h3 className={`${SURFACE_TITLE_CLASS} truncate`}>{card.title}</h3>
+        <span className="whitespace-nowrap rounded-full px-2.5 py-0.5 text-[13.5px] font-semibold" style={{ color }}>{QUOTA_TONE_LABEL[card.tone]}</span>
       </div>
       <p className="text-[32px] font-bold leading-none tabular-nums">{percentText}</p>
-      <p className={SURFACE_MUTED_TEXT_CLASS}>{card.amountText}</p>
+      <p className={`${SURFACE_MUTED_TEXT_CLASS} truncate`} title={card.amountText}>{card.amountText}</p>
     </li>
   );
 }
@@ -67,7 +67,7 @@ export function QuotaSummary({ rows }: QuotaSummaryProps) {
 
   return (
     <div className="space-y-4">
-      <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 min-[1500px]:grid-cols-4">
         {cards.map((card) => <SummaryCardView key={card.id} card={card} />)}
       </ul>
       <AttentionList rows={rows} />

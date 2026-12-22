@@ -39,7 +39,7 @@ function DestinationTile({ href, label, description, icon: Icon }: MoreDestinati
         <span className={ICON_BOX_CLASS}>
           <Icon size={TILE_ICON_SIZE} aria-hidden="true" />
         </span>
-        <span className="text-[15px] font-bold leading-snug">{label}</span>
+        <span className="truncate text-[15px] font-bold leading-snug">{label}</span>
         <span className="text-[13.5px] leading-snug text-[var(--muted,#a9a8bd)]">{description}</span>
       </Link>
     </li>
@@ -73,7 +73,7 @@ function DestinationGroup({ group }: { group: (typeof MORE_GROUPS)[number] }) {
   return (
     <section aria-label={group.label} className="space-y-3">
       <h2 className="flex flex-wrap items-baseline gap-3 text-[15px] font-bold">{group.label}<span className="text-[13.5px] font-normal text-[var(--muted,#a9a8bd)]">{group.hint}</span></h2>
-      <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 min-[1500px]:grid-cols-4">
         {destinations.map((destination) => (
           <DestinationTile key={destination.href} {...destination} />
         ))}
