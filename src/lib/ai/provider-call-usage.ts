@@ -1,5 +1,6 @@
 import { collectCliUsage } from "./cli-usage";
 import { QuotaExhaustedError } from "./gemini";
+import { buildCallLogRow } from "./call-log";
 import { buildUsageDelta, recordJobUsage } from "./job-usage";
 import type { AiJobId } from "./jobs";
 
@@ -14,13 +15,15 @@ export async function recordProviderCall<T>({ job, provider, model }: ProviderCa
   const startedAt = Date.now();
   try {
     const { result, usage } = await collectCliUsage(call);
-    recordJobUsage(buildUsageDelta({ job, provider, model, ok: true, limited: false, durationMs: Date.now() - startedAt, usage }));
+    const finished = { job, provider, model, ok: true, limited: false, durationMs: Date.now() - startedAt, usage };
+    recordJobUsage(buildUsageDelta(finished), buildCallLogRow(finished));
 
     return result;
   } catch (error) {
     const limited = error instanceof QuotaExhaustedError;
     const usage = (error as { usage?: Parameters<typeof buildUsageDelta>[0]["usage"] }).usage ?? null;
-    recordJobUsage(buildUsageDelta({ job, provider, model, ok: false, limited, durationMs: Date.now() - startedAt, usage }));
+    const finished = { job, provider, model, ok: false, limited, durationMs: Date.now() - startedAt, usage, error };
+    recordJobUsage(buildUsageDelta(finished), buildCallLogRow(finished));
 
     throw error;
   }

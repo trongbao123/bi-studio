@@ -165,14 +165,14 @@ export default async function RoomPage({ params }: PageProps<"/studio/room/[dept
 
   return (
     <div className="page-wrap space-y-4">
-      <PageHeader title={DEPARTMENT_LABEL[dept as Department]} backHref="/studio/crew" />
+      <PageHeader title={DEPARTMENT_LABEL[dept as Department]} backHref="/studio/ai/team" />
       <p className="text-base text-muted">Các lượt làm việc gần nhất của phòng, mới nhất trước.</p>
       {jobs.length === 0 && <p className="glass rounded-2xl p-4 text-base text-muted">Phòng chưa có lượt làm việc nào. Khi video chạy qua phòng này, kết quả sẽ hiện ở đây.</p>}
       {jobs.map(({ job, chapterId }) => {
         return (
           <article key={job.id} className="glass min-w-0 space-y-2 rounded-2xl p-4">
             <header className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <Link href={`/studio/crew/${job.role}`} className="inline-flex min-h-11 items-center text-lg font-bold">{roleById(job.role).title}</Link>
+              <Link href={`/studio/ai/team/${job.role}`} className="inline-flex min-h-11 items-center text-lg font-bold">{roleById(job.role).title}</Link>
               <Chip tone={JOB_STATUS[job.status].tone}>{JOB_STATUS[job.status].label}</Chip>
               {job.videoId && <Link href={`/videos/${job.videoId}?tab=crew`} className="inline-flex min-h-11 items-center text-base text-gold">Video #{job.videoId}</Link>}
             </header>

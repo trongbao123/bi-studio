@@ -26,7 +26,8 @@ describe("Studio sidebar navigation", () => {
 
   it.each([
     ["/", "Hôm nay"],
-    ["/studio/crew", "Hệ thống"],
+    ["/studio/ai/team", "Đội AI"],
+    ["/studio/ai/trace", "Theo dõi AI"],
     ["/studio/tasks", "Hệ thống"],
     ["/usage", "Chi phí AI"],
     ["/studio/assets", "Hệ thống"],

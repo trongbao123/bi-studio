@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GET } from "./route";
 
-const mocks = vi.hoisted(() => ({ paused: vi.fn(), sync: vi.fn(), insights: vi.fn(), history: vi.fn(), early: vi.fn() }));
+const mocks = vi.hoisted(() => ({ paused: vi.fn(), sync: vi.fn(), prune: vi.fn(), insights: vi.fn(), history: vi.fn(), early: vi.fn() }));
+vi.mock("@/lib/ai/call-log-store", () => ({ pruneCallLog: mocks.prune }));
 vi.mock("@/lib/video-insights-snapshot", () => ({ syncVideoInsightsSnapshot: mocks.insights, syncHealthHistory: mocks.history, syncEarlyViews: mocks.early }));
 vi.mock("@/lib/ai/studio-pause", () => ({ studioAiPaused: mocks.paused }));
 vi.mock("@/lib/vidiq-stats", () => ({ syncVidiqStats: mocks.sync }));
@@ -48,5 +49,19 @@ describe("daily cron pause", () => {
     expect(deadline).toBeGreaterThan(before);
     expect(deadline).toBeLessThanOrEqual(Date.now() + 260_000);
     expect(body).toMatchObject({ healthHistory: "h", earlyViews: "e" });
+  });
+
+  it("dọn nhật ký lượt gọi AI mỗi lần chạy sau các sync; dọn lỗi không làm hỏng cron (AC-4)", async () => {
+    vi.stubEnv("CRON_SECRET", "cron-fixture");
+    vi.stubEnv("GITHUB_REPOSITORY", "test/repo");
+    vi.stubEnv("GH_TOKEN", "fixture-token");
+    mocks.paused.mockResolvedValue(false);
+    mocks.sync.mockResolvedValue({ count: 0 });
+    mocks.prune.mockRejectedValue(new Error("db chết"));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 204 })));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const response = await GET(new Request("http://127.0.0.1/api/cron/daily", { headers: { authorization: "Bearer cron-fixture" } }));
+    expect(response.status).toBe(200);
+    expect(mocks.prune).toHaveBeenCalledOnce();
   });
 });
