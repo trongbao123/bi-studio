@@ -60,7 +60,7 @@ async function TraceBody({ searchParams }: Pick<PageProps<"/studio/ai/trace">, "
       <TraceKpis view={view} />
       <SourceCards view={view} params={params} />
       <TraceCharts view={view} params={params} />
-      <ErrorTable view={view} params={params} logOk={data.log.ok} />
+      <ErrorTable view={view} params={params} logOk={traceData.log.ok} />
     </div>
   );
 }

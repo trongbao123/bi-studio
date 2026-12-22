@@ -102,7 +102,7 @@ svg.ag-i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;s
 .ag-kpi .ag-ex{font-size:var(--ag-t3);color:var(--ag-muted);display:flex;gap:var(--ag-s2);align-items:center;flex-wrap:wrap}
 
 /* ===== lưới hồ sơ vai ===== */
-.ag-roles{display:grid;grid-template-columns:repeat(auto-fill,minmax(400px,1fr));gap:var(--ag-s4)}
+.ag-roles{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:var(--ag-s4)}
 .ag-role{background:var(--ag-panel);border:1px solid var(--ag-line);border-radius:var(--ag-r);display:flex;flex-direction:column;min-width:0;overflow:hidden;position:relative}
 .ag-role:hover{border-color:var(--ag-line-strong);background:color-mix(in srgb,var(--ag-fg) 2%,var(--ag-panel))}
 .ag-role.ag-bad{border-color:color-mix(in srgb,var(--ag-bad) 45%,var(--ag-line))}
