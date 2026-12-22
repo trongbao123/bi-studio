@@ -36,6 +36,10 @@ function resetLineOf(resetsAt: string | null, now: Date): string {
 
   const resetDate = new Date(resetsAt);
   const clock = resetClockText(resetDate);
+  if (resetDate.getTime() <= now.getTime()) {
+    return `Đã đặt lại ${clock}`;
+  }
+
   const remaining = untilText(resetDate, now);
 
   return `Đặt lại ${clock} · ${remaining}`;
