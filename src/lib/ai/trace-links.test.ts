@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { traceHref } from "./trace-links";
+import { filterHrefs, traceHref } from "./trace-links";
 import { TraceRange } from "./trace-model";
 
 const base = { range: TraceRange.Week, role: null, source: null, cause: null } as const;
@@ -16,5 +16,17 @@ describe("traceHref (AC-9: đổi một bộ lọc giữ nguyên các bộ lọc
   it("chọn 'all' thì bỏ khỏi URL", () => {
     expect(traceHref({ ...base, role: "seo" }, { frole: "all" })).toBe("/studio/ai/trace");
     expect(traceHref({ ...base, range: TraceRange.Month }, { range: "7d" })).toBe("/studio/ai/trace");
+  });
+});
+
+describe("filterHrefs (blocker: chọn vai/nguồn phải ra URL lọc thật, không còn mẫu {value})", () => {
+  it("mỗi giá trị có URL dựng từ giá trị thật, giữ bộ lọc khác", () => {
+    const hrefs = filterHrefs({ ...base, source: "codex" as never }, "frole", ["all", "seo"]);
+    expect(hrefs.seo).toBe("/studio/ai/trace?frole=seo&fsrc=codex");
+    expect(hrefs.all).toBe("/studio/ai/trace?fsrc=codex");
+    expect(Object.values(hrefs).join("")).not.toContain("%7B");
+  });
+  it("nguồn", () => {
+    expect(filterHrefs(base, "fsrc", ["claude"]).claude).toBe("/studio/ai/trace?fsrc=claude");
   });
 });

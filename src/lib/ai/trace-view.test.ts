@@ -70,3 +70,35 @@ describe("buildTraceView", () => {
     expect(view.errors.rows[0].roleTitle).toBe("khong-co-vai");
   });
 });
+
+describe("review vòng 1: số không bịa", () => {
+  const monthInput = (calls: TraceCall[]) => input(calls, { range: TraceRange.Month });
+  it("30 ngày: kỳ trước vượt hạn giữ log nên không so (previousTotals null)", () => {
+    expect(buildTraceView(monthInput([call(1), call(24 * 31)])).previousTotals).toBeNull();
+  });
+  it("24 giờ: log mới bắt đầu ghi sau đầu kỳ trước thì không so", () => {
+    expect(buildTraceView(input([call(1), call(30)])).previousTotals).not.toBeNull();
+    expect(buildTraceView({ ...input([call(1), call(30)]), logStartedAt: new Date(NOW.getTime() - 20 * HOUR) }).previousTotals).toBeNull();
+  });
+  it("đọc log lỗi: logOk=false được truyền ra để UI hiện — thay vì 0", () => {
+    expect(buildTraceView({ ...input([]), logOk: false }).logOk).toBe(false);
+    expect(buildTraceView(input([])).logOk).toBe(true);
+  });
+  it("token/chi phí theo bộ lọc vai và nguồn; 24 giờ không có số theo giờ nên null", () => {
+    const usage = [
+      { day: "2026-12-22", job: "writer", provider: "claude-cli", model: "opus", calls: 4, failures: 0, quotaHits: 0, tokensIn: 100, tokensOut: 10, costMicros: 5_000, durationMs: 4000, gpuSeconds: 0, avgDurationMs: 1000, routes: [{ day: "2026-12-22", job: "writer", provider: "claude-cli", model: "opus", calls: 4, failures: 0, quotaHits: 0, tokensIn: 100, tokensOut: 10, costMicros: 5_000, durationMs: 4000, gpuSeconds: 0 }] },
+      { day: "2026-12-22", job: "seo", provider: "codex-cli", model: "", calls: 2, failures: 0, quotaHits: 0, tokensIn: 50, tokensOut: 5, costMicros: null, durationMs: 2000, gpuSeconds: 0, avgDurationMs: 1000, routes: [{ day: "2026-12-22", job: "seo", provider: "codex-cli", model: "", calls: 2, failures: 0, quotaHits: 0, tokensIn: 50, tokensOut: 5, costMicros: null, durationMs: 2000, gpuSeconds: 0 }] },
+    ];
+    const week = { ...input([call(1)], { range: TraceRange.Week }), usage };
+    expect(buildTraceView(week).usage).toMatchObject({ tokensIn: 150 });
+    expect(buildTraceView({ ...week, params: { ...week.params, role: "seo" } }).usage).toMatchObject({ tokensIn: 50, costUsd: null });
+    expect(buildTraceView({ ...week, params: { ...week.params, source: AiSourceId.Claude } }).usage).toMatchObject({ tokensIn: 100, costUsd: 0.005 });
+    expect(buildTraceView({ ...week, params: { ...week.params, range: TraceRange.Day } }).usage).toBeNull();
+  });
+  it("Gemini web và ChatGPT web chưa ghi nhật ký: logged=false", () => {
+    const sources = buildTraceView(input([call(1)])).sources;
+    expect(sources.find((s) => s.id === AiSourceId.GeminiWeb)?.logged).toBe(false);
+    expect(sources.find((s) => s.id === AiSourceId.ChatGptWeb)?.logged).toBe(false);
+    expect(sources.find((s) => s.id === AiSourceId.Claude)?.logged).toBe(true);
+  });
+});

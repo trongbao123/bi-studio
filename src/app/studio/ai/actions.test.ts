@@ -95,3 +95,12 @@ describe("saveJobRoutesAction", () => {
     expect(mocks.values).toHaveBeenCalledWith({ key: "ai_job_routes", value: {} });
   });
 });
+
+describe("review vòng 1: chặn route trùng", () => {
+  it("cùng provider và model hai lần → lỗi, không ghi", async () => {
+    mocks.authorized.mockResolvedValue(true);
+    const result = await saveJobRoutesAction({ job: "seo", routes: [CODEX, GEMINI, CODEX] });
+    expect(result.error).toMatch(/trùng/i);
+    expect(mocks.values).not.toHaveBeenCalled();
+  });
+});

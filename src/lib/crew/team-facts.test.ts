@@ -27,3 +27,10 @@ describe("isProviderLimited (hết lượt khi cửa sổ gói đầy và chưa 
     expect(isProviderLimited("gemini-cli", plan(100, null), NOW)).toBe(false);
   });
 });
+
+describe("review vòng 1: ngưỡng QC theo cài đặt thật", () => {
+  it("qc dùng ngưỡng đạt truyền vào (loadQcThresholds), mặc định 90", () => {
+    expect(roleThreshold("qc", { qcPass: 85 })).toEqual({ value: 85, note: "QC video 85" });
+    expect(roleThreshold("qc")).toEqual({ value: 90, note: "QC video 90" });
+  });
+});

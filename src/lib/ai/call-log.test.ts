@@ -49,3 +49,22 @@ describe("buildCallLogRow (AC-2)", () => {
     expect(buildCallLogRow({ ...base, ok: false, limited: false })).toMatchObject({ outcome: AiCallOutcome.Failed, cause: AiErrorCause.Other, errorMessage: null });
   });
 });
+
+describe("review vòng 1: bảo mật nhật ký", () => {
+  it("redactMessage (sensitivePrompt): giữ nguyên nhân phân loại, không lưu thông điệp", () => {
+    const row = buildCallLogRow({ ...base, ok: false, limited: false, error: new Error("Extension không phản hồi: prompt riêng tư abc"), redactMessage: true });
+    expect(row).toMatchObject({ cause: AiErrorCause.Connection, errorMessage: null });
+  });
+  it.each([
+    ["token base64 có + / =", "lỗi dGhpcyBpcyBhIHRlc3Qr/Zm9v+YmFyMTIzNDU2Nzg5MA== xong"],
+    ["Bearer ngắn", "401 Authorization: Bearer abc123 từ chối"],
+    ["key=giá trị ngắn", "thiếu api_key=sk-1234 trong cấu hình"],
+  ])("che %s", (_name, message) => {
+    const masked = trimErrorMessage(message);
+    expect(masked).toContain("[đã che]");
+    expect(masked).not.toMatch(/dGhpcyBpcyBhIHRlc3Qr|abc123|sk-1234/);
+  });
+  it("câu thường không bị che", () => {
+    expect(trimErrorMessage("Extension không phản hồi ở chatgpt.com, lần thử thứ 3")).toBe("Extension không phản hồi ở chatgpt.com, lần thử thứ 3");
+  });
+});
