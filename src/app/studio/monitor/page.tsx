@@ -13,16 +13,21 @@ import { RENDER_IDLE_WARN_MINUTES } from "@/lib/studio/render-progress";
 import { ATTEMPT_STATE_LABELS } from "@/lib/studio/task-state";
 import { loadStudioMonitor, snapshotFingerprint, type MonitorSnapshot } from "@/lib/studio/telemetry";
 import { cachedLimits } from "@/lib/cached";
-import { quotaBalance } from "@/lib/limits";
+import { AiQuotaView } from "./ai-quota-view";
+import { SURFACE_CARD_CLASS } from "@/lib/studio/constants/surface.constant";
+import { isQuotaAlarm } from "@/lib/studio/quota-tone";
 
 const pipelineStatusLabels = { ...STATUS_LABEL, uploading: ["Đang đăng"], upload_failed: ["Đăng lỗi"] };
 const SECONDS_PER_HOUR = 3600;
+/** Thang phần trăm của tỉ lệ GPU đã dùng. */
+const PERCENT_SCALE = 100;
 const GPU_STAGES = { upload: "Tải dữ liệu lên", queued: "Chờ GPU", running: "Đang xử lý", download: "Tải clip về", done: "Hoàn tất" };
 const STATUS_BAR: Partial<Record<string, string>> = {
   failed: "bg-red-400", upload_failed: "bg-red-400", queued: "bg-white/40", rendering: "bg-cyan-400", uploading: "bg-cyan-400",
   awaiting_approval: "bg-amber-300", held: "bg-amber-300", ready: "bg-emerald-400", published: "bg-emerald-400",
 };
-const PANEL = "glass rounded-2xl";
+/** Nền thẻ của các khối trang Tình trạng. */
+const PANEL = SURFACE_CARD_CLASS;
 const LINK = "inline-flex min-h-11 items-center text-sm text-gold hover:underline";
 const GITHUB_RUN_URL = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/actions\/runs\/\d+$/;
 
@@ -45,7 +50,7 @@ function Stat({ label, value, hint, alert, children }: { label: string; value: s
     <div className={`${PANEL} min-w-0 px-4 py-3 ${alert ? "border-red-400/40 bg-red-500/[0.06]" : ""}`}>
       <p className="text-sm text-muted">{label}</p>
       <p className={`mt-0.5 text-2xl font-semibold tabular-nums ${alert ? "text-red-300" : ""}`}>{value}</p>
-      {hint && <p className="truncate text-sm text-muted" title={hint}>{hint}</p>}
+      {hint && <p className="text-[13.5px] text-muted" title={hint}>{hint}</p>}
       {children}
     </div>
   );
@@ -71,9 +76,12 @@ async function GpuStat() {
   const used = quota.usedSeconds / SECONDS_PER_HOUR;
   const total = quota.totalSeconds / SECONDS_PER_HOUR;
   const ratio = total > 0 ? used / total : 0;
+  const percentUsed = ratio * PERCENT_SCALE;
+  const isAlarm = isQuotaAlarm(percentUsed);
+
   return (
-    <Stat label="GPU Kaggle tuần này" value={`${used.toFixed(1)}/${total.toFixed(0)} giờ`} hint={`Kỳ mới ${formatTime(quota.refreshAt)}`} alert={ratio >= 0.9}>
-      <div className="mt-1.5 h-1.5 overflow-hidden rounded bg-white/10"><div className={`h-full ${ratio >= 0.9 ? "bg-red-400" : "bg-cyan-400"}`} style={{ width: `${Math.min(100, ratio * 100)}%` }} /></div>
+    <Stat label="GPU Kaggle tuần này" value={`${used.toFixed(1)}/${total.toFixed(0)} giờ`} hint={`Kỳ mới ${formatTime(quota.refreshAt)}`} alert={isAlarm}>
+      <div className="mt-1.5 h-1.5 overflow-hidden rounded bg-white/10"><div className={`h-full ${isAlarm ? "bg-red-400" : "bg-cyan-400"}`} style={{ width: `${Math.min(PERCENT_SCALE, percentUsed)}%` }} /></div>
     </Stat>
   );
 }
@@ -246,25 +254,14 @@ function Providers({ monitor }: { monitor: MonitorSnapshot }) {
   );
 }
 
-/** Hạn mức AI gói: chỉ dòng đã đo/xác minh; phần chưa đo gom một dòng. */
+/**
+ * Hạn mức AI gói đã đọc từ cache.
+ * @returns khối hạn mức
+ */
 async function AiQuota() {
   const providers = await cachedLimits();
-  const known = providers.filter((p) => p.source === "api" || p.source === "measured");
-  const unknown = providers.filter((p) => !known.includes(p));
-  return (
-    <section className={`${PANEL} p-4`}>
-      <h2 className="text-xl font-bold">Hạn mức AI</h2>
-      <ul className="mt-1 max-h-32 divide-y divide-white/5 overflow-y-auto text-sm">
-        {known.map((p) => (
-          <li key={p.id} className="flex items-baseline justify-between gap-3 py-1" title={p.note ?? undefined}>
-            <span className="min-w-0 truncate text-zinc-200">{p.name}</span>
-            <span className="shrink-0 text-right text-muted">{p.windows.map((w) => `${w.label} · ${quotaBalance(p.source, w) ?? "chưa đo"}`).join(" · ")}</span>
-          </li>
-        ))}
-      </ul>
-      {unknown.length > 0 && <p className="mt-1 truncate text-sm text-muted" title={unknown.map((p) => p.name).join(", ")}>Chưa đo: {unknown.map((p) => p.name).join(", ")}</p>}
-    </section>
-  );
+
+  return <AiQuotaView providers={providers} />;
 }
 
 async function MonitorContent() {

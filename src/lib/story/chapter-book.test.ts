@@ -73,16 +73,16 @@ describe("bookLayout: kích thước tính bằng pixel cố định từ khung 
   });
 });
 
-describe("bookPageCount: trần 400 trang, chẵn khi mở hai trang", () => {
-  it("làm tròn lên theo bước trang, chẵn khi hai trang", () => {
-    expect(bookPageCount(SPREAD.stride * 5 - SPREAD.gap, SPREAD)).toBe(6);
+describe("bookPageCount: trần 400 trang, không đệm trang trống cuối đoạn", () => {
+  it("BOOK-FLICKER AC-4: làm tròn lên theo bước trang, số lẻ giữ nguyên (không đệm trang trống)", () => {
+    expect(bookPageCount(SPREAD.stride * 5 - SPREAD.gap, SPREAD)).toBe(5);
     expect(bookPageCount(SPREAD.stride * 6 - SPREAD.gap, SPREAD)).toBe(6);
     expect(bookPageCount(SINGLE.stride * 5 - SINGLE.gap, SINGLE)).toBe(5);
   });
 
-  it("tối thiểu 1 trang (một trang) hoặc 2 (hai trang); tối đa BOOK_MAX_CHUNK_PAGES (chỉ chặn một đoạn dàn lỗi, không chặn cả sách)", () => {
+  it("tối thiểu 1 trang; tối đa BOOK_MAX_CHUNK_PAGES (chỉ chặn một đoạn dàn lỗi, không chặn cả sách)", () => {
     expect(bookPageCount(0, SINGLE)).toBe(1);
-    expect(bookPageCount(0, SPREAD)).toBe(2);
+    expect(bookPageCount(0, SPREAD)).toBe(1);
     expect(bookPageCount(Number.MAX_SAFE_INTEGER, SPREAD)).toBe(BOOK_MAX_CHUNK_PAGES);
     expect(bookPageCount(Number.MAX_SAFE_INTEGER, SINGLE)).toBe(BOOK_MAX_CHUNK_PAGES);
     expect(BOOK_MAX_CHUNK_PAGES).toBe(400);
@@ -96,6 +96,11 @@ describe("alignBookIndex: kẹp trong sách và căn đầu cặp trang", () => 
     expect(alignBookIndex(-3, 34, 2)).toBe(0);
     expect(alignBookIndex(5, 34, 1)).toBe(5);
     expect(alignBookIndex(99, 34, 1)).toBe(33);
+  });
+
+  it("BOOK-FLICKER AC-4: tổng trang lẻ vẫn tới được trang cuối (trang phải của cặp cuối để trống)", () => {
+    expect(alignBookIndex(99, 11, 2)).toBe(10);
+    expect(alignBookIndex(99, 12, 2)).toBe(10);
   });
 
   it("sách ngắn hơn một cặp không âm", () => {
@@ -178,23 +183,24 @@ describe("AC-6 sách dàn trang lười theo đoạn: không còn trần cứng 
     expect(chunkParagraphs([], 250)).toEqual([{ from: 0, to: 0 }]);
   });
 
-  it("chunkStartPages: mỗi chunk làm tròn lên bội số trang hiện cùng lúc để luôn mở ở trang trái", () => {
-    expect(chunkStartPages([5, 3], 2)).toEqual({ starts: [0, 6], total: 10 });
-    expect(chunkStartPages([5, 3], 1)).toEqual({ starts: [0, 5], total: 8 });
-    expect(chunkStartPages([], 2)).toEqual({ starts: [], total: 0 });
+  it("BOOK-FLICKER AC-4: chunkStartPages nối liền, chunk sau mở ngay trang kế (không trang trống cuối đoạn)", () => {
+    expect(chunkStartPages([7, 5])).toEqual({ starts: [0, 7], total: 12 });
+    expect(chunkStartPages([5, 3])).toEqual({ starts: [0, 5], total: 8 });
+    expect(chunkStartPages([])).toEqual({ starts: [], total: 0 });
   });
 
   it("chunkStartPages: sách dài hơn 400 trang vẫn cộng đủ", () => {
     const pages = Array.from({ length: 12 }, () => 60);
-    expect(chunkStartPages(pages, 2).total).toBe(720);
+    expect(chunkStartPages(pages).total).toBe(720);
   });
 
   it("pageLocation: trang toàn cục → chunk và trang trong chunk; vượt cuối thì dồn về trang cuối", () => {
-    const { starts, total } = chunkStartPages([5, 3], 2);
+    const { starts, total } = chunkStartPages([5, 3]);
     expect(pageLocation(starts, total, 0)).toEqual({ chunk: 0, local: 0 });
-    expect(pageLocation(starts, total, 5)).toEqual({ chunk: 0, local: 5 });
-    expect(pageLocation(starts, total, 7)).toEqual({ chunk: 1, local: 1 });
-    expect(pageLocation(starts, total, 99)).toEqual({ chunk: 1, local: 3 });
+    expect(pageLocation(starts, total, 4)).toEqual({ chunk: 0, local: 4 });
+    expect(pageLocation(starts, total, 5)).toEqual({ chunk: 1, local: 0 });
+    expect(pageLocation(starts, total, 7)).toEqual({ chunk: 1, local: 2 });
+    expect(pageLocation(starts, total, 99)).toEqual({ chunk: 1, local: 2 });
     expect(pageLocation(starts, total, -4)).toEqual({ chunk: 0, local: 0 });
   });
 });

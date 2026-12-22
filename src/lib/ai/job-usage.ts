@@ -1,7 +1,8 @@
 import { sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { db } from "@/db";
-import { aiJobUsage } from "@/db/schema";
+import { aiCallLog, aiJobUsage } from "@/db/schema";
+import { buildCallLogRow, type CallLogRow } from "./call-log";
 import type { AiJobId } from "./jobs";
 
 /** Token và chi phí một lượt gọi do CLI trả; thiếu thì null (không bịa, không về 0). */
@@ -47,6 +48,8 @@ export type UsageCall = {
   durationMs: number;
   usage?: CliUsage | null;
   gpuSeconds?: number;
+  /** Lỗi gốc của lượt thất bại — chỉ dùng để dựng thông điệp ở nhật ký lượt gọi. */
+  error?: unknown;
   now?: Date;
 };
 
@@ -124,14 +127,27 @@ function upsertSet(delta: UsageDelta) {
 
 /**
  * Ghi thống kê theo việc, KHÔNG chờ: Promise gom vào tập đang chờ để `drainPendingUsage()` đợi trước `process.exit`.
- * Lỗi DB chỉ cảnh báo, không làm hỏng việc chính.
+ * Có `log` thì ghi thêm một dòng `ai_call_log` (từng lượt, cho P95 và bảng lỗi). Lỗi DB chỉ cảnh báo, không làm hỏng việc chính.
+ * @param delta - dòng cộng dồn theo ngày cho `ai_job_usage`
+ * @param log - dòng nhật ký từng lượt (bỏ qua thì không ghi nhật ký)
  */
-export function recordJobUsage(delta: UsageDelta): void {
+export function recordJobUsage(delta: UsageDelta, log?: CallLogRow): void {
   if (!process.env.DATABASE_URL) return;
-  const write = Promise.resolve(db().insert(aiJobUsage).values(delta).onConflictDoUpdate({
+
+  trackPending(Promise.resolve(db().insert(aiJobUsage).values(delta).onConflictDoUpdate({
     target: [aiJobUsage.day, aiJobUsage.job, aiJobUsage.provider, aiJobUsage.model],
     set: upsertSet(delta),
-  })).then(() => undefined, (error: unknown) => console.warn("Không ghi được thống kê việc AI:", error));
+  })).then(() => undefined, (error: unknown) => console.warn("Không ghi được thống kê việc AI:", error)));
+  if (log) {
+    trackPending(Promise.resolve(db().insert(aiCallLog).values(log)).then(() => undefined, (error: unknown) => console.warn("Không ghi được nhật ký lượt gọi AI:", error)));
+  }
+}
+
+/**
+ * Đưa một lượt ghi vào tập đang chờ và tự gỡ khi xong.
+ * @param write - lượt ghi đang bay
+ */
+function trackPending(write: Promise<void>): void {
   pending.add(write);
   void write.finally(() => pending.delete(write));
 }
@@ -154,14 +170,21 @@ export async function recordLocalJob<T>(input: LocalJobInput, work: () => Promis
     recordLocalDuration(input, startedAt);
     return result;
   } catch (error) {
-    recordLocalDuration(input, startedAt, false);
+    recordLocalDuration(input, startedAt, false, error);
     throw error;
   }
 }
 
-/** Ghi một lượt việc local đã chạy từ `startedAt` (ms) tới giờ — cho nơi không bọc được việc trong một hàm. */
-export function recordLocalDuration({ job, model }: LocalJobInput, startedAt: number, ok = true): void {
-  recordJobUsage(buildUsageDelta({ job, provider: LOCAL_PROVIDER, model, ok, limited: false, durationMs: Date.now() - startedAt }));
+/**
+ * Ghi một lượt việc local đã chạy từ `startedAt` (ms) tới giờ — cho nơi không bọc được việc trong một hàm.
+ * @param input - việc và model đã chạy
+ * @param startedAt - mốc bắt đầu (ms từ epoch)
+ * @param ok - lượt thành công
+ * @param error - lỗi gốc khi thất bại, dùng cho thông điệp ở nhật ký
+ */
+export function recordLocalDuration({ job, model }: LocalJobInput, startedAt: number, ok = true, error?: unknown): void {
+  const call: UsageCall = { job, provider: LOCAL_PROVIDER, model, ok, limited: false, durationMs: Date.now() - startedAt, error };
+  recordJobUsage(buildUsageDelta(call), buildCallLogRow(call));
 }
 
 /** Trần chờ ghi thống kê trước khi thoát (ms): DB treo không được giữ job Actions sống tới timeout. */

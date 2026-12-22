@@ -1,6 +1,8 @@
-import { ChannelTabs } from "@/components/studio/channel-tabs";
 import { PageHeader } from "@/components/ui/page-header";
-import { Section } from "@/components/ui/section";
+import { SURFACE_CARD_CLASS, SURFACE_MUTED_TEXT_CLASS, SURFACE_TITLE_CLASS } from "@/lib/studio/constants/surface.constant";
+import type { ReactNode } from "react";
+import { LimitWindowBar } from "./limit-window-bar";
+import { QuotaSummary } from "./quota-summary";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
@@ -9,21 +11,52 @@ import { ChevronDown, ImageIcon, TrendingUp, Workflow } from "lucide-react";
 import { BrandIcon } from "@/components/brand-icons";
 import { Lamp } from "@/components/usage-lamp";
 import { LAMP_TEXT, lampOf, nextReset, SOURCES, untilText, type Source, type SourceDay, type SourceId } from "@/lib/ai/sources";
-import { LIMIT_SOURCE_TEXT, levelOf, type LimitBrand, type LimitLevel, type LimitRow, type LimitWindow } from "@/lib/limits";
+import { LIMIT_SOURCE_TEXT, type LimitBrand, type LimitRow } from "@/lib/limits";
 import { cachedLimits, usageHistory } from "@/lib/cached";
 import { configuredSources, lastQuotaDays, recentAiWork } from "@/lib/usage-data";
 
-export const metadata: Metadata = { title: "Chi phí AI" };
+/** Tiêu đề tab trình duyệt. */
+export const metadata: Metadata = { title: "Hạn mức và chi phí" };
+
+/**
+ * Vỏ một khối của trang: thẻ token chung, tiêu đề và nội dung xếp dọc.
+ * @param props - tiêu đề và nội dung
+ * @returns khối
+ */
+function UsageSection({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section aria-label={title} className={`${SURFACE_CARD_CLASS} space-y-3 p-5`}>
+      <h2 className={SURFACE_TITLE_CLASS}>{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+/**
+ * Khối gập, cùng nền thẻ token.
+ * @param props - tiêu đề và nội dung
+ * @returns khối gập
+ */
+function UsageDetails({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <details className={`${SURFACE_CARD_CLASS} p-5`}>
+      <summary className={`flex min-h-11 cursor-pointer items-center ${SURFACE_TITLE_CLASS}`}>{title}</summary>
+      {children}
+    </details>
+  );
+}
 
 export default function UsagePage() {
   return (
     <div className="page-wrap space-y-4">
-      <PageHeader title="Chi phí AI" />
-      <ChannelTabs />
-      <Suspense fallback={<p role="status" className="glass rounded-2xl p-4 text-base text-muted">Đang tải số lượt đã dùng…</p>}>
+      <PageHeader title="Hạn mức và chi phí" />
+      <Suspense fallback={null}>
+        <Summary />
+      </Suspense>
+      <Suspense fallback={<p role="status" className={`${SURFACE_CARD_CLASS} p-4 ${SURFACE_MUTED_TEXT_CLASS}`}>Đang tải số lượt đã dùng…</p>}>
         <Ledger />
       </Suspense>
-      <Suspense fallback={<p role="status" className="glass rounded-2xl p-4 text-base text-muted">Đang hỏi hạn mức các nguồn AI…</p>}>
+      <Suspense fallback={<p role="status" className={`${SURFACE_CARD_CLASS} p-4 ${SURFACE_MUTED_TEXT_CLASS}`}>Đang hỏi hạn mức các nguồn AI…</p>}>
         <Limits />
       </Suspense>
       <Suspense fallback={null}>
@@ -53,10 +86,10 @@ function cellTone(cell: DayCell): string {
 }
 
 const LIMIT_SOURCE_TONE: Record<LimitRow["source"], string> = {
-  api: "border-jade/40 text-jade",
-  none: "border-border text-muted",
-  estimate: "border-gold/40 text-gold",
-  measured: "border-gold/40 text-gold",
+  api: "border-[var(--ok,#34d399)] text-[var(--ok,#34d399)]",
+  none: "border-[var(--line,#232835)] text-[var(--muted,#a9a8bd)]",
+  estimate: "border-[var(--warn,#fbbf24)] text-[var(--warn,#fbbf24)]",
+  measured: "border-[var(--warn,#fbbf24)] text-[var(--warn,#fbbf24)]",
 };
 
 function SourceMark({ s }: { s: Source }) {
@@ -79,16 +112,15 @@ async function Ledger() {
 
   return (
     <>
-      <Section title="Hôm nay">
+      <UsageSection title="Hôm nay">
         <ul className="divide-y divide-border">
           {shown.map((s) => (
             <SourceRow key={s.id} s={s} day={today[s.id]} configured={Boolean(configured[s.id])} now={now} />
           ))}
         </ul>
-      </Section>
+      </UsageSection>
 
-      <details className="glass rounded-2xl p-4">
-        <summary className="flex min-h-11 cursor-pointer items-center text-xl font-bold">7 ngày qua</summary>
+      <UsageDetails title="7 ngày qua">
         <div className="mt-2 space-y-3">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[560px] text-base">
@@ -126,7 +158,7 @@ async function Ledger() {
           </div>
           <p className="text-sm text-muted">Ngày tính theo giờ Mỹ như Google (sang ngày mới lúc 15:00 giờ Việt Nam). Số vàng: có model hết lượt, app chạy bằng model dự phòng. Số đỏ: hết lượt hẳn.</p>
         </div>
-      </details>
+      </UsageDetails>
     </>
   );
 }
@@ -195,9 +227,9 @@ async function Work() {
   await connection();
   const list = await recentAiWork(8);
   if (!list.length) return null;
+
   return (
-    <details className="glass rounded-2xl p-4">
-      <summary className="flex min-h-11 cursor-pointer items-center text-xl font-bold">AI nào làm video nào</summary>
+    <UsageDetails title="AI nào làm video nào">
       <ul className="mt-2 divide-y divide-border/60">
         {list.map((v) => (
           <li key={v.id} className="space-y-1 py-3">
@@ -213,12 +245,10 @@ async function Work() {
         ))}
       </ul>
       <p className="mt-2 text-sm text-muted">Video dựng trước khi có ghi nhận sẽ hiện “—”.</p>
-    </details>
+    </UsageDetails>
   );
 }
 
-const BAR: Record<LimitLevel, string> = { ok: "bg-jade", warn: "bg-gold", danger: "bg-danger" };
-const fmt = (n: number) => n.toLocaleString("vi-VN");
 const vnDateTime = (iso: string) => new Date(iso).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 function LimitMark({ brand }: { brand: LimitBrand }) {
@@ -230,28 +260,6 @@ function LimitMark({ brand }: { brand: LimitBrand }) {
     <span className={box}>
       <BrandIcon id={brand} size={18} />
     </span>
-  );
-}
-
-function WindowBar({ w, now }: { w: LimitWindow; now: Date }) {
-  const level = levelOf(w.percent);
-  const reset = w.resetsAt ? new Date(w.resetsAt) : null;
-  const amount =
-    w.used != null && w.total != null ? `${fmt(w.used)} / ${fmt(w.total)} ${w.unit}` : w.used != null ? `${fmt(w.used)} ${w.unit} (chưa rõ mốc)` : w.percent != null ? `${w.percent}%` : "—";
-  return (
-    <div className="space-y-1.5">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 text-sm">
-        <span className="truncate font-mono text-foreground/80">{w.label}</span>
-        <span className="tabular-nums">
-          {amount}
-          {w.percent != null && w.used != null && w.total != null && <span className="text-muted"> · {w.percent}%</span>}
-        </span>
-      </div>
-      <div className="h-2 overflow-hidden rounded-full bg-white/10" role="progressbar" aria-valuenow={w.percent ?? undefined} aria-valuemin={0} aria-valuemax={100} aria-label={w.label}>
-        {w.percent != null && <div className={`h-full rounded-full ${BAR[level]}`} style={{ width: `${w.percent}%` }} />}
-      </div>
-      {reset && <p className="text-sm text-muted">Làm mới {vnDateTime(w.resetsAt!)} · {untilText(reset, now)}</p>}
-    </div>
   );
 }
 
@@ -268,7 +276,7 @@ function LimitCard({ row, now }: { row: LimitRow; now: Date }) {
       {row.windows.length > 0 && (
         <div className="space-y-3 sm:pl-12">
           {row.windows.map((w) => (
-            <WindowBar key={w.label} w={w} now={now} />
+            <LimitWindowBar key={w.label} window={w} now={now} />
           ))}
         </div>
       )}
@@ -282,18 +290,30 @@ function LimitCard({ row, now }: { row: LimitRow; now: Date }) {
   );
 }
 
+/**
+ * Bốn thẻ tóm tắt hạn mức đầu trang, từ số đã nhớ (không gọi YouTube).
+ * @returns khối tóm tắt
+ */
+async function Summary() {
+  await connection();
+  const rows = await cachedLimits();
+
+  return <QuotaSummary rows={rows} now={new Date()} />;
+}
+
 async function Limits() {
   await connection();
   const rows = await cachedLimits();
   const now = new Date();
+
   return (
-    <Section title="Hạn mức còn lại">
-      <ul className="divide-y divide-border">
+    <UsageSection title="Hạn mức còn lại">
+      <ul className="divide-y divide-[var(--line,#232835)]">
         {rows.map((r) => (
           <LimitCard key={r.id} row={r} now={now} />
         ))}
       </ul>
-      <p className="text-sm text-muted">Số đọc từ nhà cung cấp được nhớ 5 phút. Neon và Vercel chưa có token đọc hạn mức nên chưa hiện.</p>
-    </Section>
+      <p className={SURFACE_MUTED_TEXT_CLASS}>Số đọc từ nhà cung cấp được nhớ 5 phút. Neon và Vercel chưa có token đọc hạn mức nên chưa hiện.</p>
+    </UsageSection>
   );
 }

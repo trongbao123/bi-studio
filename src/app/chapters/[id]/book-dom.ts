@@ -1,9 +1,12 @@
-import { BOOK_PAGE_TURN_EASING, BOOK_TURN_MS } from "@/lib/story/constants/chapter-page.constant";
+import { BOOK_CHUNK_ATTRIBUTE, BOOK_PAGE_TURN_EASING, BOOK_TURN_MS } from "@/lib/story/constants/chapter-page.constant";
 import { BookPageTurn } from "@/lib/story/enums/BookPageTurn.enum";
 import type { BookLayout } from "@/lib/story/chapter-book";
 
 /** Thẻ HTML của các phần tử dựng tay khi lật trang. */
 const DIV = "div";
+
+/** Lớp CSS của dòng cột chữ. */
+const COLS_CLASS = "ch-cols";
 
 /** Lớp CSS của tờ giấy đang lật. */
 const LEAF_CLASS = "ch-leaf";
@@ -31,10 +34,8 @@ const SINGLE_SHADE = 0.6;
 
 /** Đầu vào dựng một mặt trang. */
 export interface FaceRequest {
-  /** Chỉ số trang cần dựng trong đoạn đang hiện. */
+  /** Chỉ số trang cần dựng trong đoạn nguồn. */
   page: number;
-  /** Tổng số trang của đoạn đang hiện. */
-  pages: number;
   /** Số trang in ở chân trang (toàn sách), rỗng khi không in. */
   numberText: string;
   /** Vị trí ngang của mặt trang trong lớp phủ, pixel. */
@@ -43,8 +44,8 @@ export interface FaceRequest {
   width: number;
   /** Bố cục sách. */
   layout: BookLayout;
-  /** Dòng cột chữ gốc, để sao chép đúng trang. */
-  cols: HTMLElement;
+  /** Dòng cột chữ của đoạn chứa trang, để sao chép đúng trang; null khi trang trống. */
+  cols: HTMLElement | null;
   /** Chữ đầu trang. */
   head: string;
 }
@@ -99,7 +100,7 @@ function shadeElement(className: string, style = ""): HTMLElement {
 export function buildFace(request: FaceRequest): HTMLElement {
   const { layout, page } = request;
   const face = makeDiv("ch-pg face", `left:${request.left}px;width:${request.width}px;--padx:${layout.padX}px`);
-  if (page < 0 || page >= request.pages) {
+  if (request.cols === null) {
     return face;
   }
 
@@ -109,6 +110,11 @@ export function buildFace(request: FaceRequest): HTMLElement {
   number.textContent = request.numberText;
   const box = makeDiv("fbox", `left:${layout.padX}px;top:${layout.padTop}px;width:${layout.pageWidth}px;height:${layout.viewHeight}px`);
   const copy = request.cols.cloneNode(true) as HTMLElement;
+  copy.className = COLS_CLASS;
+  copy.removeAttribute(BOOK_CHUNK_ATTRIBUTE);
+  copy.removeAttribute("aria-hidden");
+  copy.style.left = "0";
+  copy.style.clipPath = "";
   copy.style.transform = `translateX(${-page * layout.stride}px)`;
   box.appendChild(copy);
   face.append(head, number, box);
@@ -186,6 +192,26 @@ function spreadLeaf(request: LeafRequest): Promise<Animation> {
   const animation = leaf.animate([{ transform: "rotateY(0deg)" }, { transform: `rotateY(${angle}deg)` }], leafTiming);
 
   return animation.finished;
+}
+
+/** Đầu vào chốt một lượt lật. */
+export interface SettleRequest {
+  /** Lớp phủ lật cần gỡ. */
+  overlay: HTMLElement;
+  /** Đưa trang đích lên khung thật, phải xong đồng bộ (React flushSync). */
+  commit: () => void;
+}
+
+/**
+ * Chốt lượt lật: đưa trang đích lên khung thật trước, rồi mới gỡ lớp phủ, để không có khung hình nào lộ trang cũ.
+ * @param request - Lớp phủ và cách đưa trang đích lên khung thật.
+ */
+export function settleTurn(request: SettleRequest): void {
+  try {
+    request.commit();
+  } finally {
+    request.overlay.remove();
+  }
 }
 
 /**
