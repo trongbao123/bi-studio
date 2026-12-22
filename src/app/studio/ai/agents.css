@@ -112,7 +112,7 @@ svg.ag-i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;s
 .ag-rav svg.ag-i{width:24px;height:24px}
 .ag-rav.ag-lg{width:96px;height:96px;border-radius:var(--ag-r)}.ag-rav.ag-lg svg.ag-i{width:44px;height:44px;stroke-width:1.5}
 .ag-dev{--ag-dc:var(--ag-dept-dev)}.ag-prod{--ag-dc:var(--ag-dept-prod)}.ag-post{--ag-dc:var(--ag-dept-post)}.ag-grow-d{--ag-dc:var(--ag-dept-grow)}
-.ag-role .ag-models{padding:var(--ag-s3) var(--ag-s5) 0;display:flex;align-items:center;gap:var(--ag-s2);flex-wrap:nowrap;min-width:0}
+.ag-role .ag-models{padding:var(--ag-s3) var(--ag-s5) 0;display:flex;align-items:center;gap:var(--ag-s2);flex-wrap:wrap;min-width:0}
 .ag-mchip{display:inline-flex;align-items:center;gap:var(--ag-s2);height:28px;padding:0 var(--ag-s3);border-radius:var(--ag-r);background:var(--ag-panel-2);border:1px solid var(--ag-line);font-size:var(--ag-t3);font-weight:600;white-space:nowrap;min-width:0;max-width:100%}
 .ag-mchip.ag-main{border-color:color-mix(in srgb,var(--ag-accent) 45%,transparent);background:var(--ag-sel)}
 .ag-mchip .ag-clamp1{display:block}
