@@ -5,12 +5,18 @@
 // CTR/% xem TB của vidIQ (vidiq-stats.ts) chỉ phủ kênh `series.channel == "main"` (đã dừng từ 21/11) — 2 kênh
 // đang chạy (lich-su, chuyen-doi) không có nguồn đó, nên đọc trực tiếp `videoStats()` (YouTube Analytics + Reporting
 // của CHÍNH kênh) cho 2 kênh này thay vì phụ thuộc vidIQ.
-import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { ACTIVE_CHANNELS } from "./story-flow/channels";
+import { MS_PER_DAY } from "./home/constants/home.constant";
 import { db } from "@/db";
 import { appSettings, chapters, series, videos } from "@/db/schema";
+import { combinedHealth, COMBINED_CHANNEL } from "./channel-health";
+import { earlyViewsWindow, isEarlyViewsDue } from "./home/early-views";
+import { appendHealthHistory, sanitizeHealthHistory, type HealthHistory, type HealthMeasure } from "./home/health-history";
 import { durationForYoutubeId, saveRetentionCurve } from "./retention-store";
 import { retentionPercentAt } from "./retention-math";
-import { retentionCurve, videoStats } from "./youtube-analytics";
+import { needsReconnect } from "./youtube";
+import { retentionCurve, videoStats, videoViewsBetween } from "./youtube-analytics";
 
 export const INSIGHTS_SNAPSHOT_KEY = "yt_video_insights";
 /** Đủ cho mục "video đáng chú ý gần đây"; giới hạn số lượt gọi Analytics trong 1 lần chạy cron. */
@@ -173,5 +179,224 @@ export async function syncVideoInsightsSnapshot(deadlineAt?: number): Promise<st
     return `video insights: đã cập nhật ${updated}/${synced.length} video${deadlineNote}`;
   } catch (error) {
     return `video insights: lỗi — ${error instanceof Error ? error.message : error}`;
+  }
+}
+
+/** Khoá `app_settings` lưu lịch sử CTR và giữ chân theo ngày để so với 7 ngày trước. */
+export const HEALTH_HISTORY_KEY = "yt_channel_health_history";
+
+/** Khoá `app_settings` lưu lượt xem trong 2 ngày lịch đầu của từng video đã đăng. */
+export const FIRST_TWO_DAYS_KEY = "yt_views_first2d";
+
+/** Lượt xem 2 ngày lịch đầu của một video. */
+export type FirstTwoDayViews = {
+  /** Số đêm liên tiếp Analytics chưa trả số; từ 3 thì bỏ qua video. */
+  misses?: number;
+  /** Khoá kênh của video. */
+  channel: string;
+  /** Giờ đăng, mili giây. */
+  publishedAt: number;
+  /** Lượt xem trong 2 ngày lịch đầu; null khi chưa đọc được. */
+  views: number | null;
+  /** Mốc đồng bộ, mili giây. */
+  at: number;
+};
+
+/**
+ * Giá trị JSON của một khoá `app_settings`.
+ * @param key - khoá
+ * @returns giá trị; undefined khi chưa có
+ */
+async function readSettingValue(key: string): Promise<unknown> {
+  const [row] = await db().select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, key));
+
+  return row?.value;
+}
+
+/**
+ * Đọc lịch sử CTR/giữ chân đã lưu; sai dạng thì coi như rỗng.
+ * @returns lịch sử theo khoá nhóm kênh
+ */
+export async function readHealthHistory(): Promise<HealthHistory> {
+  const stored = await readSettingValue(HEALTH_HISTORY_KEY);
+  if (typeof stored !== "object" || stored === null) {
+    return {};
+  }
+
+  return sanitizeHealthHistory(stored as HealthHistory);
+}
+
+/**
+ * Một dòng lượt xem 2 ngày đầu đúng dạng.
+ * @param raw - giá trị chưa tin cậy
+ * @returns dòng hợp lệ; null khi sai dạng
+ */
+function parseFirstTwoDay(raw: unknown): FirstTwoDayViews | null {
+  if (typeof raw !== "object" || raw === null) {
+    return null;
+  }
+
+  const entry = raw as Record<string, unknown>;
+  const { channel, publishedAt, views, at } = entry;
+  const isViewsValid = views === null || typeof views === "number";
+  const hasNumbers = typeof publishedAt === "number" && isViewsValid && typeof at === "number";
+  if (typeof channel !== "string" || !hasNumbers) {
+    return null;
+  }
+
+  const misses = typeof entry.misses === "number" ? entry.misses : 0;
+
+  return { channel, publishedAt, views, at, misses };
+}
+
+/**
+ * Đọc lượt xem 2 ngày đầu đã lưu; dòng sai dạng bị bỏ.
+ * @returns lượt xem theo id video YouTube
+ */
+export async function readFirstTwoDayViews(): Promise<Record<string, FirstTwoDayViews>> {
+  const stored = await readSettingValue(FIRST_TWO_DAYS_KEY);
+  if (typeof stored !== "object" || stored === null) {
+    return {};
+  }
+
+  const parsed = Object.entries(stored).map(([videoId, raw]) => [videoId, parseFirstTwoDay(raw)] as const);
+  const valid = parsed.flatMap(([videoId, entry]) => (entry ? [[videoId, entry] as const] : []));
+
+  return Object.fromEntries(valid);
+}
+
+/** Điều kiện chỉ lấy video dài: không phải Short và không phải bản gộp. */
+const LONG_VIDEO_ONLY = sql`${videos.meta}->'shortClip' is null and ${videos.meta}->'compilation' is null`;
+
+/** Tuỳ chọn đọc lượt xem sớm; mặc định là lượt cron hằng đêm. */
+export interface EarlyViewsOptions {
+  /** Số video đọc tối đa mỗi lượt. */
+  perRun?: number;
+  /** Chỉ lấy video đăng trong chừng này ngày gần nhất (nạp bù video cũ). */
+  maxAgeDays?: number;
+  /** Chỉ liệt kê video sẽ đọc, không gọi Analytics và không ghi. */
+  dryRun?: boolean;
+}
+
+/** Số đêm hụt liên tiếp thì bỏ qua video. */
+const EARLY_VIEWS_MAX_MISSES = 3;
+
+/** Số video đọc lượt xem sớm tối đa mỗi lượt cron. */
+const EARLY_VIEWS_PER_RUN = 6;
+
+/** Các nhóm kênh ghi lịch sử health: cả hai kênh và từng kênh. */
+const HEALTH_GROUPS: readonly string[] = ACTIVE_CHANNELS;
+
+/**
+ * Ghi CTR/giữ chân hôm nay vào lịch sử để so với 7 ngày trước; không bao giờ ném lỗi.
+ * @param now - bây giờ
+ * @returns một dòng log
+ */
+export async function syncHealthHistory(now: Date): Promise<string> {
+  try {
+    const snapshot = await readVideoInsightsSnapshot();
+    const history = await readHealthHistory();
+    const nowMs = now.getTime();
+    const measures: Record<string, HealthMeasure> = { [COMBINED_CHANNEL]: combinedHealth(snapshot, [...HEALTH_GROUPS], nowMs) };
+    for (const channel of HEALTH_GROUPS) {
+      measures[channel] = combinedHealth(snapshot, [channel], nowMs);
+    }
+
+    const next = appendHealthHistory(history, measures, nowMs);
+    await db().insert(appSettings).values({ key: HEALTH_HISTORY_KEY, value: next }).onConflictDoUpdate({ target: appSettings.key, set: { value: next, updatedAt: new Date() } });
+
+    const groupCount = Object.keys(measures).length;
+    const written = `lịch sử health: đã ghi ${groupCount} nhóm`;
+
+    return written;
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : error;
+    const failed = `lịch sử health: lỗi — ${reason}`;
+
+    return failed;
+  }
+}
+
+/**
+ * Đọc lượt xem 2 ngày lịch đầu của tối đa 6 video đã đủ hạn mà chưa có số; dừng im khi quá hạn chót; không bao giờ ném lỗi.
+ * @param deadlineAt - hạn chót (epoch ms)
+ * @param options - số video mỗi lượt và tuổi tối đa của video (mặc định: lượt cron hằng đêm)
+ * @returns một dòng log
+ */
+export async function syncEarlyViews(deadlineAt: number, options: EarlyViewsOptions = {}): Promise<string> {
+  try {
+    const stored = await readFirstTwoDayViews();
+    const now = new Date();
+    const rows = await db()
+      .select({ id: videos.youtubeVideoId, channel: series.channel, publishAt: videos.publishAt })
+      .from(videos)
+      .innerJoin(chapters, eq(chapters.id, videos.chapterId))
+      .innerJoin(series, eq(series.id, chapters.seriesId))
+      .where(and(isNotNull(videos.youtubeVideoId), isNotNull(videos.publishAt), LONG_VIDEO_ONLY))
+      .orderBy(desc(videos.publishAt))
+      .limit(SYNCED_VIDEO_COUNT * 2);
+    const oldestMs = now.getTime() - (options.maxAgeDays ?? Number.POSITIVE_INFINITY) * MS_PER_DAY;
+    const isDue = (row: (typeof rows)[number]) => {
+      const hasIds = row.id !== null && row.publishAt !== null;
+      const existing = stored[row.id ?? ""];
+      const hasViews = typeof existing?.views === "number";
+      const isSettled = hasViews || (existing?.misses ?? 0) >= EARLY_VIEWS_MAX_MISSES;
+      const isInRange = row.publishAt !== null && row.publishAt.getTime() >= oldestMs;
+
+      return hasIds && !isSettled && isInRange && isEarlyViewsDue(row.publishAt ?? now, now);
+    };
+    const perRun = options.perRun ?? EARLY_VIEWS_PER_RUN;
+    const due = rows.filter(isDue);
+    if (options.dryRun) {
+      const dryLog = `lượt xem sớm (chạy thử): ${Math.min(due.length, perRun)} video sẽ đọc trên ${due.length} video đủ hạn`;
+
+      return dryLog;
+    }
+
+    let saved = 0;
+    const reconnectCache = new Map<string, boolean>();
+    for (const row of due.slice(0, perRun)) {
+      const isPastDeadline = Date.now() >= deadlineAt;
+      if (isPastDeadline) {
+        break;
+      }
+
+      if (!reconnectCache.has(row.channel)) {
+        reconnectCache.set(row.channel, await needsReconnect(row.channel).catch(() => false));
+      }
+
+      if (reconnectCache.get(row.channel)) {
+        continue;
+      }
+
+      if (row.id === null || row.publishAt === null) {
+        continue;
+      }
+
+      const window = earlyViewsWindow(row.publishAt);
+      let views: number | null;
+      try {
+        views = await videoViewsBetween(row.channel, row.id, window);
+      } catch (error) {
+        console.warn(`lượt xem sớm · video ${row.id} lỗi (không tính là hụt)`, error);
+        continue;
+      }
+
+      const misses = views === null ? (stored[row.id]?.misses ?? 0) + 1 : 0;
+      stored[row.id] = { channel: row.channel, publishedAt: row.publishAt.getTime(), views, at: Date.now(), misses };
+      saved += views === null ? 0 : 1;
+    }
+
+    await db().insert(appSettings).values({ key: FIRST_TWO_DAYS_KEY, value: stored }).onConflictDoUpdate({ target: appSettings.key, set: { value: stored, updatedAt: new Date() } });
+
+    const attempted = Math.min(due.length, perRun);
+    const done = `lượt xem sớm: đã đọc ${saved}/${attempted} video`;
+
+    return done;
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : error;
+    const failed = `lượt xem sớm: lỗi — ${reason}`;
+
+    return failed;
   }
 }

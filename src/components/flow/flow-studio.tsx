@@ -357,7 +357,7 @@ function Studio({ radioEditor, embedded = false, data: initial, layout, layoutH,
           </span>
         )}
 
-        {radioEditor && <Link className="btn-secondary text-gold" href={`/videos/${v.id}/edit`}>Xưởng phim</Link>}
+        {radioEditor && <Link className="btn-secondary text-gold" href={`/videos/${v.id}`}>Xưởng phim</Link>}
 
         {/* Công cụ phụ: gom thành một nhóm icon (tooltip), chỉ một nút chính nổi màu accent. */}
         <Link href={embedded ? `/studio/tasks?task=${v.id}` : `/videos/${v.id}?tab=crew`}
@@ -407,7 +407,7 @@ function Studio({ radioEditor, embedded = false, data: initial, layout, layoutH,
       </nav>
       {overview && Boolean(v.meta?.slimRewriting) && <RewriteHoldNotice className="mx-4 mt-3 max-lg:hidden" />}
       <div className="max-lg:hidden"><IssueStrip issues={issues} onPick={select} /></div>
-      {overview && radioEditor && <Link className="btn-secondary mx-4 mt-3 w-fit text-gold lg:hidden" href={`/videos/${v.id}/edit`}>Xưởng phim</Link>}
+      {overview && radioEditor && <Link className="btn-secondary mx-4 mt-3 w-fit text-gold lg:hidden" href={`/videos/${v.id}`}>Xưởng phim</Link>}
       {overview && <VideoOverviewTop data={data} scores={scores} summary={summary} selected={selected} onPick={select} />}
 
       {/* Dưới 1024px trang cuộn dọc: canvas → chi tiết → nhật ký. Từ 1024px: canvas + nhật ký bên trái, chi tiết cố định bên phải (cuộn riêng). */}

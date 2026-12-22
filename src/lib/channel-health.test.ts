@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { channelHealth } from "./channel-health";
+import { channelHealth, combinedHealth } from "./channel-health";
 import type { VideoInsight, VideoInsightsSnapshot } from "./video-insights-snapshot";
 
 const NOW = Date.parse("2026-12-14T00:00:00Z");
@@ -87,5 +87,37 @@ describe("channelHealth", () => {
     const result = channelHealth(snapshot, ["lich-su", "chuyen-doi"], NOW);
 
     expect(result.map((health) => [health.channel, health.views])).toEqual([["lich-su", null], ["chuyen-doi", 3]]);
+  });
+});
+
+describe("combinedHealth", () => {
+  it("AC-3: gộp hai kênh thành một số đo — CTR trọng số theo lượt hiển thị chung, lượt xem cộng dồn", () => {
+    const snapshot: VideoInsightsSnapshot = {
+      a: insight({ channel: "lich-su", views: 100, ctr: 10, impressions: 1000, min2: 40 }),
+      b: insight({ channel: "chuyen-doi", views: 50, ctr: 2, impressions: 3000, min2: 50 }),
+    };
+
+    const health = combinedHealth(snapshot, ["lich-su", "chuyen-doi"], NOW);
+
+    expect(health).toMatchObject({ channel: "all", views: 150, videoCount: 2, min2: 45 });
+    expect(health.ctr).toBeCloseTo(4, 5);
+  });
+
+  it("AC-3: chỉ tính kênh được chọn và bỏ bản đồng bộ quá 3 ngày", () => {
+    const snapshot: VideoInsightsSnapshot = {
+      a: insight({ channel: "lich-su", views: 100 }),
+      b: insight({ channel: "chuyen-doi", views: 50 }),
+      c: insight({ channel: "lich-su", views: 999, at: STALE_AT }),
+    };
+
+    const health = combinedHealth(snapshot, ["lich-su"], NOW);
+
+    expect(health).toMatchObject({ views: 100, videoCount: 1 });
+  });
+
+  it("AC-3: không có số liệu nào thì mọi số đo là null, không phải 0", () => {
+    const health = combinedHealth({}, ["lich-su", "chuyen-doi"], NOW);
+
+    expect(health).toMatchObject({ views: null, ctr: null, min2: null, videoCount: 0 });
   });
 });

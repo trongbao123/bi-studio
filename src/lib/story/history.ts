@@ -1,11 +1,14 @@
 // Thể loại "Lịch sử" (kênh Sử Ký Kể Chuyện, khoá lich-su): mỗi chương là MỘT video tài liệu ~1 tiếng 30 về một sự kiện/nhân vật,
 // viết CHỈ từ hồ sơ tư liệu (Wikipedia vi + en) — không hư cấu. Mọi nhánh "nếu là lịch sử" trong luồng viết đọc từ file này.
+import { HISTORY_GENRE_NAME, HISTORY_WORDS_PER_MINUTE } from "./constants/listen-speed.constant";
+import { listenMinutes } from "./listen-minutes";
 import type { OpeningCheck } from "./editor";
 import type { Chapter, Series } from "@/db/schema";
 import { StoryPromptKey } from "@/lib/prompts/enums/StoryPromptKey.enum";
 import { promptList, promptText } from "@/lib/prompts/store";
 
-export const HISTORY_GENRE = "Lịch sử";
+/** Thể loại của bộ truyện lịch sử. */
+export const HISTORY_GENRE = HISTORY_GENRE_NAME;
 /** Bộ truyện thuộc thể loại lịch sử (so theo `series.genre`). */
 export const isHistoryStory = (s: Pick<Series, "genre"> | null | undefined) => s?.genre === HISTORY_GENRE;
 
@@ -13,8 +16,12 @@ export const isHistoryStory = (s: Pick<Series, "genre"> | null | undefined) => s
  * ~1 tiếng 30 ở nhịp tài liệu (~170 từ/phút). Chủ kênh 1/12/2026: "phim lịch sử bánh cuốn phải 1h30" — bản 7.500 từ ra 25 phút.
  */
 export const HISTORY_TARGET_WORDS = 15500;
-/** Phút nghe ước tính (~170 từ/phút) — để ghi vào prompt. */
-export const historyMinutes = (words: number) => Math.round(words / 170 / 5) * 5;
+/**
+ * Phút nghe ước tính (~170 từ/phút) — để ghi vào prompt.
+ * @param words - số từ
+ * @returns số phút, làm tròn 5
+ */
+export const historyMinutes = (words: number) => listenMinutes(words, HISTORY_WORDS_PER_MINUTE);
 /** Mỗi lượt AI viết ~1 hồi — lượt dài hơn AI hay tóm tắt, bỏ mốc. */
 export const HISTORY_PART_WORDS = 2500;
 

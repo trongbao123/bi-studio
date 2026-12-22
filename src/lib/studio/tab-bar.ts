@@ -1,6 +1,6 @@
 import { MoreGroup } from "./enums/MoreGroup.enum";
 import { TabKey } from "./enums/TabKey.enum";
-import { Activity, Bot, BookOpen, ClipboardCheck, Clapperboard, Cpu, Film, GraduationCap, House, Images, LayoutGrid, Music, PenLine, ScanLine, ScanText, Settings, Swords, TrendingUp, TvMinimal, Wallet, Workflow, Users, type LucideIcon } from "lucide-react";
+import { Activity, Bot, BookOpen, ClipboardCheck, Cpu, Film, GraduationCap, House, Images, LayoutGrid, Music, PenLine, ScanLine, ScanText, Settings, Swords, TrendingUp, TvMinimal, Wallet, Workflow, Users, type LucideIcon } from "lucide-react";
 
 export { MoreGroup, TabKey };
 
@@ -28,7 +28,6 @@ export const MORE_GROUPS: { key: MoreGroup; label: string }[] = [
 
 /** Các trang kỹ thuật gom ở tab "Hệ thống" — mỗi thẻ một việc, mô tả bằng lời thường. */
 export const MORE_DESTINATIONS: MoreDestination[] = [
-  { href: "/videos", label: "Video cũ", description: "Danh sách video theo trạng thái", icon: Clapperboard, group: MoreGroup.Daily },
   { href: "/studio/web-writer", label: "Viết bằng web", description: "Truyện đang viết trên Gemini / ChatGPT", icon: PenLine, group: MoreGroup.Daily },
   { href: "/studio/script-review", label: "Kiểm kịch bản", description: "Điểm và lỗi của kịch bản", icon: ScanText, group: MoreGroup.Daily },
   { href: "/studio/room/post", label: "Kiểm video", description: "Chấm chất lượng video đã dựng", icon: ClipboardCheck, group: MoreGroup.Daily },
@@ -52,6 +51,7 @@ export const MORE_DESTINATIONS: MoreDestination[] = [
 export const MAIN_TABS: MainTab[] = [
   { key: TabKey.Today, href: "/", label: "Hôm nay", icon: House, children: [] },
   { key: TabKey.Stories, href: "/stories", label: "Truyện", icon: BookOpen, children: [{ href: "/series/new", label: "Truyện mới" }] },
+  { key: TabKey.Video, href: "/videos", label: "Video", icon: Film, children: [] },
   { key: TabKey.Channel, href: "/studio/analytics", label: "Kênh", icon: TvMinimal, children: [
     { href: "/studio/analytics", label: "Hiệu quả kênh" },
     { href: "/trends", label: "Xu hướng" },
@@ -62,10 +62,11 @@ export const MAIN_TABS: MainTab[] = [
 
 const TAB_PREFIXES: [TabKey, string[]][] = [
   [TabKey.Stories, ["/stories", "/series", "/lich-su", "/chapters"]],
+  [TabKey.Video, ["/videos"]],
   [TabKey.Channel, ["/studio/analytics", "/trends", "/usage"]],
 ];
 
-/** Trang một video (và Xưởng phim của nó) thuộc Truyện; danh sách /videos cũ thuộc Hệ thống. */
+/** Trang một video (và Xưởng phim của nó) thuộc Truyện; danh sách /videos thuộc mục Video. */
 const VIDEO_DETAIL_PATH = /^\/videos\/\d+(\/|$)/u;
 
 function pathIn(pathname: string, prefix: string): boolean {

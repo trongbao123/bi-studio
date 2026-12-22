@@ -1,0 +1,52 @@
+/* Token dashboard trang Hôm nay (bản tối), tách file riêng để không đụng globals.css. */
+:root {
+  --ui-bg: #0a0709;
+  --ui-panel: rgba(20, 13, 16, .92);
+  --ui-panel-2: rgba(30, 20, 25, .92);
+  --ui-side: rgba(9, 5, 7, .82);
+  --ui-line: #33232b;
+  --ui-line-strong: #4d3641;
+  --ui-fg: #f5ede6;
+  --ui-muted: #bfaeb4;
+  --ui-dim: #a39299;
+  --ui-accent: #f2c46d;
+  --ui-accent-soft: #f2c46d;
+  --ui-ok: #7fd19f;
+  --ui-warn: #f5a63d;
+  --ui-bad: #ff7a80;
+  --ui-run: #5ec6d9;
+  --ui-cta: #f6e3b8;
+  --ui-cta-fg: #1b1208;
+  --ui-cta-hover: #ffefcb;
+  --ui-sel: rgba(242, 196, 109, .14);
+  --ui-tile-a: #3d1f2b;
+  --ui-tile-b: #23305a;
+  --ui-tile-c: #1b3d3b;
+  --ui-tile-d: #47301a;
+  --ui-tile-fg: #fbf1e4;
+  --ch-a: #f59db0;
+  --ch-b: #8ea8ff;
+  --ui-t1: 32px;
+  --ui-t2: 17px;
+  --ui-t3: 15px;
+  --ui-t4: 13.5px;
+  --ui-curtain: #9d1f31;
+  --ui-f-display: var(--font-archivo), "Segoe UI", system-ui, sans-serif;
+  --ui-f-read: var(--font-source-serif), Georgia, serif;
+  --ui-s1: 4px;
+  --ui-s2: 8px;
+  --ui-s3: 12px;
+  --ui-s4: 16px;
+  --ui-s5: 24px;
+  --ui-s6: 32px;
+  --ui-r-card: 2px;
+  --ui-r-btn: 2px;
+  --ui-r-chip: 2px;
+  --ui-side-w: 232px;
+  --ui-right-w: 340px;
+}
+
+.ui-ambient { position: fixed; inset: 0; width: 100vw; height: 100dvh; z-index: 0; pointer-events: none; }
+.ui-ambient-toggle { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: var(--ui-r-btn); color: var(--ui-muted); }
+.ui-ambient-toggle[aria-pressed=true] { color: var(--ui-accent); }
+.ui-ambient-toggle:hover { background: var(--ui-panel-2); }

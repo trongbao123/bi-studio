@@ -10,7 +10,7 @@ import { pruneCallLog } from "@/lib/ai/call-log-store";
 import { studioAiPaused } from "@/lib/ai/studio-pause";
 import { cronAuth, dispatchUrl } from "@/lib/cron-auth";
 import { syncMonetizationSnapshot } from "@/lib/monetization-snapshot";
-import { syncVideoInsightsSnapshot } from "@/lib/video-insights-snapshot";
+import { syncEarlyViews, syncHealthHistory, syncVideoInsightsSnapshot } from "@/lib/video-insights-snapshot";
 import { syncVidiqStats } from "@/lib/vidiq-stats";
 
 // Lấy số vidIQ (vài lượt gọi MCP) sau khi đã kích hoạt GitHub — cần dư thời gian.
@@ -41,6 +41,9 @@ async function pruneCallLogQuietly(): Promise<number> {
     return 0;
   }
 }
+
+/** Hạn chót (từ lúc route bắt đầu) cho bước đọc lượt xem 2 ngày đầu, trước `maxDuration` 300s. */
+const EARLY_VIEWS_DEADLINE_MS = 260_000;
 
 export async function GET(req: Request) {
   const startedAt = Date.now();
@@ -75,6 +78,11 @@ export async function GET(req: Request) {
   // theo từng video lúc mở trang. Có hạn chót riêng — hết giờ thì dừng êm, lưu phần đã đọc, không chặn response.
   const videoInsights = await syncVideoInsightsSnapshot(startedAt + VIDEO_INSIGHTS_DEADLINE_MS);
   console.log(videoInsights);
+  const healthHistory = await syncHealthHistory(new Date());
+  console.log(healthHistory);
+  const earlyViews = await syncEarlyViews(startedAt + EARLY_VIEWS_DEADLINE_MS);
+  console.log(earlyViews);
   console.log(`Nhật ký lượt gọi AI: xoá ${await pruneCallLogQuietly()} dòng cũ.`);
-  return Response.json({ ok: true, at: new Date().toISOString(), maintenanceOnly, vidiq, monetization, videoInsights });
+
+  return Response.json({ ok: true, at: new Date().toISOString(), maintenanceOnly, vidiq, monetization, videoInsights, healthHistory, earlyViews });
 }

@@ -138,6 +138,23 @@ export function lifeForbiddenTropes(): { id: string; label: string; cues: string
  */
 export const LIFE_ACT_SHARES: number[] = [20, 17, 9, 34, 20];
 
+/**
+ * Số hồi (đếm từ 1) của vị trí nằm ở `percent`% độ dài truyện, theo tỷ lệ tích luỹ LIFE_ACT_SHARES.
+ * @param percent - Vị trí theo phần trăm độ dài truyện; ngoài 0-100 vẫn trả hồi đầu hoặc hồi cuối.
+ * @returns Số hồi từ 1 đến số hồi của truyện.
+ */
+export function lifeActOfPercent(percent: number): number {
+  let boundary = 0;
+  for (const [index, share] of LIFE_ACT_SHARES.entries()) {
+    boundary += share;
+    if (percent < boundary) {
+      return index + 1;
+    }
+  }
+
+  return LIFE_ACT_SHARES.length;
+}
+
 /** Một dòng mô tả hồi `index`: tên, tỷ lệ, (tuỳ chọn) số từ và khung nhịp lấy từ kho prompt. */
 function actLine(index: number, words?: number): string {
   const name = promptList(LifePromptKey.ActNames)[index];

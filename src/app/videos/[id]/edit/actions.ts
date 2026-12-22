@@ -57,7 +57,7 @@ export async function saveRadioEdit(requestedEdit: unknown) {
   } catch (error) {
     return radioActionFailure(error, "Chưa thể lưu thay đổi.");
   }
-  revalidatePath(`/videos/${edit.data.videoId}/edit`);
+  revalidatePath(`/videos/${edit.data.videoId}`);
 
   return { ok: true as const };
 }
@@ -73,7 +73,7 @@ export async function undoRadioEdit(viewedVersion: unknown) {
   } catch (error) {
     return radioActionFailure(error, "Chưa thể hoàn tác.");
   }
-  revalidatePath(`/videos/${version.data.videoId}/edit`);
+  revalidatePath(`/videos/${version.data.videoId}`);
 
   return { ok: true as const };
 }

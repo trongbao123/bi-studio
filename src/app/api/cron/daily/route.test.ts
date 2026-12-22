@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GET } from "./route";
 
-const mocks = vi.hoisted(() => ({ paused: vi.fn(), sync: vi.fn(), prune: vi.fn() }));
+const mocks = vi.hoisted(() => ({ paused: vi.fn(), sync: vi.fn(), prune: vi.fn(), insights: vi.fn(), history: vi.fn(), early: vi.fn() }));
 vi.mock("@/lib/ai/call-log-store", () => ({ pruneCallLog: mocks.prune }));
+vi.mock("@/lib/video-insights-snapshot", () => ({ syncVideoInsightsSnapshot: mocks.insights, syncHealthHistory: mocks.history, syncEarlyViews: mocks.early }));
 vi.mock("@/lib/ai/studio-pause", () => ({ studioAiPaused: mocks.paused }));
 vi.mock("@/lib/vidiq-stats", () => ({ syncVidiqStats: mocks.sync }));
 
@@ -29,7 +30,28 @@ describe("daily cron pause", () => {
     expect(mocks.sync).toHaveBeenCalledOnce();
   });
 
-  it("dọn nhật ký lượt gọi AI mỗi lần chạy; dọn lỗi không làm hỏng cron (AC-4)", async () => {
+  it("AC-22: sau insights chạy lịch sử health rồi lượt xem sớm với hạn chót riêng (≤ 260s từ lúc bắt đầu), kết quả có trong body", async () => {
+    vi.stubEnv("CRON_SECRET", "cron-fixture");
+    vi.stubEnv("GITHUB_REPOSITORY", "test/repo");
+    vi.stubEnv("GH_TOKEN", "fixture-token");
+    mocks.paused.mockResolvedValue(false);
+    mocks.sync.mockResolvedValue({ count: 1 });
+    const order: string[] = [];
+    mocks.insights.mockImplementation(async () => { order.push("insights"); return "i"; });
+    mocks.history.mockImplementation(async () => { order.push("history"); return "h"; });
+    mocks.early.mockImplementation(async () => { order.push("early"); return "e"; });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 204 })));
+    const before = Date.now();
+    const response = await GET(new Request("http://127.0.0.1/api/cron/daily", { headers: { authorization: "Bearer cron-fixture" } }));
+    const body = await response.json();
+    expect(order).toEqual(["insights", "history", "early"]);
+    const deadline = mocks.early.mock.calls[0][0] as number;
+    expect(deadline).toBeGreaterThan(before);
+    expect(deadline).toBeLessThanOrEqual(Date.now() + 260_000);
+    expect(body).toMatchObject({ healthHistory: "h", earlyViews: "e" });
+  });
+
+  it("dọn nhật ký lượt gọi AI mỗi lần chạy sau các sync; dọn lỗi không làm hỏng cron (AC-4)", async () => {
     vi.stubEnv("CRON_SECRET", "cron-fixture");
     vi.stubEnv("GITHUB_REPOSITORY", "test/repo");
     vi.stubEnv("GH_TOKEN", "fixture-token");

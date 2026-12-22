@@ -10,7 +10,7 @@ describe("activeTabKey", () => {
     ["/series/3", "stories"],
     ["/chapters/9", "stories"],
     ["/lich-su", "stories"],
-    ["/videos", "system"],
+    ["/videos", "video"],
     ["/studio/edit/5", "system"],
     ["/studio/pipeline/5", "system"],
     ["/studio/analytics", "channel"],
@@ -27,10 +27,10 @@ describe("activeTabKey", () => {
     expect(activeTabKey("/videos/12/edit")).toBe("stories");
   });
 
-  it("AC-8 tab Hệ thống dẫn tới Video cũ; Xưởng phim đã gộp vào Truyện nên không còn thẻ riêng", () => {
+  it("AC-8 mục Video đã có ở menu trái; Xưởng phim đã gộp vào Truyện nên không còn thẻ riêng", () => {
     const labels = Object.fromEntries(MORE_DESTINATIONS.map(item => [item.href, item.label]));
     expect(labels["/studio/edit"]).toBeUndefined();
-    expect(labels["/videos"]).toBe("Video cũ");
+    expect(labels["/videos"]).toBeUndefined();
   });
 
   it("does not treat a path that merely starts with a tab prefix as that tab", () => {
@@ -45,14 +45,18 @@ describe("activeTabKey", () => {
 
 describe("tab data", () => {
   it("has the four tabs in the standard order", () => {
-    expect(MAIN_TABS.map(tab => tab.label)).toEqual(["Hôm nay", "Truyện", "Kênh", "Hệ thống"]);
+    expect(MAIN_TABS.map(tab => tab.label)).toEqual(["Hôm nay", "Truyện", "Video", "Kênh", "Hệ thống"]);
     expect(MAIN_TABS.find(tab => tab.key === "stories")?.href).toBe("/stories");
     expect(MAIN_TABS.find(tab => tab.key === "system")?.href).toBe("/studio");
   });
 
+  it("AC-2 mục Video trỏ /videos", () => {
+    expect(MAIN_TABS.find(tab => tab.key === "video")?.href).toBe("/videos");
+  });
+
   it("keeps every secondary page reachable from the More grid", () => {
     const hrefs = MORE_DESTINATIONS.map(item => item.href);
-    for (const href of ["/studio/workflow", "/studio/ai/team", "/studio/ai/trace", "/studio/script-review", "/studio/music", "/studio/assets", "/studio/gpu", "/studio/lessons", "/trends", "/usage", "/settings/ai", "/studio/monitor", "/studio/ai", "/videos"]) {
+    for (const href of ["/studio/workflow", "/studio/ai/team", "/studio/ai/trace", "/studio/script-review", "/studio/music", "/studio/assets", "/studio/gpu", "/studio/lessons", "/trends", "/usage", "/settings/ai", "/studio/monitor", "/studio/ai"]) {
       expect(hrefs).toContain(href);
     }
   });
@@ -72,8 +76,8 @@ describe("Đội AI / Theo dõi AI (AC-7)", () => {
 describe("AC-7: nhóm trang ở tab Hệ thống", () => {
   const labelsOf = (group: MoreGroup) => MORE_DESTINATIONS.filter(item => item.group === group).map(item => item.label);
 
-  it("nhóm 'Hay dùng' đúng 9 mục theo thứ tự", () => {
-    expect(labelsOf(MoreGroup.Daily)).toEqual(["Video cũ", "Viết bằng web", "Kiểm kịch bản", "Kiểm video", "Đội AI", "Thư viện ảnh", "Nhạc", "Xu hướng", "Chi phí AI"]);
+  it("nhóm 'Hay dùng' đúng 8 mục theo thứ tự", () => {
+    expect(labelsOf(MoreGroup.Daily)).toEqual(["Viết bằng web", "Kiểm kịch bản", "Kiểm video", "Đội AI", "Thư viện ảnh", "Nhạc", "Xu hướng", "Chi phí AI"]);
   });
 
   it("nhóm 'Cài đặt & hệ thống' đúng 8 mục theo thứ tự", () => {

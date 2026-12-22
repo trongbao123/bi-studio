@@ -2,14 +2,13 @@
 
 import { ExternalLink, Loader2 } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
-import { rerenderAction, retryPublishAction, type ActionState } from "@/app/actions";
-import { approveVideo, returnVideo, returnVideoWithNotes } from "@/app/studio/actions";
+import { useState } from "react";
+import { returnVideo, returnVideoWithNotes } from "@/app/studio/actions";
 import { composeReturnNote, returnNoteTooLong } from "@/lib/storyboard/return-notes";
 import { MAX_RETURN_NOTE_CHARS } from "@/lib/storyboard/constants/storyboard.constant";
 import { OwnerActionKind } from "./enums/OwnerActionKind.enum";
 import { OwnerTone } from "./enums/OwnerTone.enum";
+import { useOwnerActions } from "./owner-actions";
 import type { SegmentNote } from "./timeline/timeline-data";
 import type { OwnerBox, OwnerButton } from "./video-detail";
 
@@ -26,9 +25,6 @@ const PRIMARY_CLASS = "flex min-h-12 w-full items-center justify-center gap-2 ro
 
 /** Nút phụ: có viền rõ. */
 const SECONDARY_CLASS = "flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-border-strong bg-transparent px-4 text-base font-semibold hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-60";
-
-/** Hỏi lại trước khi dựng lại, vì việc này xếp hàng dựng từ đầu. */
-const CONFIRM_RERENDER = "Dựng lại video này?";
 
 /** Props của hộp Việc của bạn. */
 interface OwnerBoxViewProps {
@@ -96,27 +92,10 @@ function NotesReturnForm({ notes, isPending, onSubmit }: NotesReturnFormProps) {
  * @returns hộp
  */
 export function OwnerBoxView({ box, videoId, assetId, notes = [] }: OwnerBoxViewProps) {
-  const router = useRouter();
-  const [isPending, startTransition] = useTransition();
-  const [result, setResult] = useState<ActionState>({});
+  const { run, handlers, isPending, result } = useOwnerActions(videoId, assetId);
   const [isReturning, setIsReturning] = useState(false);
   const style = TONE_STYLE[box.tone];
   const hasNotes = notes.length > 0;
-
-  const run = (action: () => Promise<ActionState>) => startTransition(async () => {
-    const next = await action();
-    setResult(next);
-    if (next.ok) {
-      router.refresh();
-    }
-  });
-
-  const handlers: Record<OwnerActionKind, () => void> = {
-    [OwnerActionKind.Approve]: () => run(() => approveVideo(videoId, assetId)),
-    [OwnerActionKind.Rerender]: () => window.confirm(CONFIRM_RERENDER) && run(() => rerenderAction(videoId)),
-    [OwnerActionKind.Republish]: () => run(() => retryPublishAction(videoId)),
-    [OwnerActionKind.Link]: () => undefined,
-  };
 
   const renderButton = (button: OwnerButton, className: string) => {
     if (button.kind === OwnerActionKind.Link) {
