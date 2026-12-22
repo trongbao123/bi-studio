@@ -14,6 +14,7 @@ import { ATTEMPT_STATE_LABELS } from "@/lib/studio/task-state";
 import { loadStudioMonitor, snapshotFingerprint, type MonitorSnapshot } from "@/lib/studio/telemetry";
 import { cachedLimits } from "@/lib/cached";
 import { quotaBalance } from "@/lib/limits";
+import { SURFACE_CARD_CLASS } from "@/lib/studio/constants/surface.constant";
 import { isQuotaAlarm } from "@/lib/studio/quota-tone";
 
 const pipelineStatusLabels = { ...STATUS_LABEL, uploading: ["Đang đăng"], upload_failed: ["Đăng lỗi"] };
@@ -25,7 +26,8 @@ const STATUS_BAR: Partial<Record<string, string>> = {
   failed: "bg-red-400", upload_failed: "bg-red-400", queued: "bg-white/40", rendering: "bg-cyan-400", uploading: "bg-cyan-400",
   awaiting_approval: "bg-amber-300", held: "bg-amber-300", ready: "bg-emerald-400", published: "bg-emerald-400",
 };
-const PANEL = "glass rounded-2xl";
+/** Nền thẻ của các khối trang Tình trạng. */
+const PANEL = SURFACE_CARD_CLASS;
 const LINK = "inline-flex min-h-11 items-center text-sm text-gold hover:underline";
 const GITHUB_RUN_URL = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/actions\/runs\/\d+$/;
 
