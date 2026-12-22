@@ -21,7 +21,7 @@ describe("NotebookEditor (AC-4, AC-10)", () => {
     const html = render();
 
     expect(html).toContain("Bà Hạnh năm nay 67 tuổi.");
-    expect(html).not.toContain("Đêm đó bà không dọn.</");
+    expect(html).not.toContain(`id="held-block-2"`);
     expect(html).toMatch(/aria-expanded="false"[^>]*>[\s\S]*?Hồi 3/);
     expect(html).toContain("Đêm đó bà không dọn.");
     expect(html).toMatch(/aria-expanded="true"/);

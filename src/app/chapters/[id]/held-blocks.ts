@@ -57,3 +57,87 @@ export function joinBlocks(blocks: readonly HeldBlock[]): string {
 export function replaceBlockText(blocks: readonly HeldBlock[], index: number, text: string): HeldBlock[] {
   return blocks.map((block, position) => (position === index ? { ...block, text } : block));
 }
+
+/** Các khối liên tiếp cùng một hồi, để gập/mở cả hồi. */
+export interface BlockGroup {
+  /** Số hồi, đếm từ 1. */
+  act: number;
+  /** Tên hiện ở đầu hồi. */
+  label: string;
+  /** Vị trí các khối của hồi trong danh sách khối. */
+  blockIndexes: number[];
+}
+
+/**
+ * Gộp các khối liên tiếp cùng hồi thành nhóm; thiếu nhãn thì đặt "Hồi N".
+ *
+ * @param blockActs - Số hồi của từng khối, cùng thứ tự với danh sách khối.
+ * @param actLabels - Nhãn hồi, phần tử đầu là hồi 1.
+ * @returns Các nhóm theo thứ tự khối; không có khối thì không có nhóm.
+ */
+export function groupBlocksByAct(blockActs: readonly number[], actLabels: readonly string[]): BlockGroup[] {
+  const groups: BlockGroup[] = [];
+
+  for (const [index, act] of blockActs.entries()) {
+    const last = groups.at(-1);
+    if (last?.act === act) {
+      last.blockIndexes.push(index);
+      continue;
+    }
+
+    const label = actLabels[act - 1] ?? `Hồi ${act}`;
+    groups.push({ act, label, blockIndexes: [index] });
+  }
+
+  return groups;
+}
+
+/**
+ * Khối chứa một vị trí ký tự của toàn văn (phần phân cách thuộc khối đứng trước nó).
+ *
+ * @param blocks - Các khối.
+ * @param offset - Vị trí ký tự trong toàn văn đã ghép.
+ * @returns Vị trí khối; -1 khi vị trí nằm ngoài toàn văn.
+ */
+export function blockIndexAtOffset(blocks: readonly HeldBlock[], offset: number): number {
+  let start = 0;
+
+  for (const [index, block] of blocks.entries()) {
+    const end = start + block.text.length + block.separator.length;
+    if (offset >= start && offset < end) {
+      return index;
+    }
+
+    start = end;
+  }
+
+  return -1;
+}
+
+/**
+ * Số khối có chữ khác bản gốc.
+ *
+ * @param blocks - Các khối hiện tại.
+ * @param original - Các khối lúc mở trình sửa.
+ * @returns Số khối đã sửa.
+ */
+export function countEditedBlocks(blocks: readonly HeldBlock[], original: readonly HeldBlock[]): number {
+  return blocks.filter((block, index) => block.text !== original[index]?.text).length;
+}
+
+/**
+ * Số từ của một khối, tách theo khoảng trắng.
+ *
+ * @param text - Chữ của khối.
+ * @returns Số từ; khối chỉ có khoảng trắng là 0.
+ */
+export function countBlockWords(text: string): number {
+  const trimmed = text.trim();
+  if (trimmed === "") {
+    return 0;
+  }
+
+  const words = trimmed.split(/\s+/u);
+
+  return words.length;
+}

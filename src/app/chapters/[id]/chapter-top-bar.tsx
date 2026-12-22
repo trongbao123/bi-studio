@@ -10,7 +10,6 @@ import type { ChapterPrimaryAction } from "@/lib/story/chapter-page-state";
 import { ChapterChip } from "./chapter-chip";
 import { ChapterMenu } from "./chapter-menu";
 import { NoticeForm } from "./chapter-notice";
-import { HeldSubmitButton } from "./held-submit-button";
 
 /** Kích thước mũi tên chương. */
 const ARROW_SIZE = 16;
@@ -85,7 +84,7 @@ function PrimaryAction({ primary, chapterId }: { primary: ChapterPrimaryAction; 
   }
 
   if (primary.kind === ChapterPrimaryKind.SaveHeld) {
-    return <span data-primary={primary.kind}><HeldSubmitButton label={primary.label} /></span>;
+    return null;
   }
 
   if (primary.kind === ChapterPrimaryKind.ViewVideo && primary.href) {

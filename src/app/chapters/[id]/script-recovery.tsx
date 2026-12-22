@@ -3,6 +3,8 @@ import { lifeElderIssues } from "@/lib/story/life-elder";
 import { misplacedChannelCta } from "@/lib/story/life-anti-template";
 import { splitLifeTeaser } from "@/lib/story/life-teaser";
 import type { Chapter } from "@/db/schema";
+import { blockActNumbers } from "./held-acts";
+import { splitBlocks } from "./held-blocks";
 import { HeldChapterEditor } from "./held-editor";
 
 /** Convert relative text offsets to percentages. */
@@ -10,10 +12,10 @@ const PERCENT_SCALE = 100;
 
 /**
  * Locate warnings in the original script before opening the editor.
- * @param props - Held video and approved source.
+ * @param props - Held video, approved source and act labels of the page.
  * @returns Editor for a chapter with a narrator profile.
  */
-export function ScriptRecovery({ chapter, videoId }: { chapter: Chapter; videoId: number }) {
+export function ScriptRecovery({ chapter, videoId, actLabels }: { chapter: Chapter; videoId: number; actLabels: string[] }) {
   if (!chapter.elderProfile) return null;
 
   const version = heldChapterVersion(chapter, videoId);
@@ -26,7 +28,8 @@ export function ScriptRecovery({ chapter, videoId }: { chapter: Chapter; videoId
     text: match[0], position: Math.round(percent), offset: content.lastIndexOf(body) + match.index,
   };
   const issues = lifeElderIssues({ profile: chapter.elderProfile, content });
+  const blockActs = blockActNumbers(splitBlocks(content));
 
   return <HeldChapterEditor key={version} source={{ chapterId: chapter.id, videoId, version }} content={content}
-    issues={issues} invitation={invitation} />;
+    issues={issues} invitation={invitation} actLabels={actLabels} blockActs={blockActs} />;
 }
