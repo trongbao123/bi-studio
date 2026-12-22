@@ -19,6 +19,7 @@ import { maxContinues } from "@/lib/story/prompts";
 import { quotaDay } from "@/lib/ai/usage";
 import { aiUsage } from "@/db/schema";
 import { isLifeStory } from "@/lib/story/life";
+import { MAX_PENDING_DRAFT_CHAPTERS } from "@/lib/story/constants/chapter-writing.constant";
 import { HISTORY_GENRE, isHistoryStory } from "@/lib/story/history";
 import { FactCheckFailedError } from "@/lib/story/fact-check";
 import { loadSecrets } from "@/lib/secrets";
@@ -55,9 +56,6 @@ async function automaticAiPaused(): Promise<boolean> {
     return true;
   }
 }
-
-/** Số chương chờ duyệt tối đa khi không tự duyệt — tránh viết dồn khi người dùng chưa kịp đọc. */
-const MAX_PENDING = 3;
 
 /** Đầu vào `writeOutcomeNote` — chương vừa viết xong + cấu hình autoApprove của bộ truyện chứa nó. */
 type WriteOutcomeInput = { chapter: { id: number; openingGate: OpeningGateState | null; warning: string | null }; autoApprove: boolean };
@@ -412,7 +410,7 @@ async function writeSeries(list: Series[], failures: string[], quotaLeft: boolea
           await notifyUnresolvedOpeningGateOnce({ seriesTitle: s.title, noun: "chương", draftChapters: pending });
           break;
         }
-        if (!s.autoApprove && pending.length >= MAX_PENDING) {
+        if (!s.autoApprove && pending.length >= MAX_PENDING_DRAFT_CHAPTERS) {
           console.log(`  dừng: đã có ${pending.length} chương chờ duyệt`);
           break;
         }
