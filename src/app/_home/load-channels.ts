@@ -6,7 +6,7 @@ import { buildChannelCard, type ChannelCardModel, type ChannelCardSource } from 
 import { mergeDailyViews, sumDailyViews } from "@/lib/home/daily-views";
 import { pickPreviousHealth } from "@/lib/home/health-history";
 import { buildKpiCards, type KpiCard } from "@/lib/home/kpi-model";
-import { buildRecentVideoRows, thumbTextOf, type InsightsByYoutubeId, type RecentVideoRow, type RecentVideoSource } from "@/lib/home/recent-videos";
+import { buildRecentVideoRows, publishedCoverUrlOf, thumbTextOf, type InsightsByYoutubeId, type RecentVideoRow, type RecentVideoSource } from "@/lib/home/recent-videos";
 import { COMBINED_CHANNEL } from "@/lib/channel-health";
 import { MONETIZATION_GOAL_SUBS } from "@/lib/monetization-snapshot";
 import { weekOverWeekPercent } from "@/app/studio/analytics/channel-page-view";
@@ -64,7 +64,7 @@ export async function loadChannelCards(now: Date): Promise<ChannelCardModel[]> {
   const toCard = (key: string, index: number): ChannelCardModel => {
     const fact = facts.get(key);
     const last = fact?.last ?? null;
-    const lastPublished = last ? { chapterNo: last.chapterNo, title: last.title, views: viewsOf(last.youtubeVideoId), thumbText: thumbTextOf(last.title) } : null;
+    const lastPublished = last ? { chapterNo: last.chapterNo, title: last.title, views: viewsOf(last.youtubeVideoId), thumbText: thumbTextOf(last.title), coverUrl: publishedCoverUrlOf({ videoId: last.videoId, cover: coverOf(last.assets), youtubeVideoId: last.youtubeVideoId }) } : null;
     const source: ChannelCardSource = {
       key, name: channelName(key), isReconnect: reconnectFlags[index] ?? false, monetization: monetization.channels[key], health: healths[index],
       nextPublishAt: fact?.nextPublishAt ?? null, lastPublished, goalSubs: MONETIZATION_GOAL_SUBS,

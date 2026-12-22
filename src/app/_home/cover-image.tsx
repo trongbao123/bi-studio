@@ -23,7 +23,7 @@ export function CoverImage({ src, text, tile, className }: CoverImageProps) {
   const [isBroken, setBroken] = useState(false);
   const classes = `ui-thumb ${className ?? ""}`.trim();
   if (!src || isBroken) {
-    return <span className={classes} data-tile={tile} aria-hidden="true">{text}</span>;
+    return <span className={classes} data-tile={tile} aria-hidden="true"><span className="ui-thumb-text">{text}</span></span>;
   }
 
   // eslint-disable-next-line @next/next/no-img-element -- ảnh bìa lấy qua /api/videos, đã có Cache-Control immutable

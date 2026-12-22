@@ -1,6 +1,6 @@
 import { LogOut } from "lucide-react";
 import { logoutAction } from "@/app/login/actions";
-import { APP_LABEL, OWNER_LABEL, SIDE_ICON_SIZE } from "./constants/shell.constant";
+import { APP_LABEL, OWNER_LABEL, SIDE_ICON_SIZE, TOOLTIP_SEPARATOR } from "./constants/shell.constant";
 
 /**
  * Dòng tài khoản ở chân menu trái: "Chủ kênh · Bi-Studio" và nút đăng xuất.
@@ -8,7 +8,7 @@ import { APP_LABEL, OWNER_LABEL, SIDE_ICON_SIZE } from "./constants/shell.consta
  */
 export function SidebarAccountView() {
   return (
-    <div className="ui-account">
+    <div className="ui-account" data-tip={`${OWNER_LABEL}${TOOLTIP_SEPARATOR}${APP_LABEL}`}>
       <span className="ui-avatar" aria-hidden="true">BI</span>
       <span className="ui-account-name"><b>{OWNER_LABEL}</b><small>{APP_LABEL}</small></span>
       <form action={logoutAction}>
