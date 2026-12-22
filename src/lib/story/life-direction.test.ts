@@ -23,6 +23,7 @@ import {
   lifeContentGroups,
   lifeForbiddenTropes,
   lifeActWords,
+  lifeActOfPercent,
 } from "./life-direction";
 import { LIFE_AB_WORDS, lifeChapterPrompt, lifeContinueTask, lifeIsFinalPart, lifeOutlinePrompt, lifeWriterSystem, LIFE_PART_WORDS } from "./life";
 import { maxContinues } from "./prompts";
@@ -285,5 +286,17 @@ describe("Writer: định hướng và văn phong chuyện đời", () => {
     expect(system).toContain(lifeStyleCompact());
     expect(lifeStyleCompact()).toBe("[life.style_compact]");
     expect(system).not.toContain(lifeStyleMaster());
+  });
+});
+
+describe("lifeActOfPercent: số hồi của vị trí theo LIFE_ACT_SHARES", () => {
+  it("biên tích luỹ 20/37/46/80: dưới biên thuộc hồi trước, bằng biên sang hồi sau", () => {
+    expect([0, 19.99, 20, 36.99, 37, 45.99, 46, 79.99, 80, 99.99].map(lifeActOfPercent)).toEqual([1, 1, 2, 2, 3, 3, 4, 4, 5, 5]);
+  });
+
+  it("vượt 100% hoặc âm vẫn nằm trong hồi 1-5", () => {
+    expect(lifeActOfPercent(100)).toBe(5);
+    expect(lifeActOfPercent(250)).toBe(5);
+    expect(lifeActOfPercent(-5)).toBe(1);
   });
 });

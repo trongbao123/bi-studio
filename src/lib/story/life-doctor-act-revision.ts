@@ -8,7 +8,7 @@ import {
   LIFE_DOCTOR_SUMMARY_EDGE_WORDS,
 } from "./constants/life-doctor-act-revision.constant";
 import { LifeDoctorTaskWeight } from "./enums/LifeDoctorTaskWeight.enum";
-import { LIFE_ACT_SHARES } from "./life-direction";
+import { lifeActOfPercent } from "./life-direction";
 import { listLifeRevisionTasks, renderLifeRevisionPrompt, type LifeDoctorRevisionNotes } from "./life-doctor-revision";
 import { splitParagraphs } from "./paragraphs";
 import { wordCount } from "./prompts";
@@ -65,19 +65,6 @@ type SegmentWork = {
   weight: number;
 };
 
-/** Số hồi của đoạn có tâm nằm ở `centerPercent`% độ dài truyện, theo LIFE_ACT_SHARES. */
-function actOfPosition(centerPercent: number): number {
-  let boundary = 0;
-  for (const [index, share] of LIFE_ACT_SHARES.entries()) {
-    boundary += share;
-    if (centerPercent < boundary) {
-      return index + 1;
-    }
-  }
-
-  return LIFE_ACT_SHARES.length;
-}
-
 /** Cắt các đoạn liên tiếp của một hồi thành các khúc ≤ trần số từ, cắt ở ranh giới đoạn. */
 function chunkAct(act: number, indexes: readonly number[], wordsOf: readonly number[]): LifeActSegment[] {
   const total = indexes.reduce((sum, index) => sum + wordsOf[index], 0);
@@ -113,7 +100,7 @@ export function splitLifeRevisionSegments(paras: readonly string[]): LifeActSegm
   let before = 0;
   for (const [index, words] of wordsOf.entries()) {
     const centerPercent = ((before + words / 2) / total) * PERCENT;
-    const act = actOfPosition(centerPercent);
+    const act = lifeActOfPercent(centerPercent);
     const taken = byAct.get(act) ?? [];
     byAct.set(act, [...taken, index]);
     before += words;

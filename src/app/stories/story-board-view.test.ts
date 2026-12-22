@@ -3,7 +3,10 @@ import type { StoryRow } from "@/lib/story-flow/board";
 import { StageState } from "@/lib/story-flow/enums/StageState.enum";
 import { StoryStage } from "@/lib/story-flow/enums/StoryStage.enum";
 import { Urgency } from "@/lib/story-flow/enums/Urgency.enum";
-import { countNeedsByChannel, describeRowDeadline, filterRows, groupRows, parseStoriesQuery, storiesHref, type StoriesQuery } from "./story-board-view";
+import { ShelfFilter } from "./enums/ShelfFilter.enum";
+import { StoriesView } from "./enums/StoriesView.enum";
+import { StoryTab } from "./enums/StoryTab.enum";
+import { countNeedsByChannel, describeRowDeadline, filterRows, kpiChannels, matchesSearch, parseStoriesQuery, storiesHref, type StoriesQuery } from "./story-board-view";
 
 const CHANNELS = ["chuyen-doi", "lich-su"];
 
@@ -31,7 +34,7 @@ function row(patch: { id: number; urgency: Urgency; channel?: string; title?: st
  * @returns bộ lọc
  */
 function query(patch: Partial<StoriesQuery>): StoriesQuery {
-  return { channel: null, onlyMine: false, search: "", paused: false, showDone: false, ...patch };
+  return { channel: null, tab: StoryTab.Mine, view: StoriesView.Shelf, shelf: ShelfFilter.All, search: "", paused: false, ...patch };
 }
 
 describe("parseStoriesQuery", () => {
@@ -40,10 +43,11 @@ describe("parseStoriesQuery", () => {
     expect(parseStoriesQuery({ channel: "tu-tien" }, CHANNELS).channel).toBeNull();
   });
 
-  it("đọc cờ mine, paused, done và cắt khoảng trắng ô tìm", () => {
-    const parsed = parseStoriesQuery({ mine: "1", paused: "1", done: "1", q: "  bạch đằng " }, CHANNELS);
+  it("AC-3 đọc tab, view, paused và cắt khoảng trắng ô tìm; giá trị lạ về mặc định", () => {
+    const parsed = parseStoriesQuery({ tab: "done", view: "table", shelf: "paused", paused: "1", q: "  bạch đằng " }, CHANNELS);
 
-    expect(parsed).toEqual({ channel: null, onlyMine: true, paused: true, showDone: true, search: "bạch đằng" });
+    expect(parsed).toEqual({ channel: null, tab: StoryTab.Done, view: StoriesView.Table, shelf: ShelfFilter.Paused, paused: true, search: "bạch đằng" });
+    expect(parseStoriesQuery({ tab: "x", view: "y" }, CHANNELS)).toMatchObject({ tab: StoryTab.Mine, view: StoriesView.Shelf });
   });
 
   it("kênh bị bỏ qua khi xem kênh đã dừng; giá trị mảng lấy phần tử đầu", () => {
@@ -61,11 +65,14 @@ describe("filterRows", () => {
   ];
 
   it("lọc theo kênh", () => {
-    expect(filterRows(rows, query({ channel: "lich-su" })).map((item) => item.chapterId)).toEqual([2, 3, 4]);
+    expect(filterRows(rows, query({ channel: "lich-su", tab: StoryTab.All })).map((item) => item.chapterId)).toEqual([2, 3, 4]);
   });
 
-  it("chỉ việc cần tôi giữ urgent và yours", () => {
-    expect(filterRows(rows, query({ onlyMine: true })).map((item) => item.chapterId)).toEqual([1, 4]);
+  it("AC-3 tab Cần bạn giữ urgent và yours; Máy và Đã đăng loại trừ nhau; Tất cả đủ ba", () => {
+    expect(filterRows(rows, query({ tab: StoryTab.Mine })).map((item) => item.chapterId)).toEqual([1, 4]);
+    expect(filterRows(rows, query({ tab: StoryTab.Machine })).map((item) => item.chapterId)).toEqual([2]);
+    expect(filterRows(rows, query({ tab: StoryTab.Done })).map((item) => item.chapterId)).toEqual([3]);
+    expect(filterRows(rows, query({ tab: StoryTab.All })).map((item) => item.chapterId)).toEqual([1, 2, 3, 4]);
   });
 
   it("tìm tên không phân biệt hoa thường và dấu", () => {
@@ -77,16 +84,19 @@ describe("filterRows", () => {
   });
 });
 
-describe("groupRows", () => {
-  it("chia ba nhóm, giữ thứ tự", () => {
-    const grouped = groupRows([
-      row({ id: 1, urgency: Urgency.Urgent }), row({ id: 2, urgency: Urgency.Yours }),
-      row({ id: 3, urgency: Urgency.Machine }), row({ id: 4, urgency: Urgency.Done }),
-    ]);
+describe("AC-15 tìm không phân biệt dấu và hoa thường", () => {
+  it("khớp tên có dấu bằng chữ không dấu; rỗng thì khớp hết", () => {
+    expect(matchesSearch("Chuyện Đời Lắng Đọng", "chuyen doi")).toBe(true);
+    expect(matchesSearch("Sử Ký Kể Chuyện", "chuyen doi")).toBe(false);
+    expect(matchesSearch("Bất kỳ", "")).toBe(true);
+  });
+});
 
-    expect(grouped.mine.map((item) => item.chapterId)).toEqual([1, 2]);
-    expect(grouped.machine.map((item) => item.chapterId)).toEqual([3]);
-    expect(grouped.done.map((item) => item.chapterId)).toEqual([4]);
+describe("AC-16 KPI theo kênh đang xem", () => {
+  it("chọn một kênh thì chỉ kênh đó, không chọn thì các kênh đang chạy; xem kênh dừng thì không có kênh nào", () => {
+    expect(kpiChannels(query({ channel: "lich-su" }), CHANNELS)).toEqual(["lich-su"]);
+    expect(kpiChannels(query({}), CHANNELS)).toEqual(CHANNELS);
+    expect(kpiChannels(query({ paused: true }), CHANNELS)).toEqual([]);
   });
 });
 
@@ -105,8 +115,10 @@ describe("countNeedsByChannel", () => {
 describe("storiesHref", () => {
   it("bỏ tham số rỗng, giữ phần còn lại", () => {
     expect(storiesHref(query({}), {})).toBe("/stories");
-    expect(storiesHref(query({ channel: "lich-su", onlyMine: true }), { onlyMine: false })).toBe("/stories?channel=lich-su");
+    expect(storiesHref(query({ channel: "lich-su", tab: StoryTab.Done }), { tab: StoryTab.Mine })).toBe("/stories?channel=lich-su");
     expect(storiesHref(query({ search: "a b" }), { paused: true })).toBe("/stories?q=a+b&paused=1");
+    expect(storiesHref(query({ view: StoriesView.Table }), { tab: StoryTab.All })).toBe("/stories?tab=all&view=table");
+    expect(storiesHref(query({}), { shelf: ShelfFilter.Mine })).toBe("/stories?shelf=mine");
   });
 });
 

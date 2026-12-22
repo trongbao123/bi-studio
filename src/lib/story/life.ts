@@ -1,6 +1,8 @@
 // Thể loại "Chuyện đời" (kênh Chuyện Đời Lắng Đọng): mỗi chương là MỘT câu chuyện độc lập trọn vẹn ~1 tiếng (~11.000 từ) cho khán giả
 // chủ yếu là phụ nữ 25–45 (số 28 ngày: nữ 25–34 đứng đầu) và cả người lớn tuổi — gia đình, hôn nhân, tình cha mẹ, nhân quả. Khác hẳn tiên hiệp: không bàn tay vàng, không cảnh giới, không cliffhanger.
 // Mọi nhánh "nếu là chuyện đời" trong prompt viết/meta/ảnh đọc từ file này.
+import { LIFE_WORDS_PER_MINUTE } from "./constants/listen-speed.constant";
+import { listenMinutes } from "./listen-minutes";
 import { LIFE_TTS_VOICE, LIFE_TTS_VOICE_FEMALE } from "./constants/life-voice.constant";
 import type { Chapter, Series } from "@/db/schema";
 import type { OpeningCheck } from "./editor";
@@ -39,8 +41,12 @@ export const lifeLengthVariant = (_chapterNumber: number): 60 | 90 => 60;
 export const lifeTargetWords = (chapterNumber: number) => LIFE_AB_WORDS[lifeLengthVariant(chapterNumber)];
 export const LIFE_TURNS_TARGET = 16;
 
-/** Số phút nghe ước tính để ghi vào prompt (~177 từ/phút). */
-export const lifeMinutes = (words: number) => Math.round(words / 177 / 5) * 5;
+/**
+ * Số phút nghe ước tính để ghi vào prompt (~177 từ/phút).
+ * @param words - số từ
+ * @returns số phút, làm tròn 5
+ */
+export const lifeMinutes = (words: number) => listenMinutes(words, LIFE_WORDS_PER_MINUTE);
 /** Mỗi lượt gọi AI viết ~2.750 từ (lượt dài hơn AI hay tóm tắt, lặp, kết sớm): truyện 25.000 từ ≈ 9–10 lượt. */
 export const LIFE_PART_WORDS = 2750;
 

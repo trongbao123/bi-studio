@@ -47,7 +47,15 @@ export async function latestCriticScore(chapterId: number): Promise<number | nul
   return row?.score ?? null;
 }
 
-export type ChapterDoctor = { score: number; axes: ChapterReview["axes"] };
+/** Điểm Script Doctor của chương cùng các trục và hồi yếu nhất. */
+export type ChapterDoctor = {
+  /** Điểm tổng 0-100. */
+  score: number;
+  /** Điểm từng trục, rỗng khi chỉ có điểm của lượt critic. */
+  axes: ChapterReview["axes"];
+  /** Hồi Doctor chấm yếu nhất (1-5), null khi output không ghi. */
+  weakestAct: number | null;
+};
 
 /**
  * Điểm Script Doctor của chương: ưu tiên lượt chấm đủ bảng trục (chuyện đời, `crew_jobs.output.breakdown`),
@@ -56,6 +64,7 @@ export type ChapterDoctor = { score: number; axes: ChapterReview["axes"] };
 export async function loadChapterDoctor(chapterId: number): Promise<ChapterDoctor | null> {
   const [reviews, score] = await Promise.all([loadChapterReviews(chapterId), latestCriticScore(chapterId)]);
   const latest = reviews[0];
-  if (latest) return { score: latest.score, axes: latest.axes };
-  return score === null ? null : { score, axes: [] };
+  if (latest) return { score: latest.score, axes: latest.axes, weakestAct: latest.weakestAct };
+
+  return score === null ? null : { score, axes: [], weakestAct: null };
 }

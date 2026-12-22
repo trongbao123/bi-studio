@@ -52,7 +52,7 @@ async function HistoryDashboard({ searchParams }: { searchParams: Promise<Record
 
   return (
     <div className="page-wrap space-y-4">
-      <PageHeader title={s.title} backHref="/series" />
+      <PageHeader title={s.title} backHref="/stories" />
       <Section title="Viết kịch bản đề tài kế">
         <p className="text-base text-muted">Lịch sử Việt Nam và thế giới, không hư cấu: kịch bản chỉ dựa vào hồ sơ tư liệu. Viết và soát mất khoảng 15–30 phút trên GitHub Actions.</p>
         <ActionForm action={writeHistoryScriptAction.bind(null, s.id)} submitLabel="Viết kịch bản đề tài kế" pendingLabel="Đang gửi lệnh…" buttonClassName={`${BUTTON_CLASS} w-full sm:w-auto`} />
@@ -128,7 +128,7 @@ function TopicsTab({ seriesId, rows }: { seriesId: number; rows: TopicRow[] }) {
 function NoHistorySeries() {
   return (
     <div className="page-wrap space-y-4">
-      <PageHeader title="Kênh lịch sử" backHref="/series" />
+      <PageHeader title="Kênh lịch sử" backHref="/stories" />
       <EmptyNote title="Chưa có kênh lịch sử" hint="Tạo bộ Sử Ký Kể Chuyện: GitHub, mục Actions, workflow render, Run workflow với lệnh newhistory:lich-su." />
     </div>
   );

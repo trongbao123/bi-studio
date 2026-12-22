@@ -1,5 +1,6 @@
 import { Urgency } from "@/lib/story-flow/enums/Urgency.enum";
-import { RowGroup } from "../enums/RowGroup.enum";
+import { ProgressBucket } from "../enums/ProgressBucket.enum";
+import { StoryTab } from "../enums/StoryTab.enum";
 
 /** Giá trị cờ bật trên địa chỉ. */
 export const FLAG_ON = "1";
@@ -15,9 +16,6 @@ export const D_STROKE = /đ/g;
 
 /** Địa chỉ trang Truyện. */
 export const STORIES_PATH = "/stories";
-
-/** Địa chỉ chọn bộ truyện để lên dàn ý chương mới (nơi có hành động lên dàn ý). */
-export const PLAN_OUTLINE_HREF = "/series";
 
 /** Ngôn ngữ hiển thị số. */
 export const DISPLAY_LOCALE = "vi-VN";
@@ -40,12 +38,32 @@ export const MAX_SEARCH_LENGTH = 80;
 /** Chữ nút khi máy đang làm. */
 export const MACHINE_WORKING_LABEL = "Máy đang làm";
 
-/** Tên nhóm hàng. */
-export const GROUP_TITLES: Record<RowGroup, string> = {
-  [RowGroup.Mine]: "Cần bạn làm",
-  [RowGroup.Machine]: "Máy đang làm",
-  [RowGroup.Done]: "Đã đăng",
+
+/** Số ngày của kỳ so sánh KPI. */
+export const DAYS_IN_KPI_WINDOW = 7;
+
+/** Số mili giây một ngày. */
+export const MS_PER_DAY = 86_400_000;
+
+/** Địa chỉ tạo truyện mới. */
+export const NEW_SERIES_HREF = "/series/new";
+
+/** Tên hiển thị của tab. */
+export const TAB_LABELS: Record<StoryTab, string> = {
+  [StoryTab.Mine]: "Cần bạn làm",
+  [StoryTab.Machine]: "Máy đang làm",
+  [StoryTab.Done]: "Đã đăng",
+  [StoryTab.All]: "Tất cả",
 };
 
-/** Thứ tự nhóm trên bảng. */
-export const GROUP_ORDER: readonly RowGroup[] = [RowGroup.Mine, RowGroup.Machine, RowGroup.Done];
+/** Thứ tự tab. */
+export const TAB_ORDER: readonly StoryTab[] = [StoryTab.Mine, StoryTab.Machine, StoryTab.Done, StoryTab.All];
+
+/** Tên và màu năm ô tiến độ, theo thứ tự thanh. */
+export const BUCKET_STYLE: readonly { bucket: ProgressBucket; label: string; color: string }[] = [
+  { bucket: ProgressBucket.Published, label: "Đã đăng", color: "var(--ok,#34d399)" },
+  { bucket: ProgressBucket.Rendering, label: "Đang dựng", color: "var(--run,#22d3ee)" },
+  { bucket: ProgressBucket.Review, label: "Chờ duyệt", color: "var(--warn,#fbbf24)" },
+  { bucket: ProgressBucket.Writing, label: "Đang viết", color: "var(--accent,#7c5cff)" },
+  { bucket: ProgressBucket.Outline, label: "Dàn ý", color: "var(--dim,#8e93a6)" },
+];

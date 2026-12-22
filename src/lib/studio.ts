@@ -16,6 +16,8 @@ export type SeriesCard = {
   channel: string;
   genre: string;
   autopilot: boolean;
+  /** Số chương tự viết tối đa mỗi ngày. */
+  chaptersPerDay: number;
   total: number;
   pending: number;
   approved: number;
@@ -34,6 +36,7 @@ export async function seriesCards(channel: string | null = null): Promise<Series
       channel: series.channel,
       genre: series.genre,
       autopilot: series.autopilot,
+      chaptersPerDay: series.chaptersPerDay,
       total: count(chapters.id),
       pending: sql<number>`count(*) filter (where ${chapters.status} = 'draft')`.mapWith(Number),
       approved: sql<number>`count(*) filter (where ${chapters.status} = 'approved')`.mapWith(Number),
