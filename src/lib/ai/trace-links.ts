@@ -1,12 +1,12 @@
+import { FilterKey } from "./enums/FilterKey.enum";
 import { FILTER_ALL } from "./constants/trace.constant";
 import type { TraceParams } from "./trace-params";
 import { TraceRange } from "./trace-model";
 
+export { FilterKey };
+
 /** Đường dẫn trang Theo dõi AI. */
 export const TRACE_PATH = "/studio/ai/trace";
-
-/** Chỗ thay giá trị trong mẫu đường dẫn của ô chọn. */
-export const VALUE_PLACEHOLDER = "{value}";
 
 /** Cửa sổ mặc định: không cần ghi vào URL. */
 const DEFAULT_RANGE = TraceRange.Week;
@@ -28,4 +28,18 @@ export function traceHref(current: TraceParams, patch: Partial<Record<"range" | 
   const query = next.toString();
 
   return query ? `${TRACE_PATH}?${query}` : TRACE_PATH;
+}
+
+/**
+ * URL cho từng giá trị của một ô chọn lọc, dựng từ giá trị thật (không dùng mẫu thay chữ).
+ * @param current - bộ lọc hiện tại
+ * @param key - tham số của ô chọn: `frole` hoặc `fsrc`
+ * @param values - các giá trị của ô chọn (gồm "all")
+ * @returns bảng giá trị → URL
+ */
+export function filterHrefs(current: TraceParams, key: FilterKey, values: readonly string[]): Record<string, string> {
+  const hrefs: Record<string, string> = {};
+  for (const value of values) hrefs[value] = traceHref(current, { [key]: value });
+
+  return hrefs;
 }

@@ -12,6 +12,7 @@ import { buildQuotaRows, type QuotaRow } from "@/lib/ai/quota-rows";
 import { IMAGE_PROVIDERS, IMAGE_ROUTING_KEY, normalizeImageRouting } from "@/lib/ai/routing";
 import { loadCrewOverrides, roleEnabled, type CrewOverrides } from "./overrides";
 import { crewRosterOverview, recentCrewActivity, type CrewActivity } from "./queries";
+import { loadQcThresholds } from "./qc-score";
 import { CREW_ROLE_IDS, roleById, type CrewRoleId } from "./roster";
 import { isProviderLimited, roleThreshold } from "./team-facts";
 import type { RoleChain, RoleFacts } from "./team-model";
@@ -49,15 +50,25 @@ export type TeamData = {
 };
 
 /**
- * Nhãn nguồn vẽ ảnh chính theo cài đặt "AI vẽ ảnh".
- * @returns tên và số nguồn dự phòng
+ * Nhãn các nguồn vẽ ảnh theo cài đặt "AI vẽ ảnh", theo thứ tự thử.
+ * @returns nhãn từng nguồn
  */
-async function imageChain(): Promise<RoleChain> {
+export async function loadImageRouteLabels(): Promise<string[]> {
   const [row] = await db().select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, IMAGE_ROUTING_KEY));
   const routes = normalizeImageRouting(row?.value);
-  const label = IMAGE_PROVIDERS.find((provider) => provider.id === routes[0].provider)?.label ?? routes[0].provider;
+  const labelOf = (provider: string) => IMAGE_PROVIDERS.find((item) => item.id === provider)?.label ?? provider;
 
-  return { primary: label, fallbackCount: routes.length - 1 };
+  return routes.map((route) => labelOf(route.provider));
+}
+
+/**
+ * Chuỗi vẽ ảnh dạng nguồn chính + số dự phòng.
+ * @returns chuỗi của Họa sĩ vẽ ảnh
+ */
+async function imageChain(): Promise<RoleChain> {
+  const labels = await loadImageRouteLabels();
+
+  return { primary: labels[0], fallbackCount: labels.length - 1 };
 }
 
 /**
@@ -123,21 +134,24 @@ async function latestErrorByRole(now: Date): Promise<Map<CrewRoleId, string>> {
 /**
  * Đọc sự thật của mọi vai + hàng chờ, hoạt động và hạn mức cho trang Đội AI.
  * @param now - mốc "bây giờ"
+ * @param withQuota - đọc cả giờ GPU Kaggle (hồ sơ một vai không cần)
  * @returns dữ liệu trang
  */
-export async function loadTeamData(now = new Date()): Promise<TeamData> {
-  const [overrides, jobOverrides, overview, roster, plan, kaggle, activity, errors, image] = await Promise.all([
+export async function loadTeamData(now = new Date(), withQuota = true): Promise<TeamData> {
+  const kaggleQuota = withQuota ? loadKaggleQuota() : Promise.resolve(null);
+  const [overrides, jobOverrides, overview, roster, plan, kaggle, activity, errors, image, qc] = await Promise.all([
     loadCrewOverrides(),
     loadJobOverrides(true),
     workforceExecutionOverview(),
     crewRosterOverview(),
     loadPlanLimits(),
-    loadKaggleQuota(),
+    kaggleQuota,
     recentCrewActivity(ACTIVITY_LIMIT),
     latestErrorByRole(now),
     imageChain(),
+    loadQcThresholds(),
   ]);
-  const facts = CREW_ROLE_IDS.map((id) => roleFacts({ id, overrides, jobOverrides, overview, scoreOf: roster.stats.byRole[id].avgScore, plan, now, errors, image }));
+  const facts = CREW_ROLE_IDS.map((id) => roleFacts({ id, overrides, jobOverrides, overview, scoreOf: roster.stats.byRole[id].avgScore, plan, now, errors, image, qcPass: qc.pass }));
   const waiting = [...overview.queuedByRole.entries()].filter(([, queued]) => queued > 0);
   const busiestFirst = waiting.sort((a, b) => b[1] - a[1]).slice(0, QUEUE_ROWS_LIMIT);
   const toQueueRow = ([role, queued]: [string, number]): QueueRow => ({ role: role as CrewRoleId, queued });
@@ -166,6 +180,8 @@ type RoleFactsInput = {
   errors: Map<CrewRoleId, string>;
   /** Chuỗi vẽ ảnh. */
   image: RoleChain;
+  /** Ngưỡng QC đạt từ cài đặt. */
+  qcPass: number;
 };
 
 /**
@@ -177,7 +193,7 @@ function roleFacts(ctx: RoleFactsInput): RoleFacts {
   const running = ctx.overview.runningByRole.get(ctx.id);
   const outcome = ctx.overview.outcomeByRole.get(ctx.id);
   const weekly = ctx.overview.weeklyByRole.get(ctx.id);
-  const threshold = roleThreshold(ctx.id);
+  const threshold = roleThreshold(ctx.id, { qcPass: ctx.qcPass });
   const provider = primaryProviderOf(ctx.id, ctx.jobOverrides);
   const limited = provider !== null && isProviderLimited(provider, ctx.plan, ctx.now);
   const runningWork = running ? { title: running.title ?? null, summary: running.summary ?? null, startedAt: running.startedAt ?? null } : null;

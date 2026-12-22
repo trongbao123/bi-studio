@@ -7,7 +7,7 @@ import { FilterScope } from "./enums/FilterScope.enum";
 import type { JobUsageSummary } from "./job-usage";
 import type { QuotaRow } from "./quota-rows";
 import type { TraceParams } from "./trace-params";
-import { AiSourceId, TraceRange, bucketCalls, errorRows, sourceStats, traceSourceOf, traceTotals, usageTotals, type ErrorCounts, type SourceStat, type TraceBucket, type TraceCall, type TraceTotals, type UsageTotals } from "./trace-model";
+import { AiSourceId, TraceRange, bucketCalls, errorRows, sourceStats, traceSourceOf, traceTotals, sumKnown, usageTotals, type ErrorCounts, type SourceStat, type TraceBucket, type TraceCall, type TraceTotals, type UsageTotals } from "./trace-model";
 
 /** Mili giây trong một giờ. */
 const MS_PER_HOUR = 3_600_000;
@@ -28,6 +28,10 @@ export type TraceViewInput = {
   quotas: readonly QuotaRow[];
   /** Bộ lọc đã kiểm. */
   params: TraceParams;
+  /** Đọc được nhật ký lượt gọi (mặc định có); false thì UI hiện "—" thay vì 0. */
+  logOk?: boolean;
+  /** Lượt gọi cũ nhất còn trong nhật ký; kỳ trước chỉ so được khi nhật ký phủ tới đầu kỳ trước. */
+  logStartedAt?: Date | null;
   /** Mốc "bây giờ". */
   now: Date;
 };
@@ -76,8 +80,10 @@ export type TraceView = {
   totals: TraceTotals;
   /** Tổng quan kỳ trước; null khi kỳ trước không có lượt nào. */
   previousTotals: TraceTotals | null;
-  /** Token và chi phí từ thống kê theo ngày. */
-  usage: UsageTotals;
+  /** Đọc được nhật ký lượt gọi. */
+  logOk: boolean;
+  /** Token và chi phí từ thống kê theo ngày, theo bộ lọc; null khi cửa sổ 24 giờ (chỉ có số theo ngày). */
+  usage: UsageTotals | null;
   /** Cột biểu đồ theo thời gian. */
   buckets: TraceBucket[];
   /** Thống kê từng nguồn. */
@@ -208,6 +214,68 @@ function toErrorRow(call: TraceCall): ErrorRowView {
   return row;
 }
 
+/** Thời gian giữ nhật ký (ngày) — khớp `CALL_LOG_RETENTION_DAYS`. */
+const LOG_RETENTION_HOURS = 30 * 24;
+
+/** Sai số khi so mốc bắt đầu nhật ký với đầu kỳ trước (tỉ lệ của cửa sổ). */
+const COVERAGE_TOLERANCE = 0.1;
+
+/**
+ * Kỳ trước có đủ dữ liệu để so không: nằm trong thời gian giữ nhật ký và nhật ký đã bắt đầu từ đầu kỳ trước.
+ * @param measurements - dữ liệu đầu vào
+ * @param range - cửa sổ thời gian
+ * @returns true khi so được
+ */
+function previousWindowCovered(measurements: TraceViewInput, range: TraceRange): boolean {
+  const windowMs = WINDOW_HOURS[range] * MS_PER_HOUR;
+  const beyondRetention = WINDOW_HOURS[range] * 2 > LOG_RETENTION_HOURS;
+  if (beyondRetention) return false;
+
+  const started = measurements.logStartedAt;
+  if (!started) return true;
+
+  const previousStart = measurements.now.getTime() - windowMs * 2;
+
+  return started.getTime() <= previousStart + windowMs * COVERAGE_TOLERANCE;
+}
+
+/**
+ * Thu một dòng thống kê theo việc về các tuyến của một nguồn.
+ * @param row - thống kê của một việc
+ * @param source - nguồn cần giữ; null thì giữ nguyên
+ * @returns dòng chỉ gồm tuyến của nguồn đó
+ */
+function narrowToSource(row: JobUsageSummary, source: AiSourceId | null): JobUsageSummary {
+  if (source === null) return row;
+
+  const routes = row.routes.filter((route) => traceSourceOf(route.provider, route.model) === source);
+  const calls = routes.reduce((sum, route) => sum + route.calls, 0);
+  const failures = routes.reduce((sum, route) => sum + route.failures, 0);
+  const inValues = routes.map((route) => route.tokensIn);
+  const outValues = routes.map((route) => route.tokensOut);
+  const costValues = routes.map((route) => route.costMicros);
+  const tokensIn = sumKnown(inValues);
+  const tokensOut = sumKnown(outValues);
+  const costMicros = sumKnown(costValues);
+
+  return { ...row, calls, failures, tokensIn, tokensOut, costMicros, routes };
+}
+
+/**
+ * Token và chi phí theo bộ lọc vai/nguồn từ thống kê theo ngày; 24 giờ cuốn không có số theo giờ nên null.
+ * @param summary - thống kê theo việc trong cửa sổ ngày
+ * @param params - bộ lọc đã kiểm
+ * @returns tổng token/chi phí hoặc null
+ */
+function scopedUsage(summary: readonly JobUsageSummary[], params: TraceParams): UsageTotals | null {
+  if (params.range === TraceRange.Day) return null;
+
+  const inRole = (row: JobUsageSummary) => params.role === null || roleOfJob(row.job) === params.role;
+  const narrowed = summary.filter(inRole).map((row) => narrowToSource(row, params.source));
+
+  return usageTotals(narrowed);
+}
+
 /** Phần của trang phụ thuộc vào bộ lọc chéo: tuỳ chọn ô chọn, nguồn và lượt theo vai. */
 type CrossFilterParts = Pick<TraceView, "roleOptions" | "sourceOptions" | "sources" | "roleCalls">;
 
@@ -248,11 +316,13 @@ export function buildTraceView(measurements: TraceViewInput): TraceView {
   const previousScoped = filterCalls(previous, params, null);
   const errors = errorRows(scoped, params.cause);
   const errorViews = errors.rows.map(toErrorRow);
-  const previousTotals = previousScoped.length === 0 ? null : traceTotals(previousScoped);
+  const covered = previousWindowCovered(measurements, params.range);
+  const previousTotals = covered && previousScoped.length > 0 ? traceTotals(previousScoped) : null;
   const view: TraceView = {
     totals: traceTotals(scoped),
     previousTotals,
-    usage: usageTotals(measurements.usage),
+    logOk: measurements.logOk ?? true,
+    usage: scopedUsage(measurements.usage, params),
     buckets: bucketCalls(scoped, params.range, now),
     quotas: [...measurements.quotas],
     errors: { rows: errorViews, counts: errors.counts },

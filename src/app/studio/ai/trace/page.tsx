@@ -50,7 +50,7 @@ async function TraceBody({ searchParams }: Pick<PageProps<"/studio/ai/trace">, "
 
   const params = parseTraceParams(await searchParams);
   const traceData = await loadTraceData(params.range);
-  const view = buildTraceView({ calls: traceData.log.calls, usage: traceData.usage, quotas: traceData.quotas, params, now: new Date() });
+  const view = buildTraceView({ calls: traceData.log.calls, usage: traceData.usage, quotas: traceData.quotas, params, now: new Date(), logOk: traceData.log.ok, logStartedAt: traceData.log.startedAt });
 
   return (
     <div className="ag-page">

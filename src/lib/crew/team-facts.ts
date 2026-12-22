@@ -14,10 +14,20 @@ export type RoleThreshold = {
   note: string;
 };
 
-/** Ngưỡng đạt theo vai, lấy thẳng từ hằng số code chấm điểm. */
-const THRESHOLDS: Partial<Record<CrewRoleId, RoleThreshold>> = {
-  critic: { value: Math.min(CRITIC_PASS_SCORE, LIFE_DOCTOR_PASS_SCORE), note: `Chuyện đời ${LIFE_DOCTOR_PASS_SCORE} · Lịch sử ${CRITIC_PASS_SCORE}` },
-  qc: { value: DEFAULT_QC_THRESHOLDS.pass, note: `QC video ${DEFAULT_QC_THRESHOLDS.pass}` },
+/** Ngưỡng đạt theo vai: hằng số code chấm điểm, riêng QC theo cài đặt. */
+const THRESHOLDS: Partial<Record<CrewRoleId, (settings: ThresholdSettings) => RoleThreshold>> = {
+  critic: () => ({ value: Math.min(CRITIC_PASS_SCORE, LIFE_DOCTOR_PASS_SCORE), note: `Chuyện đời ${LIFE_DOCTOR_PASS_SCORE} · Lịch sử ${CRITIC_PASS_SCORE}` }),
+  qc: (settings) => {
+    const pass = settings.qcPass ?? DEFAULT_QC_THRESHOLDS.pass;
+
+    return { value: pass, note: `QC video ${pass}` };
+  },
+};
+
+/** Ngưỡng đọc từ cài đặt (nếu có). */
+export type ThresholdSettings = {
+  /** Điểm QC tối thiểu để đạt (từ `loadQcThresholds`). */
+  qcPass?: number;
 };
 
 /** Nhà cung cấp → gói đo được trong `PlanLimits`. */
@@ -29,10 +39,13 @@ const FULL_PERCENT = 100;
 /**
  * Ngưỡng đạt đúng như code đang dùng: Life Doctor, Critic lịch sử, QC video.
  * @param id - id vai
+ * @param settings - ngưỡng đọc từ cài đặt
  * @returns ngưỡng của vai, hoặc null khi vai không chấm điểm
  */
-export function roleThreshold(id: CrewRoleId): RoleThreshold | null {
-  return THRESHOLDS[id] ?? null;
+export function roleThreshold(id: CrewRoleId, settings: ThresholdSettings = {}): RoleThreshold | null {
+  const build = THRESHOLDS[id];
+
+  return build ? build(settings) : null;
 }
 
 /**

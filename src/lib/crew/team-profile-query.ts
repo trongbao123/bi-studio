@@ -1,19 +1,23 @@
 import type { CrewJob } from "@/db/schema";
-import { AiCallOutcome } from "@/lib/ai/call-log";
 import { loadCallLog } from "@/lib/ai/trace-query";
 import { TraceRange, type TraceCall } from "@/lib/ai/trace-model";
-import { roleOfJob } from "@/lib/ai/trace-view";
 import { describeJobRoute, loadJobOverrides, resolveJobChain } from "@/lib/ai/job-routing";
 import { jobById, type AiJobId } from "@/lib/ai/jobs";
 import { loadCrewOverrides, primaryTextJob, type CrewOverrideEntry } from "./overrides";
 import { recentJobsForRole, roleWeekStats } from "./queries";
 import { roleById, type CrewRole, type CrewRoleId } from "./roster";
 import type { CrewRoleStats } from "./stats";
-import { loadTeamData } from "./team-query";
+import { loadImageRouteLabels, loadTeamData } from "./team-query";
 import type { RoleFacts } from "./team-model";
 
 /** Số lỗi gần đây hiển thị ở hồ sơ. */
 const RECENT_ERRORS_LIMIT = 5;
+
+/** Id vai vẽ ảnh. */
+const IMAGE_ARTIST_ID = "image-artist";
+
+/** Kết quả nhật ký rỗng cho vai không có việc AI. */
+const EMPTY_LOG = { ok: true, calls: [], startedAt: null };
 
 /** Một việc AI của vai kèm chuỗi hiệu lực. */
 export type RoleJobRow = {
@@ -56,17 +60,19 @@ export type RoleProfileData = {
  */
 export async function loadRoleProfile(id: CrewRoleId): Promise<RoleProfileData> {
   const role = roleById(id);
+  const errorsOfRole = role.jobs.length === 0 ? Promise.resolve(EMPTY_LOG) : loadCallLog(TraceRange.Week, new Date(), { jobs: role.jobs, failedOnly: true, limit: RECENT_ERRORS_LIMIT });
   const [team, stats, jobs, overrides, jobOverrides, log] = await Promise.all([
-    loadTeamData(),
+    loadTeamData(new Date(), false),
     roleWeekStats(id),
     recentJobsForRole(id),
     loadCrewOverrides(),
     loadJobOverrides(true),
-    loadCallLog(TraceRange.Week),
+    errorsOfRole,
   ]);
   const facts = team.facts.find((item) => item.id === id) as RoleFacts;
   const primaryJob = primaryTextJob(id);
-  const chain = primaryJob ? resolveJobChain(primaryJob, jobOverrides).routes.map(describeJobRoute) : [];
+  const textChain = primaryJob ? resolveJobChain(primaryJob, jobOverrides).routes.map(describeJobRoute) : [];
+  const chain = id === IMAGE_ARTIST_ID ? await loadImageRouteLabels() : textChain;
   const toRow = (job: AiJobId): RoleJobRow => {
     const resolved = resolveJobChain(job, jobOverrides);
 
@@ -74,9 +80,7 @@ export async function loadRoleProfile(id: CrewRoleId): Promise<RoleProfileData> 
 
     return row;
   };
-  const ownCalls = log.calls.filter((call) => roleOfJob(call.job) === id);
-  const failed = ownCalls.filter((call) => call.outcome !== AiCallOutcome.Ok);
-  const recentErrors = failed.sort((a, b) => b.at.getTime() - a.at.getTime()).slice(0, RECENT_ERRORS_LIMIT);
+  const recentErrors = log.calls.slice(0, RECENT_ERRORS_LIMIT);
 
   const jobRows = role.jobs.map(toRow);
   const profile: RoleProfileData = { role, facts, stats, jobs, chain, jobRows, override: overrides[id], recentErrors, logOk: log.ok };

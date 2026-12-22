@@ -90,6 +90,8 @@ type RouteAttempt = {
   usage: CliUsage | null;
   /** Lỗi gốc khi thất bại. */
   error?: unknown;
+  /** Yêu cầu riêng tư: không lưu thông điệp lỗi thô. */
+  redactMessage?: boolean;
 };
 
 /**
@@ -133,7 +135,7 @@ class RouterProvider implements RoutedTextProvider {
         last = e;
         const limited = e instanceof QuotaExhaustedError;
         const failedUsage = (e as { usage?: CliUsage | null }).usage ?? null;
-        this.recordRoute({ job: req.job, route, ok: false, limited, startedAt, usage: failedUsage, error: e });
+        this.recordRoute({ job: req.job, route, ok: false, limited, startedAt, usage: failedUsage, error: e, redactMessage: req.sensitivePrompt === true });
         if (limited) quota++;
         console.warn(`⚠ ${route.provider}${route.model ? ` (${route.model})` : ""} lỗi, thử AI kế tiếp:`, req.sensitivePrompt ? "Yêu cầu riêng tư." : String(e).slice(0, 200));
       }
@@ -152,7 +154,7 @@ class RouterProvider implements RoutedTextProvider {
 
   /** Ghi thống kê một tuyến đã thử (không chờ): lượt, lỗi/hết quota, thời gian, token nếu CLI trả. */
   private recordRoute(o: RouteAttempt): void {
-    const call = { job: o.job, provider: o.route.provider, model: o.route.model, ok: o.ok, limited: o.limited, durationMs: Date.now() - o.startedAt, usage: o.usage, error: o.error };
+    const call = { job: o.job, provider: o.route.provider, model: o.route.model, ok: o.ok, limited: o.limited, durationMs: Date.now() - o.startedAt, usage: o.usage, error: o.error, redactMessage: o.redactMessage };
     recordJobUsage(buildUsageDelta(call), buildCallLogRow(call));
   }
 

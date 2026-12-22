@@ -43,7 +43,7 @@ const POPOVER_MIN_WIDTH = 224;
 const VIEWPORT_GAP = 12;
 const TYPEAHEAD_RESET_MS = 700;
 /** Nút kích hoạt kiểu ghost: cao 40px, viền --line-strong, nền --panel, bo theo token. */
-const GHOST_TRIGGER = "h-10 rounded-[var(--r-card,2px)] border border-[var(--line-strong,#4d3641)] bg-[var(--panel,rgba(20,13,16,.8))] px-3 text-[13.5px] font-semibold text-[var(--fg,#f5ede6)] hover:bg-[var(--panel-2,rgba(30,20,25,.86))]";
+const GHOST_TRIGGER = "h-10 rounded-[var(--r-card,2px)] border border-[var(--line-strong,#4d3641)] bg-[var(--panel,rgba(20,13,16,.8))] px-3 text-[15px] font-semibold text-[var(--fg,#f5ede6)] hover:bg-[var(--panel-2,rgba(30,20,25,.86))]";
 /** Danh sách nổi kiểu ghost: nền --panel, viền --line-strong, bóng nhẹ. */
 const GHOST_POPOVER = "rounded-[var(--r-card,2px)] border border-[var(--line-strong,#4d3641)] [background:linear-gradient(var(--panel,rgba(20,13,16,.8)),var(--panel,rgba(20,13,16,.8))),var(--bg,#0a0709)] text-[var(--fg,#f5ede6)] shadow-[0_12px_32px_rgba(0,0,0,.35)]";
 /** Trạng thái hiển thị của một mục trong danh sách. */
@@ -82,7 +82,7 @@ function itemClass(state: ItemState): string {
 }
 
 /** Mỗi mục kiểu ghost cao 40px. */
-const GHOST_ITEM = "h-10 rounded-[var(--r-card,2px)]";
+const GHOST_ITEM = "h-10 rounded-[var(--r-card,2px)] !text-[15px]";
 const NAV_KEYS: readonly string[] = ["ArrowDown", "ArrowUp", "Home", "End"];
 
 type Placement = { left: number; width: number; maxHeight: number; top?: number; bottom?: number };
@@ -321,7 +321,7 @@ export function Select({ // clean-scan-allow: component có sẵn ~190 dòng, ta
                         <span className={`block truncate ${on ? "font-semibold" : ""}`}>{o.label}</span>
                         {o.description && <span className="block truncate text-xs text-muted">{o.description}</span>}
                       </span>
-                      {o.meta !== undefined && o.meta !== null && <span className="shrink-0 text-xs tabular-nums text-muted">{o.meta}</span>}
+                      {o.meta !== undefined && o.meta !== null && <span className="shrink-0 text-[13.5px] tabular-nums text-muted">{o.meta}</span>}
                       {on && <Check size={15} className="shrink-0 text-accent-2" aria-hidden />}
                     </div>
                   );

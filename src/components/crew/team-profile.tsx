@@ -3,7 +3,7 @@ import { Activity, AlertTriangle, ArrowLeft, CheckCircle2, Clock3, ListChecks, S
 import { CAUSE_LABELS } from "@/lib/ai/constants/trace.constant";
 import type { RoleProfileData } from "@/lib/crew/team-profile-query";
 import { DEPARTMENT_LABEL } from "@/lib/crew/roster";
-import { ScoreState, roleStatus, scoreVerdict, teamTitle } from "@/lib/crew/team-model";
+import { roleStatus, scoreVerdict, teamTitle } from "@/lib/crew/team-model";
 import { ATTEMPT_STATE_LABELS } from "@/lib/studio/task-state";
 import { LevelTone } from "./enums/LevelTone.enum";
 import { RoleAiEditor } from "./role-ai-editor";
@@ -12,6 +12,9 @@ import { Card, Kpi, LEVEL_ICON, StateBlock, StatusChip, Unmeasured } from "./tea
 
 /** Lớp màu chip theo trạng thái việc `crew_jobs`. */
 const JOB_TONE: Record<RoleProfileData["jobs"][number]["status"], string> = { queued: "ag-idle", running: "ag-run", done: "ag-ok", returned: "ag-warn", failed: "ag-bad", skipped: "ag-idle" };
+
+/** Id vai vẽ ảnh: chuỗi hiện là chuỗi vẽ ảnh trong cài đặt, không phải chuỗi viết prompt. */
+const IMAGE_ARTIST_ID = "image-artist";
 
 /** Dấu nối các mục trong một dòng. */
 const JOINER = " · ";
@@ -91,11 +94,11 @@ function ChainCard({ data }: { data: RoleProfileData }) {
   const { chain, jobRows, role } = data;
 
   return (
-    <Card title="Model và nguồn dự phòng" icon={Zap} hint="Thử từ trên xuống, nguồn nào hết lượt thì sang nguồn kế">
+    <Card title={role.id === IMAGE_ARTIST_ID ? "Nguồn vẽ ảnh và dự phòng" : "Model và nguồn dự phòng"} icon={Zap} hint="Thử từ trên xuống, nguồn nào hết lượt thì sang nguồn kế">
       {chain.length === 0 ? <p className="ag-pad ag-t3 ag-mute">Vai này không dùng chuỗi AI văn bản. {role.tools.join(JOINER)}</p> : (
         <ol className="ag-chain">
           {chain.map((route, index) => (
-            <li key={route} className={`ag-cn ${index === 0 ? "ag-main" : ""}`}>
+            <li key={`${index}-${route}`} className={`ag-cn ${index === 0 ? "ag-main" : ""}`}>
               <span className="ag-ord">{index + 1}</span>
               <div className="ag-nm"><b>{route}</b><span className="ag-t3 ag-mute">{index === 0 ? "model chính" : `dự phòng ${index}`}</span></div>
             </li>
@@ -111,7 +114,7 @@ function ChainCard({ data }: { data: RoleProfileData }) {
           {jobRows.map((job) => (
             <div key={job.id} className="ag-jb">
               <div><p className="ag-b">{job.label}</p><p className="ag-t3 ag-mute">{job.id}</p></div>
-              <div className="ag-chs">{job.localEngine ? <span className="ag-mchip">Máy nhà · {job.localEngine}</span> : job.routes.map((route) => <span key={route} className="ag-mchip">{route}</span>)}</div>
+              <div className="ag-chs">{job.localEngine ? <span className="ag-mchip">Máy nhà · {job.localEngine}</span> : job.routes.map((route, index) => <span key={`${index}-${route}`} className="ag-mchip">{route}</span>)}</div>
               <Link href="/studio/ai" className="ag-ghostbtn ag-sm">Sửa</Link>
             </div>
           ))}
@@ -221,7 +224,7 @@ function ScoreCard({ data }: { data: RoleProfileData }) {
               return <div key={job.id} className="ag-c"><b>{score}</b><i className={toneClass} style={{ height: `${Math.max(score, 4)}%` }} /></div>;
             })}
           </div>
-          <p className="ag-t3 ag-mute">Điểm TB 7 ngày {data.stats.avgScore === null ? MISSING : Math.round(data.stats.avgScore)} · {verdict.state === ScoreState.None ? verdict.label : verdict.label}</p>
+          <p className="ag-t3 ag-mute">Điểm TB 7 ngày {data.stats.avgScore === null ? MISSING : Math.round(data.stats.avgScore)} · {verdict.label}</p>
         </div>
       )}
     </Card>

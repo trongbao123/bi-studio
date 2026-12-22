@@ -1,11 +1,11 @@
-import { gte } from "drizzle-orm";
+import { and, desc, gte, inArray, min, ne } from "drizzle-orm";
 import { db } from "@/db";
 import { aiCallLog } from "@/db/schema";
 import { loadJobUsage } from "./job-usage-query";
 import type { JobUsageSummary } from "./job-usage";
 import { loadPlanLimits } from "./plan-limits-store";
 import { buildQuotaRows, type QuotaRow } from "./quota-rows";
-import type { AiCallOutcome, AiErrorCause } from "./call-log";
+import { AiCallOutcome, type AiErrorCause } from "./call-log";
 import { TraceRange, type TraceCall } from "./trace-model";
 import { fetchKaggleGpuQuota, type KaggleQuota } from "@/lib/kaggle-quota";
 
@@ -27,6 +27,18 @@ export type CallLogResult = {
   ok: boolean;
   /** Lượt gọi trong hai lần cửa sổ, mới nhất trước. */
   calls: TraceCall[];
+  /** Lượt gọi cũ nhất còn trong nhật ký; null khi bảng rỗng hoặc không đọc được. */
+  startedAt: Date | null;
+};
+
+/** Bộ lọc đọc nhật ký ngay ở SQL (hồ sơ một vai không cần tải mọi dòng). */
+export type CallLogFilter = {
+  /** Chỉ các việc này. */
+  jobs?: readonly string[];
+  /** Chỉ lượt không thành công. */
+  failedOnly?: boolean;
+  /** Số dòng tối đa (mặc định `CALL_LOG_READ_LIMIT`). */
+  limit?: number;
 };
 
 /** Dữ liệu thô của trang Theo dõi AI. */
@@ -45,15 +57,26 @@ export type TraceData = {
  * Đọc nhật ký lượt gọi trong hai lần cửa sổ (kỳ này và kỳ trước).
  * @param range - cửa sổ thời gian
  * @param now - mốc "bây giờ"
- * @returns nhật ký; `ok: false` khi DB lỗi hoặc chưa cấu hình
+ * @param filter - bộ lọc áp ở SQL
+ * @returns nhật ký mới nhất trước; `ok: false` khi DB lỗi hoặc chưa cấu hình
  */
-export async function loadCallLog(range: TraceRange, now = new Date()): Promise<CallLogResult> {
-  if (!process.env.DATABASE_URL && !process.env.DB_URL) return { ok: false, calls: [] };
+export async function loadCallLog(range: TraceRange, now = new Date(), filter: CallLogFilter = {}): Promise<CallLogResult> {
+  if (!process.env.DATABASE_URL && !process.env.DB_URL) return { ok: false, calls: [], startedAt: null };
 
   const lookbackMs = WINDOW_HOURS[range] * 2 * MS_PER_HOUR;
   const since = new Date(now.getTime() - lookbackMs);
   try {
-    const rows = await db().select().from(aiCallLog).where(gte(aiCallLog.at, since)).orderBy(aiCallLog.at).limit(CALL_LOG_READ_LIMIT);
+    const conditions = [gte(aiCallLog.at, since)];
+    if (filter.jobs) conditions.push(inArray(aiCallLog.job, [...filter.jobs]));
+    if (filter.failedOnly) conditions.push(ne(aiCallLog.outcome, AiCallOutcome.Ok));
+
+    const rowLimit = filter.limit ?? CALL_LOG_READ_LIMIT;
+    const database = db();
+    const where = and(...conditions);
+    const rowQuery = database.select().from(aiCallLog).where(where).orderBy(desc(aiCallLog.at)).limit(rowLimit);
+    const rows = await rowQuery;
+    const oldestQuery = database.select({ at: min(aiCallLog.at) }).from(aiCallLog);
+    const [oldest] = await oldestQuery;
     const toCall = (row: (typeof rows)[number]): TraceCall => ({
       at: row.at,
       job: row.job,
@@ -67,11 +90,11 @@ export async function loadCallLog(range: TraceRange, now = new Date()): Promise<
 
     const calls = rows.map(toCall);
 
-    return { ok: true, calls };
+    return { ok: true, calls, startedAt: oldest?.at ?? null };
   } catch (error) {
     console.warn("Không đọc được nhật ký lượt gọi AI:", error);
 
-    return { ok: false, calls: [] };
+    return { ok: false, calls: [], startedAt: null };
   }
 }
 

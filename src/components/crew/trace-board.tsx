@@ -4,7 +4,7 @@ import { CAUSE_LABELS, FILTER_ALL, RANGE_LABELS, SOURCE_LABELS, SOURCE_NOTES } f
 import type { AiErrorCause } from "@/lib/ai/enums/AiErrorCause.enum";
 import { AiSourceId } from "@/lib/ai/enums/AiSourceId.enum";
 import { TraceRange } from "@/lib/ai/enums/TraceRange.enum";
-import { VALUE_PLACEHOLDER, traceHref } from "@/lib/ai/trace-links";
+import { FilterKey, filterHrefs, traceHref } from "@/lib/ai/trace-links";
 import type { TraceParams } from "@/lib/ai/trace-params";
 import { percentChange, type TraceView } from "@/lib/ai/trace-view";
 import { quotaTone } from "./team-board";
@@ -36,8 +36,10 @@ const ALL_CAUSES = FILTER_ALL;
  * @returns thanh lọc
  */
 export function TraceToolbar({ params, view }: { params: TraceParams; view: TraceView }) {
-  const roleTemplate = traceHref(params, { frole: VALUE_PLACEHOLDER });
-  const sourceTemplate = traceHref(params, { fsrc: VALUE_PLACEHOLDER });
+  const roleValues = view.roleOptions.map((option) => option.value);
+  const sourceValues = view.sourceOptions.map((option) => option.value);
+  const roleHrefs = filterHrefs(params, FilterKey.Role, roleValues);
+  const sourceHrefs = filterHrefs(params, FilterKey.Source, sourceValues);
 
   return (
     <div className="ag-fbar">
@@ -46,7 +48,7 @@ export function TraceToolbar({ params, view }: { params: TraceParams; view: Trac
           <Link key={range} href={traceHref(params, { range })} aria-pressed={range === params.range}>{RANGE_LABELS[range]}</Link>
         ))}
       </nav>
-      <TraceFilters roleOptions={view.roleOptions} sourceOptions={view.sourceOptions} role={params.role ?? FILTER_ALL} source={params.source ?? FILTER_ALL} roleHrefTemplate={roleTemplate} sourceHrefTemplate={sourceTemplate} />
+      <TraceFilters roleOptions={view.roleOptions} sourceOptions={view.sourceOptions} role={params.role ?? FILTER_ALL} source={params.source ?? FILTER_ALL} roleHrefs={roleHrefs} sourceHrefs={sourceHrefs} />
       <span className="ag-sp" />
       <span className="ag-t3 ag-mute">{RANGE_LABELS[params.range]} qua · giờ Việt Nam</span>
     </div>
@@ -60,19 +62,23 @@ export function TraceToolbar({ params, view }: { params: TraceParams; view: Trac
  * @returns hàng KPI
  */
 export function TraceKpis({ view }: { view: TraceView }) {
-  const { totals, previousTotals, usage } = view;
+  const { totals, previousTotals, usage, logOk } = view;
   const prior = previousTotals;
   const errorRate = totals.calls === 0 ? null : totals.failed / totals.calls;
-  const tokenNote = usage.tokensIn === null ? <Unmeasured reason="chưa nguồn nào trả token" /> : <span>Vào {formatTokenCount(usage.tokensIn)} · Ra {formatTokenCount(usage.tokensOut)}<br />Chỉ Codex và Claude trả token; nguồn khác không đo được.</span>;
+  const tokenTotal = usage === null ? null : (usage.tokensIn ?? 0) + (usage.tokensOut ?? 0) || null;
+  const usageNote = usage === null ? <Unmeasured reason="chỉ có số theo ngày, không có theo 24 giờ" /> : null;
+  const tokenNote = usage?.tokensIn == null ? usageNote ?? <Unmeasured reason="chưa nguồn nào trả token" /> : <span>Vào {formatTokenCount(usage.tokensIn)} · Ra {formatTokenCount(usage.tokensOut)}<br />Chỉ Codex và Claude trả token; nguồn khác không đo được.</span>;
+  const calls = logOk ? formatCount(totals.calls) : MISSING;
+  const logNote = logOk ? undefined : <Unmeasured reason="chưa đọc được nhật ký" />;
 
   return (
     <div className="ag-kpis ag-six">
-      <Kpi label="Lượt gọi" value={formatCount(totals.calls)} change={percentChange(totals.calls, prior?.calls ?? null)} compareLabel="so với kỳ trước" />
+      <Kpi label="Lượt gọi" value={calls} change={logOk ? percentChange(totals.calls, prior?.calls ?? null) : null} compareLabel="so với kỳ trước" note={logNote} />
       <Kpi label="Độ trễ TB" value={formatDurationMs(totals.avgMs)} change={percentChange(totals.avgMs, prior?.avgMs ?? null)} goodWhenDown compareLabel="so với kỳ trước" note={`P95: ${formatDurationMs(totals.p95Ms)}`} />
-      <Kpi label="Thành công" value={formatPercent(totals.okRate)} note={`${formatCount(totals.calls - totals.failed)} / ${formatCount(totals.calls)} lượt`} />
-      <Kpi label="Chi phí quy đổi" value={formatUsd(usage.costUsd)} note="Chỉ Claude CLI trả giá; nguồn còn lại là gói cố định." />
-      <Kpi label="Token" value={formatTokenCount((usage.tokensIn ?? 0) + (usage.tokensOut ?? 0) || null)} note={tokenNote} />
-      <Kpi label="Tỉ lệ lỗi" value={formatPercent(errorRate)} note={`${formatCount(totals.failed)} lỗi, ${formatCount(totals.quota)} do hết lượt`} />
+      <Kpi label="Thành công" value={formatPercent(totals.okRate)} note={logOk ? `${formatCount(totals.calls - totals.failed)} / ${formatCount(totals.calls)} lượt` : logNote} />
+      <Kpi label="Chi phí quy đổi" value={formatUsd(usage?.costUsd ?? null)} note={usageNote ?? "Chỉ Claude CLI trả giá; nguồn còn lại là gói cố định."} />
+      <Kpi label="Token" value={formatTokenCount(tokenTotal)} note={tokenNote} />
+      <Kpi label="Tỉ lệ lỗi" value={formatPercent(errorRate)} note={logOk ? `${formatCount(totals.failed)} lỗi, ${formatCount(totals.quota)} do hết lượt` : logNote} />
     </div>
   );
 }
@@ -93,6 +99,8 @@ export function SourceCards({ view, params }: { view: TraceView; params: TracePa
         const quota = view.quotas.find((row) => row.source === stat.id);
         const pressed = params.source === stat.id;
         const nextSource = pressed ? FILTER_ALL : stat.id;
+        const counted = view.logOk && stat.logged;
+        const unmeasuredReason = view.logOk ? "nguồn này chưa ghi nhật ký lượt gọi" : "chưa đọc được nhật ký";
         const used = quota?.usedPercent ?? null;
         const remaining = used === null ? null : FULL_PERCENT - used;
         const tone = used === null ? "" : quotaTone(used);
@@ -101,13 +109,13 @@ export function SourceCards({ view, params }: { view: TraceView; params: TracePa
           <Link key={stat.id} href={traceHref(params, { fsrc: nextSource })} aria-pressed={pressed} className={`ag-src ag-s-${stat.id}`}>
             <div className="ag-h"><span className="ag-nm"><i className="ag-sdot ag-sc" />{SOURCE_LABELS[stat.id]} <small>{SOURCE_NOTES[stat.id]}</small></span></div>
             <div className="ag-rows">
-              <div className="ag-r"><span>Lượt gọi</span><b>{formatCount(stat.calls)}</b></div>
-              <div className="ag-r"><span>Độ trễ TB</span><b>{formatDurationMs(stat.avgMs)}</b></div>
-              <div className="ag-r"><span>Thành công</span><b>{formatPercent(stat.okRate)}</b></div>
+              <div className="ag-r"><span>Lượt gọi</span><b>{counted ? formatCount(stat.calls) : <Unmeasured reason={unmeasuredReason} />}</b></div>
+              <div className="ag-r"><span>Độ trễ TB</span><b>{counted ? formatDurationMs(stat.avgMs) : MISSING}</b></div>
+              <div className="ag-r"><span>Thành công</span><b>{counted ? formatPercent(stat.okRate) : MISSING}</b></div>
               <div className="ag-r"><span>Token</span><b>{TOKEN_SOURCES.includes(stat.id) ? "theo bảng KPI" : <Unmeasured reason="nguồn này chưa trả token" />}</b></div>
             </div>
             <div className="ag-share">
-              <div className="ag-r"><span>Tỉ trọng lượt gọi</span><b>{formatPercent(stat.share)}</b></div>
+              <div className="ag-r"><span>Tỉ trọng lượt gọi</span><b>{counted ? formatPercent(stat.share) : MISSING}</b></div>
               <div className="ag-shbar"><i style={{ width: `${Math.round(stat.share * 100)}%` }} /></div>
               <div className="ag-r"><span>Hạn mức còn lại</span><b>{remaining === null ? MISSING : `${remaining}%`}</b></div>
               {remaining === null ? <span className="ag-t3 ag-mute">{quota?.note}</span> : <div className={`ag-bar ${tone}`}><i style={{ width: `${remaining}%` }} /></div>}
@@ -151,7 +159,7 @@ export function TraceCharts({ view, params }: { view: TraceView; params: TracePa
             ))}
           </div>
         )}
-        <p className="ag-t3 ag-mute ag-pad">Giọng đọc và QC chạy trên máy nhà nên không có lượt gọi model.</p>
+        <p className="ag-t3 ag-mute ag-pad">Giọng đọc và QC chạy trên máy nhà: có ghi lượt nhưng không dùng model AI, nên không có token.</p>
       </Card>
     </div>
   );

@@ -10,8 +10,13 @@ export const ERROR_MESSAGE_MAX_LENGTH = 300;
 /** Nơi che chuỗi giống khoá/token trước khi lưu. */
 const REDACTED = "[đã che]";
 
-/** Chuỗi liền ≥24 ký tự chữ-số-gạch (khoá API, token) bị che. */
-const SECRET_LIKE = /[A-Za-z0-9_-]{24,}/g;
+/** Các dạng giống khoá/token bị che: Bearer, `key=giá trị`, tiền tố khoá quen thuộc, chuỗi base64/liền dài. */
+const SECRET_PATTERNS: readonly RegExp[] = [
+  /\b(?:Bearer|Basic)\s+\S+/gi,
+  /\b(?:api[_-]?key|token|secret|password|authorization)\s*[=:]\s*\S{6,}/gi,
+  /\b(?:sk|pk|ghp|gho|xox[a-z])[-_]\S{4,}/gi,
+  /[A-Za-z0-9+/_-]{20,}={0,2}/g,
+];
 
 /** Quy tắc phân loại theo thứ tự ưu tiên: cái đầu khớp thì dùng. */
 const CAUSE_RULES: readonly { cause: AiErrorCause; pattern: RegExp }[] = [
@@ -39,7 +44,7 @@ export function classifyAiError(message: string): AiErrorCause {
  */
 export function trimErrorMessage(message: string): string {
   const collapsed = message.replace(/\s+/g, " ").trim();
-  const redacted = collapsed.replace(SECRET_LIKE, REDACTED);
+  const redacted = SECRET_PATTERNS.reduce((text, pattern) => text.replace(pattern, REDACTED), collapsed);
 
   return redacted.slice(0, ERROR_MESSAGE_MAX_LENGTH);
 }
@@ -60,6 +65,8 @@ export type CallLogInput = {
   durationMs: number;
   /** Lỗi gốc của lượt thất bại. */
   error?: unknown;
+  /** Lượt `sensitivePrompt`: vẫn phân loại nguyên nhân nhưng không lưu thông điệp lỗi. */
+  redactMessage?: boolean;
   /** Thời điểm kết thúc (mặc định: bây giờ). */
   now?: Date;
 };
@@ -129,7 +136,9 @@ function causeOf(outcome: AiCallOutcome, message: string | null): AiErrorCause |
  */
 export function buildCallLogRow(call: CallLogInput): CallLogRow {
   const outcome = outcomeOf(call);
-  const errorMessage = outcome === AiCallOutcome.Ok ? null : messageOf(call.error);
+  const rawMessage = outcome === AiCallOutcome.Ok ? null : messageOf(call.error);
+  const errorMessage = call.redactMessage ? null : rawMessage;
+  const cause = causeOf(outcome, rawMessage);
 
   return {
     at: call.now ?? new Date(),
@@ -137,7 +146,7 @@ export function buildCallLogRow(call: CallLogInput): CallLogRow {
     provider: call.provider,
     model: call.model,
     outcome,
-    cause: causeOf(outcome, errorMessage),
+    cause,
     errorMessage,
     durationMs: call.durationMs,
   };

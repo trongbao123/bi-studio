@@ -23,6 +23,9 @@ const P95_RANK = 0.95;
 /** Số dòng lỗi tối đa trả cho bảng "Lỗi gần đây". */
 export const ERROR_ROWS_LIMIT = 50;
 
+/** Nguồn chưa có đường nào ghi nhật ký lượt gọi (extension web chạy ngoài router). */
+const UNLOGGED_SOURCES: readonly AiSourceId[] = [AiSourceId.GeminiWeb, AiSourceId.ChatGptWeb];
+
 /** Nhà cung cấp ghi trong nhật ký → nguồn hiển thị. */
 const SOURCE_BY_PROVIDER: Record<string, AiSourceId> = {
   "claude-cli": AiSourceId.Claude,
@@ -184,6 +187,8 @@ export type SourceStat = {
   avgMs: number | null;
   /** Tỉ trọng trong tổng lượt gọi (0–1). */
   share: number;
+  /** Nguồn này có đường ghi nhật ký lượt gọi; false thì số 0 lượt là "chưa ghi", không phải "không có". */
+  logged: boolean;
 };
 
 /**
@@ -200,7 +205,7 @@ export function sourceStats(calls: readonly TraceCall[]): SourceStat[] {
     const share = calls.length === 0 ? 0 : own.length / calls.length;
     const avgMs = average(durations);
 
-    return { id, calls: own.length, okRate, avgMs, share };
+    return { id, calls: own.length, okRate, avgMs, share, logged: !UNLOGGED_SOURCES.includes(id) };
   };
 
   return Object.values(AiSourceId).map(toStat);
@@ -283,7 +288,7 @@ const MICROS_PER_USD = 1_000_000;
  * @param values - các giá trị có thể thiếu
  * @returns tổng, hoặc null khi không có giá trị nào
  */
-function sumKnown(values: readonly (number | null)[]): number | null {
+export function sumKnown(values: readonly (number | null)[]): number | null {
   const known = values.filter((value): value is number => value !== null);
 
   if (known.length === 0) return null;
