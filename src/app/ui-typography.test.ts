@@ -31,10 +31,10 @@ describe("cỡ chữ tối thiểu của dashboard", () => {
   });
 });
 
-describe("bố cục dòng việc ở màn laptop", () => {
-  it("≤1500px đưa điểm/chip/nút xuống hàng dưới (tw main / foot foot) để tiêu đề đọc đủ", () => {
-    const block = HOME_CSS.match(/@media \(max-width: 1500px\) \{\s*\.ui-task[^}]*\}/)?.[0] ?? "";
-    expect(block).toMatch(/grid-template-areas:\s*"tw main" "foot foot"/);
+describe("bố cục thẻ việc", () => {
+  it("thẻ việc xếp thumbnail+nội dung trên, chân thẻ (điểm/hạn/nút) dưới toàn chiều ngang", () => {
+    const rule = HOME_CSS.match(/\.ui-task \{([^}]*)\}/)?.[1] ?? "";
+    expect(rule).toMatch(/grid-template-areas:\s*"tw main" "foot foot"/);
   });
 });
 

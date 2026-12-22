@@ -2,11 +2,12 @@ import type { StoryRow } from "@/lib/story-flow/board";
 import { StageState } from "@/lib/story-flow/enums/StageState.enum";
 import { StoryStage } from "@/lib/story-flow/enums/StoryStage.enum";
 import { Urgency } from "@/lib/story-flow/enums/Urgency.enum";
-import { STAGE_LABELS, type StoryAction } from "@/lib/story-flow/flow";
+import { STAGE_LABELS, type StoryAction, type StoryFlow } from "@/lib/story-flow/flow";
 import { describeDeadline, type DeadlineLabel } from "@/lib/story-flow/today";
 import { ScoreKind } from "./enums/ScoreKind.enum";
 import { StateTone } from "./enums/StateTone.enum";
-import { flowStepsOf, type FlowStep } from "./flow-steps";
+import { MS_PER_DAY } from "./constants/home.constant";
+import { flowStepsOf, stepProgressOf, type FlowStep, type FlowStepProgress } from "./flow-steps";
 import { coverUrlOf, thumbTextOf } from "./recent-videos";
 import { describeScore, type ScoreView } from "./score";
 import { taskAge, taskTabOf, type TaskAge } from "./task-tabs";
@@ -58,6 +59,8 @@ export interface TaskRowModel {
   coverUrl: string | null;
   /** Dải tám bước quy trình. */
   steps: FlowStep[];
+  /** Bước hiện tại trên tổng 8, cho dòng "Bước N/8 · tên". */
+  stepProgress: FlowStepProgress;
   /** Bước hiện tại, chọn biểu tượng góc ô thumbnail. */
   stageIcon: StoryStage;
   /** Số thứ tự chọn màu nền ô chữ thumbnail. */
@@ -94,6 +97,27 @@ function scoreOf(row: StoryRow, scores: TaskScores): ScoreView | null {
 }
 
 /**
+ * Hạn của dòng: quá hẹn từ một ngày trở lên ghi số ngày, còn lại giữ chữ chung.
+ * @param flow - vòng đời chương
+ * @param now - bây giờ
+ * @returns chữ hạn và cờ quá hẹn
+ */
+function deadlineOf(flow: StoryFlow, now: Date): DeadlineLabel {
+  const deadline = describeDeadline(flow, now);
+  if (!deadline.isOverdue || !flow.publishAt) {
+    return deadline;
+  }
+
+  const lateMs = now.getTime() - flow.publishAt.getTime();
+  const lateDays = Math.floor(lateMs / MS_PER_DAY);
+  if (lateDays < 1) {
+    return deadline;
+  }
+
+  return { text: `Quá hẹn ${lateDays} ngày`, isOverdue: true };
+}
+
+/**
  * Dòng việc đã tính xong từ một hàng bảng và các điểm.
  * @param row - hàng bảng
  * @param scores - điểm Doctor, dàn ý, QC
@@ -103,11 +127,12 @@ function scoreOf(row: StoryRow, scores: TaskScores): ScoreView | null {
 export function buildTaskRow(row: StoryRow, scores: TaskScores, now: Date): TaskRowModel {
   const { flow } = row;
   const isUrgent = flow.urgency === Urgency.Urgent;
+  const steps = flowStepsOf(flow);
 
   return {
     key: `task-${row.chapterId}`, tab: taskTabOf(row), title: `Ch.${row.chapterNo}: ${row.title}`, channel: row.channel, channelName: row.channelLabel,
     stageLabel: STAGE_LABELS[flow.stage], reason: flow.reason, chipLabel: flow.stateLabel, chipTone: CHIP_TONE_BY_STATE[flow.state], isUrgent,
-    action: flow.action, score: scoreOf(row, scores), age: taskAge(row, now), deadline: describeDeadline(flow, now), thumbText: thumbTextOf(row.title),
-    coverUrl: coverUrlOf(row.videoId, row.cover), steps: flowStepsOf(flow), stageIcon: flow.stage, tileIndex: row.chapterId,
+    action: flow.action, score: scoreOf(row, scores), age: taskAge(row, now), deadline: deadlineOf(flow, now), thumbText: thumbTextOf(row.title),
+    coverUrl: coverUrlOf(row.videoId, row.cover), steps, stepProgress: stepProgressOf(steps), stageIcon: flow.stage, tileIndex: row.chapterId,
   };
 }

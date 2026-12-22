@@ -104,3 +104,30 @@ export const ALL_OK_TEXT = "Mọi thứ ổn";
 
 /** Mô tả khi mọi thứ ổn. */
 export const ALL_OK_HINT = "Việc hằng ngày chạy đủ, AI còn lượt, GPU còn giờ.";
+
+/** Chữ nút gập/mở tên tám bước của thẻ việc. */
+export const STEPS_TOGGLE_LABEL = "Xem 8 bước";
+
+/** Cỡ biểu tượng nhỏ trong thẻ việc (dấu tích, đồng hồ, mũi tên gập). */
+export const CARD_ICON_SIZE = 14;
+
+/** Nhãn cột điểm khi chưa chấm. */
+export const SCORE_COLUMN_LABEL = "Điểm";
+
+/** Nhãn cột thời hạn đăng. */
+export const DEADLINE_COLUMN_LABEL = "Thời hạn";
+
+/** Nhãn cột thời gian việc đã chờ. */
+export const WAITED_COLUMN_LABEL = "Đã chờ";
+
+/** Chữ trạng thái bước đã xong trong danh sách tám bước. */
+export const STEP_DONE_TEXT = "Xong";
+
+/** Chữ trạng thái bước hiện tại trong danh sách tám bước. */
+export const STEP_CURRENT_TEXT = "Đang ở đây";
+
+/** Chữ trạng thái bước hiện tại bị dừng trong danh sách tám bước. */
+export const STEP_FAILED_TEXT = "Đang bị dừng";
+
+/** Chữ trạng thái bước chưa tới trong danh sách tám bước. */
+export const STEP_TODO_TEXT = "Chưa tới";

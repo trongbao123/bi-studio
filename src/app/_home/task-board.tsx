@@ -1,50 +1,63 @@
 "use client";
 
-import { ArrowRight, Plus, X } from "lucide-react";
+import { ArrowRight, Clock, Plus, X } from "lucide-react";
 import Link from "next/link";
-import { useState, useTransition } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 import { setViewChannelAction } from "@/app/actions";
 import { ALL_CHANNELS_VALUE } from "@/components/shell/constants/shell.constant";
 import { MAX_VISIBLE_TASKS } from "@/lib/home/constants/home.constant";
 import { StateTone } from "@/lib/home/enums/StateTone.enum";
 import { TaskTab } from "@/lib/home/enums/TaskTab.enum";
-import { FlowStepState } from "@/lib/home/enums/FlowStepState.enum";
 import type { TaskRowModel } from "@/lib/home/task-row-model";
-import { BADGE_ICON_SIZE, FILTER_ICON_SIZE, HOME_HREF, ICON_SIZE, NEW_STORY_PATH, PROGRESS_LABEL, RELOAD_LABEL, STAGE_ICONS, STORIES_HREF, TASKS_ARIA_LABEL, TILE_KEYS } from "./constants/home-view.constant";
+import { BADGE_ICON_SIZE, CARD_ICON_SIZE, DEADLINE_COLUMN_LABEL, FILTER_ICON_SIZE, HOME_HREF, ICON_SIZE, NEW_STORY_PATH, PROGRESS_LABEL, RELOAD_LABEL, STAGE_ICONS, STORIES_HREF, TASKS_ARIA_LABEL, SCORE_COLUMN_LABEL, TILE_KEYS, WAITED_COLUMN_LABEL } from "./constants/home-view.constant";
 import type { HomeTasks } from "./load-tasks";
 import { CoverImage } from "./cover-image";
 import { ScoreView } from "./score-view";
+import { StepBar } from "./step-bar";
 
 /** Chữ nút ở dòng máy tự làm, không có nút. */
 const MACHINE_TEXT = "Máy đang làm";
 
+/** Chữ cột Thời hạn khi chưa hẹn giờ. */
+const UNDATED_TEXT = "Chưa hẹn giờ";
+
 /**
- * Dải tám bước quy trình của chương.
- * @param props - dòng việc
- * @returns danh sách bước
+ * Cột nhãn nhỏ phía trên, giá trị phía dưới ở chân thẻ.
+ * @param props - nhãn, giá trị và cờ trễ
+ * @returns một cột
  */
-function TaskFlow({ row }: { row: TaskRowModel }) {
+function KeyValue({ label, isLate = false, children }: { label: string; isLate?: boolean; children: ReactNode }) {
   return (
-    <ol className="ui-flow" aria-label="Quy trình chương">
-      {row.steps.map((step) => (
-        <li key={`step-${step.key}`} data-state={step.state}>
-          <i aria-hidden="true" />{step.label}
-          {step.state === FlowStepState.Failed && <span className="sr-only"> (đang lỗi)</span>}
-        </li>
-      ))}
-    </ol>
+    <div className="ui-cell">
+      <span className="ui-ck">{label}</span>
+      <span className="ui-cv" data-late={isLate}>{children}</span>
+    </div>
   );
 }
 
 /**
- * Một dòng việc: thumbnail, tiêu đề, kênh · bước · lý do, dải quy trình, điểm, chip, tuổi, hạn và đúng một nút.
+ * Cột Thời hạn: quá hẹn có đồng hồ và màu lỗi, chưa có hạn thì nói chưa hẹn.
+ * @param props - hạn của dòng
+ * @returns cột thời hạn
+ */
+function DeadlineColumn({ deadline }: { deadline: TaskRowModel["deadline"] }) {
+  const text = deadline.text || UNDATED_TEXT;
+
+  return (
+    <KeyValue label={DEADLINE_COLUMN_LABEL} isLate={deadline.isOverdue}>
+      {deadline.isOverdue && <Clock size={CARD_ICON_SIZE} aria-hidden="true" />}{text}
+    </KeyValue>
+  );
+}
+
+/**
+ * Một dòng việc: thumbnail, tiêu đề, kênh · bước · lý do, thanh bước, điểm, hạn và đúng một nút chính.
  * @param props - dòng việc
  * @returns dòng việc
  */
 function TaskRow({ row }: { row: TaskRowModel }) {
   const Icon = STAGE_ICONS[row.stageIcon];
   const tile = TILE_KEYS[row.tileIndex % TILE_KEYS.length];
-  const { deadline } = row;
 
   return (
     <li className="ui-task" data-urgent={row.isUrgent} data-old={row.age.isOld}>
@@ -55,16 +68,13 @@ function TaskRow({ row }: { row: TaskRowModel }) {
       <div className="ui-tmain">
         <p className="ui-title">{row.age.isNew && <i className="ui-unread" title="Mới" />}{row.title}</p>
         <p className="ui-sub"><i className="ui-cdot" data-ch={row.channel} aria-hidden="true" /><span>{row.channelName} · {row.stageLabel} · {row.reason}</span></p>
-        <TaskFlow row={row} />
+        <StepBar steps={row.steps} progress={row.stepProgress} statusLabel={row.chipLabel} tone={row.chipTone} />
       </div>
       <div className="ui-foot-row">
         <div className="ui-meta">
-          <div className="ui-sc"><ScoreView score={row.score} /></div>
-          <div className="ui-st"><span className="ui-chip" data-tone={row.chipTone}><i aria-hidden="true" />{row.chipLabel}</span></div>
-          <div className="ui-age">
-            <b>{row.age.text}</b>
-            {deadline.text && <span data-late={deadline.isOverdue}>{deadline.text}</span>}
-          </div>
+          <KeyValue label={`${SCORE_COLUMN_LABEL} ${row.score?.label ?? ""}`.trim()}><ScoreView score={row.score} isLabelShown={false} /></KeyValue>
+          <DeadlineColumn deadline={row.deadline} />
+          <KeyValue label={WAITED_COLUMN_LABEL}>{row.age.text}</KeyValue>
         </div>
         {row.action ? (
           <Link href={row.action.href} className="ui-act">{row.action.label}<ArrowRight size={ICON_SIZE} aria-hidden="true" /></Link>
