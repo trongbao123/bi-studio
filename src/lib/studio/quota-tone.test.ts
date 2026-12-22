@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { LimitRow, LimitWindow } from "@/lib/limits";
 import { QuotaTone } from "./enums/QuotaTone.enum";
-import { QUOTA_NEAR_EXHAUSTED_AT, nearEmptyAlerts, quotaSummaryCards, quotaTone } from "./quota-tone";
+import { QUOTA_NEAR_EXHAUSTED_AT, gpuHoursLeftText, isQuotaAlarm, nearEmptyAlerts, quotaSummaryCards, quotaTone } from "./quota-tone";
 
 /** Cửa sổ hạn mức giả với phần trăm đã dùng cho trước. */
 function windowOf(percent: number | null, overrides: Partial<LimitWindow> = {}): LimitWindow {
@@ -67,5 +67,22 @@ describe("AC-5 mục Cần để ý", () => {
 
   it("rỗng khi mọi nguồn ổn", () => {
     expect(nearEmptyAlerts([rowOf("a", [windowOf(10)])])).toEqual([]);
+  });
+});
+
+describe("AC-10 báo động GPU cùng ngưỡng", () => {
+  it.each([[89.9, false], [90, true], [100, true], [null, false]])("%s%%", (percent, alarm) => {
+    expect(isQuotaAlarm(percent)).toBe(alarm);
+  });
+});
+
+describe("AC-5 giờ GPU còn lại", () => {
+  it("còn bao nhiêu giờ theo tổng trừ đã dùng", () => {
+    expect(gpuHoursLeftText([rowOf("kaggle", [windowOf(90, { used: 27, total: 30 })])])).toBe("3 giờ");
+  });
+
+  it("thiếu số hoặc không có hàng thì dấu gạch", () => {
+    expect(gpuHoursLeftText([rowOf("kaggle", [windowOf(null)])])).toBe("—");
+    expect(gpuHoursLeftText([])).toBe("—");
   });
 });

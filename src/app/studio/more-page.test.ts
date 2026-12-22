@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@/components/channel-switch", () => ({ ChannelSwitch: () => createElement("i", null, "CHANNEL-SWITCH-MARKER") }));
 vi.mock("@/components/crew/studio-pause-header", () => ({ StudioPauseHeader: () => null }));
 vi.mock("@/app/login/actions", () => ({ logoutAction: vi.fn() }));
+vi.mock("./hub/hub-signals", () => ({ HubSignals: () => createElement("i", null, "HUB-SIGNALS-MARKER") }));
 
 import MorePage from "./page";
 
@@ -32,6 +33,10 @@ describe("MorePage nhóm (AC-2)", () => {
 
     expect(html.indexOf("Hạn mức và chi phí")).toBeGreaterThan(html.indexOf(">Máy và hạn mức<"));
     expect(html.indexOf("Hạn mức và chi phí")).toBeLessThan(html.indexOf(">Học hỏi và cài đặt<"));
+  });
+
+  it("AC-5: trang hiện khối tín hiệu hạn mức", () => {
+    expect(markup()).toContain("HUB-SIGNALS-MARKER");
   });
 
   it("AC-2: không còn 'Truyện mới' lặp", () => {
