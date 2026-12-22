@@ -3,6 +3,7 @@ import type { Chapter, Series } from "@/db/schema";
 import { WebWriteConflictError } from "./web-write-conflict-error";
 import { claimNextWebWrite, submitWebPart, withOwnerGuidance } from "./web-writer";
 import { WEB_WRITE_OWNER_GUIDANCE_TITLE } from "./constants/web-writer.constant";
+import { saveOwnerChapterDraft } from "./chapter-edits";
 
 /** Môi trường chọn web làm nguồn viết chuyện đời. */
 const WEB_SOURCE_ENV = { LIFE_WRITER_SOURCE: "web" };
@@ -56,7 +57,7 @@ beforeEach(() => {
 
 describe("AC-7 chương bị khoá viết lại tuổi già không được viết bằng web", () => {
   it("claimNextWebWrite bỏ qua chương bị khoá và giao chương kế", async () => {
-    mocks.db.mockReturnValue(queuedDb([{ chapter: outlineChapter(1), series: lifeSeries }, { chapter: outlineChapter(2), series: lifeSeries }], [{ key: "lease" }]));
+    mocks.db.mockReturnValue(queuedDb([{ chapter: outlineChapter(1), series: lifeSeries }, { chapter: outlineChapter(2), series: lifeSeries }], [], [{ key: "lease" }]));
     mocks.hasHold.mockImplementation(async (chapterId: number) => chapterId === 1);
 
     const job = await claimNextWebWrite(WEB_SOURCE_ENV);
@@ -66,7 +67,7 @@ describe("AC-7 chương bị khoá viết lại tuổi già không được vi�
   });
 
   it("mọi chương đều bị khoá thì không giao gì", async () => {
-    mocks.db.mockReturnValue(queuedDb([{ chapter: outlineChapter(1), series: lifeSeries }]));
+    mocks.db.mockReturnValue(queuedDb([{ chapter: outlineChapter(1), series: lifeSeries }], []));
     mocks.hasHold.mockResolvedValue(true);
 
     expect(await claimNextWebWrite(WEB_SOURCE_ENV)).toBeNull();
@@ -89,7 +90,7 @@ describe("AC-7 chương bị khoá viết lại tuổi già không được vi�
 
 describe("AC-8 prompt hồi đầu đi cùng đường viết như AI máy", () => {
   it("system prompt hiện hành, bài học đội phim và góp ý gần đây của chủ kênh đều có trong prompt giao cho web", async () => {
-    mocks.db.mockReturnValue(queuedDb([{ chapter: outlineChapter(2), series: lifeSeries }], [{ key: "lease" }]));
+    mocks.db.mockReturnValue(queuedDb([{ chapter: outlineChapter(2), series: lifeSeries }], [], [{ key: "lease" }]));
     mocks.ownerLearning.mockResolvedValue("Đừng mở bằng tuổi.");
     mocks.lessonsFor.mockResolvedValue("BÀI HỌC");
 
@@ -118,5 +119,52 @@ describe("WEB-EXT-ONE-R2 gửi trùng một hồi không cộng thêm hồi", ()
 
     expect(reply).toEqual({ done: false, prompt: "PROMPT-CŨ", words: 2 });
     expect(mocks.record).not.toHaveBeenCalled();
+  });
+});
+
+/** Hồi cuối hợp lệ: bản nháp đã gom đã dặn hồi kết nên hồi này chốt truyện. */
+function finalPartAnswer(webTitle: string): string {
+  return JSON.stringify({ title: webTitle, content: Array.from({ length: 400 }, () => "chữ").join(" ") });
+}
+
+describe("WEB-WRITER-TITLE AC-1/AC-4 tiêu đề dàn ý không bị tên truyện web ghi đè", () => {
+  const FALLBACK = "Chuyện tuổi già, giữ tình thân";
+  const saved = { title: FALLBACK, content: "đã gom", parts: 1, finalRequested: true, lastPart: 1, nextPrompt: "P" };
+
+  it("AC-1 AC-4 chương có tiêu đề dàn ý thì lưu đúng tiêu đề đó dù web trả tên truyện", async () => {
+    const chapter = { ...outlineChapter(7), title: "Bà nội thức khuya sửa áo" } as Chapter;
+    mocks.db.mockReturnValue(queuedDb([chapter], [{ value: saved }]));
+
+    await submitWebPart({ chapterId: 7, part: 2, answer: finalPartAnswer(FALLBACK) });
+
+    expect(vi.mocked(saveOwnerChapterDraft)).toHaveBeenCalledWith(expect.objectContaining({ chapterId: 7, title: "Bà nội thức khuya sửa áo" }));
+  });
+
+  it("AC-1 chương chưa có tiêu đề thì dùng tiêu đề web trả", async () => {
+    const chapter = { ...outlineChapter(8), title: "  " } as Chapter;
+    mocks.db.mockReturnValue(queuedDb([chapter], [{ value: saved }]));
+
+    await submitWebPart({ chapterId: 8, part: 2, answer: finalPartAnswer("Tên web") });
+
+    expect(vi.mocked(saveOwnerChapterDraft)).toHaveBeenCalledWith(expect.objectContaining({ chapterId: 8, title: FALLBACK }));
+  });
+});
+
+describe("WEB-WRITER-TITLE AC-3 không giao chương mới khi bộ truyện đã đủ chương chờ duyệt", () => {
+  const MAX_PENDING_DRAFT_CHAPTERS = 3;
+  const candidates = [{ chapter: outlineChapter(1), series: lifeSeries }];
+
+  it("bộ truyện có đủ MAX_PENDING chương draft thì không giao gì", async () => {
+    mocks.db.mockReturnValue(queuedDb(candidates, [{ seriesId: 3, count: MAX_PENDING_DRAFT_CHAPTERS }]));
+
+    expect(await claimNextWebWrite(WEB_SOURCE_ENV)).toBeNull();
+  });
+
+  it("dưới ngưỡng thì giao như cũ", async () => {
+    mocks.db.mockReturnValue(queuedDb(candidates, [{ seriesId: 3, count: MAX_PENDING_DRAFT_CHAPTERS - 1 }], [{ key: "lease" }]));
+
+    const job = await claimNextWebWrite(WEB_SOURCE_ENV);
+
+    expect(job?.chapterId).toBe(1);
   });
 });
