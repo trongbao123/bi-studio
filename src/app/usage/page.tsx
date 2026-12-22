@@ -249,7 +249,6 @@ async function Work() {
   );
 }
 
-const fmt = (n: number) => n.toLocaleString("vi-VN");
 const vnDateTime = (iso: string) => new Date(iso).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 function LimitMark({ brand }: { brand: LimitBrand }) {
