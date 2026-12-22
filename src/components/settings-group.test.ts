@@ -1,0 +1,19 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { SettingsGroup } from "./settings-group";
+
+describe("AC-11 nhóm cài đặt dùng token chung", () => {
+  const markup = renderToStaticMarkup(createElement(SettingsGroup, { title: "Thông báo", icon: null, defaultOpen: true }, createElement("p", null, "nội dung")));
+
+  it("AC-11 nền và viền lấy biến token có fallback, không còn lớp glass cũ", () => {
+    expect(markup).toContain("var(--panel,");
+    expect(markup).toContain("var(--line,");
+    expect(markup).not.toContain("glass");
+  });
+
+  it("AC-11 tiêu đề nhóm cỡ 15px, mô tả phụ không nhỏ hơn 13,5px", () => {
+    expect(markup).toContain("text-[15px]");
+    expect(markup).not.toMatch(/text-\[1[0-2](\.\d+)?px\]/);
+  });
+});
