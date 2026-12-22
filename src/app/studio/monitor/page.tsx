@@ -50,7 +50,7 @@ function Stat({ label, value, hint, alert, children }: { label: string; value: s
     <div className={`${PANEL} min-w-0 px-4 py-3 ${alert ? "border-red-400/40 bg-red-500/[0.06]" : ""}`}>
       <p className="text-sm text-muted">{label}</p>
       <p className={`mt-0.5 text-2xl font-semibold tabular-nums ${alert ? "text-red-300" : ""}`}>{value}</p>
-      {hint && <p className="truncate text-sm text-muted" title={hint}>{hint}</p>}
+      {hint && <p className="text-[13.5px] text-muted" title={hint}>{hint}</p>}
       {children}
     </div>
   );
