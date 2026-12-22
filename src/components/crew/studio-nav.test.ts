@@ -28,7 +28,7 @@ describe("Studio sidebar navigation", () => {
     ["/", "Hôm nay"],
     ["/studio/crew", "Hệ thống"],
     ["/studio/tasks", "Hệ thống"],
-    ["/usage", "Chi phí AI"],
+    ["/usage", "Hệ thống"],
     ["/studio/assets", "Hệ thống"],
     ["/studio/lessons", "Hệ thống"],
     ["/lich-su", "Truyện"],
