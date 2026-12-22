@@ -1,8 +1,9 @@
 import { untilText } from "@/lib/ai/sources";
 import type { LimitWindow } from "@/lib/limits";
-import { QUOTA_LOCALE, QUOTA_NO_VALUE_TEXT, QUOTA_PERCENT_SCALE, QUOTA_RESET_FORMAT, QUOTA_TONE_COLOR } from "@/lib/studio/constants/quota-tone.constant";
+import { QUOTA_LOCALE, QUOTA_NO_VALUE_TEXT, QUOTA_PERCENT_SCALE, QUOTA_TONE_COLOR } from "@/lib/studio/constants/quota-tone.constant";
 import { SURFACE_MUTED_TEXT_CLASS } from "@/lib/studio/constants/surface.constant";
 import { QuotaTone } from "@/lib/studio/enums/QuotaTone.enum";
+import { resetClockText } from "@/lib/studio/reset-clock";
 import { quotaTone } from "@/lib/studio/quota-tone";
 
 /** Thuộc tính thanh một cửa sổ hạn mức. */
@@ -59,7 +60,7 @@ function resetTextOf(resetsAt: string | null, now: Date): string {
   }
 
   const resetDate = new Date(resetsAt);
-  const clock = resetDate.toLocaleString(QUOTA_LOCALE, QUOTA_RESET_FORMAT);
+  const clock = resetClockText(resetDate);
   const remaining = untilText(resetDate, now);
 
   return `Làm mới ${clock} · ${remaining}`;

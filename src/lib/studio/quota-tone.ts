@@ -125,30 +125,56 @@ export function quotaSummaryCards(rows: LimitRow[]): QuotaSummaryCard[] {
 }
 
 /**
- * Cảnh báo của một hàng nếu đã sắp cạn hoặc hết.
+ * Cảnh báo của một hàng, tính một lần từ phần trăm cao nhất.
  * @param row - hàng hạn mức
- * @returns một cảnh báo, hoặc rỗng khi còn ổn / thiếu số
+ * @returns cảnh báo, null khi thiếu số
  */
-function alertOf(row: LimitRow): QuotaAlert[] {
+function toAlert(row: LimitRow): QuotaAlert | null {
   const percent = busiestWindow(row)?.percent ?? null;
-  const tone = quotaTone(percent);
-
   if (percent === null) {
-    return [];
+    return null;
   }
 
-  const alerts: QuotaAlert[] = [{ id: row.id, name: row.name, percent, tone }];
-
-  return isQuotaAlarm(percent) ? alerts : [];
+  return { id: row.id, name: row.name, percent, tone: quotaTone(percent) };
 }
 
 /**
- * Các nguồn từ ngưỡng sắp cạn trở lên.
+ * Cảnh báo có mặt (không null).
+ * @param alert - cảnh báo hoặc null
+ * @returns true khi có cảnh báo
+ */
+function isPresent(alert: QuotaAlert | null): alert is QuotaAlert {
+  return alert !== null;
+}
+
+/**
+ * Cảnh báo đã sắp cạn hoặc hết.
+ * @param alert - cảnh báo
+ * @returns true từ ngưỡng sắp cạn
+ */
+function isAlarming(alert: QuotaAlert): boolean {
+  return isQuotaAlarm(alert.percent);
+}
+
+/**
+ * Nguồn nằm trong 4 thẻ tóm tắt.
+ * @param row - hàng hạn mức
+ * @returns true khi là GPU, vidIQ, vẽ ảnh hoặc Claude
+ */
+function isSummarySource(row: LimitRow): boolean {
+  return QUOTA_SUMMARY_SOURCES.some((source) => source.id === row.id);
+}
+
+/**
+ * Các nguồn chính (4 thẻ) từ ngưỡng sắp cạn trở lên.
  * @param rows - hàng hạn mức đã đo
  * @returns nguồn cần để ý, giữ thứ tự đầu vào
  */
 export function nearEmptyAlerts(rows: LimitRow[]): QuotaAlert[] {
-  return rows.flatMap(alertOf);
+  const candidates = rows.filter(isSummarySource).map(toAlert);
+  const present = candidates.filter(isPresent);
+
+  return present.filter(isAlarming);
 }
 
 /** Id nguồn của GPU Kaggle trong hàng hạn mức. */

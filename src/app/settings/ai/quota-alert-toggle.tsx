@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { setQuotaAlertPrefAction } from "./quota-alert-action";
+import { requestQuotaAlertChange } from "./quota-alert-request";
 
 /** Thuộc tính công tắc thông báo sắp cạn. */
 interface QuotaAlertToggleProps {
@@ -10,7 +10,7 @@ interface QuotaAlertToggleProps {
 }
 
 /** Chữ giải thích dưới tên công tắc. */
-const TOGGLE_HINT = "Báo một lần mỗi ngày khi GPU, vidIQ, vẽ ảnh hay Claude đã dùng từ 90% hạn mức.";
+const TOGGLE_HINT = "Báo một lần mỗi ngày khi GPU Kaggle, vidIQ, vẽ ảnh hoặc Claude đã dùng từ 90% hạn mức.";
 
 /** Nền, viền và bo góc của hàng, dùng biến token chung có giá trị dự phòng. */
 const ROW_CLASS = "flex min-h-14 items-center justify-between gap-4 rounded-[var(--r-card,16px)] border border-[var(--line,#232835)] bg-[var(--panel,#12151c)] px-5 py-3";
@@ -30,12 +30,12 @@ export function QuotaAlertToggle({ initialEnabled }: QuotaAlertToggleProps) {
     const next = !enabled;
     setEnabled(next);
     startTransition(async () => {
-      const result = await setQuotaAlertPrefAction(next);
-      if (result.error) {
+      const result = await requestQuotaAlertChange(next);
+      if (!result.applied) {
         setEnabled(!next);
       }
 
-      setMessage(result.error || result.ok || "");
+      setMessage(result.message);
     });
   }
 

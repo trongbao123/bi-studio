@@ -9,6 +9,9 @@ import { Min2GapTone } from "./enums/Min2GapTone.enum";
 import { VideoHighlight } from "./enums/VideoHighlight.enum";
 import { filterVideoGroups, type VideoGroup, type VideoRowModel } from "./channel-page-view";
 
+/** Làm tròn CTR một chữ số thập phân như chữ hiển thị. */
+const CTR_ROUND_SCALE = 10;
+
 /** Định dạng số kiểu Việt Nam. */
 const LOCALE = "vi-VN";
 
@@ -19,7 +22,7 @@ const NO_FIGURE_TEXT = "Chưa có số";
 const NO_VIEWS_TEXT = "—";
 
 /** Cột của dòng video ở màn rộng: tên, lượt xem, giữ chân, ngày đăng, nút. */
-const ROW_COLUMNS_CLASS = "sm:grid-cols-[minmax(0,1fr)_6rem_5rem_11rem_6.5rem_7.5rem]";
+const ROW_COLUMNS_CLASS = "sm:grid-cols-[minmax(0,1fr)_6rem_7rem_11rem_6.5rem_7.5rem]";
 
 /** Class chung của nút chọn kênh. */
 const CHIP_BASE_CLASS = "inline-flex min-h-10 items-center gap-2 rounded-lg px-3 text-sm font-semibold";
@@ -89,8 +92,9 @@ function Min2Cell({ row }: { row: VideoRowModel }) {
     return <span className="text-muted">{NO_FIGURE_TEXT}</span>;
   }
 
-  const min2Text = `${Math.round(row.min2)}%`;
-  const min2Color = TONE_COLOR[retentionTone(row.min2)];
+  const roundedMin2 = Math.round(row.min2);
+  const min2Text = `${roundedMin2}%`;
+  const min2Color = TONE_COLOR[retentionTone(roundedMin2)];
   const gapClass = row.min2GapTone ? GAP_TONE_CLASSES[row.min2GapTone] : "text-muted";
 
   return (
@@ -107,7 +111,8 @@ function Min2Cell({ row }: { row: VideoRowModel }) {
  * @returns ô CTR
  */
 function CtrCell({ row }: { row: VideoRowModel }) {
-  const toneKey = ctrTone(row.ctr);
+  const roundedCtr = row.ctr === null ? null : Math.round(row.ctr * CTR_ROUND_SCALE) / CTR_ROUND_SCALE;
+  const toneKey = ctrTone(roundedCtr);
   const ctrColor = TONE_COLOR[toneKey];
   const ctrText = percentText(row.ctr);
 
@@ -227,7 +232,7 @@ function ColumnHeader() {
     <div aria-hidden="true" className={`hidden gap-x-4 border-b border-border px-5 py-2 text-sm font-semibold text-muted sm:grid ${ROW_COLUMNS_CLASS}`}>
       <span>Video</span>
       <span className="text-right">Lượt xem</span>
-      <span>CTR</span>
+      <span>CTR 28 ngày</span>
       <span>Còn xem tới phút 2</span>
       <span>Đăng</span>
       <span />

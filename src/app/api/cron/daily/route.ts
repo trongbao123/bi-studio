@@ -30,6 +30,8 @@ export async function GET(req: Request) {
     // 503 khi chưa đặt secret: đó là lỗi cấu hình của mình, không phải người gọi sai.
     return Response.json({ error: why }, { status: why === "chua-dat-secret" ? 503 : 401 });
   }
+
+  await runQuotaAlert(new Date());
   const url = dispatchUrl(process.env.GITHUB_REPOSITORY ?? process.env.GH_REPO, "daily.yml");
   const token = process.env.GH_TOKEN;
   if (!url || !token) return Response.json({ error: "thiếu GH_TOKEN hoặc GITHUB_REPOSITORY" }, { status: 503 });
@@ -55,6 +57,5 @@ export async function GET(req: Request) {
   // theo từng video lúc mở trang. Có hạn chót riêng — hết giờ thì dừng êm, lưu phần đã đọc, không chặn response.
   const videoInsights = await syncVideoInsightsSnapshot(startedAt + VIDEO_INSIGHTS_DEADLINE_MS);
   console.log(videoInsights);
-  await runQuotaAlert(new Date());
   return Response.json({ ok: true, at: new Date().toISOString(), maintenanceOnly, vidiq, monetization, videoInsights });
 }

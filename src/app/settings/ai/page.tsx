@@ -8,7 +8,7 @@ import { FacebookConnect } from "@/components/facebook-connect";
 import { listFacebookPages } from "@/lib/facebook";
 import { PushSettings } from "@/components/push-settings";
 import { countPushSubscriptions } from "@/lib/push/send";
-import { readQuotaAlertPref } from "@/lib/quota-alert-store";
+import { readQuotaAlertPrefOrOff } from "@/lib/quota-alert-store";
 import { QuotaAlertToggle } from "./quota-alert-toggle";
 
 export default function AiSettingsPage() {
@@ -30,7 +30,7 @@ async function Editor() {
   const [secrets, images, cli] = await Promise.all([secretStatus(), loadImageRouting(), loadCliStatus()]);
   const pages = await listFacebookPages().catch(() => []);
   const pushCount = await countPushSubscriptions().catch(() => 0);
-  const quotaAlertEnabled = await readQuotaAlertPref().catch(() => false);
+  const quotaAlertEnabled = await readQuotaAlertPrefOrOff();
 
   return (
     <AiRoutingEditor

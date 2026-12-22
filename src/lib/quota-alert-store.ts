@@ -59,3 +59,17 @@ export async function readQuotaAlertLastDay(): Promise<string | null> {
 export async function writeQuotaAlertLastDay(day: string): Promise<void> {
   await writeSetting(QUOTA_ALERT_LAST_DAY_KEY, day);
 }
+
+/**
+ * Công tắc cho trang Cài đặt: lỗi DB thì ghi log rồi coi như tắt, không nuốt im lặng.
+ * @returns bật hay tắt
+ */
+export async function readQuotaAlertPrefOrOff(): Promise<boolean> {
+  try {
+    return await readQuotaAlertPref();
+  } catch (error) {
+    console.warn("cài đặt: không đọc được công tắc hạn mức sắp cạn", error);
+
+    return false;
+  }
+}

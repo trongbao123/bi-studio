@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { LimitRow } from "@/lib/limits";
-import { QUOTA_TONE_COLOR } from "@/lib/studio/constants/quota-tone.constant";
+import { QuotaAlertList } from "@/components/studio/quota-alert-list";
 import { SURFACE_CARD_CLASS, SURFACE_MUTED_TEXT_CLASS, SURFACE_TITLE_CLASS } from "@/lib/studio/constants/surface.constant";
 import { gpuHoursLeftText, nearEmptyAlerts } from "@/lib/studio/quota-tone";
 
@@ -57,14 +57,7 @@ export function HubSignalsView({ rows }: HubSignalsViewProps) {
       <div className={`${SURFACE_CARD_CLASS} space-y-2 p-5`}>
         <h2 className={SURFACE_TITLE_CLASS}>Cần để ý</h2>
         {alerts.length === 0 ? <p className={SURFACE_MUTED_TEXT_CLASS}>Mọi thứ ổn: các nguồn còn đủ hạn mức.</p> : null}
-        <ul className="space-y-1">
-          {alerts.map((alert) => (
-            <li key={alert.id} className="flex items-baseline justify-between gap-3 text-[15px]">
-              <span className="font-semibold">{alert.name}</span>
-              <span className="tabular-nums" style={{ color: QUOTA_TONE_COLOR[alert.tone] }}>đã dùng {alert.percent}%</span>
-            </li>
-          ))}
-        </ul>
+        <QuotaAlertList alerts={alerts} />
         <Link href={USAGE_HREF} prefetch={false} className="inline-flex min-h-10 items-center text-[13.5px] font-semibold text-[var(--accent-text,#b4a2ff)] hover:underline">Mở Hạn mức và chi phí</Link>
       </div>
     </section>

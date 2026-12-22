@@ -298,7 +298,7 @@ async function Summary() {
   await connection();
   const rows = await cachedLimits();
 
-  return <QuotaSummary rows={rows} />;
+  return <QuotaSummary rows={rows} now={new Date()} />;
 }
 
 async function Limits() {

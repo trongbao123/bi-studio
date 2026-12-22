@@ -13,6 +13,17 @@ export async function notify(text: string): Promise<boolean> {
   return telegramOk;
 }
 
+/**
+ * Gửi tin tới mọi kênh và cho biết có kênh nào NHẬN không (Telegram ok hoặc ít nhất một máy nhận push).
+ * @param text - nội dung tin
+ * @returns true khi có ít nhất một kênh nhận
+ */
+export async function notifyDelivered(text: string): Promise<boolean> {
+  const [telegramOk, push] = await Promise.all([sendTelegram(text), sendWebPush(toPushMessage(text, WEB_URL))]);
+
+  return telegramOk || push.sent > 0;
+}
+
 async function sendTelegram(text: string): Promise<boolean> {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   const chatId = process.env.TELEGRAM_CHAT_ID;

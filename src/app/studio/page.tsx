@@ -15,8 +15,8 @@ const TILE_ICON_SIZE = 22;
 /** Cỡ biểu tượng của nút tài khoản. */
 const ROW_ICON_SIZE = 20;
 
-/** Số mục hub: 15 trang đích và khối tài khoản. */
-const HUB_ITEM_COUNT = MORE_DESTINATIONS.length + 1;
+/** Số thẻ hiển thị trên máy tính (khối tài khoản chỉ có ở điện thoại). */
+const HUB_ITEM_COUNT = MORE_DESTINATIONS.length;
 
 /** Tiêu đề tab trình duyệt. */
 export const metadata: Metadata = { title: "Hệ thống" };
