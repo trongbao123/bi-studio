@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { closeAllActs, initialOpenActs, nextWarningCursor, openAllActs, toggleAct } from "./notebook-state";
+import { closeAllActs, ensureActOpen, initialOpenActs, nextEditTarget, nextWarningCursor, openAllActs, toggleAct } from "./notebook-state";
 
 const GROUPS = [
   { act: 1, label: "A", blockIndexes: [0, 1] },
@@ -33,5 +33,17 @@ describe("trạng thái gập/mở hồi và nhảy cảnh báo (AC-10)", () => 
     expect(nextWarningCursor(0, 2)).toBe(1);
     expect(nextWarningCursor(1, 2)).toBe(0);
     expect(nextWarningCursor(0, 0)).toBe(-1);
+  });
+
+  it("AC-10: bấm mục lục vào hồi đang mở giữ nguyên mở (để cuộn tới), hồi gập thì mở ra", () => {
+    expect(ensureActOpen([1, 4], 4)).toEqual([1, 4]);
+    expect(ensureActOpen([1], 2)).toEqual([1, 2]);
+  });
+
+  it("AC-4: Tab/Shift+Tab chuyển khối, ra ngoài biên thì thoát chế độ sửa", () => {
+    expect(nextEditTarget(1, 1, 4)).toBe(2);
+    expect(nextEditTarget(1, -1, 4)).toBe(0);
+    expect(nextEditTarget(3, 1, 4)).toBeNull();
+    expect(nextEditTarget(0, -1, 4)).toBeNull();
   });
 });

@@ -61,6 +61,8 @@ describe("thẻ bộ truyện trên kệ (AC-7)", () => {
     const html = renderToStaticMarkup(createElement(ShelfCard, { card: CARD, rows: ROWS, insight: null }));
 
     expect(html).toContain("Tự viết 1 chương mỗi ngày");
+    expect(html).not.toContain("st-tr");
+    expect(html).not.toContain('role="switch"');
     expect(html).toContain("Tạm dừng kênh");
   });
 });
@@ -103,5 +105,14 @@ describe("bản sắc B của trang Truyện (AC-7, AC-8)", () => {
 
     expect(sizes.length).toBeGreaterThan(0);
     expect(sizes.filter((size) => size < 13.5)).toEqual([]);
+  });
+
+  it("AC-7: màu tỷ lệ chương là token --st-* của bản sắc B khai ở ui-tokens.css, không rơi về màu cũ", () => {
+    const tokens = readFileSync(path.join(STORIES_DIR, "..", "ui-tokens.css"), "utf8");
+    const constants = readFileSync(path.join(STORIES_DIR, "constants", "stories.constant.ts"), "utf8");
+
+    expect(tokens).toMatch(/--st-published:/);
+    expect(tokens).toMatch(/--st-writing:/);
+    expect(constants).not.toMatch(/var\(--(ok|run|warn|accent|dim),/);
   });
 });

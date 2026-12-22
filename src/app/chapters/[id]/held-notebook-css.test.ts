@@ -53,4 +53,13 @@ describe("trình sửa kịch bản kiểu notebook: CSS (AC-4, AC-10)", () => {
   it("AC-10: khung giữa của trình sửa không bị bó 720/760px để ≥1600px không còn mảng trống", () => {
     expect(ruleOf(".ch-nb-wrap")).toMatch(/width:\s*100%/);
   });
+
+  it("AC-8: tên hồi dài không đẩy cuộn ngang ở 390px (cho co lại và rút gọn bằng dấu …)", () => {
+    const rule = ruleOf(".ch-nb-act-head b");
+
+    expect(rule).not.toMatch(/white-space:\s*nowrap/);
+    expect(rule).toMatch(/min-width:\s*0/);
+    expect(rule).toMatch(/text-overflow:\s*ellipsis/);
+    expect(ruleOf(".ch-nb-act-head")).toMatch(/min-width:\s*0/);
+  });
 });

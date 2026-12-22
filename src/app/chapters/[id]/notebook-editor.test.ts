@@ -10,7 +10,7 @@ const ORIGINAL = splitBlocks("Bữa tối đầu năm.\n\nBà Hạnh năm nay 67
 function render(overrides: Partial<NotebookEditorProps> = {}): string {
   const props: NotebookEditorProps = {
     blocks: ORIGINAL, originalBlocks: ORIGINAL, blockActs: [1, 1, 3, 4], actLabels: ["Bữa tối", "Tiếng đũa", "Cái vali", "Sổ đỏ"], warningBlocks: [1],
-    openActs: [1], editingIndex: null, isLocked: false, onToggleAct: vi.fn(), onOpenAll: vi.fn(), onCloseAll: vi.fn(), onEdit: vi.fn(), onStopEdit: vi.fn(), onChangeBlock: vi.fn(), onMove: vi.fn(), ...overrides,
+    openActs: [1], editingIndex: null, isLocked: false, onToggleAct: vi.fn(), onGoToAct: vi.fn(), onOpenAll: vi.fn(), onCloseAll: vi.fn(), onEdit: vi.fn(), onStopEdit: vi.fn(), onChangeBlock: vi.fn(), onMove: vi.fn(), ...overrides,
   };
 
   return renderToStaticMarkup(createElement(NotebookEditor, props));
@@ -69,5 +69,12 @@ describe("NotebookEditor (AC-4, AC-10)", () => {
 
     expect(html).toContain("Bà Hạnh năm nay 67 tuổi.");
     expect(html).not.toContain("Mở tất cả");
+  });
+
+  it("AC-4: đang lưu thì khối đang sửa hết là ô gõ, chỉ còn chữ", () => {
+    const html = render({ editingIndex: 1, isLocked: true });
+
+    expect(html).not.toContain("<textarea");
+    expect(html).toContain("Bà Hạnh năm nay 67 tuổi.");
   });
 });

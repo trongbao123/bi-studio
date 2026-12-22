@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blockIndexAtOffset, countBlockWords, countEditedBlocks, groupBlocksByAct, joinBlocks, replaceBlockText, splitBlocks } from "./held-blocks";
+import { actNumbersOf, blockIndexAtOffset, countBlockWords, countEditedBlocks, groupBlocksByAct, joinBlocks, replaceBlockText, splitBlocks } from "./held-blocks";
 
 describe("splitBlocks / joinBlocks (AC-4: ghép lại đúng toàn văn)", () => {
   it("AC-4: chia theo dòng trống và giữ nguyên ký tự phân cách của từng khối", () => {
@@ -101,5 +101,13 @@ describe("nhóm khối theo hồi và vị trí cảnh báo (AC-4, AC-10)", () =
     expect(countEditedBlocks(original, original)).toBe(0);
     expect(countBlockWords("Bà Hạnh  đáp,\ncái muỗi")).toBe(5);
     expect(countBlockWords("   ")).toBe(0);
+  });
+
+  it("AC-10: số hồi từng khối dùng dữ liệu trang khi khớp số khối, nếu không cả kịch bản là hồi 1", () => {
+    const blocks = splitBlocks("a\n\nb\n\nc");
+
+    expect(actNumbersOf(blocks, [1, 2, 2])).toEqual([1, 2, 2]);
+    expect(actNumbersOf(blocks, [1, 2])).toEqual([1, 1, 1]);
+    expect(actNumbersOf(blocks, [])).toEqual([1, 1, 1]);
   });
 });
