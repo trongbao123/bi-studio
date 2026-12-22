@@ -5,7 +5,7 @@ import { countBlockWords, type HeldBlock } from "./held-blocks";
 const PERCENT = 100;
 
 /**
- * Số hồi của từng khối theo vị trí tâm của khối trong toàn văn (theo số từ), cùng cách chia hồi với trang chương.
+ * Số hồi của từng khối theo vị trí tâm của khối trong toàn văn (theo số từ), cùng công thức tâm-phần-trăm với `splitLifeRevisionSegments` nhưng tính trên khối tách theo dòng trống; ranh giới hồi có thể lệch nhẹ so với timeline.
  *
  * @param blocks - Các khối của kịch bản.
  * @returns Số hồi (từ 1) của từng khối, cùng thứ tự với `blocks`.

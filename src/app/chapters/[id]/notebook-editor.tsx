@@ -2,7 +2,7 @@
 
 import { ChevronDown } from "lucide-react";
 import { useEffect, useRef, type KeyboardEvent } from "react";
-import { countBlockWords, groupBlocksByAct, type BlockGroup, type HeldBlock } from "./held-blocks";
+import { actNumbersOf, countBlockWords, groupBlocksByAct, type BlockGroup, type HeldBlock } from "./held-blocks";
 
 /** Cỡ biểu tượng gập/mở hồi. */
 const CHEVRON_SIZE = 16;
@@ -42,6 +42,8 @@ export interface NotebookEditorProps {
   isLocked: boolean;
   /** Gập hoặc mở một hồi. */
   onToggleAct: (act: number) => void;
+  /** Tới một hồi từ mục lục: mở nếu đang gập rồi cuộn tới. */
+  onGoToAct: (act: number) => void;
   /** Mở tất cả hồi. */
   onOpenAll: () => void;
   /** Gập tất cả hồi. */
@@ -70,20 +72,6 @@ interface ActViewProps {
   hasEdit: boolean;
   /** Dữ liệu và việc của cả trình sửa. */
   editor: NotebookEditorProps;
-}
-
-/**
- * Số hồi của từng khối; không có dữ liệu hồi khớp thì cả kịch bản là hồi 1.
- * @param blocks - Các khối.
- * @param blockActs - Số hồi từng khối từ trang.
- * @returns Số hồi từng khối.
- */
-function actsOf(blocks: readonly HeldBlock[], blockActs: readonly number[]): number[] {
-  if (blockActs.length === blocks.length) {
-    return [...blockActs];
-  }
-
-  return blocks.map(() => 1);
 }
 
 /**
@@ -197,7 +185,7 @@ function GroupBlocks({ group, editor }: { group: BlockGroup; editor: NotebookEdi
       {group.blockIndexes.map((index) => {
         const isWarning = warningBlocks.includes(index);
         const isEdited = blocks[index].text !== originalBlocks[index]?.text;
-        if (editingIndex !== index) {
+        if (editingIndex !== index || isLocked) {
           return <ReadBlock key={`block-${index}`} index={index} text={blocks[index].text} isWarning={isWarning} isEdited={isEdited} isLocked={isLocked} onEdit={editor.onEdit} />;
         }
 
@@ -256,7 +244,7 @@ function ActToc(props: { groups: readonly BlockGroup[]; editor: NotebookEditorPr
       <ul>
         {groups.map((group) => (
           <li key={`toc-${group.act}`}>
-            <button type="button" className="ch-nb-toc-item" data-current={editor.openActs.includes(group.act)} data-warning={isWarned(group)} onClick={() => editor.onToggleAct(group.act)}>
+            <button type="button" className="ch-nb-toc-item" data-current={editor.openActs.includes(group.act)} data-warning={isWarned(group)} onClick={() => editor.onGoToAct(group.act)}>
               {`Hồi ${group.act} · ${group.label}`}<small>{`${groupWords(group, editor.blocks)} từ`}</small>
             </button>
           </li>
@@ -274,7 +262,7 @@ function ActToc(props: { groups: readonly BlockGroup[]; editor: NotebookEditorPr
  */
 export function NotebookEditor(props: NotebookEditorProps) {
   const { blocks, originalBlocks, actLabels, warningBlocks, openActs } = props;
-  const groups = groupBlocksByAct(actsOf(blocks, props.blockActs), actLabels);
+  const groups = groupBlocksByAct(actNumbersOf(blocks, props.blockActs), actLabels);
   const isSingle = groups.length <= 1;
   const isWarned = (group: BlockGroup) => group.blockIndexes.some((index) => warningBlocks.includes(index));
   const isEdited = (group: BlockGroup) => group.blockIndexes.some((index) => blocks[index].text !== originalBlocks[index]?.text);

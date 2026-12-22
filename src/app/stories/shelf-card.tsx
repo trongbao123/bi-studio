@@ -138,7 +138,7 @@ export function ShelfCard(props: ShelfCardProps) {
       <div className="st-bottom">
         <NextTask rows={rows} total={card.total} seriesId={card.id} />
         <div className="st-bfoot">
-          <span className="st-sw" data-on={card.autopilot}><span className="st-tr" aria-hidden="true" />{autoWriteText}<span className="sr-only">{card.autopilot ? " (đang bật)" : " (đang tắt)"}</span></span>
+          <span className="st-auto" data-on={card.autopilot}><i aria-hidden="true" />{autoWriteText}<b>{card.autopilot ? "đang bật" : "đang tắt"}</b></span>
           <SeriesPauseControl seriesId={card.id} autopilot={card.autopilot} />
         </div>
       </div>

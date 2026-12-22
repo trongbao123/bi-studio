@@ -1,9 +1,9 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { blockIndexAtOffset, countBlockWords, countEditedBlocks, groupBlocksByAct, joinBlocks, replaceBlockText, splitBlocks } from "./held-blocks";
+import { actNumbersOf, blockIndexAtOffset, countBlockWords, countEditedBlocks, groupBlocksByAct, joinBlocks, replaceBlockText, splitBlocks } from "./held-blocks";
 import { BLOCK_DOM_PREFIX } from "./notebook-editor";
-import { closeAllActs, initialOpenActs, nextWarningCursor, openAllActs, toggleAct } from "./notebook-state";
+import { closeAllActs, ensureActOpen, initialOpenActs, nextEditTarget, nextWarningCursor, openAllActs, toggleAct } from "./notebook-state";
 
 /** Đầu vào của trạng thái trình sửa theo khối. */
 interface HeldNotebookInput {
@@ -47,13 +47,7 @@ export function useHeldNotebook({ content, warningOffset, blockActs, actLabels, 
 
     return index >= 0 ? [index] : [];
   }, [warningOffset, originalBlocks]);
-  const actsOfBlocks = useMemo(() => {
-    const isUsable = blockActs.length === originalBlocks.length;
-    const singleAct = originalBlocks.map(() => 1);
-    const acts = isUsable ? [...blockActs] : singleAct;
-
-    return acts;
-  }, [blockActs, originalBlocks]);
+  const actsOfBlocks = useMemo(() => actNumbersOf(originalBlocks, blockActs), [blockActs, originalBlocks]);
   const groups = useMemo(() => groupBlocksByAct(actsOfBlocks, actLabels), [actsOfBlocks, actLabels]);
   const [openActs, setOpenActs] = useState(() => initialOpenActs({ groups, warningBlocks, hasGlobalIssues }));
 
@@ -82,8 +76,8 @@ export function useHeldNotebook({ content, warningOffset, blockActs, actLabels, 
   };
 
   const moveEdit = (delta: number) => {
-    const target = (editingIndex ?? 0) + delta;
-    if (target < 0 || target >= blocks.length) {
+    const target = nextEditTarget(editingIndex ?? 0, delta, blocks.length);
+    if (target === null) {
       stopEdit();
 
       return;
@@ -93,13 +87,17 @@ export function useHeldNotebook({ content, warningOffset, blockActs, actLabels, 
     setEditingIndex(target);
   };
 
+  const goToAct = (act: number) => {
+    setOpenActs((current) => ensureActOpen(current, act));
+    window.requestAnimationFrame(() => document.getElementById(`held-act-${act}`)?.scrollIntoView());
+  };
   const totalWords = blocks.reduce((sum, block) => sum + countBlockWords(block.text), 0);
   const changeBlock = (index: number, text: string) => setBlocks((current) => replaceBlockText(current, index, text));
   const toggle = (act: number) => setOpenActs((current) => toggleAct(current, act));
   const state = { blocks, originalBlocks, groups, warningBlocks, openActs, editingIndex, cursor, totalWords };
   const derived = { joined: joinBlocks(blocks), editedCount: countEditedBlocks(blocks, originalBlocks) };
   const actions = {
-    toggleAct: toggle, openAll: () => setOpenActs(openAllActs(groups)), closeAll: () => setOpenActs(closeAllActs()),
+    toggleAct: toggle, goToAct, openAll: () => setOpenActs(openAllActs(groups)), closeAll: () => setOpenActs(closeAllActs()),
     startEdit: setEditingIndex, stopEdit, moveEdit, jumpToWarning, changeBlock,
   };
 

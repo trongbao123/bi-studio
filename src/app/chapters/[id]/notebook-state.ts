@@ -77,3 +77,35 @@ export function nextWarningCursor(cursor: number, total: number): number {
 
   return next;
 }
+
+/**
+ * Bảo đảm một hồi đang mở (không bao giờ gập), dùng khi bấm mục lục để cuộn tới hồi.
+ *
+ * @param open - Các hồi đang mở.
+ * @param act - Hồi cần tới.
+ * @returns Danh sách hồi mở có chứa `act`.
+ */
+export function ensureActOpen(open: readonly number[], act: number): number[] {
+  if (open.includes(act)) {
+    return [...open];
+  }
+
+  return toggleAct(open, act);
+}
+
+/**
+ * Khối kế khi bấm Tab (+1) hoặc Shift+Tab (-1) lúc đang sửa.
+ *
+ * @param current - Khối đang sửa.
+ * @param delta - +1 sang khối sau, -1 sang khối trước.
+ * @param total - Số khối.
+ * @returns Vị trí khối kế; null khi ra ngoài biên (thoát chế độ sửa).
+ */
+export function nextEditTarget(current: number, delta: number, total: number): number | null {
+  const target = current + delta;
+  if (target < 0 || target >= total) {
+    return null;
+  }
+
+  return target;
+}

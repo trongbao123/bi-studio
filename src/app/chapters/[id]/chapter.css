@@ -344,9 +344,9 @@
 .ch .ch-nb-meta { margin: var(--ch-s3) 0 var(--ch-s4); color: var(--muted); font-size: 13.5px; }
 .ch .ch-nb-text { max-width: 88ch; display: grid; gap: var(--ch-s5); }
 .ch .ch-nb-act { display: grid; gap: var(--ch-s2); min-width: 0; }
-.ch .ch-nb-act-head { display: flex; align-items: center; gap: var(--ch-s3); width: 100%; min-height: 44px; padding: 0 var(--ch-s3); border: 1px solid var(--ch-line); border-radius: var(--ch-r); background: var(--ch-panel); text-align: left; min-width: 0; }
+.ch .ch-nb-act-head { display: flex; align-items: center; gap: var(--ch-s3); width: 100%; min-height: 44px; padding: 0 var(--ch-s3); border: 1px solid var(--ch-line); border-radius: var(--ch-r); background: var(--ch-panel); text-align: left; min-width: 0; overflow: hidden; }
 .ch .ch-nb-act-head:hover { background: var(--ch-panel-2); }
-.ch .ch-nb-act-head b { font-size: 17px; font-weight: 700; white-space: nowrap; }
+.ch .ch-nb-act-head b { min-width: 0; font-size: 17px; font-weight: 700; overflow-wrap: anywhere; }
 .ch .ch-nb-act-head svg { flex: none; transform: rotate(-90deg); color: var(--muted); }
 .ch .ch-nb-act[data-open="true"] .ch-nb-act-head { border-color: transparent; background: none; padding-left: 0; }
 .ch .ch-nb-act[data-open="true"] .ch-nb-act-head svg { transform: none; }

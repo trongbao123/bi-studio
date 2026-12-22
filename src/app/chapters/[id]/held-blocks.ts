@@ -141,3 +141,18 @@ export function countBlockWords(text: string): number {
 
   return words.length;
 }
+
+/**
+ * Số hồi của từng khối: dùng dữ liệu của trang khi khớp số khối, không thì cả kịch bản là hồi 1.
+ *
+ * @param blocks - Các khối.
+ * @param blockActs - Số hồi từng khối từ trang, có thể rỗng.
+ * @returns Số hồi từng khối, cùng thứ tự với `blocks`.
+ */
+export function actNumbersOf(blocks: readonly HeldBlock[], blockActs: readonly number[]): number[] {
+  if (blockActs.length === blocks.length) {
+    return [...blockActs];
+  }
+
+  return blocks.map(() => 1);
+}

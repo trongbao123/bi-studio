@@ -96,7 +96,7 @@ export function HeldChapterEditor({ source, content, issues, invitation, actLabe
       <input type="hidden" name="content" value={notebook.joined} />
       <NotebookEditor
         blocks={notebook.blocks} originalBlocks={notebook.originalBlocks} blockActs={blockActs} actLabels={actLabels} warningBlocks={notebook.warningBlocks} openActs={notebook.openActs}
-        editingIndex={notebook.editingIndex} isLocked={pending} onToggleAct={notebook.toggleAct} onOpenAll={notebook.openAll} onCloseAll={notebook.closeAll}
+        editingIndex={notebook.editingIndex} isLocked={pending} onToggleAct={notebook.toggleAct} onGoToAct={notebook.goToAct} onOpenAll={notebook.openAll} onCloseAll={notebook.closeAll}
         onEdit={notebook.startEdit} onStopEdit={notebook.stopEdit} onChangeBlock={notebook.changeBlock} onMove={notebook.moveEdit}
       />
       <SaveBar videoId={source.videoId} isAgreed={isAgreed} pending={pending} error={result.error} onAgree={setIsAgreed} />

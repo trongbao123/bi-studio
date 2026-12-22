@@ -83,10 +83,6 @@ function PrimaryAction({ primary, chapterId }: { primary: ChapterPrimaryAction; 
     return <span data-primary={primary.kind}><WriteButton chapterId={chapterId} label={primary.label} variant="primary" /></span>;
   }
 
-  if (primary.kind === ChapterPrimaryKind.SaveHeld) {
-    return null;
-  }
-
   if (primary.kind === ChapterPrimaryKind.ViewVideo && primary.href) {
     return <span data-primary={primary.kind}><Link className="ch-cta" href={primary.href}>{primary.label}</Link></span>;
   }
