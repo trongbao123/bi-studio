@@ -1,0 +1,142 @@
+import type { LimitRow, LimitWindow } from "@/lib/limits";
+import { QUOTA_LOCALE, QUOTA_NEAR_EXHAUSTED_AT, QUOTA_NO_VALUE_TEXT, QUOTA_OUT_AT, QUOTA_SUMMARY_SOURCES } from "./constants/quota-tone.constant";
+import { QuotaTone } from "./enums/QuotaTone.enum";
+
+export { QUOTA_NEAR_EXHAUSTED_AT, QuotaTone };
+
+/** Thẻ tóm tắt một nguồn hạn mức. */
+export interface QuotaSummaryCard {
+  /** Id nguồn. */
+  id: string;
+  /** Tên thẻ. */
+  title: string;
+  /** Mức dùng. */
+  tone: QuotaTone;
+  /** Phần trăm đã dùng cao nhất; null khi nguồn không trả số. */
+  percent: number | null;
+  /** Số đã dùng trên tổng kèm đơn vị; dấu gạch khi thiếu. */
+  amountText: string;
+  /** Mốc làm mới (ISO) của cửa sổ đang cao nhất; null khi không biết. */
+  resetsAt: string | null;
+}
+
+/** Id và tên của một thẻ tóm tắt. */
+interface QuotaSummarySource {
+  /** Id nguồn. */
+  id: string;
+  /** Tên thẻ. */
+  title: string;
+}
+
+/** Một nguồn sắp cạn hoặc đã hết. */
+export interface QuotaAlert {
+  /** Id nguồn. */
+  id: string;
+  /** Tên nguồn. */
+  name: string;
+  /** Phần trăm đã dùng. */
+  percent: number;
+  /** Sắp cạn hoặc hết. */
+  tone: QuotaTone;
+}
+
+/**
+ * Mức dùng theo phần trăm đã dùng.
+ * @param percent - phần trăm đã dùng, null khi thiếu số
+ * @returns mức
+ */
+export function quotaTone(percent: number | null): QuotaTone {
+  if (percent === null) {
+    return QuotaTone.Unknown;
+  }
+
+  if (percent >= QUOTA_OUT_AT) {
+    return QuotaTone.Out;
+  }
+
+  return percent >= QUOTA_NEAR_EXHAUSTED_AT ? QuotaTone.NearlyOut : QuotaTone.Ok;
+}
+
+/**
+ * Cửa sổ dùng nhiều nhất của một hàng (chỉ xét cửa sổ có phần trăm).
+ * @param row - hàng hạn mức
+ * @returns cửa sổ cao nhất, null khi không cửa sổ nào có số
+ */
+function busiestWindow(row: LimitRow): LimitWindow | null {
+  const measured = row.windows.filter((window) => window.percent !== null);
+  const sorted = [...measured].sort((a, b) => (b.percent ?? 0) - (a.percent ?? 0));
+
+  return sorted[0] ?? null;
+}
+
+/**
+ * Chữ "đã dùng / tổng đơn vị" của một cửa sổ.
+ * @param window - cửa sổ hạn mức, null khi thiếu
+ * @returns chữ hiển thị, dấu gạch khi thiếu số
+ */
+function amountTextOf(window: LimitWindow | null): string {
+  if (window === null) {
+    return QUOTA_NO_VALUE_TEXT;
+  }
+
+  const { used, total, unit } = window;
+  if (used === null || total === null) {
+    return QUOTA_NO_VALUE_TEXT;
+  }
+
+  const usedText = used.toLocaleString(QUOTA_LOCALE);
+  const totalText = total.toLocaleString(QUOTA_LOCALE);
+
+  return `${usedText} / ${totalText} ${unit}`;
+}
+
+/**
+ * Thẻ tóm tắt của một nguồn.
+ * @param source - id và tên thẻ
+ * @param rows - hàng hạn mức đã đo
+ * @returns thẻ, không số khi hàng thiếu
+ */
+function summaryCardOf(source: QuotaSummarySource, rows: LimitRow[]): QuotaSummaryCard {
+  const row = rows.find((candidate) => candidate.id === source.id);
+  const window = row ? busiestWindow(row) : null;
+  const percent = window?.percent ?? null;
+
+  return { id: source.id, title: source.title, tone: quotaTone(percent), percent, amountText: amountTextOf(window), resetsAt: window?.resetsAt ?? null };
+}
+
+/**
+ * Bốn thẻ tóm tắt GPU, vidIQ, vẽ ảnh, Claude từ các hàng hạn mức thật; nguồn thiếu số thì thẻ không có số.
+ * @param rows - hàng hạn mức đã đo
+ * @returns bốn thẻ theo thứ tự cố định
+ */
+export function quotaSummaryCards(rows: LimitRow[]): QuotaSummaryCard[] {
+  return QUOTA_SUMMARY_SOURCES.map((source) => summaryCardOf(source, rows));
+}
+
+/**
+ * Cảnh báo của một hàng nếu đã sắp cạn hoặc hết.
+ * @param row - hàng hạn mức
+ * @returns một cảnh báo, hoặc rỗng khi còn ổn / thiếu số
+ */
+function alertOf(row: LimitRow): QuotaAlert[] {
+  const percent = busiestWindow(row)?.percent ?? null;
+  const tone = quotaTone(percent);
+
+  if (percent === null) {
+    return [];
+  }
+
+  const isAlert = tone === QuotaTone.NearlyOut || tone === QuotaTone.Out;
+  const alerts: QuotaAlert[] = [{ id: row.id, name: row.name, percent, tone }];
+
+  return isAlert ? alerts : [];
+}
+
+/**
+ * Các nguồn từ ngưỡng sắp cạn trở lên.
+ * @param rows - hàng hạn mức đã đo
+ * @returns nguồn cần để ý, giữ thứ tự đầu vào
+ */
+export function nearEmptyAlerts(rows: LimitRow[]): QuotaAlert[] {
+  return rows.flatMap(alertOf);
+}
