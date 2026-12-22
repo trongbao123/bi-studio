@@ -1,9 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { flushSync } from "react-dom";
 import { BookPageTurn } from "@/lib/story/enums/BookPageTurn.enum";
-import { alignBookIndex, pageLocation, pageTurnFromKey, pageTurnFromSwipe } from "@/lib/story/chapter-book";
-import { buildFace, makeDiv, playLeafTurn } from "./book-dom";
+import { BOOK_CHUNK_ATTRIBUTE } from "@/lib/story/constants/chapter-page.constant";
+import { alignBookIndex, pageTurnFromKey, pageTurnFromSwipe } from "@/lib/story/chapter-book";
+import { pageSource } from "@/lib/story/book-flip";
+import { buildFace, makeDiv, playLeafTurn, settleTurn } from "./book-dom";
+import type { BookLayout } from "@/lib/story/chapter-book";
 import type { BookPagingState } from "./use-book-paging";
 
 /** Đầu vào hook lật trang. */
@@ -32,6 +36,38 @@ export interface PageTurnState {
   onPointerUp: (event: ReactPointerEvent<HTMLDivElement>) => void;
 }
 
+/** Đầu vào dựng hàm tạo mặt trang cho một lượt lật. */
+interface FaceBuilderInput {
+  /** Khung nhìn chứa các dòng cột chữ của các đoạn. */
+  viewport: HTMLElement;
+  /** Trạng thái phân trang của sách. */
+  book: BookPagingState;
+  /** Bố cục sách đã đo. */
+  layout: BookLayout;
+  /** Bề rộng một nửa quyển sách. */
+  half: number;
+  /** Chữ đầu trang theo trang và bên trái hay phải. */
+  headOf: (page: number, left: boolean) => string;
+}
+
+/**
+ * Tạo hàm dựng mặt trang: chữ lấy từ dòng cột chữ của đúng đoạn chứa trang (đoạn đang hiện hoặc đoạn dựng sẵn).
+ * @param context - Khung nhìn, phân trang, bố cục, bề rộng nửa sách và cách tính chữ đầu trang.
+ * @returns Hàm dựng mặt trang theo trang toàn cục, bên trái hay phải và vị trí ngang.
+ */
+function faceBuilder(context: FaceBuilderInput): (page: number, left: boolean, offset: number) => HTMLElement {
+  const { viewport, book, layout, half, headOf } = context;
+
+  return (page, left, offset) => {
+    const source = pageSource({ starts: book.chunkStarts, pagesPerChunk: book.chunkPages, total: book.paging.pages, page });
+    const cols = source ? viewport.querySelector<HTMLElement>(`[${BOOK_CHUNK_ATTRIBUTE}="${source.chunk}"]`) : null;
+    const local = source ? source.local : 0;
+    const numberText = page === 0 || page >= book.paging.pages ? "" : String(page + 1);
+
+    return buildFace({ page: local, numberText, left: offset, width: half, layout, cols, head: headOf(page, left) });
+  };
+}
+
 /**
  * Điều khiển lật trang: nút, phím mũi tên và kéo ngang; chạy hoạt ảnh quanh gáy hoặc làm mờ khi giảm chuyển động.
  * @param turnInput - Phân trang của sách, số trang hiện cùng lúc và cách tính chữ đầu trang.
@@ -39,7 +75,7 @@ export interface PageTurnState {
  */
 export function usePageTurn(turnInput: PageTurnInput): PageTurnState {
   const { book, perView, headOf } = turnInput;
-  const { bookRef, colsRef, layout, paging, index, goTo, location, chunkStarts, chunkPages } = book;
+  const { bookRef, vpRef, layout, paging, index, goTo } = book;
   const turning = useRef(false);
   const swipeStart = useRef<number | null>(null);
   const [fading, setFading] = useState(false);
@@ -51,8 +87,8 @@ export function usePageTurn(turnInput: PageTurnInput): PageTurnState {
 
   const playTurn = useCallback((direction: BookPageTurn) => {
     const frame = bookRef.current;
-    const cols = colsRef.current;
-    const notReady = !frame || !cols || !layout;
+    const viewport = vpRef.current;
+    const notReady = !frame || !viewport || !layout;
     if (notReady || turning.current) {
       return;
     }
@@ -64,9 +100,7 @@ export function usePageTurn(turnInput: PageTurnInput): PageTurnState {
       return;
     }
 
-    const targetChunk = pageLocation(chunkStarts, paging.pages, target).chunk;
-    const crossesChunk = targetChunk !== location.chunk;
-    if (crossesChunk || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       jumpTo(target);
       return;
     }
@@ -75,20 +109,20 @@ export function usePageTurn(turnInput: PageTurnInput): PageTurnState {
     const overlay = makeDiv("ch-flip");
     frame.appendChild(overlay);
     const half = frame.clientWidth / perView;
-    const chunkStart = chunkStarts[location.chunk] ?? 0;
-    const chunkPageCount = chunkPages[location.chunk] ?? 0;
-    const numberOf = (page: number): string => (page === 0 || page >= paging.pages ? "" : String(page + 1));
-    const face = (page: number, left: boolean, offset: number) => buildFace({
-      page: page - chunkStart, pages: chunkPageCount, numberText: numberOf(page), left: offset, width: half, layout, cols, head: headOf(page, left),
-    });
-    const finish = () => {
+    const face = faceBuilder({ viewport, book, layout, half, headOf });
+    const commit = () => flushSync(() => {
       goTo(target);
       setFading(false);
-      overlay.remove();
-      turning.current = false;
+    });
+    const finish = () => {
+      try {
+        settleTurn({ overlay, commit });
+      } finally {
+        turning.current = false;
+      }
     };
     playLeafTurn({ overlay, direction, index, target, half, perView, face }).then(finish, finish);
-  }, [bookRef, chunkPages, chunkStarts, colsRef, goTo, headOf, index, jumpTo, layout, location.chunk, paging.pages, perView]);
+  }, [bookRef, book, vpRef, goTo, headOf, index, jumpTo, layout, paging.pages, perView]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {

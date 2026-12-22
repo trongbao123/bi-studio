@@ -140,7 +140,7 @@ export function bookLayout(frame: BookFrame): BookLayout {
 }
 
 /**
- * Số trang của sách từ bề rộng cuộn của dòng cột chữ; chẵn khi mở hai trang, tối đa BOOK_MAX_CHUNK_PAGES (chỉ chặn một đoạn dàn lỗi).
+ * Số trang của một đoạn dàn trang từ bề rộng cuộn của dòng cột chữ, tối đa BOOK_MAX_CHUNK_PAGES (chỉ chặn một đoạn dàn lỗi); không đệm trang trống.
  * @param scrollWidth - Bề rộng cuộn đo được của dòng cột chữ.
  * @param layout - Bố cục sách.
  * @returns Số trang.
@@ -148,10 +148,8 @@ export function bookLayout(frame: BookFrame): BookLayout {
 export function bookPageCount(scrollWidth: number, layout: BookLayout): number {
   const columnsWidth = scrollWidth + layout.gap;
   const measured = Math.ceil(columnsWidth / layout.stride);
-  const bounded = clamp(measured, 1, BOOK_MAX_CHUNK_PAGES);
-  const needsEven = layout.perView === 2 && bounded % 2 === 1;
 
-  return needsEven ? bounded + 1 : bounded;
+  return clamp(measured, 1, BOOK_MAX_CHUNK_PAGES);
 }
 
 /**
@@ -162,7 +160,8 @@ export function bookPageCount(scrollWidth: number, layout: BookLayout): number {
  * @returns Chỉ số trang đầu đã căn.
  */
 export function alignBookIndex(index: number, pages: number, perView: number): number {
-  const lastStart = Math.max(0, pages - perView);
+  const roundedPages = Math.ceil(pages / perView) * perView;
+  const lastStart = Math.max(0, roundedPages - perView);
   const bounded = clamp(index, 0, lastStart);
 
   return bounded - (bounded % perView);
@@ -387,17 +386,16 @@ export function chunkParagraphs(wordCounts: readonly number[], maxWords: number)
 }
 
 /**
- * Trang toàn cục đầu của từng đoạn: mỗi đoạn làm tròn lên bội số của số trang hiện cùng lúc để luôn mở ở trang trái.
+ * Trang toàn cục đầu của từng đoạn: các đoạn nối liền nhau, đoạn sau mở ngay trang kế (không đệm trang trống cuối đoạn trước).
  * @param pagesPerChunk - Số trang đo được của từng đoạn.
- * @param perView - Số trang hiện cùng lúc.
  * @returns Trang đầu từng đoạn và tổng số trang.
  */
-export function chunkStartPages(pagesPerChunk: readonly number[], perView: number): ChunkPages {
+export function chunkStartPages(pagesPerChunk: readonly number[]): ChunkPages {
   const starts: number[] = [];
   let total = 0;
   for (const pages of pagesPerChunk) {
     starts.push(total);
-    total += Math.ceil(pages / perView) * perView;
+    total += pages;
   }
 
   return { starts, total };
