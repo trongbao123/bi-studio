@@ -29,7 +29,12 @@ export function StudioSidebarToggle({ collapsed, toggleSidebar }: ReturnType<typ
       </button>;
 }
 
-export function StudioSidebar({ children, pause, collapsed }: { children: ReactNode; pause: ReactNode; collapsed: boolean }) {
+/**
+ * Menu trái cố định: nội dung ở trên, chân menu (ô máy, tạm dừng AI, tài khoản) ghim đáy; thu gọn thì hiện tên điều khiển khi rê chuột.
+ * @param props - phần trên menu, chân menu và trạng thái thu gọn
+ * @returns menu trái
+ */
+export function StudioSidebar({ children, footer, collapsed }: { children: ReactNode; footer: ReactNode; collapsed: boolean }) {
   const [hint, setHint] = useState<{ text: string; left: number; top: number } | null>(null);
   function showControlName(target: EventTarget | null) {
     const control = target instanceof Element ? target.closest("a,button,summary") : null;
@@ -47,6 +52,7 @@ export function StudioSidebar({ children, pause, collapsed }: { children: ReactN
     window.addEventListener("resize", clearHint);
     return () => window.removeEventListener("resize", clearHint);
   }, [collapsed]);
+
   return <aside id="workspace-sidebar" className="studio-shell-sidebar" data-collapsed={collapsed}
     onPointerOver={event => showControlName(event.target)} onPointerLeave={() => setHint(null)}
     onFocus={event => showControlName(event.target)} onBlur={() => setHint(null)}
@@ -55,6 +61,6 @@ export function StudioSidebar({ children, pause, collapsed }: { children: ReactN
     {collapsed && hint && createPortal(<div aria-hidden="true" className="studio-control-hint"
       style={{ left: hint.left, top: hint.top }}>{hint.text}</div>, document.body)}
     {children}
-    <div className="studio-sidebar-controls">{pause}</div>
+    <div className="studio-sidebar-controls">{footer}</div>
   </aside>;
 }

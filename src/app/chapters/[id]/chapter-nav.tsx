@@ -5,6 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { ChapterFlowTargetKind } from "@/lib/story/enums/ChapterFlowTargetKind.enum";
 import { ChapterSideTab } from "@/lib/story/enums/ChapterSideTab.enum";
 import { ChapterStageView } from "@/lib/story/enums/ChapterStageView.enum";
+import { CHAPTER_TAB_PARAM, CHAPTER_VIEW_PARAM } from "@/lib/story/constants/chapter-page.constant";
 
 /** Yêu cầu nhảy tới một hồi trong trình đọc; `nonce` đổi mỗi lần bấm để bấm lại cùng hồi vẫn có tác dụng. */
 export interface ActJump {
@@ -87,8 +88,8 @@ export function useChapterNav(): ChapterNav {
  */
 function syncUrl(view: ChapterStageView, tab: ChapterSideTab): void {
   const url = new URL(window.location.href);
-  url.searchParams.set("view", view);
-  url.searchParams.set("tab", tab);
+  url.searchParams.set(CHAPTER_VIEW_PARAM, view);
+  url.searchParams.set(CHAPTER_TAB_PARAM, tab);
   window.history.replaceState(window.history.state, "", url);
 }
 

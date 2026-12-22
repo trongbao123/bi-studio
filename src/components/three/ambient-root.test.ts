@@ -29,8 +29,8 @@ describe("AmbientBackground", () => {
     },
   );
 
-  it("AC-1: / có poster tien-canh và scrim", () => {
-    const markup = renderAt("/");
+  it("AC-1: /login có poster tien-canh và scrim", () => {
+    const markup = renderAt("/login");
 
     expect(markup).toContain("/realms/tien-canh.webp");
     expect(markup).toContain("content-scrim");
