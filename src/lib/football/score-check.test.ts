@@ -81,6 +81,8 @@ describe("AC-4 tỉ số đúng nguồn FPL", () => {
   it("chỉ trả câu sai, giữ nguyên văn để vá", () => {
     const text = "Mở màn đêm qua. Chelsea thắng Arsenal 2-1. Khán giả bất ngờ.";
 
-    expect(scoreIssues({ text, results: RESULTS })).toEqual([expect.objectContaining({ quote: "Chelsea thắng Arsenal 2-1.", fix: "" })]);
+    const expected = expect.objectContaining({ quote: "Chelsea thắng Arsenal 2-1.", fix: "Arsenal thắng Chelsea 2-1." });
+
+    expect(scoreIssues({ text, results: RESULTS })).toEqual([expected]);
   });
 });

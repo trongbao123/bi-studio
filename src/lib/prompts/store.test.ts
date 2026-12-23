@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PromptKind, type PromptSpec } from "./registry/spec";
 import { PROMPT_CACHE_MS } from "./constants/prompt-pack.constant";
 import { PROMPT_KEYS } from "./registry";
-import { absentPromptKeys, clearPromptPack, ensurePromptPack, installPromptPack, invalidPromptKeys, loadPromptPack, PromptPackError, promptList, promptText } from "./store";
+import { absentPromptKeys, clearPromptPack, ensurePromptPack, installPromptPack, invalidPromptKeys, loadPromptPack, PromptPackError, promptList, promptText, rejectedPromptKeys } from "./store";
 
 const SPECS: Record<string, PromptSpec> = {
   "life.writer_system": { kind: PromptKind.Text, vars: ["name"] },
@@ -159,10 +159,11 @@ describe("khoá tuỳ chọn của một kênh", () => {
     expect(absentPromptKeys(["football.writer_system", "life.banned"])).toEqual(["football.writer_system"]);
   });
 
-  it("khoá tuỳ chọn sai loại cũng không chặn kênh khác", () => {
+  it("khoá tuỳ chọn sai loại không chặn kênh khác và được báo là sai, không phải thiếu", () => {
     installPromptPack({ ...base, "football.writer_system": { list: ["x"] } }, specs);
 
-    expect(absentPromptKeys(["football.writer_system"])).toEqual(["football.writer_system"]);
+    expect(rejectedPromptKeys(["football.writer_system"])).toEqual(["football.writer_system"]);
+    expect(absentPromptKeys(["football.writer_system"])).toEqual([]);
   });
 
   it("mọi khoá football trong registry thật đều tuỳ chọn", () => {

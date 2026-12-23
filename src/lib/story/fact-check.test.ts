@@ -4,7 +4,7 @@ import { StoryPromptKey } from "@/lib/prompts/enums/StoryPromptKey.enum";
 import { PromptPackError } from "@/lib/prompts/errors";
 import { installPromptPack } from "@/lib/prompts/store";
 import { buildFixturePack } from "../../../tests/fixtures/prompt-pack";
-import { applyFactFixes, auditScriptFacts, FACT_FIX_ROUNDS, factCheckPrompt, factCheckScript, mentionIssues, referenceMentionIssues } from "./fact-check";
+import { applyFactFixes, FACT_FIX_ROUNDS, factCheckPrompt, factCheckScript, mentionIssues, referenceMentionIssues } from "./fact-check";
 import type { FactIssue } from "./history-types";
 
 afterEach(() => {
@@ -135,47 +135,22 @@ describe("lời kể không được nêu tên nguồn tra cứu", () => {
 });
 
 
-describe("soát theo tham số riêng của kênh", () => {
-  const prompt = ({ script }: { script: string }) => ({ system: "S", prompt: script });
-  const recheck = {};
-  const threeRounds = () => fakeAi([issue("a", "b")], [issue("b", "c")], [issue("c", "d")]);
-
-  it("mặc định của lịch sử không đổi: lượt cuối vá thẳng, không soát thêm, không gửi signal", async () => {
-    const { ai, generateJson } = threeRounds();
-
-    expect(await factCheckScript(ai, "a", "HỒ SƠ")).toEqual({ script: "d", issues: [] });
-    expect(generateJson).toHaveBeenCalledTimes(3);
-    expect(generateJson.mock.calls[0][0]).not.toHaveProperty("signal");
-  });
-
-  it("soát lại bản vá: lượt cuối còn lỗi thì trả lỗi, không vá", async () => {
-    const { ai } = threeRounds();
-    const checked = await auditScriptFacts({ ai, script: "a", dossierText: "HỒ SƠ", prompt, mentions: [], recheck });
-
-    expect(checked).toEqual({ script: "c", issues: [issue("c", "d")] });
-  });
-
-  it("dùng prompt và danh sách cấm truyền vào, không đọc khoá lịch sử", async () => {
+describe("danh sách cấm do kênh khác đưa", () => {
+  it("chỉ cấm cụm trong danh sách, không đọc khoá lịch sử", () => {
     installPromptPack(packWithout(StoryPromptKey.HistoryReferenceMentions), {});
-    const { ai, generateJson } = fakeAi([], []);
-    const script = "Trong mã tin có ghi. Theo BBC thì đúng.";
-    const checked = await auditScriptFacts({ ai, script, dossierText: "HỒ SƠ", prompt, mentions: ["mã tin"], recheck });
+    const issues = mentionIssues({ script: "Trong mã tin có ghi. Theo BBC thì đúng.", words: ["mã tin"] });
 
-    expect(checked).toEqual({ script: " Theo BBC thì đúng.", issues: [] });
-    expect(generateJson.mock.calls[0][0]).toMatchObject({ system: "S", job: "fact-check" });
+    expect(issues.map((item) => item.quote)).toEqual(["Trong mã tin có ghi."]);
   });
 
   it("danh sách cấm rỗng không coi mọi câu là lỗi", () => {
     expect(mentionIssues({ script: "Một câu. Hai câu.", words: [] })).toEqual([]);
   });
 
-  it("gọi beforeCall trước mỗi lượt và lỗi của nó dừng vòng soát", async () => {
-    const { ai, generateJson } = fakeAi([issue("a", "b")], []);
-    const beforeCall = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("mất quyền"));
-    const request = { ai, script: "a", dossierText: "HỒ SƠ", prompt, mentions: [], recheck, beforeCall };
+  it("minor 8: pack có danh sách cấm của lịch sử rỗng bị chặn lúc nạp", () => {
+    const pack = { ...buildFixturePack(), [StoryPromptKey.HistoryReferenceMentions]: { list: [] } };
 
-    await expect(auditScriptFacts(request)).rejects.toThrow("mất quyền");
-    expect(generateJson).toHaveBeenCalledTimes(1);
+    expect(() => installPromptPack(pack)).toThrow(StoryPromptKey.HistoryReferenceMentions);
   });
 });
 

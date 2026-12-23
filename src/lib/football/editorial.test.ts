@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { factOf, quoteOf, story } from "../../../tests/fixtures/football-script";
 import { reviewEditorial } from "./editorial";
 import { footballDataBlock } from "./editorial-text";
+import { FootballRegion } from "./enums/FootballRegion.enum";
 import { NoveltyState } from "./enums/NoveltyState.enum";
 import { SensitivityLevel } from "./enums/SensitivityLevel.enum";
 import { TransferState } from "./enums/TransferState.enum";
@@ -14,8 +15,97 @@ function pick(n: number) {
     transfer: { state: TransferState.NONE, ...quoteOf(n) },
     novelty: { state: NoveltyState.NEW, ...quoteOf(n) },
     sensitivity: { level: SensitivityLevel.NORMAL, ...quoteOf(n) },
+    region: FootballRegion.ENGLAND,
+    court: false,
   };
 }
+
+function told({ sentence, title = "Chuyện ở làng bóng" }: { sentence: string; title?: string }) {
+  const base = story(1);
+  base.title = title;
+  base.articles[0].title = title;
+  base.articles[0].body = `${sentence}.`;
+
+  return base;
+}
+
+const claim = (quote: string) => ({ articleId: "b1", quote });
+
+function labelled({ sentence, state, title }: { sentence: string; state: TransferState; title?: string }) {
+  const picks = [{ ...pick(1), evidence: [claim(sentence)], transfer: { state, ...claim(sentence) } }];
+
+  return review({ picks, stories: [told({ sentence, title })] }).picks[0];
+}
+
+describe("M1 trích thật nhưng không chứng minh kết luận", () => {
+  it.each([
+    "Man Utd đang cân nhắc chiêu mộ tiền đạo này vào tháng Một",
+    "Anh chưa ký hợp đồng mới với đội bóng chủ quản",
+    "Đội bóng có thể công bố bản hợp đồng trong tuần này",
+    "Ban lãnh đạo vừa họp bàn kế hoạch cho mùa giải",
+  ])("đã xong không được nhận: %s", (sentence) => {
+    expect(labelled({ sentence, state: TransferState.DONE }).transfer).toBe(TransferState.UNCLEAR);
+  });
+
+  it.each(["Câu lạc bộ đã công bố bản hợp đồng với cô hôm nay", "Sam Kerr has re-signed for Chelsea after six months away"])(
+    "đã xong được nhận: %s",
+    (sentence) => {
+      expect(labelled({ sentence, state: TransferState.DONE }).transfer).toBe(TransferState.DONE);
+    },
+  );
+
+  it("khai không phải chuyển nhượng khi câu trích nói chiêu mộ thì hạ thành chưa rõ", () => {
+    const sentence = "Man Utd đang đàm phán chiêu mộ tiền đạo này";
+
+    expect(labelled({ sentence, state: TransferState.NONE }).transfer).toBe(TransferState.UNCLEAR);
+  });
+
+  it("chuyện không phải chuyển nhượng còn đang cân nhắc mang nhãn chưa xác nhận", () => {
+    const sentence = "Ban lãnh đạo đang cân nhắc sa thải HLV trưởng trong tuần này";
+
+    expect(labelled({ sentence, state: TransferState.NONE }).unconfirmed).toBe(true);
+  });
+
+  it("chuyện đã diễn ra không mang nhãn chưa xác nhận", () => {
+    const sentence = "Tòa án đã tuyên án sáu nhân viên y tế hôm thứ Ba";
+
+    expect(labelled({ sentence, state: TransferState.NONE }).unconfirmed).toBe(false);
+  });
+
+  it("minor 4: câu trích phần mới trùng tít bản trước thì không tính", () => {
+    const earlier = { title: "Man Utd cân nhắc chiêu mộ Ivan Toney" };
+    const repeated = { ...told({ sentence: `${earlier.title} trong tháng Một` }), earlier };
+    const novelty = { state: NoveltyState.NEW, ...claim(earlier.title) };
+    const picks = [{ ...pick(1), evidence: [claim(earlier.title)], novelty }];
+
+    expect(ids({ picks, stories: [repeated] })).toEqual([]);
+  });
+
+  it("minor 5: từ nhạy cảm trong tít nâng mức nhạy cảm", () => {
+    const sentence = "Gia đình ông đã nghe toà đọc bản án chiều qua";
+
+    expect(labelled({ sentence, title: "Vụ tử vong của danh thủ", state: TransferState.NONE }).sensitivity).toBe(SensitivityLevel.SENSITIVE);
+  });
+});
+
+describe("thứ tự phát do code sắp", () => {
+  const stories = [1, 2, 3, 4, 5].map((n) => story(n));
+  const at = ({ n, region, court = false }: { n: number; region: FootballRegion; court?: boolean }) => ({ ...pick(n), region, court });
+  const england = FootballRegion.ENGLAND;
+  const vietnam = FootballRegion.VIETNAM;
+
+  it("tin toà án không mở đầu và chỉ giữ một", () => {
+    const picks = [at({ n: 1, region: england, court: true }), at({ n: 2, region: england }), at({ n: 3, region: england, court: true })];
+
+    expect(ids({ picks, stories })).toEqual(["t2", "t1"]);
+  });
+
+  it("tin cùng mảng đứng liền, mảng của tin mở đầu đi trước", () => {
+    const picks = [at({ n: 1, region: vietnam }), at({ n: 2, region: england }), at({ n: 3, region: vietnam }), at({ n: 4, region: england })];
+
+    expect(ids({ picks, stories })).toEqual(["t1", "t3", "t2", "t4"]);
+  });
+});
 
 interface Review {
   picks: ReturnType<typeof pick>[];
