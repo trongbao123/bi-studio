@@ -74,6 +74,8 @@ interface Script {
   review?: Flag[][];
   skip?: (sentence: string) => boolean;
   isJoke?: (sentence: string) => boolean;
+  failOnce?: boolean;
+  delayMs?: number;
 }
 
 interface Reply {
@@ -120,8 +122,15 @@ function fakeAi(script: Script = {}) {
   const { editorial = editorialOf([1, 2, 3, 4]), writer = [draft()], review = [[]], skip = () => false, isJoke = () => false } = script;
   const queues: Record<string, unknown[]> = { producer: [editorial], writer: [...writer], [REVIEW]: [...review] };
   const calls: RoutedJsonRequest<unknown>[] = [];
+  let failures = script.failOnce ? 1 : 0;
   const generateJson = vi.fn(async (request: RoutedJsonRequest<unknown>) => {
     calls.push(request);
+    await new Promise((resolve) => setTimeout(resolve, script.delayMs ?? 0));
+    if (request.job === REVIEW && failures > 0) {
+      failures -= 1;
+      throw new Error("lô soát lỗi");
+    }
+
     const queue = queues[request.job];
     const answer = queue.length > 1 ? queue.shift() : queue[0];
     const reply = request.job === REVIEW ? answerFor({ prompt: request.prompt, flags: answer as Flag[], skip, isJoke }) : answer;
@@ -142,6 +151,7 @@ interface Run {
   signal?: AbortSignal;
   edition?: FootballEdition;
   confirmed?: ConfirmedResult[];
+  deadlineMs?: number;
 }
 
 function run(extra: Run) {
@@ -515,6 +525,54 @@ describe("AC-4 bài nhiều câu thì chia lượt soát", () => {
   });
 });
 
+describe("review lát 4b", () => {
+  const follower = "Ông ấy đã thua năm trong sáu trận.";
+
+  it("M1: vá một câu thì mọi câu đứng sau trong khối được soát lại", async () => {
+    const extra = { 1: "Người thay là HLV mới." };
+    const fake = fakeAi({ writer: [draft({ extra })], review: [[issue({ quote: "Người thay là HLV mới." })], []] });
+    await run({ ai: fake.ai });
+    const [, second] = fake.prompts(REVIEW);
+
+    const asked = [...second.matchAll(NUMBERED)].map(([, , text]) => text);
+
+    expect(asked).toContain("Chi tiết a của đội 1 khiến ai cũng phải để mắt theo dõi.");
+    expect(asked).not.toContain(lineOf(1));
+  });
+
+  it("minor 1: tỉ số không dựng được câu sửa thì hỏi lại, không xoá im lặng", async () => {
+    const extra = { 1: "Arsenal thắng Brighton 9-0." };
+    const fake = fakeAi({ writer: [draft({ extra })] });
+    await run({ ai: fake.ai });
+
+    expect(fake.prompts(REVIEW)[1]).toMatch(/^\[#\d+\] Arsenal thắng Brighton 9-0\.$/m);
+  });
+
+  it("minor 6: một lô soát lỗi thì chỉ hỏi lại lô đó", async () => {
+    const numbers = [1, 2, 3, 4, 5];
+    const fake = fakeAi({ editorial: editorialOf(numbers), writer: [draft({ ids: numbers, sentences: 20 })], failOnce: true });
+    const outcome = await run({ ai: fake.ai });
+    const sizes = fake.prompts(REVIEW).map((prompt) => [...prompt.matchAll(NUMBERED)].length);
+
+    expect(outcome.status).toBe(FootballScriptStatus.READY);
+    expect(sizes).toHaveLength(3);
+    expect(sizes[2]).toBe(sizes[0]);
+  });
+
+  it("quá hạn khâu viết và soát thì thất bại rõ ràng", async () => {
+    const fake = fakeAi({ delayMs: 40 });
+
+    await expect(run({ ai: fake.ai, deadlineMs: 20 })).rejects.toThrow("Quá hạn");
+  });
+
+  it("câu đứng sau không đổi vẫn giữ nguyên khi không vá gì", async () => {
+    const fake = fakeAi({ writer: [draft({ extra: { 1: follower } })] });
+    await run({ ai: fake.ai });
+
+    expect(fake.count(REVIEW)).toBe(1);
+  });
+});
+
 describe("trần lượt và quyền gọi AI", () => {
   it("hỏi quyền trước mỗi lượt AI", async () => {
     const authorize = vi.fn(async () => undefined);
@@ -542,8 +600,9 @@ describe("trần lượt và quyền gọi AI", () => {
     const live = fakeAi();
     const controller = new AbortController();
     await run({ ai: live.ai, signal: controller.signal });
-    expect(live.calls.every((call) => call.signal === controller.signal)).toBe(true);
     controller.abort();
+
+    expect(live.calls.every((call) => call.signal?.aborted)).toBe(true);
     const after = fakeAi();
 
     await expect(run({ ai: after.ai, signal: controller.signal })).rejects.toThrow();

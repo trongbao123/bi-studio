@@ -178,6 +178,12 @@ describe("không nêu", () => {
     expect(lines([women, men])).toEqual([]);
   });
 
+  it("hai báo chép nhau chỉ đổi dấu câu và chữ hoa thì tính một nguồn", () => {
+    const articles = pairOfReports(HAGL_A, `${HAGL_A.slice(0, -1).toUpperCase().slice(0, 1)}${HAGL_A.slice(1, -1)}!`);
+
+    expect(lines(articles)).toEqual([]);
+  });
+
   it("trận có trong FPL thì để FPL", () => {
     const fixture: PremierLeagueFixture = { id: 1, kickoff: new Date("2026-12-21T20:00:00Z"), finished: true, started: true, home: "Chelsea", away: "Aston Villa", homeScore: 0, awayScore: 2 };
     const body = "Rạng sáng 22/12, Aston Villa thắng Chelsea 2-0.";
