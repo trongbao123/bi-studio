@@ -8,7 +8,7 @@ import { approveVideo, returnVideo } from "@/app/studio/actions";
 import * as schema from "@/db/schema";
 import { YOUTUBE_UPLOAD_RECONCILE_PREFIX } from "@/lib/constants/youtube-upload.constant";
 import { EDITION_LEASE_MS } from "@/lib/football/constants/edition.constant";
-import { footballSlot } from "@/lib/football/edition";
+import { footballSlot, latestFootballStart } from "@/lib/football/edition";
 import { FootballAutoOutcome } from "@/lib/football/enums/FootballAutoOutcome.enum";
 import { FootballEdition } from "@/lib/football/enums/FootballEdition.enum";
 import { FootballRegion } from "@/lib/football/enums/FootballRegion.enum";
@@ -803,6 +803,27 @@ describe.skipIf(!TEST_DATABASE_URL)("FOOTBALL-CHANNEL lát 6a: điều phối, d
     await run();
 
     expect(existsSync(own)).toBe(false);
+    expect(await pendingFootballVideo(seriesId)).toBeNull();
+  });
+
+  it("M5 khung hết lượt dựng không còn là video đang dở", async () => {
+    fake.render.mockRejectedValue(new Error("ffmpeg lỗi"));
+    await expect(run()).rejects.toThrow("ffmpeg lỗi");
+    await expect(run()).rejects.toThrow("ffmpeg lỗi");
+    expect(await pendingFootballVideo(seriesId)).toBe((await onlyVideo()).id);
+
+    await expect(run()).rejects.toThrow("ffmpeg lỗi");
+
+    expect((await edition()).renderAttempts).toBe(3);
+    expect(await pendingFootballVideo(seriesId)).toBeNull();
+  });
+
+  it("M5 qua giờ bắt đầu dựng muộn nhất thì không còn là video đang dở", async () => {
+    fake.render.mockRejectedValueOnce(new Error("ffmpeg lỗi"));
+    await expect(run()).rejects.toThrow("ffmpeg lỗi");
+
+    await setClock(new Date(latestFootballStart({ slot: morning, scripted: true }).getTime() + MINUTE));
+
     expect(await pendingFootballVideo(seriesId)).toBeNull();
   });
 

@@ -126,6 +126,7 @@ describe("football.yml: job dựng", () => {
     expect(produce).toMatch(/restore-keys: football-\$\{\{ matrix\.series_id \}\}-video-\$\{\{ steps\.pending\.outputs\.video \}\}-/);
     expect(produce).toMatch(/if: steps\.pending\.outputs\.video != ''/);
     expect(produce).toMatch(/if: always\(\) && steps\.left\.outputs\.video != ''/);
+    expect(produce).toMatch(/- id: left\n[^\n]*\n {8}run: pnpm exec tsx pipeline\/football-due\.ts pending "\$SERIES_ARG"\n/);
     expect(produce.match(/path: \.render\/football\n/g)).toHaveLength(2);
     expect(produce).not.toMatch(/path: \.render\n/);
     expect(produce).not.toContain("gh cache delete");
