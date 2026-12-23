@@ -117,6 +117,12 @@ describe.each([["Bóng đá", "bong-da"], ["Chuyện đời", "chuyen-doi"]])("�
     expect(message()).not.toContain("đăng tay");
   });
 
+  it("không ghi nổi dấu chốt thì dặn đợi dấu đang tải hết hạn rồi mới đối soát", async () => {
+    mocks.reject.mockImplementation((patch) => !String(patch.uploadError).includes("đang tải lên"));
+    await publish();
+    expect(message()).toContain("đợi 10 phút rồi chạy workflow render với video_id = reconcile:1:yt-1");
+  });
+
   it("lỗi sau khi đã lưu id thì không về ready/failed, không báo đăng tay", async () => {
     mocks.reject.mockImplementation((patch) => patch.status === "published" && !patch.youtubeVideoId && !patch.uploadError);
     await publish();
