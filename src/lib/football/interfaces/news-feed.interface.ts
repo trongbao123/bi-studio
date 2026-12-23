@@ -7,4 +7,6 @@ export interface NewsFeed {
   lang: NewsLang;
   url: string;
   footballOnly: boolean;
+  /** Feed đóng dấu giờ theo lô nên phải lấy ngày đăng từ trang bài. */
+  batchStamped?: boolean;
 }

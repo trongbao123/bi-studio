@@ -1,13 +1,17 @@
-// https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html
 import {
-  FOOTBALL_FEEDS, FPL_BOOTSTRAP_URL, FPL_FIXTURES_URL, NEWS_MAX_BYTES, NEWS_MAX_REDIRECTS, NEWS_TIMEOUT_MS,
+  ARTICLES_PER_STORY, FOOTBALL_FEEDS, FPL_BOOTSTRAP_URL, FPL_FIXTURES_URL, FUTURE_TOLERANCE_MS, MAX_STORIES, NEWS_FEED_MAX_BYTES,
 } from "@/lib/football/constants/news.constant";
-import { buildFootballDossier, hasEnoughFootballNews } from "@/lib/football/dossier";
+import { buildFootballDossier, footballUsefulWords, hasEnoughFootballNews, selectFootballStories } from "@/lib/football/dossier";
 import type { FootballEdition } from "@/lib/football/enums/FootballEdition.enum";
 import { FeedSkipReason } from "@/lib/football/enums/FeedSkipReason.enum";
-import { isAllowedNewsUrl, parseFootballFeed, type NewsFeed, type ParsedFeed } from "@/lib/football/feed";
-import { parsePremierLeagueFixtures, type PremierLeagueFixture } from "@/lib/football/fixtures";
-import { footballNewsWindow, mergeFootballStories, type UsedStory } from "@/lib/football/stories";
+import { parseFootballFeed, type FootballArticle, type NewsFeed, type ParsedFeed } from "@/lib/football/feed";
+import type { ArticlePage } from "@/lib/football/feed-page";
+import { footballResults, parsePremierLeagueFixtures, type PremierLeagueFixture } from "@/lib/football/fixtures";
+import { footballNewsWindow, mergeFootballStories, type FootballStory, type NewsWindow, type UsedStory } from "@/lib/football/stories";
+import { fetchNewsText } from "./football-news-fetch";
+import { loadArticlePages, type PageStats } from "./football-news-pages";
+
+export { fetchNewsText } from "./football-news-fetch";
 
 /** Kết quả tải một feed; `error` khác null nghĩa là feed bị bỏ. */
 export interface FeedReport extends ParsedFeed {
@@ -15,62 +19,7 @@ export interface FeedReport extends ParsedFeed {
   error: string | null;
 }
 
-const REDIRECT_FIRST = 300;
-const REDIRECT_END = 400;
-
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
-function readCappedText(reply: Response): Promise<string> {
-  let size = 0;
-  const cap = new TransformStream<Uint8Array, Uint8Array>({
-    transform(chunk, controller) {
-      size += chunk.byteLength;
-      if (size > NEWS_MAX_BYTES) {
-        throw new Error("Phản hồi quá lớn");
-      }
-
-      controller.enqueue(chunk);
-    },
-  });
-  const capped = reply.body?.pipeThrough(cap);
-
-  return new Response(capped).text();
-}
-
-function redirectTarget(reply: Response): string | null {
-  const redirecting = reply.status >= REDIRECT_FIRST && reply.status < REDIRECT_END;
-
-  return redirecting ? reply.headers.get("location") : null;
-}
-
-async function fetchAllowed({ url, fetchImpl }: { url: string; fetchImpl: typeof fetch }): Promise<Response> {
-  if (!isAllowedNewsUrl(url)) {
-    const host = URL.parse(url)?.hostname ?? "?";
-    throw new Error(`Địa chỉ không được phép: ${host}`);
-  }
-  const signal = AbortSignal.timeout(NEWS_TIMEOUT_MS);
-
-  return fetchImpl(url, { redirect: "manual", signal });
-}
-
-/** Tải chữ từ URL cho phép, tự đi từng bước chuyển hướng để kiểm mỗi đích. */
-export async function fetchNewsText({ url, fetchImpl = fetch }: { url: string; fetchImpl?: typeof fetch }): Promise<string> {
-  let target = url;
-  for (let hop = 0; hop <= NEWS_MAX_REDIRECTS; hop += 1) {
-    const reply = await fetchAllowed({ url: target, fetchImpl });
-    const location = redirectTarget(reply);
-    if (location === null) {
-      if (!reply.ok) {
-        throw new Error(`HTTP ${reply.status}`);
-      }
-
-      return readCappedText(reply);
-    }
-    target = new URL(location, target).href;
-  }
-
-  throw new Error("Quá nhiều lần chuyển hướng");
-}
 
 /** Lịch và tỉ số Ngoại hạng Anh từ FPL. */
 export async function fetchPremierLeagueFixtures(fetchImpl: typeof fetch = fetch): Promise<PremierLeagueFixture[]> {
@@ -100,7 +49,7 @@ function warnSkipped({ id, skipped }: { id: string; skipped: ParsedFeed["skipped
 async function loadFeed({ feed, now, fetchImpl }: FeedRequest): Promise<FeedReport> {
   const { id, url } = feed;
   try {
-    const xml = await fetchNewsText({ url, fetchImpl });
+    const xml = await fetchNewsText({ url, fetchImpl, maxBytes: NEWS_FEED_MAX_BYTES });
     const parsed = parseFootballFeed({ xml, feed, now });
     warnSkipped({ id, skipped: parsed.skipped });
     if (parsed.articles.length === 0) {
@@ -129,25 +78,113 @@ async function loadFixtures(fetchImpl: typeof fetch): Promise<{ fixtures: Premie
   }
 }
 
+type PageMap = Map<string, ArticlePage | null>;
+
+function withRealDate({ article, pages, latest }: { article: FootballArticle; pages: PageMap; latest: number }): FootballArticle | null {
+  const page = pages.get(article.url);
+  const publishedAt = page?.publishedAt;
+  if (!publishedAt || publishedAt.getTime() > latest) {
+    return null;
+  }
+
+  return { ...article, publishedAt, body: page.body };
+}
+
+function redated({ articles, pages, now }: { articles: FootballArticle[]; pages: PageMap; now: Date }): FootballArticle[] {
+  const latest = now.getTime() + FUTURE_TOLERANCE_MS;
+  const dated = articles.map((article) => withRealDate({ article, pages, latest }));
+
+  return dated.filter((article) => article !== null);
+}
+
+function leadArticles(story: FootballStory): FootballArticle[] {
+  const entries = story.articles.map((article) => [article.outlet, article] as const);
+  const byOutlet = new Map(entries);
+  const leads = [...byOutlet.values()];
+
+  return leads.slice(0, ARTICLES_PER_STORY);
+}
+
+function withBody({ article, pages }: { article: FootballArticle; pages: PageMap }): FootballArticle {
+  const body = article.body || pages.get(article.url)?.body;
+
+  return body ? { ...article, body } : article;
+}
+
+function withBodies({ stories, pages }: { stories: FootballStory[]; pages: PageMap }): FootballStory[] {
+  const fill = (article: FootballArticle) => withBody({ article, pages });
+
+  return stories.map((story) => ({ ...story, articles: story.articles.map(fill) }));
+}
+
+function outletStats({ articles, pages }: { articles: FootballArticle[]; pages: PageMap }): PageStats {
+  const read = articles.filter((article) => pages.get(article.url)?.body);
+
+  return { requested: articles.length, loaded: read.length };
+}
+
+function pageStats({ requested, pages }: { requested: FootballArticle[]; pages: PageMap }): Record<string, PageStats> {
+  const groups = Object.entries(Object.groupBy(requested, (article) => article.sourceId));
+  const toEntry = ([sourceId, articles = []]: [string, FootballArticle[] | undefined]) => [sourceId, outletStats({ articles, pages })] as const;
+  const entries = groups.map(toEntry);
+
+  return Object.fromEntries(entries);
+}
+
+interface StoryRequest {
+  feeds: FeedReport[];
+  window: NewsWindow;
+  edition: FootballEdition;
+  used: UsedStory[];
+  now: Date;
+  fetchImpl: typeof fetch;
+}
+
+const stampedFeeds = FOOTBALL_FEEDS.filter((feed) => feed.batchStamped);
+const stampedFeedIds = stampedFeeds.map((feed) => feed.id);
+const stampedIds = new Set(stampedFeedIds);
+
+async function collectStories({ feeds, window, edition, used, now, fetchImpl }: StoryRequest) {
+  const articles = feeds.flatMap((feed) => feed.articles);
+  const stamped = articles.filter((article) => stampedIds.has(article.sourceId) && article.publishedAt >= window.start);
+  const stampedPages = await loadArticlePages({ articles: stamped, fetchImpl });
+  const trusted = articles.filter((article) => !stampedIds.has(article.sourceId));
+  const dated = redated({ articles: stamped, pages: stampedPages, now });
+  const merged = mergeFootballStories({ articles: [...trusted, ...dated], window, used });
+  const selected = selectFootballStories({ stories: merged, edition });
+  const candidates = selected.slice(0, MAX_STORIES).flatMap(leadArticles);
+  const unread = candidates.filter((article) => !stampedPages.has(article.url));
+  const bodyPages = await loadArticlePages({ articles: unread, fetchImpl });
+  const pages = new Map([...stampedPages, ...bodyPages]);
+  const stories = withBodies({ stories: selected, pages });
+  const requested = [...stamped, ...unread];
+  const stats = pageStats({ requested, pages });
+
+  return { stories, pages: stats };
+}
+
 /** Một khung cần gom tin. */
 export interface FootballNewsRequest {
   date: string;
   edition: FootballEdition;
   used: UsedStory[];
   lastEditionAt?: Date;
+  reportedResults?: number[];
   now?: Date;
   fetchImpl?: typeof fetch;
 }
 
-/** Tải song song mọi feed và FPL rồi dựng hồ sơ; một nguồn hỏng không làm hỏng lượt. */
-export async function collectFootballNews({ date, edition, used, lastEditionAt, now = new Date(), fetchImpl = fetch }: FootballNewsRequest) {
+/** Tải song song mọi feed, FPL và trang bài rồi dựng hồ sơ; một nguồn hỏng không làm hỏng lượt. */
+export async function collectFootballNews({ date, edition, used, lastEditionAt, reportedResults, now = new Date(), fetchImpl = fetch }: FootballNewsRequest) {
   const window = footballNewsWindow({ date, edition, lastEditionAt });
   const loadingFeeds = FOOTBALL_FEEDS.map((feed) => loadFeed({ feed, now, fetchImpl }));
   const [feeds, { fixtures, fixturesError }] = await Promise.all([Promise.all(loadingFeeds), loadFixtures(fetchImpl)]);
-  const articles = feeds.flatMap((feed) => feed.articles);
-  const stories = mergeFootballStories({ articles, window, used });
-  const dossier = buildFootballDossier({ date, edition, window, stories, fixtures, now });
+  const { stories, pages } = await collectStories({ feeds, window, edition, used, now, fetchImpl });
+  const dossier = buildFootballDossier({ date, edition, window, stories, fixtures, now, reportedResults });
+  const results = footballResults({ fixtures, window, reported: reportedResults });
+  const resultIds = results.map((result) => result.id);
+  const usefulWords = footballUsefulWords(stories);
   const enough = hasEnoughFootballNews(stories);
 
-  return { window, feeds, stories, fixtures, fixturesError, dossier, enough };
+  return { window, feeds, stories, pages, fixtures, fixturesError, resultIds, dossier, usefulWords, enough };
 }

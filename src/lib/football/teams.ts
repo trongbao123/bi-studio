@@ -2,7 +2,7 @@ const TEAM_ALIASES: Readonly<Record<string, readonly string[]>> = {
   "man-utd": ["Manchester United", "Man Utd", "Man United", String.raw`M\.U\.?`, "MU", "Quỷ đỏ"],
   "man-city": ["Manchester City", String.raw`Man\.?City`, "Man City"],
   arsenal: ["Arsenal", "Pháo thủ"],
-  "aston-villa": ["Aston Villa", "Villa"],
+  "aston-villa": ["Aston Villa", String.raw`(?<!David )Villa`],
   bournemouth: ["Bournemouth"],
   brentford: ["Brentford"],
   brighton: ["Brighton"],
@@ -21,7 +21,7 @@ const TEAM_ALIASES: Readonly<Record<string, readonly string[]>> = {
   sunderland: ["Sunderland"],
   "real-madrid": ["Real Madrid"],
   barcelona: ["Barcelona", "Barca", "Barça"],
-  atletico: ["Atletico Madrid", "Atletico"],
+  atletico: ["Atletico Madrid", "Atlético Madrid", "Atletico", "Atlético"],
   bayern: ["Bayern Munich", "Bayern"],
   dortmund: ["Borussia Dortmund", "Dortmund"],
   leverkusen: ["Bayer Leverkusen", "Leverkusen"],
@@ -35,13 +35,13 @@ const TEAM_ALIASES: Readonly<Record<string, readonly string[]>> = {
   psg: ["Paris Saint-Germain", "PSG"],
   "al-nassr": ["Al Nassr", "Al-Nassr"],
   hagl: ["Hoàng Anh Gia Lai", "HAGL"],
-  cahn: ["Công an Hà Nội", "CAHN"],
+  cahn: ["Công an Hà Nội", "Công An Hà Nội", "CAHN"],
   "ha-noi": ["CLB Hà Nội", "Hà Nội FC"],
   "nam-dinh": ["Thép Xanh Nam Định", "CLB Nam Định", "Nam Định"],
   "ha-tinh": ["Hồng Lĩnh Hà Tĩnh", "CLB Hà Tĩnh", "Hà Tĩnh"],
   "ninh-binh": ["CLB Ninh Bình", "Ninh Bình"],
   "the-cong": ["Thể Công Viettel", "Thể Công"],
-  "viet-nam": ["đội tuyển Việt Nam", "tuyển Việt Nam", "Đội tuyển Việt Nam"],
+  "viet-nam": ["đội tuyển Việt Nam", "tuyển Việt Nam", "Đội tuyển Việt Nam", "Việt Nam"],
 };
 
 function teamPattern([team, aliases]: [string, readonly string[]]) {
@@ -62,5 +62,5 @@ export function detectFootballTeams(text: string): string[] {
 
 /** Chữ còn lại sau khi bỏ tên đội, để không coi một phần tên đội là tên người. */
 export function stripTeamNames(text: string): string {
-  return TEAM_PATTERNS.reduce((rest, { pattern }) => rest.replace(pattern, " "), text);
+  return TEAM_PATTERNS.reduce((rest, { pattern }) => rest.replace(pattern, " | "), text);
 }

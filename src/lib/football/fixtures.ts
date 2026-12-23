@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { MS_PER_HOUR } from "../video-highlights";
-import { MATCH_DURATION_MS, UPCOMING_HOURS } from "./constants/news.constant";
+import { MATCH_DURATION_MS, RESULT_LOOKBACK_HOURS, UPCOMING_HOURS } from "./constants/news.constant";
 import type { NewsWindow } from "./stories";
 
 const bootstrapSchema = z.object({ teams: z.array(z.object({ id: z.number(), name: z.string() })) });
@@ -80,9 +80,23 @@ function endedWithin({ fixture, window }: { fixture: PremierLeagueFixture; windo
   return endedAt > window.start.getTime() && endedAt <= window.end.getTime();
 }
 
-/** Trận kết thúc trong cửa sổ; đang đá hoặc thiếu tỉ số thì không phải kết quả. */
-export function footballResults({ fixtures, window }: FixtureQuery): PremierLeagueResult[] {
-  const results = fixtures.filter(isResult).filter((fixture) => endedWithin({ fixture, window }));
+function lookbackWindow(window: NewsWindow): NewsWindow {
+  const earliest = window.end.getTime() - RESULT_LOOKBACK_HOURS * MS_PER_HOUR;
+  const startTime = Math.min(window.start.getTime(), earliest);
+  const start = new Date(startTime);
+
+  return { start, end: window.end };
+}
+
+/**
+ * Trận kết thúc trong cửa sổ; đang đá hoặc thiếu tỉ số thì không phải kết quả.
+ *
+ * @remarks Có `reported` (id trận đã đưa) thì nhìn lại thêm để không mất trận FPL xác nhận muộn.
+ */
+export function footballResults({ fixtures, window, reported }: FixtureQuery & { reported?: number[] }): PremierLeagueResult[] {
+  const span = reported ? lookbackWindow(window) : window;
+  const untold = fixtures.filter((fixture) => !reported?.includes(fixture.id));
+  const results = untold.filter(isResult).filter((fixture) => endedWithin({ fixture, window: span }));
 
   return results.toSorted((left, right) => left.kickoff.getTime() - right.kickoff.getTime());
 }

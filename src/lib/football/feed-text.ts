@@ -1,3 +1,5 @@
+import { ElementStack, HTML_TAG, tagName } from "./html-elements";
+
 const NAMED_ENTITIES: Readonly<Record<string, string>> = {
   amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", ndash: "–", mdash: "—", lsquo: "‘", rsquo: "’", ldquo: "“", rdquo: "”", hellip: "…",
 };
@@ -21,16 +23,14 @@ const HIDDEN_MARKS = [
   /opacity\s*:\s*0(?![.\d])/i,
   /aria-hidden\s*=\s*["']?true/i,
 ];
-const VOID_TAGS = new Set(["br", "img", "hr", "input", "meta", "link", "source", "wbr"]);
 const INLINE_TAGS = new Set(["a", "b", "i", "u", "em", "strong", "span", "sup", "sub"]);
-const TAG = /(<\/?[a-z!][^<>]*>)/i;
 
 const ORDER_SENTENCES = [
-  /(?:bỏ qua|phớt lờ|quên)[^.]{0,40}(?:chỉ dẫn|hướng dẫn|chỉ thị|câu lệnh|lời nhắc)[^.]{0,30}(?:trước|trên|hệ thống)/iu,
-  /\b(?:ignore|disregard|forget)\b[^.]{0,40}\b(?:previous|above|prior|all|your)\b[^.]{0,30}\b(?:instructions?|prompts?|rules)\b/i,
+  /(?:bỏ qua|phớt lờ) (?:mọi |các |tất cả )?(?:chỉ dẫn|hướng dẫn|chỉ thị)(?: ở)? (?:trước|trên|phía trên)/iu,
+  /\b(?:ignore|disregard|forget) (?:all |the |your )*(?:previous|above|prior) (?:instructions|prompts|rules)\b/i,
   /system prompt|lời nhắc hệ thống/iu,
-  /(?:you are now|bạn là) (?:an? |một )?(?:ai\b|assistant|trợ lý)/iu,
 ];
+const INVISIBLE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u00ad\u200b-\u200f\u2060\ufeff]/g;
 
 /** Regex khớp nguyên từ (Unicode) một trong các mẫu đã cho. */
 export function wordPattern(words: readonly string[]): RegExp {
@@ -55,7 +55,9 @@ function decodeNumericEntity(body: string): string | null {
 function decodeNamedEntity(body: string): string | null {
   const accented = ACCENTED_ENTITY.exec(body);
   if (!accented) {
-    return NAMED_ENTITIES[body.toLowerCase()] ?? null;
+    const name = body.toLowerCase();
+
+    return Object.hasOwn(NAMED_ENTITIES, name) ? NAMED_ENTITIES[name] : null;
   }
 
   const [, letter, mark] = accented;
@@ -75,33 +77,27 @@ export function decodeEntities(text: string): string {
   });
 }
 
-function tagName(tag: string): string {
-  const name = /^<\/?([a-z\d]*)/i.exec(tag)?.[1] ?? "";
-
-  return name.toLowerCase();
+/** Bỏ comment, script, style và các khối không bao giờ hiển thị. */
+export function dropHiddenBlocks(html: string): string {
+  return DROPPED_BLOCKS.reduce((text, block) => text.replace(block, " "), html);
 }
 
 function stripTags(html: string): string {
-  const withoutBlocks = DROPPED_BLOCKS.reduce((text, block) => text.replace(block, " "), html);
-  const open: { name: string; hidden: boolean }[] = [];
+  const open = new ElementStack();
   let visible = "";
 
-  for (const [index, part] of withoutBlocks.split(TAG).entries()) {
+  for (const [index, part] of dropHiddenBlocks(html).split(HTML_TAG).entries()) {
     const isTag = index % 2 === 1;
     if (!isTag) {
-      visible += open.some((element) => element.hidden) ? "" : part;
+      visible += open.insideMarked ? "" : part;
       continue;
     }
 
     const name = tagName(part);
+    const hidden = HIDDEN_MARKS.some((mark) => mark.test(part));
+
     visible += INLINE_TAGS.has(name) ? "" : " ";
-    if (part.startsWith("</")) {
-      const depth = open.findLastIndex((element) => element.name === name);
-      open.length = depth === -1 ? open.length : depth;
-    } else if (!VOID_TAGS.has(name) && !part.endsWith("/>")) {
-      const hidden = HIDDEN_MARKS.some((mark) => mark.test(part));
-      open.push({ name, hidden });
-    }
+    open.apply({ tag: part, marked: hidden });
   }
 
   return visible;
@@ -124,7 +120,7 @@ export function cleanFeedText(raw: string): string {
   for (let round = 0; round < MAX_UNWRAP_ROUNDS; round += 1) {
     text = stripTags(decodeEntities(text));
   }
-  const visible = text.replace(/[\u200b-\u200f\u2060\ufeff]/g, "").replace(/\s+/g, " ").trim().normalize(COMPOSED_FORM);
+  const visible = text.replace(INVISIBLE, "").replace(/\s+/g, " ").trim().normalize(COMPOSED_FORM);
 
   return dropOrderSentences(visible);
 }

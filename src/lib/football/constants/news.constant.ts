@@ -10,7 +10,7 @@ export const FOOTBALL_FEEDS: readonly NewsFeed[] = [
   { id: "dantri", outlet: "Dân trí", lang: NewsLang.VI, url: "https://dantri.com.vn/rss/the-thao.rss", footballOnly: false },
   { id: "bbc", outlet: "BBC", lang: NewsLang.EN, url: "https://feeds.bbci.co.uk/sport/football/rss.xml", footballOnly: true },
   { id: "guardian", outlet: "The Guardian", lang: NewsLang.EN, url: "https://www.theguardian.com/football/rss", footballOnly: true },
-  { id: "espn", outlet: "ESPN", lang: NewsLang.EN, url: "https://www.espn.com/espn/rss/soccer/news", footballOnly: true },
+  { id: "espn", outlet: "ESPN", lang: NewsLang.EN, url: "https://www.espn.com/espn/rss/soccer/news", footballOnly: true, batchStamped: true },
 ];
 
 /** Tên miền (và tên miền con) được phép tải hoặc trích link. */
@@ -29,6 +29,22 @@ export const NEWS_TIMEOUT_MS = 20_000;
 export const NEWS_MAX_REDIRECTS = 3;
 /** Dung lượng tối đa của một phản hồi. */
 export const NEWS_MAX_BYTES = 8_000_000;
+/** Trần riêng của một feed RSS (đo 23/12/2026: feed lớn nhất 202 KB). */
+export const NEWS_FEED_MAX_BYTES = 1_000_000;
+/** Trần riêng của một trang bài (đo 23/12/2026: trang lớn nhất 556 KB). */
+export const NEWS_PAGE_MAX_BYTES = 3_000_000;
+/** Độ dài tối đa của thân mỗi bài đưa vào hồ sơ. */
+export const ARTICLE_MAX_CHARS = 2500;
+/** Số trang bài tải cùng lúc. */
+export const PAGE_CONCURRENCY = 6;
+/** Số bài (khác báo) được tải thân cho mỗi tin. */
+export const ARTICLES_PER_STORY = 2;
+/** Ít hơn ngần này từ hữu ích thì không đủ viết kịch bản 1.300-1.700 từ. */
+export const MIN_USEFUL_WORDS = 1500;
+/** Số tin Việt Nam tối thiểu trong hồ sơ khi có đủ. */
+export const MIN_LOCAL_STORIES = 5;
+/** Trận FPL xác nhận muộn còn được đưa vào bản sau trong ngần này giờ. */
+export const RESULT_LOOKBACK_HOURS = 26;
 /** Đồng hồ nguồn được phép lệch tới ngần này trước khi coi là ngày tương lai. */
 export const FUTURE_TOLERANCE_MS = 5 * 60_000;
 /** Độ dài tối đa của phần tóm tắt giữ lại, tránh chép nguyên bài. */
