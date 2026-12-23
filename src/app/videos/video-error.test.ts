@@ -17,6 +17,12 @@ describe("classifyVideoError", () => {
     expect(cls.fix).toContain("GEMINI_OAUTH_CREDS");
   });
 
+  it("CLAUDE-ACC-FALLBACK: gói bị tắt quyền có nhãn riêng, không rơi về Lỗi khác", () => {
+    const cls = classifyVideoError("claude (gói) lỗi: Your organization has disabled Claude subscription access for Claude Code");
+    expect(cls.id).toBe("ai-access");
+    expect(cls.label).toContain("Claude");
+  });
+
   it("hết hạn mức của CLI AI ghi rõ tên gói, không lẫn quota YouTube", () => {
     const cls = classifyVideoError("claude (gói) hết lượt: usage limit reached");
     expect(cls.id).toBe("ai-quota");

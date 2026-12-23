@@ -4,6 +4,7 @@
  * nhân của nguồn này cho nguồn khác, vd quota YouTube ≠ quota AI), rồi theo nội dung lỗi trong nguồn đó.
  * Chưa khớp nguồn/mẫu nào → "Lỗi khác", không suy đoán.
  */
+import { ACCESS_DISABLED } from "@/lib/ai/constants/cli-access.constant";
 import { failureBeforeHold, isMetadataHoldError, METADATA_HOLD_GUIDE } from "@/lib/story/metadata-hold";
 import { QC_REVIEW_ERROR } from "@/lib/video-review";
 
@@ -79,6 +80,13 @@ export function classifyVideoError(message: string): ErrorClass {
     const [, kind, category] = wrapped;
     if (category === "hết lượt") return { id: "ai-quota", label: `Hết hạn mức AI (${capitalize(kind)})`, fix: "Đợi quota reset hoặc đổi model trong Cài đặt AI" };
     if (category === "đăng nhập hết hạn" || TOKEN_RACE.test(message)) return { id: "ai-auth", label: `${capitalize(kind)} hết phiên đăng nhập`, fix: aiLoginFix(kind) };
+
+    if (ACCESS_DISABLED.test(message)) {
+      const label = `${capitalize(kind)} bị tắt quyền dùng gói`;
+
+      return { id: "ai-access", label, fix: "Đổi tài khoản hoặc đổi nguồn AI trong Cài đặt AI" };
+    }
+
   }
   const rule = CONTENT_RULES.find((r) => r.match.test(message));
   return rule ? { id: rule.id, label: rule.label, fix: rule.fix } : UNKNOWN;
