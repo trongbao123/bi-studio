@@ -233,30 +233,30 @@ describe("M7 hội tụ, không bản vá nào qua mà chưa soát", () => {
     expect(outcome.content).not.toContain(lineOf(1));
   });
 
-  it("tin cứ còn lỗi thì bỏ trọn tin, cả tít và chỗ nhắc ở mở đầu; không quá 5 lượt soát", async () => {
-    const wrong = [1, 2, 3, 4, 5].map((round) => [issue({ quote: `Lỗi vòng ${round} của Bravo.`, fix: `Lỗi vòng ${round + 1} của Bravo.` })]);
-    const review = [[issue({ quote: lineOf(2), fix: "Lỗi vòng 1 của Bravo." })], ...wrong.slice(0, 3), []];
+  it("tin cứ còn lỗi thì bỏ trọn tin, cả tít và chỗ nhắc ở mở đầu; không quá 6 lượt soát", async () => {
+    const wrong = [1, 2, 3, 4, 5].map((round) => issue({ quote: `Lỗi vòng ${round} của Bravo.`, fix: `Lỗi vòng ${round + 1} của Bravo.` }));
+    const review = [[issue({ quote: lineOf(2), fix: "Lỗi vòng 1 của Bravo." }), ...wrong]];
     const opening = `${OPENING} Lát nữa là chuyện Bravo.`;
-    const fake = fakeAi({ editorial: editorialOf([1, 2, 3, 4, 5]), writer: [draft({ ids: [1, 2, 3, 4, 5], sentences: 13, opening })], review });
+    const fake = fakeAi({ editorial: editorialOf([1, 2, 3, 4, 5]), writer: [draft({ ids: [1, 2, 3, 4, 5], opening })], review });
     const outcome = await run({ ai: fake.ai });
 
     expect(outcome.status).toBe(FootballScriptStatus.READY);
     expect(spokenIds(outcome)).toEqual(["t1", "t3", "t4", "t5"]);
     expect(outcome.picks.map((item) => item.id)).toEqual(["t1", "t3", "t4", "t5"]);
     expect(outcome.content).not.toContain("Bravo");
-    expect(fake.count(REVIEW)).toBeLessThanOrEqual(5);
+    expect(fake.count(REVIEW)).toBeLessThanOrEqual(6);
   });
 
   it("mất tin mở đầu thì dựng lại mở đầu và soát riêng", async () => {
-    const stuck = [1, 2, 3].map((round) => [issue({ quote: `Lỗi vòng ${round}.`, fix: `Lỗi vòng ${round + 1}.` })]);
-    const review = [[issue({ quote: lineOf(1), fix: "Lỗi vòng 1." })], ...stuck, []];
-    const fake = fakeAi({ editorial: editorialOf([1, 2, 3, 4, 5]), writer: [draft({ ids: [1, 2, 3, 4, 5], sentences: 13 })], review });
+    const stuck = [1, 2, 3, 4].map((round) => issue({ quote: `Lỗi vòng ${round}.`, fix: `Lỗi vòng ${round + 1}.` }));
+    const review = [[issue({ quote: lineOf(1), fix: "Lỗi vòng 1." }), ...stuck]];
+    const fake = fakeAi({ editorial: editorialOf([1, 2, 3, 4, 5]), writer: [draft({ ids: [1, 2, 3, 4, 5] })], review });
     const outcome = await run({ ai: fake.ai });
 
     expect(spokenIds(outcome)).toEqual(["t2", "t3", "t4", "t5"]);
     expect(outcome.segments[0].text).toContain("Vụ Bravo");
-    expect(fake.count(REVIEW)).toBe(5);
-    expect(fake.prompts(REVIEW)[4]).toContain("Vụ Bravo");
+    expect(fake.count(REVIEW)).toBe(6);
+    expect(fake.prompts(REVIEW)[5]).toContain("Vụ Bravo");
     expect(outcome.status).toBe(FootballScriptStatus.READY);
   });
 
@@ -438,7 +438,7 @@ describe("AC-4 soát theo từng câu", () => {
 
   it("câu thiếu trong câu trả lời là chưa soát: hỏi lại, vẫn thiếu thì không được lên hình", async () => {
     const fake = fakeAi({
-      editorial: editorialOf([1, 2, 3, 4, 5]), writer: [draft({ ids: [1, 2, 3, 4, 5], sentences: 13 })], skip: (sentence) => sentence === lineOf(2),
+      editorial: editorialOf([1, 2, 3, 4, 5]), writer: [draft({ ids: [1, 2, 3, 4, 5] })], skip: (sentence) => sentence === lineOf(2),
     });
     const outcome = await run({ ai: fake.ai });
 

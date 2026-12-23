@@ -6,6 +6,7 @@ import type { FootballAiStep } from "@/lib/football/enums/FootballAiStep.enum";
 import { FootballScriptStatus } from "@/lib/football/enums/FootballScriptStatus.enum";
 import { ScriptSegmentKind } from "@/lib/football/enums/ScriptSegmentKind.enum";
 import { footballUpcoming, type PremierLeagueFixture, type PremierLeagueResult } from "@/lib/football/fixtures";
+import type { ConfirmedMatch } from "@/lib/football/match-scores";
 import { countSpokenWords, joinSegments, type ScriptSegment } from "@/lib/football/script";
 import { blockIssues, copiedSentences, structureIssues, thresholdFaults } from "@/lib/football/script-checks";
 import { assertBulletinPrompts, scoredResults, type BulletinContext } from "@/lib/football/script-prompts";
@@ -126,7 +127,7 @@ function rejectedDraft({ bulletin, editorial, draft }: { bulletin: Bulletin; edi
 }
 
 /**
- * Biên tập, viết và soát một bản tin trong trần 2 + 2 + 5 lượt AI.
+ * Biên tập, viết và soát một bản tin trong trần 2 + 2 + 8 lượt AI.
  *
  * @throws Error khi khung là tập hài, khoá prompt thiếu hay sai, bị huỷ, mất quyền hoặc AI lỗi.
  */
@@ -159,13 +160,14 @@ interface CollectedNews {
   fixtures: PremierLeagueFixture[];
   resultIds: number[];
   window: NewsWindow;
+  confirmedResults?: ConfirmedMatch[];
 }
 
 /** Phần của `collectFootballNews` mà khâu viết cần; kết quả chỉ gồm trận đã đưa vào hồ sơ. */
-export function footballScriptInputs({ stories, fixtures, resultIds, window }: CollectedNews) {
+export function footballScriptInputs({ stories, fixtures, resultIds, window, confirmedResults: confirmed }: CollectedNews) {
   const listed = fixtures.filter((fixture) => resultIds.includes(fixture.id));
   const results = listed.filter((fixture): fixture is PremierLeagueResult => fixture.homeScore !== null && fixture.awayScore !== null);
   const upcoming = footballUpcoming({ fixtures, window });
 
-  return { stories, results, upcoming };
+  return { stories, results, upcoming, confirmed };
 }

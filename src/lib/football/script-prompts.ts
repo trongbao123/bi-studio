@@ -8,6 +8,7 @@ import { FootballEdition } from "./enums/FootballEdition.enum";
 import type { EvidenceSource } from "./evidence";
 import type { PremierLeagueFixture, PremierLeagueResult } from "./fixtures";
 import type { ConfirmedResult } from "./interfaces/confirmed-result.interface";
+import type { ConfirmedMatch } from "./match-scores";
 import { scriptWordRange } from "./script";
 import type { FootballStory, IdentifiedArticle } from "./stories";
 
@@ -18,11 +19,14 @@ export interface BulletinContext {
   results: readonly PremierLeagueResult[];
   upcoming: readonly PremierLeagueFixture[];
   /** Tỉ số giải khác đã được ít nhất hai báo xác nhận. */
-  confirmed?: readonly ConfirmedResult[];
+  confirmed?: readonly ListedResult[];
 }
 
+/** Kết quả đã xác nhận; sân nhà chưa rõ và luân lưu chỉ có ở một số trận. */
+export type ListedResult = ConfirmedResult & Partial<Pick<ConfirmedMatch, "venueKnown" | "penalties">>;
+
 /** Mọi trận được phép nêu tỉ số: FPL rồi tới danh sách đã xác nhận. */
-export function scoredResults({ results, confirmed = [] }: BulletinContext): (PremierLeagueResult | ConfirmedResult)[] {
+export function scoredResults({ results, confirmed = [] }: BulletinContext): (PremierLeagueResult | ListedResult)[] {
   return [...results, ...confirmed];
 }
 
@@ -74,27 +78,39 @@ export function bulletinHeader({ date, edition }: { date: string; edition: Footb
   return header;
 }
 
-function originOf(match: PremierLeagueResult | ConfirmedResult): string {
-  if (!("league" in match)) {
-    return "";
-  }
-
-  const outlets = match.sources.join(", ");
-  const origin = `, giải ${match.league}, theo ${outlets}`;
+function originOf({ league, sources, venueKnown, penalties }: ListedResult): string {
+  const shootout = penalties ? `, luân lưu ${penalties.home}-${penalties.away}` : "";
+  const venue = venueKnown === false ? ", không rõ sân nhà" : "";
+  const competition = league ? `, giải ${league}` : "";
+  const outlets = sources.join(", ");
+  const origin = `${shootout}${venue}${competition}, theo ${outlets}`;
 
   return origin;
 }
 
-function resultLine(match: PremierLeagueResult | ConfirmedResult): string {
-  const { home, away, homeScore, awayScore, kickoff } = match;
-  const when = vietnamStamp(kickoff);
+function playedLine(match: PremierLeagueResult | ListedResult): string {
+  const { kickoff } = match;
+  if (!("league" in match)) {
+    const stamp = vietnamStamp(kickoff);
+
+    return `đá ${stamp}, đã kết thúc`;
+  }
+
+  const day = vietnamStamp(kickoff).split(" ").slice(1).join(" ");
   const origin = originOf(match);
-  const line = `${home} ${homeScore}-${awayScore} ${away} (đá ${when}, đã kết thúc${origin})`;
+
+  return `đá ${day}, đã kết thúc${origin}`;
+}
+
+function resultLine(match: PremierLeagueResult | ListedResult): string {
+  const { home, away, homeScore, awayScore } = match;
+  const played = playedLine(match);
+  const line = `${home} ${homeScore}-${awayScore} ${away} (${played})`;
 
   return line;
 }
 
-function resultLines(results: readonly (PremierLeagueResult | ConfirmedResult)[]): string {
+function resultLines(results: readonly (PremierLeagueResult | ListedResult)[]): string {
   const lines = results.map(resultLine);
 
   return lines.join("\n") || NOTHING;

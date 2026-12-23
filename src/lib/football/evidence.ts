@@ -3,7 +3,7 @@ import { ASSERTIVE_WORDS, CLAIMED_WORDS, EVENT_TIME, GUARDED_CLAIMS, MIN_EVIDENC
 import { normalizeQuote, normalizeQuoteText } from "./editorial-text";
 import { SentenceKind } from "./enums/SentenceKind.enum";
 import { SentenceState } from "./enums/SentenceState.enum";
-import { anchorsOf, corpusOf, hasName, hasNumber, knownNames, type Anchors, type Corpus } from "./evidence-anchors";
+import { anchorsOf, corpusOf, hasName, hasNumber, knownNames, spelledParts, type Anchors, type Corpus } from "./evidence-anchors";
 import { wordPattern } from "./feed-text";
 import type { GuardedClaim } from "./interfaces/GuardedClaim.interface";
 import { sentenceSpans } from "./script-patch";
@@ -44,6 +44,8 @@ export interface SentenceCase {
   preamble: string;
   /** Câu thuộc tin không được đùa. */
   solemn?: boolean;
+  /** Câu đã bị hỏi lại: mốc phút được nhận khi người làm nằm ở câu nguồn liền kề. */
+  reasked?: boolean;
 }
 
 /** Kết luận của code. */
@@ -66,6 +68,7 @@ interface Check {
   anchors: Anchors;
   proof: Proof;
   preamble: string;
+  reasked?: boolean;
 }
 
 interface SourcedQuote {
@@ -86,18 +89,21 @@ interface Cited {
 interface Answered extends Cited {
   text: string;
   preamble: string;
+  reasked?: boolean;
 }
 
 interface Quoted extends Cited {
   anchored: Pick<Check, "text" | "anchors">;
   preamble: string;
+  reasked?: boolean;
 }
 
 const ELLIPSIS = /\.{3}|…/u;
 const ASSERTIVE = wordPattern(ASSERTIVE_WORDS);
 const CLAIMED = wordPattern(CLAIMED_WORDS);
 const MINUTE = /phút (?:thứ )?(\d{1,3})/giu;
-const QUESTION = /\?["”’)]*\s*$/u;
+const MINUTE_PHRASE = /(?:\s*(?<!\p{L})(?:ở|tại|vào|đến))?(?<!\p{L})\s*phút (?:thứ )?\d{1,3}(?:,\s*)?/giu;
+const QUESTION =/\?["”’)]*\s*$/u;
 const PROVEN: Judgement = { state: SentenceState.PROVEN, fix: "", note: "" };
 
 function doubt(note: string): Judgement {
@@ -163,8 +169,19 @@ function missingFacts({ anchors, proof, preamble }: Check): string {
   return listed && fault;
 }
 
-function misplacedMinute({ text, anchors, proof }: Check): string {
-  const spans = proof.quotes.flatMap((quote) => sentenceSpans(quote)).map((span) => span.text);
+function minuteSpans({ quotes, reasked }: { quotes: string[]; reasked: boolean }): string[] {
+  const perQuote = quotes.map((quote) => sentenceSpans(quote).map((span) => span.text));
+  if (!reasked) {
+    return perQuote.flat();
+  }
+
+  const windows = perQuote.flatMap((spans) => spans.map((span, at) => [span, spans[at + 1] ?? ""].join(" ")));
+
+  return windows;
+}
+
+function misplacedMinute({ text, anchors, proof, reasked = false }: Check): string {
+  const spans = minuteSpans({ quotes: proof.quotes, reasked });
   const holds = ({ span, minute }: { span: string; minute: number }) => {
     const corpus = corpusOf({ text: span });
     const about = anonymous(anchors) || mentioned({ anchors, corpus });
@@ -234,16 +251,16 @@ function inventedNote({ anchors, everything, preamble }: { anchors: Anchors; eve
   return listed && fault;
 }
 
-function quotedNote({ anchored, verdict, sources, preamble }: Quoted): string {
+function quotedNote({ anchored, verdict, sources, preamble, reasked }: Quoted): string {
   const proof = proofOf({ verdict, sources });
   if (!proof) {
     return "Câu trích không có thật trong bài đã nêu, hoặc quá ngắn.";
   }
 
-  return factNote({ ...anchored, proof, preamble });
+  return factNote({ ...anchored, proof, preamble, reasked });
 }
 
-function evidenceNote({ text, verdict, sources, preamble }: Answered): string {
+function evidenceNote({ text, verdict, sources, preamble, reasked }: Answered): string {
   const everything = sources.map((source) => source.text).join("\n");
   const known = knownNames(everything);
   const anchors = anchorsOf({ text, known });
@@ -257,7 +274,73 @@ function evidenceNote({ text, verdict, sources, preamble }: Answered): string {
     return inventedNote({ anchors, everything, preamble });
   }
 
-  return quotedNote({ anchored: { text, anchors }, verdict, sources, preamble });
+  return quotedNote({ anchored: { text, anchors }, verdict, sources, preamble, reasked });
+}
+
+function sourceLines({ id, text }: EvidenceSource) {
+  const spans = sentenceSpans(text);
+  const toLine = (span: (typeof spans)[number]) => ({ id, span: span.text });
+
+  return spans.map(toLine);
+}
+
+function namedLiterally({ anchors, line }: { anchors: Anchors; line: string }): boolean {
+  const words = new Set(spelledParts(line));
+  const named = anchors.names.some((name) => spelledParts(name).every((part) => words.has(part)));
+  const corpus = corpusOf({ text: line });
+  const teamed = anchors.teams.some((team) => corpus.teams.has(team));
+
+  return named || teamed;
+}
+
+function contestedMinute({ text, sources }: Pick<SentenceCase, "text" | "sources">): boolean {
+  const everything = sources.map((source) => source.text).join("\n");
+  const known = knownNames(everything);
+  const anchors = anchorsOf({ text, known });
+  if (anonymous(anchors)) {
+    return false;
+  }
+
+  const minutes = [...text.matchAll(MINUTE)].map((match) => Number(match[1]));
+  const lines = sources.flatMap(sourceLines);
+  const disputed = (minute: number) => {
+    const holding = lines.filter((line) => corpusOf({ text: line.span }).numbers.includes(minute));
+    const agreeing = holding.filter((line) => namedLiterally({ anchors, line: line.span }));
+    const agreeingIds = agreeing.map((line) => line.id);
+    const backers = new Set(agreeingIds);
+    const elsewhere = (line: (typeof holding)[number]) => !backers.has(line.id) && knownNames(line.span).size > 0;
+
+    return backers.size > 0 && holding.some(elsewhere);
+  };
+
+  return minutes.some(disputed);
+}
+
+function withoutMinute(text: string): string {
+  const bare = text.replace(MINUTE_PHRASE, "").replace(/\s+([,.;:!?])/g, "$1").trim();
+  const first = bare.charAt(0).toUpperCase();
+
+  const rest = bare.slice(1);
+  const sentence = `${first}${rest}`;
+
+  return sentence;
+}
+
+function overruled(sentenceCase: SentenceCase & { verdict: SentenceVerdict }): Judgement {
+  const { verdict, solemn, text } = sentenceCase;
+  if (verdict.kind === SentenceKind.JOKE && solemn) {
+    return { state: SentenceState.PATCH, fix: "", note: "Tin toà án hay tin nặng không được đùa." };
+  }
+
+  if (contestedMinute(sentenceCase)) {
+    const stripped = withoutMinute(text);
+
+    return { state: SentenceState.PATCH, fix: stripped, note: "Các báo gắn mốc phút này cho những việc khác nhau nên bỏ mốc phút." };
+  }
+
+  const fault = evidenceNote(sentenceCase);
+
+  return judgedBy(fault);
 }
 
 /** Đối chiếu một câu: chưa có trả lời, khai thiếu nguồn, hay dẫn chứng không đứng vững đều không được đi tiếp. */
@@ -267,16 +350,10 @@ export function judgeSentence(sentenceCase: SentenceCase): Judgement {
     return doubt("Câu này chưa được soát.");
   }
 
-  const { supported, nonsense, fix, note, kind } = verdict;
+  const { supported, nonsense, fix, note } = verdict;
   if (nonsense || !supported) {
     return { state: SentenceState.PATCH, fix, note };
   }
 
-  if (kind === SentenceKind.JOKE && sentenceCase.solemn) {
-    return { state: SentenceState.PATCH, fix: "", note: "Tin toà án hay tin nặng không được đùa." };
-  }
-
-  const fault = evidenceNote({ ...sentenceCase, verdict });
-
-  return judgedBy(fault);
+  return overruled({ ...sentenceCase, verdict });
 }

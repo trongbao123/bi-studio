@@ -1,5 +1,6 @@
-import { FALLBACK_CLOSING, NEUTRAL_OPENING, REVIEW_PATCH_ROUNDS } from "@/lib/football/constants/script.constant";
+import { FALLBACK_CLOSING, NEUTRAL_OPENING, REVIEW_MAX_CALLS, REVIEW_PATCH_ROUNDS } from "@/lib/football/constants/script.constant";
 import type { FootballPick, RejectedPick } from "@/lib/football/editorial";
+import { FootballAiStep } from "@/lib/football/enums/FootballAiStep.enum";
 import { ScriptSegmentKind } from "@/lib/football/enums/ScriptSegmentKind.enum";
 import { SentenceState } from "@/lib/football/enums/SentenceState.enum";
 import { headlineSegments, type ScriptSegment } from "@/lib/football/script";
@@ -7,7 +8,7 @@ import { blockIssues } from "@/lib/football/script-checks";
 import { dropPick, fallbackHeadline, neutralHeadline, patchText, rebuiltOpening } from "@/lib/football/script-patch";
 import { scoredResults } from "@/lib/football/script-prompts";
 import type { FactIssue } from "@/lib/story/history-types";
-import { reviewSentences, unprovenBlocks, type SentenceFault, type SentenceReview } from "./football-script-sentences";
+import { reviewBatches, reviewSentences, unprovenBlocks, type SentenceFault, type SentenceReview } from "./football-script-sentences";
 import type { Bulletin } from "./football-script-writer";
 
 /** Kịch bản sau vòng soát: mọi câu còn lại đều đã được soát đúng nguyên văn. */
@@ -89,6 +90,11 @@ async function convergeBlocks(review: SentenceReview): Promise<Converged> {
   for (let round = 0; round <= REVIEW_PATCH_ROUNDS; round += 1) {
     const targets = unprovenBlocks(current);
     const pending = { ...current, targets };
+    const planned = current.bulletin.gate.calls[FootballAiStep.REVIEW] + reviewBatches(pending).length;
+    if (planned >= REVIEW_MAX_CALLS) {
+      break;
+    }
+
     const faults = targets.length > 0 ? await reviewSentences(pending) : [];
 
     if (round === REVIEW_PATCH_ROUNDS) {

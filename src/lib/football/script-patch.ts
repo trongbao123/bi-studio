@@ -22,6 +22,7 @@ interface LocatedSpan extends Span {
 }
 
 const SENTENCE = /[^.!?…]*(?:[.!?…]+(?!\p{L}|\p{N})["”’)]*|$)/gu;
+const ABBREVIATED_END = /(?<![\p{L}\p{N}])(?:TP|TX|TS|ThS|GS|PGS|BS|Mr|St|Dr)\.$/u;
 const LABEL_PREFIX = /^Tin(?: [\p{L} ]{1,30})?:\s*/iu;
 const MIN_OVERLAP = 0.6;
 const EXACT_SCORE = 2;
@@ -39,8 +40,20 @@ function toSpan(match: RegExpExecArray): SentenceSpan {
 export function sentenceSpans(text: string): SentenceSpan[] {
   const matches = [...text.matchAll(SENTENCE)];
   const spoken = matches.filter((match) => match[0].trim() !== "");
+  const spans = spoken.map(toSpan);
 
-  return spoken.map(toSpan);
+  return spans.reduce<SentenceSpan[]>((joined, span) => joinAbbreviated({ joined, span, text }), []);
+}
+
+function joinAbbreviated({ joined, span, text }: { joined: SentenceSpan[]; span: SentenceSpan; text: string }): SentenceSpan[] {
+  const previous = joined.at(-1);
+  if (!previous || !ABBREVIATED_END.test(previous.text)) {
+    return [...joined, span];
+  }
+
+  const merged = { start: previous.start, end: span.end, text: text.slice(previous.start, span.end) };
+
+  return [...joined.slice(0, -1), merged];
 }
 
 function wordsOf(text: string): string[] {

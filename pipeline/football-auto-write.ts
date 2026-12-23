@@ -99,7 +99,7 @@ async function scriptFor({ job, news }: Omit<Written, "script">): Promise<Footba
   const matchKeys = news.confirmedResults.map(confirmedMatchKey);
   await saveFootballCollection({ claim, usedStories: collected, resultIds: news.resultIds, matchKeys });
 
-  const request = { date, edition, ...footballScriptInputs(news), confirmed: news.confirmedResults };
+  const request = { date, edition, ...footballScriptInputs(news) };
   const authorize = () => assertFootballClaim(claim);
   const script = await produceFootballScript({ ...request, ai: textProvider(), authorize, signal });
 

@@ -44,7 +44,6 @@ interface Token {
 
 interface Candidate {
   token: Token;
-  next: Token | undefined;
   known: Set<string>;
 }
 
@@ -93,6 +92,14 @@ function partsOf(text: string): string[] {
   return parts;
 }
 
+/** Các phần chữ thường còn nguyên dấu, để "Giá" không khớp "Gia". */
+export function spelledParts(text: string): string[] {
+  const lowered = text.normalize("NFC").toLowerCase();
+  const parts = lowered.match(/[\p{L}\p{N}]+/gu) ?? [];
+
+  return parts;
+}
+
 function wordValue(word: string): number {
   const lowered = word.toLowerCase();
   const spelled = lowered === FOUR_ALIAS ? "bốn" : lowered;
@@ -120,10 +127,9 @@ function tokensOf(text: string): Token[] {
   return matches.map(toToken);
 }
 
-function openingName({ token, next, known }: Candidate): boolean {
+function openingName({ token, known }: Candidate): boolean {
   const lowered = token.text.toLowerCase();
-  const paired = next !== undefined && CAPITAL.test(next.text);
-  const recognised = paired || partsOf(token.text).every((part) => known.has(part));
+  const recognised = spelledParts(token.text).every((part) => known.has(part));
 
   return recognised && !STARTER_WORDS.includes(lowered);
 }
@@ -142,8 +148,10 @@ function isName(candidate: Candidate): boolean {
 /** Các phần của tên riêng viết giữa câu trong chữ nguồn, để nhận ra tên đứng đầu câu. */
 export function knownNames(text: string): Set<string> {
   const tokens = tokensOf(text);
-  const proper = tokens.filter((token) => !token.initial && CAPITAL.test(token.text));
-  const parts = proper.flatMap((token) => partsOf(token.text));
+  const common = tokens.filter((token) => !CAPITAL.test(token.text)).map((token) => token.text);
+  const ordinary = new Set(common);
+  const proper = tokens.filter((token) => !token.initial && CAPITAL.test(token.text) && !ordinary.has(token.text.toLowerCase()));
+  const parts = proper.flatMap((token) => spelledParts(token.text));
 
   return new Set(parts);
 }
@@ -166,7 +174,7 @@ export function anchorsOf({ text, known }: { text: string; known: Set<string> })
   const teams = detectFootballTeams(text);
   const rest = stripTeamNames(text);
   const tokens = tokensOf(rest);
-  const named = tokens.filter((token, at) => isName({ token, next: tokens[at + 1], known }));
+  const named = tokens.filter((token) => isName({ token, known }));
   const names = named.map((token) => token.text);
   const numbers = numbersIn(text);
 

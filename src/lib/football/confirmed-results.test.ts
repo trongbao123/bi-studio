@@ -27,6 +27,23 @@ describe("AC-3 tỉ số giải khác đã được hai báo xác nhận", () =>
     expect(scoreIssues({ text: "Real Madrid thắng Barcelona 3-2.", results })).toHaveLength(1);
   });
 
+  const lineFor = (extra: object) => factDossier({ context: { ...CONTEXT, confirmed: [{ ...CLASH, ...extra }] }, picks: [] });
+
+  it("giờ bóng lăn là giả định nên chỉ nêu ngày", () => {
+    expect(lineFor({})).toContain("(đá ngày 23/12, đã kết thúc");
+  });
+
+  it("chưa rõ sân nhà và giải thì ghi rõ, không nêu giải rỗng", () => {
+    const dossier = lineFor({ venueKnown: false, league: "" });
+
+    expect(dossier).toContain("không rõ sân nhà");
+    expect(dossier).not.toContain("giải ,");
+  });
+
+  it("luân lưu ghi tách khỏi tỉ số", () => {
+    expect(lineFor({ penalties: { home: 4, away: 3 } })).toContain("Real Madrid 3-2 Barcelona (đá ngày 23/12, đã kết thúc, luân lưu 4-3");
+  });
+
   it("hồ sơ viết và soát đều nêu trận, giải và nguồn", () => {
     const line = /Real Madrid 3-2 Barcelona \(.*La Liga.*VnExpress, BBC\)/;
     const league = evidenceSources({ context: CONTEXT, picks: [] }).find((source) => source.id === "fpl");

@@ -27,7 +27,7 @@ export const STARTER_WORDS: readonly string[] = [
   "thế", "vậy", "nhắc", "mình", "chúng", "cả", "chào", "chúc", "hẹn", "cảm", "một", "hai", "ba", "không", "chuyện", "lịch", "kết", "bàn", "phía",
 ];
 /** Chữ hay viết hoa trong cụm tiếng Việt mà bản thân không định danh ai. */
-export const GENERIC_CAPITALS: readonly string[] = ["cúp", "siêu", "giải", "chủ", "nhật", "thứ", "vàng", "liên", "đoàn", "bóng", "đá", "ngoại", "hạng"];
+export const GENERIC_CAPITALS: readonly string[] = ["cúp", "siêu", "giải", "chủ", "nhật", "thứ", "vàng", "liên", "đoàn", "bóng", "đá", "ngoại", "hạng", "tết"];
 /** Cách gọi tiếng Anh cho tên viết tiếng Việt; bài có vế phải thì câu được dùng vế trái. */
 export const NAME_ALIASES: readonly (readonly [string, RegExp])[] = [
   ["Anh", /\b(?:england|english|british|britain|uk|premier league|women's super league|wsl)\b/i],

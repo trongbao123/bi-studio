@@ -1,4 +1,4 @@
-import { REVIEW_JOB, REVIEW_MAX_OUTPUT_TOKENS } from "@/lib/football/constants/script.constant";
+import { REVIEW_BATCH_SENTENCES, REVIEW_CONCURRENCY, REVIEW_JOB, REVIEW_MAX_OUTPUT_TOKENS } from "@/lib/football/constants/script.constant";
 import type { FootballPick } from "@/lib/football/editorial";
 import { FootballAiStep } from "@/lib/football/enums/FootballAiStep.enum";
 import { ScriptSegmentKind } from "@/lib/football/enums/ScriptSegmentKind.enum";
@@ -201,13 +201,35 @@ function judged({ review, entry, verdicts }: Ruling): SentenceFault {
   const preamble = auditPreamble({ context, picks: scoped });
   const verdict = verdicts.find((candidate) => candidate.n === entry.n);
   const solemn = isSolemn({ blocks, at, picks });
-  const judgement = judgeSentence({ text: sentence, verdict, sources, preamble, solemn });
+  const reasked = review.notes.has(keyOf(entry));
+  const judgement = judgeSentence({ text: sentence, verdict, sources, preamble, solemn, reasked });
 
   return { ...judgement, at, sentence };
 }
 
-/** Một lượt AI soát các câu chưa đạt của những khối đã chọn; ghi câu đạt, trả câu chưa đạt. */
-export async function reviewSentences(review: SentenceReview): Promise<SentenceFault[]> {
+/** Chia các khối cần soát thành lô giữ nguyên khối, mỗi lô một lượt AI. */
+export function reviewBatches(review: SentenceReview): number[][] {
+  const batches: number[][] = [];
+  let size = 0;
+
+  for (const at of review.targets) {
+    const own = numberedSentences({ ...review, targets: [at] });
+    const last = batches.at(-1);
+    const fits = last !== undefined && size + own.length <= REVIEW_BATCH_SENTENCES;
+    if (fits) {
+      last.push(at);
+      size += own.length;
+      continue;
+    }
+
+    batches.push([at]);
+    size = own.length;
+  }
+
+  return batches;
+}
+
+async function reviewBatch(review: SentenceReview): Promise<SentenceFault[]> {
   const numbered = numberedSentences(review);
   const verdicts = await askAuditor({ review, numbered });
   const results = numbered.map((entry) => judged({ review, entry, verdicts }));
@@ -222,4 +244,21 @@ export async function reviewSentences(review: SentenceReview): Promise<SentenceF
   }
 
   return results.filter((result) => result.state !== SentenceState.PROVEN);
+}
+
+/** Soát các câu chưa đạt của những khối đã chọn, chạy song song có giới hạn; ghi câu đạt, trả câu chưa đạt. */
+export async function reviewSentences(review: SentenceReview): Promise<SentenceFault[]> {
+  const batches = reviewBatches(review);
+  const faults: SentenceFault[] = [];
+
+  for (let from = 0; from < batches.length; from += REVIEW_CONCURRENCY) {
+    const wave = batches.slice(from, from + REVIEW_CONCURRENCY);
+    const asking = (targets: number[]) => reviewBatch({ ...review, targets });
+    const pending = wave.map(asking);
+    const answers = await Promise.all(pending);
+    const found = answers.flat();
+    faults.push(...found);
+  }
+
+  return faults;
 }

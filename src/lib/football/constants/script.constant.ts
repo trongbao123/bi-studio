@@ -10,8 +10,12 @@ export const VN_KICKOFF_FORMAT: Intl.DateTimeFormatOptions = {
 export const WRITER_MAX_CALLS = 2;
 /** Chỗ cho kịch bản và phần suy nghĩ của model. */
 export const WRITER_MAX_OUTPUT_TOKENS = 32_000;
-/** Trần lượt soát mỗi bản; chỉ lượt đầu soát cả bài. */
-export const REVIEW_MAX_CALLS = 5;
+/** Trần lượt gọi model cho khâu soát mỗi bản, tính cả các lô chia nhỏ và lượt dựng lại mở đầu. */
+export const REVIEW_MAX_CALLS = 8;
+/** Số câu tối đa một lượt soát; đo 23/12: 100 câu ra 28,5 nghìn token trên trần 32 nghìn. */
+export const REVIEW_BATCH_SENTENCES = 80;
+/** Số lượt soát chạy song song. */
+export const REVIEW_CONCURRENCY = 3;
 /** Việc AI của lượt soát: chuỗi mặc định đứng đầu bằng hãng khác với chuỗi của lượt viết. */
 export const REVIEW_JOB: AiJobId = "script-critic";
 /** Số lượt soát được vá tiếp; sau đó chỉ còn một lượt xác nhận bản vá. */
