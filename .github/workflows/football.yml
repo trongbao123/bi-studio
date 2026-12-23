@@ -160,10 +160,13 @@ jobs:
           VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
           VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
           VAPID_SUBJECT: ${{ secrets.VAPID_SUBJECT }}
-      # Job dựng xong thì tự xoá thư mục, nên còn thư mục nghĩa là khung còn dở.
+      # Chỉ lưu khi khung còn dựng tiếp được: hết lượt hoặc quá giờ thì không lượt nào đọc cache đó nữa.
       - id: left
         if: always() && steps.produce.outcome != 'skipped'
-        run: echo "video=$(ls .render/football 2>/dev/null | head -n 1)" >> "$GITHUB_OUTPUT"
+        run: pnpm exec tsx pipeline/football-due.ts pending "$SERIES_ARG"
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SECRETS_KEY: ${{ secrets.SECRETS_KEY }}
       - if: always() && steps.left.outputs.video != ''
         uses: actions/cache/save@v4
         with:

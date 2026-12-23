@@ -103,18 +103,34 @@ async function settleEditions({ seriesId, notify, comedy, autopilot }: Settlemen
   return { now, entries: stored.entries, corruptKeys: stored.corruptKeys };
 }
 
-function isStillClaimable({ record, slot, nowMs }: { record: FootballEditionRecord | null; slot: FootballSlot; nowMs: number }): boolean {
+function isStartInTime({ record, slot, nowMs }: { record: FootballEditionRecord | null; slot: FootballSlot; nowMs: number }): boolean {
   const scripted = record?.chapterId != null;
-  const inTime = nowMs <= latestFootballStart({ slot, scripted }).getTime();
+  const latestStart = latestFootballStart({ slot, scripted });
+
+  return nowMs <= latestStart.getTime();
+}
+
+/**
+ * Khung đã lưu còn làm tiếp được: chưa đóng, còn lượt và còn kịp giờ.
+ * @param state - bản ghi, khung và giờ DB
+ * @returns false thì không lượt nào sau này dựng tiếp, không cần giữ cache của nó
+ */
+export function isResumableEdition({ record, slot, nowMs }: { record: FootballEditionRecord; slot: FootballSlot; nowMs: number }): boolean {
+  const open = !EDITION_CLOSED_STATUSES.includes(record.status);
+  const spare = footballPhaseAttempts(record) < EDITION_MAX_ATTEMPTS;
+  const inTime = isStartInTime({ record, slot, nowMs });
+
+  return open && spare && inTime;
+}
+
+function isStillClaimable({ record, slot, nowMs }: { record: FootballEditionRecord | null; slot: FootballSlot; nowMs: number }): boolean {
   if (!record) {
-    return inTime;
+    return isStartInTime({ record, slot, nowMs });
   }
 
   const stopped = record.status === FootballEditionStatus.FAILED || record.heartbeatAtMs <= nowMs - EDITION_LEASE_MS;
-  const open = !EDITION_CLOSED_STATUSES.includes(record.status);
-  const spare = footballPhaseAttempts(record) < EDITION_MAX_ATTEMPTS;
 
-  return inTime && open && stopped && spare;
+  return stopped && isResumableEdition({ record, slot, nowMs });
 }
 
 /**

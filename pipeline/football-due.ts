@@ -1,18 +1,20 @@
 import { appendFile } from "node:fs/promises";
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { appSettings, series } from "@/db/schema";
 import { exitWhenUsageSettled } from "@/lib/ai/job-usage";
 import { studioAiPaused } from "@/lib/ai/studio-pause";
-import { EDITION_CLOSED_STATUSES, EDITION_NOTICE_SUFFIX } from "@/lib/football/constants/edition.constant";
+import { EDITION_NOTICE_SUFFIX } from "@/lib/football/constants/edition.constant";
+import { footballSlot } from "@/lib/football/edition";
 import { FOOTBALL_DUE_OUTPUT, FOOTBALL_PENDING_COMMAND, FOOTBALL_PENDING_OUTPUT, FOOTBALL_PROMPT_NOTICE_PREFIX } from "@/lib/football/constants/publication.constant";
 import { FOOTBALL_CHANNEL_KEY } from "@/lib/football/football-story";
 import { notifyDelivered } from "@/lib/notify";
 import { FootballPromptKey } from "@/lib/prompts/enums/FootballPromptKey.enum";
 import { absentPromptKeys, loadPromptPack, rejectedPromptKeys } from "@/lib/prompts/store";
 import { loadSecrets } from "@/lib/secrets";
-import { hasFootballWork } from "./football-edition";
-import { seriesPrefix, statusList } from "./football-edition-sql";
+import { hasFootballWork, isResumableEdition } from "./football-edition";
+import { listFootballEditions } from "./football-edition-ledger";
+import { readDatabaseNow } from "./football-edition-store";
 import { settleFootballNotice, takeFootballNotice } from "./football-edition-sweep";
 
 /**
@@ -69,20 +71,19 @@ export async function footballDueSeries(): Promise<number[]> {
 }
 
 /**
- * Video đã có kịch bản mà khung chưa đóng của bộ, để workflow khôi phục đúng cache cảnh của nó.
+ * Video đã có kịch bản mà khung còn dựng tiếp được, để workflow khôi phục và lưu đúng cache cảnh của nó.
  * @param seriesId - bộ bóng đá
- * @returns mã video, null khi không có
+ * @returns mã video của khung mới nhất, null khi không có
  */
 export async function pendingFootballVideo(seriesId: number): Promise<number | null> {
-  const prefix = seriesPrefix(seriesId);
-  const closed = statusList(EDITION_CLOSED_STATUSES);
-  const rows = await db().execute(sql`
-    select value->>'videoId' as video_id from app_settings
-    where starts_with(key, ${prefix}) and value->>'videoId' is not null and value->>'status' not in (${closed})
-    order by (value->>'startsAtMs')::bigint desc limit 1`);
-  const videoId = Number(rows[0]?.video_id);
+  const now = await readDatabaseNow();
+  const nowMs = now.getTime();
+  const { entries } = await listFootballEditions({ seriesId, nowMs });
+  const dated = entries.map(({ date, edition, record }) => ({ record, slot: footballSlot({ date, edition }) }));
+  const resumable = dated.filter(({ record, slot }) => record.videoId !== null && isResumableEdition({ record, slot, nowMs }));
+  const [latest] = resumable.toSorted((left, right) => right.slot.startsAt.getTime() - left.slot.startsAt.getTime());
 
-  return videoId || null;
+  return latest?.record.videoId ?? null;
 }
 
 async function writeOutput(line: string): Promise<void> {
