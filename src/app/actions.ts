@@ -1,7 +1,7 @@
 "use server";
 import { defaultTargetWords } from "@/lib/story/default-words";
 import { ChapterDraftField } from "@/lib/story/enums/ChapterDraftField.enum";
-import { saveOwnerChapterDraft, unapproveChapter } from "@/lib/story/chapter-edits";
+import { saveTypedChapterDraft, unapproveChapter } from "@/lib/story/chapter-edits";
 
 import { studioAiPaused } from "@/lib/ai/studio-pause";
 import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
@@ -127,7 +127,8 @@ export async function saveChapterAction(chapterId: number, _: ActionState, form:
   return attempt(async () => {
     const normalizedContent = String(form.get(ChapterDraftField.Content)).replace(/\r\n?/g, "\n");
     const draft = { chapterId, title: String(form.get(ChapterDraftField.Title)), outline: String(form.get(ChapterDraftField.Outline)), content: normalizedContent };
-    await saveOwnerChapterDraft(draft);
+
+    await saveTypedChapterDraft(draft);
     updateTag(SERIES_TAG);
     revalidatePath("/", "layout");
     return "Đã lưu.";

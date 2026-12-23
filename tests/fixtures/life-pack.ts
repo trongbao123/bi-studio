@@ -19,7 +19,6 @@ const SIZED_LIST_LENGTHS: Readonly<Record<string, number>> = {
   "life.reference_ending_styles": 6,
   "life.reference_hook_types": 9,
   "life.reference_voices": 5,
-  "life.rival_opening_rules": 4,
   "life.rival_samples": 6,
   "life.trope_labels": 14,
 };

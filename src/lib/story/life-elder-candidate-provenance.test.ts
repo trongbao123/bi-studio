@@ -10,6 +10,7 @@ import { currentLifeBible, lifeBibleSourceKey } from "./life-bible";
 import { OpeningStyle } from "./enums/OpeningStyle.enum";
 import { runScriptCriticRounds } from "./script-critic";
 import { runLifeOutlineDoctorRounds } from "./life-outline-rounds";
+import { LIFE_SCENE_OUTLINE_RULE } from "./constants/life-opening.constant";
 import { generateLifeElderCandidate } from "./life-elder-candidate";
 import { polishOpening } from "./editor";
 import { bodyEventIssues } from "./life-teaser";
@@ -226,4 +227,17 @@ it("retries unpublished SEO copy and returns the audited title and fresh thumbna
   expect(seoCalls[1][0].prompt).toContain("sửa theo thân truyện");
   expect(currentLifeBible(candidate)).toBe(candidate.storyBible);
   expect(candidate.storyBible.sourceKey).toBe(lifeBibleSourceKey(LOCKED_TITLE, candidate.outline));
+});
+
+describe("AC-5 AC-6 tuổi già dàn ý và viết dùng cùng mục tiêu", () => {
+  it("lượt dàn ý nhận độ dài mới và luật hồi 1, bản trả về mang mục tiêu đó", async () => {
+    installPromptPack({ ...buildFixturePack(), "life.elder_rewrite_prompt": { t: "{{context}} {{title}} {{outline}} khoảng 25.000 từ, khoảng 2 giờ." } });
+    const ai = provider();
+
+    await generateLifeElderCandidate({ chapter: CHAPTER, series: SERIES, preview: true, ai, channel: { name: "Kênh thử", url: "https://www.youtube.com/@synthetic" } }).catch(() => undefined);
+
+    const { prompt } = vi.mocked(ai.generateJson).mock.calls[0][0];
+    expect(prompt).toContain("khoảng 17.000 từ, khoảng 90 phút");
+    expect(prompt).toContain(LIFE_SCENE_OUTLINE_RULE);
+  });
 });

@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { rewriteFromOwnerFeedback } from "./owner-rewrite";
 import { acceptOwnerRewrite, commitOwnerRewrite, releaseOwnerRewrite } from "@/lib/story/owner-feedback";
 import { writeChapterStep } from "@/lib/story/service";
-vi.mock("@/lib/story/owner-feedback", () => ({ acceptOwnerRewrite: vi.fn(), commitOwnerRewrite: vi.fn(async () => true), releaseOwnerRewrite: vi.fn(), ownerRewriteInstruction: { run: (_body: string, work: () => unknown) => work() } }));
+vi.mock("@/lib/story/owner-feedback", () => ({ acceptOwnerRewrite: vi.fn(), commitOwnerRewrite: vi.fn(async () => true), releaseOwnerRewrite: vi.fn(), ownerRewriteInstruction: { run: (context: unknown, work: () => unknown) => { contexts.push(context); return work(); } } }));
+const contexts = vi.hoisted(() => [] as unknown[]);
 vi.mock("@/lib/story/service", () => ({ writeChapterStep: vi.fn() }));
 vi.mock("@/lib/story/prompts", () => ({ maxContinues: () => 2 }));
 const claimed = { targetWords: 4000, body: "Góp ý", source: { id: 1 } as never, token: "claim" };
@@ -62,6 +63,18 @@ describe("REWRITE-KEEP-BEST bản dưới ngưỡng vẫn được giữ chờ c
     vi.mocked(writeChapterStep).mockResolvedValueOnce({ enough: true } as never).mockResolvedValueOnce({ blocked: true, warning: "x", openingGate: { status: "blocked", reason: "x" } } as never);
     await expect(rewriteFromOwnerFeedback({ chapterId: 1, feedbackId: 2 })).rejects.toThrow();
     expect(releaseOwnerRewrite).toHaveBeenCalledWith(1, "claim");
+  });
+});
+
+describe("AC-5 lượt viết lại mang mục tiêu đã nhận", () => {
+  it("ngữ cảnh viết lại có targetWords của claim", async () => {
+    const quota = await import("@/lib/ai/chapter-write-quota");
+    vi.spyOn(quota, "tryReserveChapterWrite").mockResolvedValue({} as never);
+    vi.spyOn(quota, "withChapterWriteSlot").mockImplementation((_slot, work) => work());
+    vi.mocked(acceptOwnerRewrite).mockResolvedValue(claimed);
+    vi.mocked(writeChapterStep).mockResolvedValueOnce({ enough: true } as never).mockResolvedValueOnce({ blocked: false } as never);
+    await rewriteFromOwnerFeedback({ chapterId: 1, feedbackId: 2 });
+    expect(contexts.at(-1)).toMatchObject({ targetWords: 4000 });
   });
 });
 

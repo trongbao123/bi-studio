@@ -6,7 +6,10 @@ import {
   WEB_WRITE_STALL_MINUTES,
 } from "./constants/web-writer.constant";
 import { WebWriteEventKind } from "./enums/WebWriteEventKind.enum";
-import { lifeTargetWords } from "./life";
+import { readLifeTarget } from "./life-target";
+import { staleLifeWording } from "./life-wording";
+import { ensurePromptPack } from "@/lib/prompts/store";
+import { PromptPackError } from "@/lib/prompts/errors";
 import { wordCount } from "./prompts";
 import { listWebWriteCandidates } from "./web-writer";
 import { readWebWriteLog, type WebWriteEvent } from "./web-writer-log";
@@ -116,6 +119,28 @@ export interface WebWriterBoard {
   awaitingApproval: WebWriteChapterRef[];
   /** Nhật ký, mới nhất trước. */
   log: WebWriteLogLine[];
+  /** Nguồn prompt còn câu chữ cũ mà code không thay được. */
+  staleWording: string[];
+  /** Lý do chưa soi được câu chữ trong kho prompt; null khi đã soi. */
+  wordingCheckFailure: string | null;
+}
+
+type WordingCheck = Pick<WebWriterBoard, "staleWording" | "wordingCheckFailure">;
+
+async function loadWordingState(channelBibles: string[]): Promise<WordingCheck> {
+  try {
+    await ensurePromptPack();
+
+    return { staleWording: staleLifeWording(channelBibles), wordingCheckFailure: null };
+  } catch (error) {
+    if (!(error instanceof PromptPackError)) {
+      throw error;
+    }
+
+    const keys = [...error.missing, ...error.invalid].join(", ");
+
+    return { staleWording: [], wordingCheckFailure: keys || "không đọc được kho" };
+  }
 }
 
 /**
@@ -170,13 +195,16 @@ async function loadActiveWrites(log: WebWriteEvent[], now: Date): Promise<Active
   const draftByKey = new Map(draftEntries);
   const chapterById = await chapterTitles(chapterIds);
 
+  const targetReads = chapterIds.map((chapterId) => readLifeTarget({ chapterId, hasStarted: true }));
+  const targets = await Promise.all(targetReads);
+
   const describeLease = (lease: typeof leases[number], index: number): ActiveWebWrite => {
     const chapterId = chapterIds[index];
     const chapter = chapterById.get(chapterId);
     const draft = draftByKey.get(draftKeys[index]);
     const claimedAtText = (lease.value as { claimedAt?: string }).claimedAt;
     const claimedAt = claimedAtText ? new Date(claimedAtText) : lease.updatedAt;
-    const target = chapter ? lifeTargetWords(chapter.number) : 0;
+    const target = chapter ? targets[index] : 0;
     const words = wordCount(draft?.content ?? "");
     const parts = draft?.parts ?? 0;
     const summary = describeActiveWrite({ claimedAt, lastActivityAt: lease.updatedAt, words, parts, target, now });
@@ -233,5 +261,8 @@ export async function loadWebWriterBoard(now: Date = new Date()): Promise<WebWri
   const awaitingApproval = pickAwaitingApproval(log, chapterById);
   const logLines = log.map((event) => ({ ...event, title: chapterById.get(event.chapterId)?.title ?? "" }));
 
-  return { active, queueCount: waiting.length, queue, awaitingApproval, log: logLines };
+  const channelBibles = candidates.map((candidate) => candidate.series.bible);
+  const wordingCheck = await loadWordingState(channelBibles);
+
+  return { active, queueCount: waiting.length, queue, awaitingApproval, log: logLines, ...wordingCheck };
 }

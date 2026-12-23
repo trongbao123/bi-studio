@@ -5,8 +5,12 @@ import type { Chapter } from "@/db/schema";
 import { OpeningStyle } from "./enums/OpeningStyle.enum";
 import { RivalBodySample } from "./enums/RivalBodySample.enum";
 import { LIFE_READING_CHARS_PER_SECOND } from "./life-opening-style";
+import {
+  LIFE_SCENE_GREETING_OPENING, LIFE_SCENE_HOOK_RULE, LIFE_SCENE_OPENING_RULE, LIFE_SCENE_QUOTE_OPENING,
+  LIFE_SCENE_REFLECTION_OPENING, LIFE_SCENE_SHOCK_OPENING,
+} from "./constants/life-opening.constant";
 
-/** Bốn kiểu mở của đối thủ, cùng thứ tự với khoá life.rival_opening_rules. */
+/** Bốn kiểu mở của đối thủ. */
 export const RIVAL_OPENING_STYLES = [OpeningStyle.RIVAL_QUOTE, OpeningStyle.RIVAL_CHANNEL_QUESTION, OpeningStyle.RIVAL_SHOCK_SUMMARY, OpeningStyle.RIVAL_REFLECTION] as const;
 
 /** Loại mẫu trong khoá life.rival_samples: kiểu mở hoặc loại mẫu thân truyện. */
@@ -121,19 +125,33 @@ export function lifeRivalBodySamples(): string {
   return samples.join(BODY_SAMPLE_JOINER);
 }
 
-/** Khối YÊU CẦU MỞ ĐẦU của chương: luật và mẫu đúng kiểu được giao theo số chương. */
-export function lifeRivalOpeningBlock(chapterNumber: number, storyName: string): string {
-  const style = lifeOpeningStyleFor(chapterNumber);
-  const rules = promptList(LifePromptKey.RivalOpeningRules);
-  const ruleIndex = RIVAL_OPENING_STYLES.indexOf(style as (typeof RIVAL_OPENING_STYLES)[number]);
-  const openingRule = rules[ruleIndex];
-  if (openingRule === undefined) {
-    throw new PromptPackError(`Thiếu luật mở ${style} (vị trí ${ruleIndex}) trong ${LifePromptKey.RivalOpeningRules}.`, { missing: [`${LifePromptKey.RivalOpeningRules}#${style}`] });
+const SCENE_OPENING_BY_STYLE: Readonly<Partial<Record<OpeningStyle, string>>> = {
+  [OpeningStyle.RIVAL_QUOTE]: LIFE_SCENE_QUOTE_OPENING,
+  [OpeningStyle.RIVAL_CHANNEL_QUESTION]: LIFE_SCENE_GREETING_OPENING,
+  [OpeningStyle.RIVAL_SHOCK_SUMMARY]: LIFE_SCENE_SHOCK_OPENING,
+  [OpeningStyle.RIVAL_REFLECTION]: LIFE_SCENE_REFLECTION_OPENING,
+};
+
+/** Cách mở đã khai cho kiểu; kiểu chưa khai thì ném lỗi thay vì in chữ rỗng vào prompt. */
+export function sceneOpeningOf(style: OpeningStyle): string {
+  const opening = SCENE_OPENING_BY_STYLE[style];
+  if (!opening) {
+    throw new PromptPackError(`Thiếu cách mở cho kiểu ${style}.`, { missing: [style] });
   }
 
-  const openingSample = lifeRivalSample(style);
+  return opening;
+}
 
-  return promptText(LifePromptKey.RivalOpeningBlock, { openingRule, openingSample, storyName });
+/**
+ * Khối YÊU CẦU MỞ ĐẦU của chương: cách mở đúng kiểu được giao theo số chương và luật cảnh xung đột của chủ kênh.
+ * Luật mở và đoạn mẫu trong kho còn dặn quay ngược thời gian nên không chèn vào đây.
+ */
+export function lifeRivalOpeningBlock(chapterNumber: number, storyName: string): string {
+  const style = lifeOpeningStyleFor(chapterNumber);
+  const header = `YÊU CẦU MỞ ĐẦU của truyện này (dùng đúng kiểu dành cho chương này): ${sceneOpeningOf(style)} ${LIFE_SCENE_HOOK_RULE}`;
+  const titleLine = `TÊN TRUYỆN dùng khi mời nghe: ${storyName}. Đọc đúng cụm này, không đọc tiêu đề video. Thân truyện không lặp lại quá 4 chữ liền nhau lấy từ tiêu đề video.`;
+
+  return [header, titleLine, LIFE_SCENE_OPENING_RULE].join("\n");
 }
 
 /** Bằng chứng máy cho kiểu mở: kiểu thoại gắt cần thoại ở đầu, kiểu chào kênh cần câu hỏi khán giả; hai kiểu còn lại do Doctor chấm. */

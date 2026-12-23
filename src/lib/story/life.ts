@@ -20,6 +20,8 @@ import { lifeThumbPromptB, lifeThumbTextRule } from "./life-thumb";
 import { lifeStoryNameOf } from "./life-story-name";
 import { currentLifeBible } from "./life-bible";
 import { lifeRivalBodySamples, lifeRivalOpeningBlock } from "./life-rival-opening";
+import { LIFE_SCENE_CRITIC_RULE, LIFE_SCENE_OUTLINE_RULE } from "./constants/life-opening.constant";
+import { currentLifeWording, warnStaleChannelBible, warnStaleLifePrompt } from "./life-wording";
 
 export { lifeActs, lifeTitleRule, lifeThumbTextRule };
 
@@ -27,27 +29,23 @@ export const LIFE_GENRE = "Chuyện đời";
 export const isLifeStory = (s: Pick<Series, "genre"> | null | undefined) => s?.genre === LIFE_GENRE;
 
 /**
- * Chủ kênh 18/11/2026: bản 10–14 phút "ngắn quá không ăn thua" → một truyện liền mạch ≥ 1 tiếng, không chia chương.
- * Chủ kênh 16/12/2026 chốt ~25.000 từ (đối thủ 71–204 phút, đa số 87–167): ở ~177 từ/phút của giọng đọc ≈ 141 phút. Bản đang dùng là LIFE_AB_WORDS[60].
+ * Chủ kênh 23/12/2026 chốt ~17.000 từ (vừa 90 phút ở ~3,07 từ/giây), thay mức 25.000 từ của 16/12/2026.
+ * Một truyện liền mạch, không chia chương.
  */
-export const LIFE_TARGET_WORDS = 25000;
-/**
- * Độ dài truyện chuyện đời. A/B 60/90 (1/12/2026) đã CHỐT 60 phút (10/12/2026): xem TB kẹt ~8,5 phút dù 60 hay 90
- * → bản 90 chỉ kéo tỷ lệ giữ chân xuống; 60 phút vẫn đủ dài cho quảng cáo giữa video. Ghi vào meta.lengthVariant.
- */
-export const LIFE_AB_WORDS = { 90: 17000, 60: 25000 } as const;
+export const LIFE_TARGET_WORDS = 17000;
+/** Mục tiêu của truyện đã viết hoặc đang viết dở trước quyết định 23/12/2026. */
+export const LIFE_LEGACY_TARGET_WORDS = 25000;
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- giữ chữ ký cũ cho nơi gọi (meta.lengthVariant)
 export const lifeLengthVariant = (_chapterNumber: number): 60 | 90 => 60;
-export const lifeTargetWords = (chapterNumber: number) => LIFE_AB_WORDS[lifeLengthVariant(chapterNumber)];
 export const LIFE_TURNS_TARGET = 16;
 
 /**
- * Số phút nghe ước tính để ghi vào prompt (~177 từ/phút).
+ * Số phút nghe ước tính để ghi vào prompt (tốc độ đọc đo từ video thật).
  * @param words - số từ
  * @returns số phút, làm tròn 5
  */
 export const lifeMinutes = (words: number) => listenMinutes(words, LIFE_WORDS_PER_MINUTE);
-/** Mỗi lượt gọi AI viết ~2.750 từ (lượt dài hơn AI hay tóm tắt, lặp, kết sớm): truyện 25.000 từ ≈ 9–10 lượt. */
+/** Mỗi lượt gọi AI viết ~2.750 từ (lượt dài hơn AI hay tóm tắt, lặp, kết sớm): truyện 17.000 từ ≈ 6–7 lượt. */
 export const LIFE_PART_WORDS = 2750;
 
 /**
@@ -96,16 +94,18 @@ export function lifeScriptRules(elderAudience = true): string[] {
 
   const elderRules = elderAudience ? [lifeElderRule()] : [];
 
-  return [...openingRules, bodyRule, promptText(LifePromptKey.ScriptRuleEnding), promptText(LifePromptKey.ScriptRuleNarrator), ...elderRules];
+  return [...openingRules, LIFE_SCENE_CRITIC_RULE, bodyRule, promptText(LifePromptKey.ScriptRuleEnding), promptText(LifePromptKey.ScriptRuleNarrator), ...elderRules];
 }
 
 /** Biên tập viên AI cho chuyện đời: chấm 450 từ đầu theo luật mở đầu. */
 export function lifeOpeningCheck(elderAudience = true): OpeningCheck {
+  warnStaleLifePrompt(LifePromptKey.OpeningEditor);
+
   const openingCheck: OpeningCheck = {
-    rules: [...lifeOpeningRules(), ...(elderAudience ? [lifeElderRule()] : [])],
+    rules: [...lifeOpeningRules(), LIFE_SCENE_CRITIC_RULE, ...(elderAudience ? [lifeElderRule()] : [])],
     openingWords: LIFE_OPENING_WORDS,
     revisionStyle: lifeStyleMaster(),
-    editor: promptText(LifePromptKey.OpeningEditor),
+    editor: currentLifeWording({ source: promptText(LifePromptKey.OpeningEditor), targetWords: LIFE_TARGET_WORDS }),
   };
 
   return openingCheck;
@@ -253,8 +253,10 @@ function conflictLines(): string {
 
 /** Hết cốt truyện đã lên sẵn: nghĩ thêm truyện mới theo định hướng LIFE_DIRECTION_BRIEF, luân phiên cơ chế/nhóm so với các truyện gần nhất. */
 export function lifeOutlinePrompt(s: Series, previous: LifePreviousStory[], count: number, { avoid, audience = "" }: LifeOutlineSignals = {}) {
-  const system = lifeWriterSystem(s);
-  const prompt = promptText(LifePromptKey.OutlinePrompt, outlineVars({ s, previous, count, avoid, audience }));
+  warnStaleLifePrompt(LifePromptKey.OutlinePrompt);
+  const system = lifeWriterSystem({ ...s, targetWords: LIFE_TARGET_WORDS });
+  const base = promptText(LifePromptKey.OutlinePrompt, outlineVars({ s: { ...s, targetWords: LIFE_TARGET_WORDS }, previous, count, avoid, audience }));
+  const prompt = `${currentLifeWording({ source: base, targetWords: LIFE_TARGET_WORDS })}\n\n${LIFE_SCENE_OUTLINE_RULE}`;
 
   return { system, prompt };
 }
@@ -278,7 +280,8 @@ const CHANNEL_BIBLE_CHARS = 2000;
 
 /** Biến tên kênh và định hướng kênh dùng chung cho prompt viết/dàn ý. */
 function channelVars(s: Series): Record<string, string> {
-  const vars = { channelTitle: s.title, channelBible: s.bible.slice(0, CHANNEL_BIBLE_CHARS) };
+  warnStaleChannelBible(s.bible);
+  const vars = { channelTitle: s.title, channelBible: currentLifeWording({ source: s.bible, targetWords: s.targetWords }).slice(0, CHANNEL_BIBLE_CHARS) };
 
   return vars;
 }

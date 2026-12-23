@@ -28,7 +28,8 @@ import { LifeElderRewriteState } from "@/lib/story/enums/LifeElderRewriteState.e
 import { WriteProgressStatus } from "@/lib/story/enums/WriteProgressStatus.enum";
 import { approvalBlockedReason, isHistoryStory } from "@/lib/story/history";
 import { currentLifeBible } from "@/lib/story/life-bible";
-import { isLifeStory, LIFE_TARGET_WORDS } from "@/lib/story/life";
+import { isLifeStory } from "@/lib/story/life";
+import { readLifeTarget } from "@/lib/story/life-target";
 import { LIFE_ACT_SHARES, lifeActWords } from "@/lib/story/life-direction";
 import { manualPromptOf } from "@/lib/story/service";
 import { splitParagraphs } from "@/lib/story/paragraphs";
@@ -91,7 +92,10 @@ async function ChapterDetail({ params, searchParams }: { params: PageProps<"/cha
     notFound();
   }
 
-  return <ChapterWorkspaceView workspace={workspace} view={query.view} tab={query.tab} />;
+  const hasStarted = workspace.chapter.content.trim() !== "";
+  const targetWords = await readLifeTarget({ chapterId: workspace.chapter.id, hasStarted });
+
+  return <ChapterWorkspaceView workspace={workspace} targetWords={targetWords} view={query.view} tab={query.tab} />;
 }
 
 /**
@@ -112,22 +116,22 @@ function splitPromise(facts: ReturnType<typeof outlineParts>["facts"]): { promis
  * @param facts - Trạng thái trang và số từ đang viết.
  * @returns Năm hồi, cùng hồi đang viết.
  */
-function buildActViews(workspace: ChapterWorkspace, facts: { writing: boolean; finished: boolean; paragraphs: string[]; liveWords: number }): { acts: ActView[]; activeAct: number } {
+function buildActViews(workspace: ChapterWorkspace, facts: { writing: boolean; finished: boolean; paragraphs: string[]; liveWords: number; targetWords: number }): { acts: ActView[]; activeAct: number } {
   const { chapter, doctor } = workspace;
   const bible = currentLifeBible(chapter);
   const outline = outlineParts(chapter.outline);
-  const progress = actWordProgress({ paragraphs: facts.paragraphs, writtenWords: facts.liveWords, targetWords: LIFE_TARGET_WORDS, finished: facts.finished });
+  const progress = actWordProgress({ paragraphs: facts.paragraphs, writtenWords: facts.liveWords, targetWords: facts.targetWords, finished: facts.finished });
   const weakestAct = facts.writing ? null : doctor?.weakestAct ?? null;
   const states = actStates({ progress, writing: facts.writing, weakestAct });
   const grouped = groupBeatsIntoActs(outline.beats, bible?.acts ?? null);
   const goals = bible ? bible.acts.map((entry) => ({ act: entry.act, goal: entry.goal })) : null;
   const labels = actLabels(goals, promptList(LifePromptKey.ActNames));
-  const targets = lifeActWords(LIFE_TARGET_WORDS);
+  const targets = lifeActWords(facts.targetWords);
   const toView = (_share: number, index: number): ActView => ({
     act: index + 1, label: labels[index], share: LIFE_ACT_SHARES[index], written: progress[index].written, target: targets[index],
     state: states[index], beats: grouped[index].beats,
   });
-  const live = actWordProgress({ paragraphs: [], writtenWords: facts.liveWords, targetWords: LIFE_TARGET_WORDS, finished: false });
+  const live = actWordProgress({ paragraphs: [], writtenWords: facts.liveWords, targetWords: facts.targetWords, finished: false });
   const acts = LIFE_ACT_SHARES.map(toView);
   const activeAct = activeActNumber(live);
 
@@ -170,7 +174,7 @@ function chapterChoices({ series, facts }: { series: ChapterWorkspace["series"];
  * @param props - Dữ liệu chương và giá trị thô của `?view=` `?tab=`.
  * @returns Cây giao diện ba cột.
  */
-function ChapterWorkspaceView({ workspace, view, tab }: { workspace: ChapterWorkspace; view: string | string[] | undefined; tab: string | string[] | undefined }) {
+function ChapterWorkspaceView({ workspace, targetWords, view, tab }: { workspace: ChapterWorkspace; targetWords: number; view: string | string[] | undefined; tab: string | string[] | undefined }) {
   const now = workspace.loadedAt;
   const { chapter, series, rows, video, videoFlow, doctor, progress, previous } = workspace;
   const isLife = isLifeStory(series);
@@ -194,7 +198,7 @@ function ChapterWorkspaceView({ workspace, view, tab }: { workspace: ChapterWork
   const outline = outlineParts(chapter.outline);
   const { promise, rest: facts } = splitPromise(outline.facts);
   const bible = isLife ? currentLifeBible(chapter) : null;
-  const built = isLife ? buildActViews(workspace, { writing, finished: hasContent && !writing, paragraphs, liveWords }) : null;
+  const built = isLife ? buildActViews(workspace, { writing, finished: hasContent && !writing, paragraphs, liveWords, targetWords }) : null;
   const acts = built?.acts ?? null;
   const beats = outline.beats.map((beat) => beat.text);
   const actStarts = isLife && hasContent ? paragraphActStarts(paragraphs) : [];
@@ -297,7 +301,7 @@ function ChapterWorkspaceView({ workspace, view, tab }: { workspace: ChapterWork
           />
         </aside>
       </div>
-      {acts && <ActTimeline acts={acts} totalWords={words} targetWords={LIFE_TARGET_WORDS} />}
+      {acts && <ActTimeline acts={acts} totalWords={words} targetWords={targetWords} />}
     </ChapterNavProvider>
   );
 }

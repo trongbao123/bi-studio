@@ -14,8 +14,8 @@ describe("AC-9 form tạo truyện 3 bước", () => {
     expect(canContinue(1, "")).toBe(true);
   });
 
-  it("17.000 từ chuyện đời khoảng 1 giờ 30 (95 phút), lịch sử 7.000 từ khoảng 40 phút", () => {
-    expect(estimatedMinutes(17000, "chuyen-doi")).toBe(95);
+  it("17.000 từ chuyện đời khoảng 1 giờ 30 (90 phút), lịch sử 7.000 từ khoảng 40 phút", () => {
+    expect(estimatedMinutes(17000, "chuyen-doi")).toBe(90);
     expect(estimatedMinutes(7000, "lich-su")).toBe(40);
   });
 });

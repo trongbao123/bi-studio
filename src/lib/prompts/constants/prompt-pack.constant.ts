@@ -36,3 +36,6 @@ export const PRIVATE_GOLDEN_DIR_NAME = "golden";
 
 /** Quyền file private: chỉ chủ đọc/ghi. */
 export const PRIVATE_FILE_MODE = 0o600;
+
+/** Khoá không còn được đọc; kho đang chạy vẫn có thể còn dòng này. */
+export const RETIRED_PROMPT_KEYS: ReadonlySet<string> = new Set(["life.rival_opening_rules", "life.rival_opening_block"]);

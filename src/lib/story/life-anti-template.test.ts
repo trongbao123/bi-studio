@@ -278,8 +278,8 @@ describe("LIFE-RIVAL-STYLE AC-5 CTA đăng ký giữa truyện", () => {
 describe("LIFE-RIVAL-STYLE AC-2 prompt Writer mang kiểu mở được giao theo số chương", () => {
   it("prompt viết truyện có khối mở đối thủ đúng mẫu của chương", () => {
     const prompt = lifeChapterPrompt(series, chapter).prompt;
-    expect(prompt).toContain("[life.rival_opening_block]");
-    expect(prompt).toContain(lifeRivalSample(lifeOpeningStyleFor(chapter.number)));
+    expect(prompt).toContain("YÊU CẦU MỞ ĐẦU");
+    expect(prompt).not.toContain(lifeRivalSample(lifeOpeningStyleFor(chapter.number)));
   });
 });
 

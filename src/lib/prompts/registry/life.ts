@@ -189,8 +189,6 @@ export const LIFE_PROMPT_SPECS: Record<LifePromptKey, PromptSpec> = {
   [LifePromptKey.OpeningIssueRivalQuote]: text(),
   [LifePromptKey.OpeningIssueRivalQuestion]: text(),
   [LifePromptKey.RivalSamples]: list(),
-  [LifePromptKey.RivalOpeningRules]: list(),
-  [LifePromptKey.RivalOpeningBlock]: text(LifePromptVar.OpeningRule, LifePromptVar.OpeningSample, LifePromptVar.StoryName),
   [LifePromptKey.OpeningIssueTitleInBody]: text(LifePromptVar.Title),
   [LifePromptKey.OpeningIssueHookConcrete]: text(),
   [LifePromptKey.OpeningIssueHookAbstract]: text(),

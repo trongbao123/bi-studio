@@ -7,6 +7,7 @@ import { LifeRewriteDeadline } from "./life-budget";
 import { chapters, type LifeElderAttemptFailure } from "@/db/schema";
 import { withReservedTransaction } from "@/db/transaction";
 import { generateLifeElderCandidate, type LifeElderCandidate } from "@/lib/story/life-elder-candidate";
+import { lifeTargetUpsert } from "@/lib/story/life-target";
 import { listLifeElderRewriteQueue, markLifeElderRewriteFailure, releaseLifeElderRewrite, withLifeElderRewriteWorker, stageLifeElderRewriteQueue, type LifeElderRewriteReservation, type LifeElderRewriteSelection } from "./life-elder-rewrite-store";
 
 export { listLifeElderRewriteQueue };
@@ -68,6 +69,7 @@ async function persistLifeElderCandidate(rewrite: PersistLifeElderCandidateInput
 
     await connection.update(chapters).set({ title: candidate.title, outline: candidate.outline, storyBible: candidate.storyBible, content: candidate.content,
       summary: candidate.summary, openingGate: candidate.openingGate, openingStyle: candidate.openingStyle, elderProfile: candidate.profile, status: "draft", updatedAt: new Date() }).where(eq(chapters.id, reservation.chapterId));
+    await connection.execute(lifeTargetUpsert({ chapterId: reservation.chapterId, words: candidate.targetWords }));
     await connection.execute(sql`update life_elder_rewrites set state='awaiting_approval' where chapter_id=${reservation.chapterId}`);
     await connection.execute(sql`update videos set status='held',error=${LIFE_ELDER_REWRITE_APPROVAL_MESSAGE},meta=coalesce(meta,'{}'::jsonb)||${reviewedMeta}::jsonb||jsonb_build_object('slimRewriting',true,'elderRewriteState','awaiting_approval') where chapter_id=${reservation.chapterId}`);
     await connection.execute(sql`update life_elder_rewrites set source_version=source_version||jsonb_build_object('approvalVideos',
