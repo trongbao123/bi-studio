@@ -22,6 +22,7 @@ interface LocatedSpan extends Span {
 }
 
 const SENTENCE = /[^.!?…]*(?:[.!?…]+(?!\p{L}|\p{N})["”’)]*|$)/gu;
+const LABEL_PREFIX = /^Tin(?: [\p{L} ]{1,30})?:\s*/iu;
 const MIN_OVERLAP = 0.6;
 const EXACT_SCORE = 2;
 const HELD_SCORE = 1;
@@ -117,7 +118,21 @@ export function fallbackHeadline(pick: FootballPick): string {
   const vietnamese = pick.stories.find((story) => story.lang === NewsLang.VI);
   const headline = vietnamese ? stripScores(vietnamese.title) : `Tin ${REGION_NAMES[pick.region]}`;
 
-  return needsHedge(pick) ? `Tin chưa xác nhận: ${headline}` : headline;
+  return needsHedge(pick) ? hedgePrefix(headline) : headline;
+}
+
+/** Rào một tít; tiền tố "Tin …:" đã có thì thay chứ không chồng thêm. */
+export function hedgePrefix(headline: string): string {
+  const bare = headline.replace(LABEL_PREFIX, "");
+
+  return `Tin chưa xác nhận: ${bare}`;
+}
+
+/** Tít không nêu dữ kiện nào, dùng khi cả tít dự phòng cũng không qua soát. */
+export function neutralHeadline(pick: FootballPick): string {
+  const headline = `Tin ${REGION_NAMES[pick.region]}`;
+
+  return needsHedge(pick) ? hedgePrefix(headline) : headline;
 }
 
 /** Mở đầu dựng lại từ tít đã soát của tin đứng đầu mới. */

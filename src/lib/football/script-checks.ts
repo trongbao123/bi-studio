@@ -12,7 +12,7 @@ import type { PremierLeagueResult } from "./fixtures";
 import { scoreIssues } from "./score-check";
 import { countSpokenWords, scriptWordRange, type ScriptSegment } from "./script";
 import { attributed, hedged, mentionsPick, needsHedge } from "./script-mentions";
-import { sentenceSpans } from "./script-patch";
+import { hedgePrefix, sentenceSpans } from "./script-patch";
 
 /** Những thứ để đối chiếu một kịch bản. */
 export interface ScriptFacts {
@@ -61,7 +61,7 @@ function headingHedge({ segment, picks }: { segment: ScriptSegment; picks: Footb
   const about = ({ text, pick }: { text: string; pick: FootballPick }) => segment.storyIds.includes(pick.id) || mentionsPick({ sentence: text, pick, picks });
   const unhedged = (text: string) => !hedged(text) && open.some((pick) => about({ text, pick }));
   if (segment.kind === ScriptSegmentKind.TITLE || segment.kind === ScriptSegmentKind.HEADLINE) {
-    const fix = `Tin chưa xác nhận: ${segment.text}`;
+    const fix = hedgePrefix(segment.text);
 
     return unhedged(segment.text) ? [codeIssue({ quote: segment.text, note, fix })] : [];
   }

@@ -1,12 +1,14 @@
 import { FootballPromptKey } from "../prompts/enums/FootballPromptKey.enum";
 import { absentPromptKeys, PromptPackError, promptText, rejectedPromptKeys } from "../prompts/store";
 import { EDITION_NAMES, SLOT_HOURS, VN_KICKOFF_FORMAT } from "./constants/script.constant";
+import { FPL_SOURCE_ID } from "./constants/evidence.constant";
 import type { FootballPick } from "./editorial";
-import { footballDataBlock, vietnamStamp } from "./editorial-text";
+import { articleText, footballDataBlock, vietnamStamp } from "./editorial-text";
 import { FootballEdition } from "./enums/FootballEdition.enum";
+import type { EvidenceSource } from "./evidence";
 import type { PremierLeagueFixture, PremierLeagueResult } from "./fixtures";
 import { scriptWordRange } from "./script";
-import type { FootballStory } from "./stories";
+import type { FootballStory, IdentifiedArticle } from "./stories";
 
 /** Một khung bản tin cần viết. */
 export interface BulletinContext {
@@ -157,9 +159,41 @@ export function factDossier({ context, picks }: { context: BulletinContext; pick
   const scores = resultLines(context.results);
   const fixtures = fixtureLines(context.upcoming);
 
-  const dossier = `${sources}\n\nKết quả Ngoại hạng Anh (FPL):\n${scores}\n\nLịch Ngoại hạng Anh (FPL):\n${fixtures}`;
+  const results = `Kết quả Ngoại hạng Anh (mã nguồn ${FPL_SOURCE_ID}):\n${scores}`;
+  const dossier = `${sources}\n\n${results}\n\nLịch Ngoại hạng Anh (mã nguồn ${FPL_SOURCE_ID}):\n${fixtures}`;
 
   return dossier;
+}
+
+/** Các nguồn được phép dẫn khi soát, đúng chữ mà hồ sơ soát đã đưa cho AI. */
+export function evidenceSources({ context, picks }: { context: BulletinContext; picks: FootballPick[] }): EvidenceSource[] {
+  const stories = picks.flatMap((pick) => pick.stories);
+  const articles = stories.flatMap((story) => story.articles);
+  const reports = articles.map(reportSource);
+  const scores = resultLines(context.results);
+  const fixtures = fixtureLines(context.upcoming);
+  const league = { id: FPL_SOURCE_ID, text: `${scores}\n${fixtures}` };
+
+  return [...reports, league];
+}
+
+function reportSource(article: IdentifiedArticle): EvidenceSource {
+  const posted = vietnamStamp(article.publishedAt);
+  const report = articleText(article);
+  const text = `${article.outlet}, đăng ${posted}: ${report}`;
+
+  return { id: article.id, text };
+}
+
+/** Ngày phát và tên các báo: câu nào cũng được nhắc mà không cần dẫn. */
+export function auditPreamble({ context, picks }: { context: BulletinContext; picks: FootballPick[] }): string {
+  const outlets = picks.flatMap((pick) => pick.outlets);
+  const header = bulletinHeader(context);
+
+  const listed = outlets.join(", ");
+  const preamble = `${header} ${listed}`;
+
+  return preamble;
 }
 
 /** Prompt soát sự thật riêng của kênh bóng đá. */

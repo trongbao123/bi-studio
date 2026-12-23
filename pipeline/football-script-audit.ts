@@ -1,173 +1,116 @@
-import { FALLBACK_CLOSING, NEUTRAL_OPENING, REVIEW_MAX_OUTPUT_TOKENS, REVIEW_PATCH_ROUNDS } from "@/lib/football/constants/script.constant";
+import { FALLBACK_CLOSING, NEUTRAL_OPENING, REVIEW_PATCH_ROUNDS } from "@/lib/football/constants/script.constant";
 import type { FootballPick, RejectedPick } from "@/lib/football/editorial";
-import { FootballAiStep } from "@/lib/football/enums/FootballAiStep.enum";
 import { ScriptSegmentKind } from "@/lib/football/enums/ScriptSegmentKind.enum";
-import { headlineSegments, joinSegments, type ScriptSegment } from "@/lib/football/script";
+import { SentenceState } from "@/lib/football/enums/SentenceState.enum";
+import { headlineSegments, type ScriptSegment } from "@/lib/football/script";
 import { blockIssues } from "@/lib/football/script-checks";
-import { dropPick, fallbackHeadline, locateSpan, patchText, rebuiltOpening } from "@/lib/football/script-patch";
-import { factDossier, footballReviewPrompt } from "@/lib/football/script-prompts";
-import { factIssuesSchema } from "@/lib/story/fact-check";
+import { dropPick, fallbackHeadline, neutralHeadline, patchText, rebuiltOpening } from "@/lib/football/script-patch";
 import type { FactIssue } from "@/lib/story/history-types";
+import { reviewSentences, unprovenBlocks, type SentenceFault, type SentenceReview } from "./football-script-sentences";
 import type { Bulletin } from "./football-script-writer";
 
-/** Kịch bản sau vòng soát: mọi khối còn lại đều đã được soát đúng nguyên văn. */
+/** Kịch bản sau vòng soát: mọi câu còn lại đều đã được soát đúng nguyên văn. */
 export interface AuditVerdict {
   blocks: ScriptSegment[];
   picks: FootballPick[];
   dropped: RejectedPick[];
-  issues: FactIssue[];
-}
-
-interface Findings {
-  byBlock: Map<number, FactIssue[]>;
-  unlocated: FactIssue[];
-}
-
-interface Review {
-  bulletin: Bulletin;
-  blocks: ScriptSegment[];
-  targets: number[];
-}
-
-interface Assignment extends Omit<Review, "bulletin"> {
-  findings: Findings;
-  issues: FactIssue[];
 }
 
 interface Converged {
   blocks: ScriptSegment[];
-  findings: Findings;
+  broken: Set<number>;
 }
 
-function picksOf({ blocks, targets, picks }: { blocks: ScriptSegment[]; targets: number[]; picks: FootballPick[] }): FootballPick[] {
-  const owned = targets.flatMap((at) => blocks[at].storyIds);
-  const ids = new Set(owned);
-  const headings = targets.some((at) => blocks[at].storyIds.length === 0);
-  const lead = headings ? picks.slice(0, 1) : [];
-  const own = picks.filter((pick) => ids.has(pick.id));
-  const chosen = new Set([...lead, ...own]);
-
-  return [...chosen];
+interface Patching {
+  review: SentenceReview;
+  faults: SentenceFault[];
 }
 
-function bestTarget({ blocks, targets, quote }: { blocks: ScriptSegment[]; targets: number[]; quote: string }): number | undefined {
-  const scoreOf = (at: number) => locateSpan({ text: blocks[at].text, quote })?.score ?? 0;
-  const ranked = targets.map((at) => ({ at, score: scoreOf(at) })).toSorted((left, right) => right.score - left.score);
-  const [best] = ranked.filter((entry) => entry.score > 0);
-
-  return best?.at;
+interface BlockPatch {
+  block: ScriptSegment;
+  issues: FactIssue[];
+  picks: FootballPick[];
 }
 
-function assignIssues({ findings, issues, blocks, targets }: Assignment): void {
-  for (const issue of issues) {
-    const found = bestTarget({ blocks, targets, quote: issue.quote });
-    const only = targets.length === 1 ? targets[0] : undefined;
-    const at = found ?? only;
-    if (at === undefined) {
-      findings.unlocated.push(issue);
-      continue;
-    }
-
-    const known = findings.byBlock.get(at) ?? [];
-    findings.byBlock.set(at, [...known, issue]);
-  }
-}
-
-function codeFindings({ bulletin, blocks }: { bulletin: Bulletin; blocks: ScriptSegment[] }): Findings {
+function codeFindings({ bulletin, blocks }: { bulletin: Bulletin; blocks: ScriptSegment[] }): Map<number, FactIssue[]> {
   const { picks, mentions, context } = bulletin;
   const found = blocks.map((segment) => blockIssues({ segment, picks, mentions, results: context.results }));
   const entries = found.map((issues, at) => [at, issues] as const);
   const faulty = entries.filter(([, issues]) => issues.length > 0);
-  const byBlock = new Map(faulty);
 
-  return { byBlock, unlocated: [] };
+  return new Map(faulty);
 }
 
-async function reviewBlocks({ bulletin, blocks, targets }: Review): Promise<Findings> {
-  const { context, picks, ai, gate } = bulletin;
-  const chosen = targets.map((at) => blocks[at]);
-  const relevant = picksOf({ blocks, targets, picks });
-  const dossier = factDossier({ context, picks: relevant });
-  const script = joinSegments(chosen);
-  const brief = footballReviewPrompt({ script, dossier });
+function auditIssues({ faults, at }: { faults: SentenceFault[]; at: number }): FactIssue[] {
+  const own = faults.filter((fault) => fault.at === at && fault.state === SentenceState.PATCH);
 
-  await gate.enter(FootballAiStep.REVIEW);
-
-  const { issues } = await ai.generateJson({
-    ...brief,
-    ...gate.cancellation,
-    schema: factIssuesSchema,
-    temperature: 0,
-    job: "fact-check",
-    maxOutputTokens: REVIEW_MAX_OUTPUT_TOKENS,
-  });
-  const findings = codeFindings({ bulletin, blocks });
-  assignIssues({ findings, issues, blocks, targets });
-
-  return findings;
+  return own.map(({ sentence, fix, note }) => ({ quote: sentence, verdict: "khong-co", note, fix }));
 }
 
-function patchBlock({ block, issues }: { block: ScriptSegment; issues: FactIssue[] | undefined }): ScriptSegment {
-  if (!issues) {
+function patchBlock({ block, issues, picks }: BlockPatch): ScriptSegment {
+  if (issues.length === 0) {
     return block;
   }
 
-  const text = patchText({ text: block.text, issues });
+  const patched = patchText({ text: block.text, issues });
+  const pick = picks.find((candidate) => block.storyIds.includes(candidate.id));
+  const emptied = block.kind === ScriptSegmentKind.HEADLINE && patched === "";
+  const text = emptied && pick ? fallbackHeadline(pick) : patched;
 
   return { ...block, text };
 }
 
-function patchBlocks({ blocks, findings }: Converged): { patched: ScriptSegment[]; dirty: number[] } {
-  const patched = blocks.map((block, at) => patchBlock({ block, issues: findings.byBlock.get(at) }));
-  const rewritten = (at: number) => patched[at].text !== blocks[at].text && patched[at].text !== "";
-  const dirty = [...patched.keys()].filter(rewritten);
-
-  return { patched, dirty };
-}
-
-async function confirmBlocks({ bulletin, blocks, targets }: Review): Promise<Findings> {
-  if (targets.length === 0) {
-    return codeFindings({ bulletin, blocks });
+function patchBlocks({ review, faults }: Patching): ScriptSegment[] {
+  const { bulletin, blocks } = review;
+  const coded = codeFindings({ bulletin, blocks });
+  const patched: ScriptSegment[] = [];
+  for (const [at, block] of blocks.entries()) {
+    const audited = auditIssues({ faults, at });
+    const issues = [...audited, ...(coded.get(at) ?? [])];
+    const mended = patchBlock({ block, issues, picks: bulletin.picks });
+    patched.push(mended);
   }
 
-  return reviewBlocks({ bulletin, blocks, targets });
+  return patched;
 }
 
-async function convergeBlocks({ bulletin, blocks }: { bulletin: Bulletin; blocks: ScriptSegment[] }): Promise<Converged> {
-  let current = blocks;
-  let targets = current.flatMap((block, at) => (block.text === "" ? [] : [at]));
-  const unlocated: FactIssue[] = [];
-  const stuck = new Map<number, FactIssue[]>();
-  for (let round = 0; round < REVIEW_PATCH_ROUNDS && targets.length > 0; round += 1) {
-    const findings = await reviewBlocks({ bulletin, blocks: current, targets });
-    unlocated.push(...findings.unlocated);
-    const { patched, dirty } = patchBlocks({ blocks: current, findings });
-    for (const [at, issues] of findings.byBlock) {
-      if (patched[at].text === current[at].text) {
-        stuck.set(at, issues);
-      }
+function brokenBlocks(review: SentenceReview): Set<number> {
+  const coded = codeFindings(review);
+  const unproven = unprovenBlocks(review);
+
+  return new Set([...coded.keys(), ...unproven]);
+}
+
+async function convergeBlocks(review: SentenceReview): Promise<Converged> {
+  let current = review;
+
+  for (let round = 0; round <= REVIEW_PATCH_ROUNDS; round += 1) {
+    const targets = unprovenBlocks(current);
+    const pending = { ...current, targets };
+    const faults = targets.length > 0 ? await reviewSentences(pending) : [];
+
+    if (round === REVIEW_PATCH_ROUNDS) {
+      break;
     }
 
-    current = patched;
-    targets = dirty;
+    const blocks = patchBlocks({ review: current, faults });
+    current = { ...current, blocks };
   }
 
-  const confirmation = await confirmBlocks({ bulletin, blocks: current, targets });
-  const byBlock = new Map([...stuck, ...confirmation.byBlock]);
-  const findings = { byBlock, unlocated: [...unlocated, ...confirmation.unlocated] };
+  const broken = brokenBlocks(current);
 
-  return { blocks: current, findings };
+  return { blocks: current.blocks, broken };
 }
 
-function failedPicks({ blocks, findings, picks }: Converged & { picks: FootballPick[] }): FootballPick[] {
+function failedPicks({ blocks, broken, picks }: Converged & { picks: FootballPick[] }): FootballPick[] {
   const isBrokenStory = (at: number) => {
     const { kind, text } = blocks[at];
-    const broken = findings.byBlock.has(at) || text === "";
+    const faulty = broken.has(at) || text === "";
 
-    return kind === ScriptSegmentKind.STORY && broken;
+    return kind === ScriptSegmentKind.STORY && faulty;
   };
-  const broken = [...blocks.keys()].filter(isBrokenStory);
-  const stories = broken.map((at) => blocks[at]);
+  const positions = [...blocks.keys()].filter(isBrokenStory);
+  const stories = positions.map((at) => blocks[at]);
   const owned = stories.flatMap((block) => block.storyIds);
   const ids = new Set(owned);
 
@@ -191,7 +134,7 @@ function repairedBlock({ block, failed }: { block: ScriptSegment; failed: boolea
 
 function withHeadline({ pick, blocks }: { pick: FootballPick; blocks: ScriptSegment[] }): FootballPick {
   const heading = blocks.find((block) => block.kind === ScriptSegmentKind.HEADLINE && block.storyIds.includes(pick.id));
-  const headline = heading?.text || fallbackHeadline(pick);
+  const headline = heading?.text || neutralHeadline(pick);
 
   return { ...pick, headline };
 }
@@ -200,34 +143,43 @@ function removePicks({ blocks, failed, picks }: { blocks: ScriptSegment[]; faile
   return failed.reduce((rest, pick) => dropPick({ segments: rest, pick, picks }), blocks);
 }
 
-async function reopen({ bulletin, blocks, picks }: { bulletin: Bulletin; blocks: ScriptSegment[]; picks: FootballPick[] }): Promise<ScriptSegment[]> {
+async function reopen({ bulletin, blocks }: { bulletin: Bulletin; blocks: ScriptSegment[] }): Promise<ScriptSegment[]> {
   const at = blocks.findIndex((block) => block.kind === ScriptSegmentKind.OPENING);
-  const [lead] = picks;
+  const [lead] = bulletin.picks;
   const opening = rebuiltOpening(lead);
   const rebuilt = blocks.with(at, { ...blocks[at], text: opening });
-  const findings = await reviewBlocks({ bulletin: { ...bulletin, picks }, blocks: rebuilt, targets: [at] });
-  const failed = findings.byBlock.has(at) || findings.unlocated.length > 0;
+  const review = { bulletin, blocks: rebuilt, targets: [at], proven: new Set<string>(), notes: new Map<string, string>() };
+  const faults = await reviewSentences(review);
+  const failed = faults.length > 0 || codeFindings(review).has(at);
+  if (!failed) {
+    return rebuilt;
+  }
 
-  return failed ? rebuilt.with(at, { ...rebuilt[at], text: NEUTRAL_OPENING }) : rebuilt;
+  const neutral = { ...rebuilt[at], text: NEUTRAL_OPENING };
+
+  return rebuilt.with(at, neutral);
 }
 
 /**
- * Soát cả bài một lượt rồi chỉ soát khối vừa vá; khối tin còn lỗi thì bỏ trọn tin, khối khác còn lỗi thì
- * thay bằng câu không có khẳng định. Không bản vá nào đi tiếp mà chưa được soát.
+ * Soát từng câu của cả bài một lượt rồi chỉ soát câu chưa đạt; khối tin còn câu chưa đạt thì bỏ trọn tin,
+ * khối khác thì thay bằng câu không có khẳng định. Không câu nào đi tiếp mà chưa được chứng minh.
  */
 export async function auditBulletin({ bulletin, segments }: { bulletin: Bulletin; segments: ScriptSegment[] }): Promise<AuditVerdict> {
   const { picks } = bulletin;
   const [title, ...body] = segments;
-  const start = [title, ...headlineSegments(picks), ...body];
-  const { blocks, findings } = await convergeBlocks({ bulletin, blocks: start });
-  const failed = failedPicks({ blocks, findings, picks });
-  const mended = blocks.map((block, at) => repairedBlock({ block, failed: findings.byBlock.has(at) }));
+  const headings = headlineSegments(picks);
+  const start = [title, ...headings, ...body];
+  const review = { bulletin, blocks: start, targets: [], proven: new Set<string>(), notes: new Map<string, string>() };
+  const { blocks, broken } = await convergeBlocks(review);
+  const failed = failedPicks({ blocks, broken, picks });
+  const placed = [...blocks.entries()];
+  const mended = placed.map(([at, block]) => repairedBlock({ block, failed: broken.has(at) }));
   const kept = picks.filter((pick) => !failed.includes(pick));
   const remaining = removePicks({ blocks: mended, failed, picks });
   const headed = kept.map((pick) => withHeadline({ pick, blocks: remaining }));
   const [lead] = picks;
-  const reopened = failed.includes(lead) ? await reopen({ bulletin, blocks: remaining, picks: headed }) : remaining;
+  const reopened = failed.includes(lead) ? await reopen({ bulletin: { ...bulletin, picks: headed }, blocks: remaining }) : remaining;
   const dropped = failed.map((pick) => ({ storyIds: pick.storyIds, reason: "còn lỗi sự thật sau mọi lượt soát, bỏ trọn tin" }));
 
-  return { blocks: reopened, picks: headed, dropped, issues: findings.unlocated };
+  return { blocks: reopened, picks: headed, dropped };
 }

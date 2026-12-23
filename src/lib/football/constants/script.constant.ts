@@ -1,3 +1,4 @@
+import type { AiJobId } from "../../ai/jobs";
 import { FootballEdition } from "../enums/FootballEdition.enum";
 import { FootballRegion } from "../enums/FootballRegion.enum";
 
@@ -11,6 +12,8 @@ export const WRITER_MAX_CALLS = 2;
 export const WRITER_MAX_OUTPUT_TOKENS = 32_000;
 /** Trần lượt soát mỗi bản; chỉ lượt đầu soát cả bài. */
 export const REVIEW_MAX_CALLS = 5;
+/** Việc AI của lượt soát: chuỗi mặc định đứng đầu bằng hãng khác với chuỗi của lượt viết. */
+export const REVIEW_JOB: AiJobId = "script-critic";
 /** Số lượt soát được vá tiếp; sau đó chỉ còn một lượt xác nhận bản vá. */
 export const REVIEW_PATCH_ROUNDS = 3;
 /** Chỗ cho câu trả lời của lượt soát. */

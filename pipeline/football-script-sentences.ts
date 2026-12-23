@@ -1,0 +1,215 @@
+import { REVIEW_JOB, REVIEW_MAX_OUTPUT_TOKENS } from "@/lib/football/constants/script.constant";
+import type { FootballPick } from "@/lib/football/editorial";
+import { FootballAiStep } from "@/lib/football/enums/FootballAiStep.enum";
+import { ScriptSegmentKind } from "@/lib/football/enums/ScriptSegmentKind.enum";
+import { SentenceState } from "@/lib/football/enums/SentenceState.enum";
+import { footballAuditSchema, judgeSentence, type Judgement, type SentenceVerdict } from "@/lib/football/evidence";
+import type { ScriptSegment } from "@/lib/football/script";
+import { sentenceSpans } from "@/lib/football/script-patch";
+import { auditPreamble, evidenceSources, factDossier, footballReviewPrompt } from "@/lib/football/script-prompts";
+import type { Bulletin } from "./football-script-writer";
+
+/** Các khối đang soát và trạng thái từng câu. */
+export interface SentenceReview {
+  bulletin: Bulletin;
+  blocks: ScriptSegment[];
+  targets: number[];
+  /** Câu đã đạt, không soát lại. */
+  proven: Set<string>;
+  /** Lý do phải hỏi lại, theo câu. */
+  notes: Map<string, string>;
+}
+
+/** Một câu chưa đạt kèm kết luận của code. */
+export interface SentenceFault extends Judgement {
+  at: number;
+  sentence: string;
+}
+
+interface Placed {
+  at: number;
+  sentence: string;
+}
+
+interface Numbered extends Placed {
+  n: number;
+}
+
+interface BlockScope {
+  blocks: ScriptSegment[];
+  at: number;
+  picks: FootballPick[];
+}
+
+interface Line {
+  sentence: string;
+  entry: Numbered | undefined;
+  notes: Map<string, string>;
+}
+
+interface Block {
+  review: SentenceReview;
+  at: number;
+  numbered: Numbered[];
+}
+
+interface Ruling {
+  review: SentenceReview;
+  entry: Numbered;
+  verdicts: SentenceVerdict[];
+}
+
+const BLOCK_NAMES: Readonly<Record<ScriptSegmentKind, string>> = {
+  [ScriptSegmentKind.TITLE]: "tiêu đề",
+  [ScriptSegmentKind.HEADLINE]: "tít trên hình",
+  [ScriptSegmentKind.OPENING]: "mở đầu",
+  [ScriptSegmentKind.STORY]: "lời đọc một tin",
+  [ScriptSegmentKind.RESULTS]: "điểm kết quả",
+  [ScriptSegmentKind.FIXTURES]: "điểm lịch đấu",
+  [ScriptSegmentKind.CLOSING]: "lời kết",
+};
+
+function keyOf({ at, sentence }: Placed): string {
+  return `${at}\n${sentence}`;
+}
+
+function sentencesOf({ blocks, at }: { blocks: ScriptSegment[]; at: number }): string[] {
+  const spans = sentenceSpans(blocks[at].text);
+
+  return spans.map((span) => span.text);
+}
+
+/** Khối còn câu chưa đạt. */
+export function unprovenBlocks({ blocks, proven }: Pick<SentenceReview, "blocks" | "proven">): number[] {
+  const isOpen = (at: number) => {
+    const sentences = sentencesOf({ blocks, at });
+
+    return sentences.some((sentence) => !proven.has(keyOf({ at, sentence })));
+  };
+  const positions = [...blocks.keys()];
+
+  return positions.filter(isOpen);
+}
+
+function scopeOf({ blocks, at, picks }: BlockScope): FootballPick[] {
+  const ids = new Set(blocks[at].storyIds);
+  if (ids.size === 0) {
+    return picks;
+  }
+
+  return picks.filter((pick) => ids.has(pick.id));
+}
+
+function numberedSentences({ blocks, targets, proven }: SentenceReview): Numbered[] {
+  const placedIn = (at: number) => sentencesOf({ blocks, at }).map((sentence) => ({ at, sentence }));
+  const listed = targets.flatMap(placedIn);
+  const pending = listed.filter((entry) => !proven.has(keyOf(entry)));
+
+  return pending.map((entry, index) => ({ ...entry, n: index + 1 }));
+}
+
+function sentenceLine({ sentence, entry, notes }: Line): string {
+  if (!entry) {
+    const context = `(đã đạt, chỉ để hiểu ngữ cảnh) ${sentence}`;
+
+    return context;
+  }
+
+  const note = notes.get(keyOf(entry));
+  const line = `[#${entry.n}] ${sentence}`;
+  if (!note) {
+    return line;
+  }
+
+  const questioned = `${line}\n    Máy chưa chấp nhận lượt trước: ${note}`;
+
+  return questioned;
+}
+
+function ownerOf({ review, at }: Pick<Block, "review" | "at">): string {
+  const { blocks, bulletin } = review;
+  if (blocks[at].storyIds.length === 0) {
+    return "";
+  }
+
+  const scoped = scopeOf({ blocks, at, picks: bulletin.picks });
+  const stories = scoped.flatMap((pick) => pick.stories);
+  const articles = stories.flatMap((story) => story.articles);
+  const ids = articles.map((article) => article.id);
+  const listed = ids.join(", ");
+  const owner = ` (chỉ dẫn bài ${listed})`;
+
+  return owner;
+}
+
+function blockText({ review, at, numbered }: Block): string {
+  const { blocks, notes } = review;
+  const kind = BLOCK_NAMES[blocks[at].kind];
+  const owner = ownerOf({ review, at });
+  const lineOf = (sentence: string) => {
+    const entry = numbered.find((candidate) => candidate.at === at && candidate.sentence === sentence);
+
+    return sentenceLine({ sentence, entry, notes });
+  };
+  const lines = sentencesOf({ blocks, at }).map(lineOf);
+  const rows = [`## ${kind}${owner}`, ...lines];
+  const text = rows.join("\n");
+
+  return text;
+}
+
+async function askAuditor({ review, numbered }: { review: SentenceReview; numbered: Numbered[] }): Promise<SentenceVerdict[]> {
+  const { bulletin, blocks, targets } = review;
+  const { context, picks, ai, gate } = bulletin;
+  const scopeAt = (at: number) => scopeOf({ blocks, at, picks });
+  const scopes = targets.flatMap(scopeAt);
+  const relevant = new Set(scopes);
+  const dossier = factDossier({ context, picks: [...relevant] });
+  const texts = targets.map((at) => blockText({ review, at, numbered }));
+  const script = texts.join("\n\n");
+  const brief = footballReviewPrompt({ script, dossier });
+
+  await gate.enter(FootballAiStep.REVIEW);
+
+  const { sentences } = await ai.generateJson({
+    ...brief,
+    ...gate.cancellation,
+    schema: footballAuditSchema,
+    temperature: 0,
+    job: REVIEW_JOB,
+    maxOutputTokens: REVIEW_MAX_OUTPUT_TOKENS,
+  });
+
+  return sentences;
+}
+
+function judged({ review, entry, verdicts }: Ruling): SentenceFault {
+  const { bulletin, blocks } = review;
+  const { context, picks } = bulletin;
+  const { at, sentence } = entry;
+  const scoped = scopeOf({ blocks, at, picks });
+  const sources = evidenceSources({ context, picks: scoped });
+  const preamble = auditPreamble({ context, picks: scoped });
+  const verdict = verdicts.find((candidate) => candidate.n === entry.n);
+  const judgement = judgeSentence({ text: sentence, verdict, sources, preamble });
+
+  return { ...judgement, at, sentence };
+}
+
+/** Một lượt AI soát các câu chưa đạt của những khối đã chọn; ghi câu đạt, trả câu chưa đạt. */
+export async function reviewSentences(review: SentenceReview): Promise<SentenceFault[]> {
+  const numbered = numberedSentences(review);
+  const verdicts = await askAuditor({ review, numbered });
+  const results = numbered.map((entry) => judged({ review, entry, verdicts }));
+  for (const result of results) {
+    const key = keyOf(result);
+    if (result.state === SentenceState.PROVEN) {
+      review.proven.add(key);
+      continue;
+    }
+
+    review.notes.set(key, result.note);
+  }
+
+  return results.filter((result) => result.state !== SentenceState.PROVEN);
+}

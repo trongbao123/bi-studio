@@ -78,7 +78,7 @@ function remainingIssues({ bulletin, verdict, segments }: { bulletin: Bulletin; 
   const structure = structureIssues({ segments: verdict.blocks, picks: verdict.picks });
   const hard = lead ? thresholdFaults({ segments, picks, lead }) : [];
 
-  return [...verdict.issues, ...coded, ...[...structure, ...hard].map(codeIssue)];
+  return [...coded, ...[...structure, ...hard].map(codeIssue)];
 }
 
 interface Finished {
