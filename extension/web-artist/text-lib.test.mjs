@@ -56,3 +56,9 @@ test("Studio lỗi kéo dài thì bỏ việc chữ đang giữ để viết và
   assert.equal(last.retryAfterMs, 0);
   assert.ok(last.patch.textPausedUntil > 0);
 });
+
+test("hỏng liên tiếp thì nghỉ lâu dần, có trần", () => {
+  const pauseAfter = (textFailures) => planAfterTextOutcome({ outcome: { ok: false, kind: "failed", message: "m" }, state: { textFailures }, now: 0 }).patch.textPausedUntil;
+  assert.ok(pauseAfter(2) > pauseAfter(0));
+  assert.equal(pauseAfter(50), pauseAfter(5));
+});

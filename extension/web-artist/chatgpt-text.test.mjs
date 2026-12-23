@@ -8,7 +8,7 @@ import * as textLib from "./text-lib.mjs";
 const read = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
 
 /** Trang giả: ô chat cắt chữ quá `limit`; ô tệp nhận tệp khi `canAttach`. */
-function fakePage({ limit, canAttach, sendLimit = Infinity, ignoresClick = false }) {
+function fakePage({ limit, canAttach, sendLimit = Infinity, ignoresClick = false, onClick = null }) {
   const page = { sent: [], attached: null, text: "" };
   class Area {
     set value(next) { this.current = next.slice(0, limit); }
@@ -22,6 +22,7 @@ function fakePage({ limit, canAttach, sendLimit = Infinity, ignoresClick = false
     get disabled() { return composer.value.length > sendLimit; },
     click() {
       if (ignoresClick) return;
+      if (onClick) return onClick({ page, composer });
       page.sent.push({ text: composer.value, file: page.attached });
       page.text = `${composer.value}\n{"bi_answer":"abc","data":{}}`;
       composer.value = "";
@@ -94,4 +95,56 @@ test("AC-7 bấm gửi mà tin không đi, tệp cũng không đi: báo lỗi ng
   assert.equal(outcome.ok, false);
   assert.match(outcome.message, /chưa gửi/);
   assert.ok(page.elapsed() < 5 * 60_000, `đã chờ ${page.elapsed()} ms`);
+});
+
+const answer = '{"bi_answer":"abc","data":{}}';
+const tooLong = "The message you submitted was too long, please edit it and resubmit.";
+
+/** Trang nhận bản tệp như thường, còn bản dán thì theo `inline`. */
+const rejectInline = (inline) => ({ page, composer }) => {
+  page.sent.push({ text: composer.value, file: page.attached });
+  if (page.attached) {
+    page.text = `${page.text}\n${composer.value}\n${answer}`;
+    composer.value = "";
+    return;
+  }
+
+  inline({ page, composer });
+};
+
+test("trang xoá ô soạn rồi báo quá dài (không có lượt người dùng): chuyển sang tệp", async () => {
+  const onClick = rejectInline(({ page, composer }) => { page.text = tooLong; composer.value = ""; });
+  const { page, ask } = fakePage({ limit: 1_000_000, canAttach: true, onClick });
+  const outcome = await ask({ prompt, turnId: "abc" });
+  assert.equal(outcome.answer, answer);
+  assert.equal(page.sent.length, 2);
+  assert.equal(page.sent[1].file.content, prompt);
+});
+
+test("trang hiện lượt người dùng rồi trả lời quá dài: không gửi lời báo về Studio, chuyển sang tệp", async () => {
+  const onClick = rejectInline(({ page, composer }) => { page.text = `${composer.value}\n${tooLong}`; composer.value = ""; });
+  const { page, ask } = fakePage({ limit: 1_000_000, canAttach: true, onClick });
+  const outcome = await ask({ prompt, turnId: "abc" });
+  assert.equal(outcome.answer, answer);
+  assert.equal(page.sent[1].file.content, prompt);
+});
+
+test("trang đã nhận tin mà ô soạn còn chữ: không gửi bản thứ hai", async () => {
+  const onClick = ({ page, composer }) => {
+    page.sent.push({ text: composer.value, file: page.attached });
+    page.text = `${composer.value}\n${answer}`;
+  };
+  const { page, ask } = fakePage({ limit: 1_000_000, canAttach: true, onClick });
+  const outcome = await ask({ prompt, turnId: "abc" });
+  assert.equal(outcome.answer, answer);
+  assert.equal(page.sent.length, 1);
+  assert.equal(page.attached, null);
+});
+
+test("ô soạn trống mà khung chat không có mã lượt thì chưa tính là đã gửi", async () => {
+  const onClick = rejectInline(({ composer }) => { composer.value = ""; });
+  const { page, ask } = fakePage({ limit: 1_000_000, canAttach: true, onClick });
+  const outcome = await ask({ prompt, turnId: "abc" });
+  assert.equal(outcome.answer, answer);
+  assert.equal(page.sent[1].file.content, prompt);
 });

@@ -311,3 +311,26 @@ describe("vòng review 1", () => {
     expect(renderCacheTag({ publicationTag: "-p", storyHash: "h", isWebMeta: false })).toBe("-p");
   });
 });
+
+describe("vòng review 2", () => {
+  it("chủ kênh chấp nhận cảnh báo mà không sửa chữ: xét lại, không kẹt ở bản lùi", () => {
+    const approved = candidate({ meta: { editorialApproval: "v1" } as never });
+    expect(storyHashOf(approved)).not.toBe(storyHashOf(candidate()));
+  });
+
+  it("bản đã dựng dở hoặc vừa được đẩy không chặn việc bắn lại bản sau", async () => {
+    const rows = [
+      candidate({ videoId: 1 }), candidate({ videoId: 2 }), candidate({ videoId: 3 }),
+    ];
+    const many = setup(rows, 1);
+    await waitingWebTextVideoIds(many.deps);
+    for (const [videoId, record] of many.records) {
+      many.records.set(videoId, { ...record, status: WebTextStatus.Ready, result: { title: "T" } });
+    }
+
+    rows[0].meta = { lifeMetadataVersion: 1 } as never;
+    rows[1].meta = { renderDispatchedAt: NOW.toISOString() } as never;
+    await claimNextWebText(many.deps);
+    expect(many.dispatch.mock.calls).toEqual([[3]]);
+  });
+});
