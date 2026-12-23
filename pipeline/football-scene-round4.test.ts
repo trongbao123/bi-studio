@@ -44,6 +44,32 @@ describe("hình chính đủ lớn", () => {
   });
 });
 
+describe("đội chưa có màu riêng và lời kết", () => {
+  const scenesOf = ({ kind, sentences }: { kind: string; sentences: string[] }) => {
+    const segments = [{ kind, storyIds: ["t1"], text: sentences.join(" ") }];
+    const stories = [{ storyIds: ["t1"], headline: "Man Utd tìm tiền đạo", outlets: ["BBC"], transfer: "khong-phai" }];
+    const timings = timingsOf({ seconds: [sentences.length * 5] });
+    timings[0].cues = sentences.map((text, at) => ({ start: at * 5, end: (at + 1) * 5, text }));
+
+    return planFootballScenes({ input: scriptInput({ segments, stories }), timings });
+  };
+
+  it("câu nêu đội chưa có màu: áo trung tính ghi đúng tên, không rơi về quả bóng", () => {
+    const sentences = ["Man Utd đang hỏi mua.", "Tiền đạo này đang chơi cho Al Ahli."];
+    const last = scenesOf({ kind: "tin", sentences }).at(-1);
+    const words = last ? sceneLayers(last).flatMap((layer) => layer.texts.map((text) => text.text)) : [];
+
+    expect(last?.art.teams).toEqual(["al-ahli"]);
+    expect(words).toContain("Al Ahli");
+  });
+
+  it("cảnh lịch trong lời kết có nhãn", () => {
+    const scenes = scenesOf({ kind: "ket", sentences: ["Ngày 26 Ipswich tiếp Brentford.", "Hẹn gặp lại."] });
+
+    expect(scenes.filter((scene) => scene.art.teams.length === 2).map((scene) => scene.badge)).toEqual(["LỊCH ĐẤU"]);
+  });
+});
+
 describe("cảnh tranh", () => {
   it("file JSON chạy tay nhận illustrations", () => {
     const illustrations = [{ storyId: "t1", file: "/tmp/tranh.png" }];
@@ -68,7 +94,7 @@ describe("cảnh tranh", () => {
     }
     const difference = await promisify(execFile)(process.env.FFMPEG ?? "ffmpeg", ["-i", frames[0], "-i", frames[1], "-lavfi", "psnr", "-f", "null", "-"]);
 
-    expect(words).toContain("BBC");
+    expect(words).toContain("Chelsea có tin mới");
     expect((await stat(clip.file)).size).toBeGreaterThan(20_000);
     expect(difference.stderr).not.toContain("average:inf");
   });

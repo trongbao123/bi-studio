@@ -59,3 +59,29 @@ export const SUBJECT_LEAD_PATTERN = /^(?:(?:Nhờ vậy|Còn|Và|Trong đó)[, ]
 export const MEETING_PATTERN = /(?<!\p{L})(?:thắng|đánh bại|hạ|hòa|hoà|thua|gặp|tiếp đón|tiếp|đụng độ|chạm trán|đối đầu|so tài|làm khách(?: trước)?)(?!\p{L})/iu;
 /** Số ký tự tối đa giữa hai tên đội để còn coi là một cặp được nêu. */
 export const MEETING_GAP_CHARS = 40;
+
+/** Cách gọi ngắn chỉ dùng để chọn áo, ngoài bảng tên đội chung. */
+export const SCENE_TEAM_ALIASES: Readonly<Record<string, readonly string[]>> = {
+  "dong-nai": ["Đồng Nai"],
+  cahcm: ["Công an TP HCM", "Công An TP HCM"],
+  espanyol: ["Espanyol"],
+  "al-hilal": ["Al Hilal", "Al-Hilal"],
+};
+/** Biệt danh chỉ một đội; chỉ tính khi đội ấy đã được nêu trong cùng đoạn. */
+export const TEAM_NICKNAMES: Readonly<Record<string, readonly string[]>> = {
+  hagl: ["đội bóng phố núi", "đội phố núi"],
+  "the-cong": ["đội bóng áo lính"],
+  "nam-dinh": ["đội bóng thành Nam"],
+  "ha-tinh": ["đội bóng núi Hồng"],
+};
+/** Số viết bằng chữ từ một tới mười. */
+export const SPELLED_NUMBERS: readonly string[] = ["một", "hai", "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín", "mười"];
+/** Số chữ đứng ngay trước đơn vị điểm hoặc bàn; loại số ghép, "điểm này" và "điểm" theo nghĩa khác. */
+export const SPELLED_PATTERN =
+  /(?<!(?:mươi|mười|trăm|linh|lẻ|cuối|trong|mỗi|sang|đầu) )(?<!\p{L})(một|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười)(?= (?:điểm|bàn)(?!\p{L})(?! (?:này|đó|đáng|nhấn|đến|sáng|tựa|yếu|mạnh|chung|nóng|cộng|nữa|thắng)))/giu;
+/** Chỗ cắt vế để mỗi đội có khúc hình riêng. */
+export const CLAUSE_BOUNDARY = /(?<=[,;])\s+/u;
+/** Chữ được đứng trước tên đội mở một vế mới. */
+export const CLAUSE_SUBJECT_LEAD = /^(?:(?:còn|và|nhưng)[, ]*)?$/iu;
+/** Câu nói về cả hai bên của trận. */
+export const BOTH_SIDES_PATTERN = /(?<!\p{L})(?:hai đội|đôi bên|hai bên|cả hai)(?!\p{L})/iu;

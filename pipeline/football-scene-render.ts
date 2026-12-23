@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { FRAME_HEIGHT, FRAME_RATE, FRAME_WIDTH } from "@/lib/football/constants/scene.constant";
 import { LAYOUT_VERSION, SCENE_THREADS, SUBTITLE_STYLE } from "@/lib/football/constants/scene-style.constant";
@@ -9,6 +9,7 @@ import type { FootballScene } from "@/lib/football/scenes";
 import { once } from "./ffmpeg";
 import { runFootballFfmpeg } from "./football-ffmpeg";
 import { rasterize, type Box, type SceneLayer } from "./football-scene-draw";
+import { illustrationFilters } from "./football-scene-illustration";
 import { motionFilters } from "./football-scene-motion";
 import { backgroundSvg, PROGRESS_HEIGHT, progressSvg, sceneLayers, STRIPE_PERIOD, stripesSvg } from "./football-scene-svg";
 import { assBurnFilter, BURN_TEXT } from "./render";
@@ -18,6 +19,7 @@ const STRIPE_SPEED = 80;
 const FADE_SECONDS = 0.35;
 const BLINK_SECONDS = 0.01;
 const KEY_LENGTH = 20;
+const HASH = { algorithm: "sha256", encoding: "hex" } as const;
 const CRF = "22";
 const FIRST_LAYER_INPUT = 3;
 const LOOPED = `loop=loop=-1:size=1:start=0,setpts=N/(${FRAME_RATE}*TB)`;
@@ -52,6 +54,7 @@ interface Graph {
   layers: SceneLayer[];
   seconds: number;
   subtitles: string;
+  painted: boolean;
 }
 
 interface Encoding {
@@ -80,16 +83,30 @@ function layerFilter({ layer, at }: { layer: SceneLayer; at: number }): string[]
   return [prepared, placed];
 }
 
-function filterGraph({ layers, seconds, subtitles }: Graph): string {
+function backdropFilters({ layers, seconds, painted }: Graph): string[] {
+  const under = painted ? "under" : "v0";
+  const moving = `[bg][st]overlay=x='-mod(t*${STRIPE_SPEED},${STRIPE_PERIOD})':y=0:eval=frame[${under}]`;
+  if (!painted) {
+    return [moving];
+  }
+
+  const input = FIRST_LAYER_INPUT + layers.length;
+  const painting = illustrationFilters({ input, from: under, to: "v0", seconds });
+
+  return [moving, ...painting];
+}
+
+function filterGraph(graph: Graph): string {
+  const { layers, seconds, subtitles } = graph;
   const background = `[0:v]format=yuv420p,${LOOPED}[bg]`;
   const stripes = `[1:v]format=rgba,${LOOPED}[st]`;
   const runner = `[2:v]format=rgba,${LOOPED}[run]`;
-  const moving = `[bg][st]overlay=x='-mod(t*${STRIPE_SPEED},${STRIPE_PERIOD})':y=0:eval=frame[v0]`;
+  const backdrop = backdropFilters(graph);
   const stacked = layers.flatMap((layer, at) => layerFilter({ layer, at }));
   const progress = `[v${layers.length}][run]overlay=x='-w+w*t/${seconds}':y=0:eval=frame[vb]`;
   const burned = `[vb]format=yuv420p${subtitles}[out]`;
 
-  return [background, stripes, runner, moving, ...stacked, progress, burned].join(";");
+  return [background, stripes, runner, ...backdrop, ...stacked, progress, burned].join(";");
 }
 
 async function subtitleFilter({ scene, cues, base }: { scene: FootballScene; cues: SceneCue[]; base: string }): Promise<string> {
@@ -137,8 +154,11 @@ async function encodeScene({ request, base, frames, out }: Encoding): Promise<vo
 
     const subtitles = await subtitleFilter({ scene, cues, base });
     const seconds = frames / FRAME_RATE;
-    const graph = filterGraph({ layers, seconds, subtitles });
-    const sources = stills.flatMap((still) => ["-i", still.file]);
+    const { illustration } = scene;
+    const painted = illustration !== undefined;
+    const graph = filterGraph({ layers, seconds, subtitles, painted });
+    const files = [...stills.map((still) => still.file), ...(illustration ? [illustration] : [])];
+    const sources = files.flatMap((file) => ["-i", file]);
     const encode = ["-c:v", "libx264", "-preset", "veryfast", "-crf", CRF, "-pix_fmt", "yuv420p", "-threads", String(SCENE_THREADS)];
     const output = ["-map", "[out]", "-frames:v", String(frames), "-r", String(FRAME_RATE), ...encode, out];
     const args = ["-v", "error", ...sources, "-filter_complex_threads", "1", "-filter_complex", graph, ...output];
@@ -147,6 +167,20 @@ async function encodeScene({ request, base, frames, out }: Encoding): Promise<vo
     const removals = stills.map((still) => rm(still.file, { force: true }));
     await Promise.all(removals);
   }
+}
+
+async function pictureDigest(file: string | undefined): Promise<string> {
+  if (!file) {
+    return "";
+  }
+
+  const bytes = await readFile(file);
+
+  return digestOf(bytes);
+}
+
+function digestOf(data: string | Buffer): string {
+  return createHash(HASH.algorithm).update(data).digest(HASH.encoding);
 }
 
 /** Dựng một cảnh ra mp4; cảnh đã xong với cùng nội dung và phụ đề thì dùng lại. */
@@ -158,8 +192,9 @@ export async function renderSceneClip(request: SceneClipRequest): Promise<SceneC
   const spoken = cuesForSegment(cues, scene.start, scene.end);
   const content = { ...scene, start: 0, end: 0 };
   const drawing = sceneLayers(scene);
-  const identity = JSON.stringify({ LAYOUT_VERSION, SUBTITLE_STYLE, BURN_TEXT, frames, spoken, content, drawing });
-  const digest = createHash("sha256").update(identity).digest("hex");
+  const picture = await pictureDigest(scene.illustration);
+  const identity = JSON.stringify({ LAYOUT_VERSION, SUBTITLE_STYLE, BURN_TEXT, frames, spoken, content, drawing, picture });
+  const digest = digestOf(identity);
   const key = digest.slice(0, KEY_LENGTH);
   const base = path.join(dir, key);
   const file = `${base}.mp4`;

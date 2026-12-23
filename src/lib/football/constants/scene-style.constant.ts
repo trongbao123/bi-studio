@@ -42,7 +42,7 @@ export const FALLBACK_TEAM_COLOR = "#8f9bc4";
 export const SUBTITLE_STYLE = { fontSize: 72, marginV: 40, marginH: 120, maxLines: 2 } as const;
 
 /** Tăng khi đổi cách vẽ để cảnh đã cất được dựng lại. */
-export const LAYOUT_VERSION = 3;
+export const LAYOUT_VERSION = 4;
 /** Số cảnh dựng cùng lúc. */
 export const SCENE_PARALLEL = 3;
 /** Số luồng x264 của mỗi cảnh. */

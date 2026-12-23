@@ -10,6 +10,7 @@ import {
 } from "./constants/scene-facts.constant";
 import type { FootballSceneKind } from "./enums/FootballSceneKind.enum";
 import { figureOf, rankOf } from "./scene-figures";
+import { sceneTeams } from "./scene-teams";
 import { hasScoreText, narrationSentences } from "./scene-text";
 import { detectFootballTeams } from "./teams";
 
@@ -73,7 +74,7 @@ export interface SceneFacts {
 export function teamsNamed(text: string): string[] {
   const current = text.replace(FORMER_TEAM, " ");
 
-  return detectFootballTeams(current);
+  return sceneTeams(current);
 }
 
 function dateOf(text: string): SceneDate | undefined {

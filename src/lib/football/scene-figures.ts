@@ -7,8 +7,8 @@ import {
   TEAM_UNIT_PATTERN,
 } from "./constants/scene-facts.constant";
 import type { SceneFigure, SceneRank } from "./scene-facts";
+import { sceneTeamSpans, spellNumbers } from "./scene-teams";
 import { narrationSentences } from "./scene-text";
-import { locateFootballTeams } from "./teams";
 
 interface Clause {
   text: string;
@@ -29,14 +29,14 @@ function clausesOf(sentence: string): Clause[] {
 }
 
 function subjectsOf(clause: string): string[] {
-  const spans = locateFootballTeams({ text: clause });
+  const spans = sceneTeamSpans(clause);
   const subjects = spans.filter((span) => !OBJECT_LEAD_PATTERN.test(clause.slice(0, span.start)));
 
   return subjects.map((span) => span.team);
 }
 
 function openingSubject(clause: string): string | undefined {
-  const first = locateFootballTeams({ text: clause }).at(0);
+  const first = sceneTeamSpans(clause).at(0);
   if (first === undefined) {
     return undefined;
   }
@@ -88,7 +88,8 @@ function rankIn(sentence: string): SceneRank | undefined {
 
 /** Con số đầu tiên được đọc, kèm đội khi câu nêu rõ. */
 export function figureOf(text: string): SceneFigure | undefined {
-  const figures = narrationSentences(text).map(figureIn);
+  const written = spellNumbers(text);
+  const figures = narrationSentences(written).map(figureIn);
 
   return figures.find((figure) => figure !== undefined);
 }

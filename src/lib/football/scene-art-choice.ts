@@ -165,8 +165,10 @@ export function chooseArt({ context, history }: { context: ArtContext; history: 
   const previous = history.at(-1);
   const recent = history.slice(-RECENT_SCENES);
   const candidates = artCandidates(context);
-  const different = candidates.filter((choice) => choice.kind !== previous);
-  const pool = different.length ? different : candidates;
+  const solid = candidates.filter((choice) => !NEUTRAL_KINDS.includes(choice.kind));
+  const usable = solid.length ? solid : candidates;
+  const different = usable.filter((choice) => choice.kind !== previous);
+  const pool = different.length ? different : usable;
   const priced = pool.map((choice, rank) => ({ choice, cost: costOf({ choice, rank, recent }) }));
   const [best] = priced.toSorted((left, right) => left.cost - right.cost);
 

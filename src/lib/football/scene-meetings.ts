@@ -3,13 +3,14 @@ import { TEAM_KITS } from "./constants/team-kits.constant";
 import type { PremierLeagueFixture } from "./fixtures";
 import type { SceneMatch } from "./scene-content";
 import type { FootballScriptInput } from "./scene-input";
+import { sceneTeamSpans, sceneTeams } from "./scene-teams";
 import { dayText, kickoffText, narrationSentences } from "./scene-text";
 import type { ListedResult } from "./script-prompts";
-import { detectFootballTeams, locateFootballTeams, type TeamSpan } from "./teams";
+import type { TeamSpan } from "./teams";
 
 /** Mã đội của một tên đội bất kỳ; tên lạ thì giữ nguyên tên. */
 export function teamKey(name: string): string {
-  const [team] = detectFootballTeams(name);
+  const [team] = sceneTeams(name);
 
   return team ?? name;
 }
@@ -69,7 +70,7 @@ function meets({ sentence, left, right }: { sentence: string; left: TeamSpan; ri
 }
 
 function sentencePairs(sentence: string): string[] {
-  const spans = locateFootballTeams({ text: sentence });
+  const spans = sceneTeamSpans(sentence);
   const couples = spans.slice(1).map((right, at) => ({ sentence, left: spans[at], right }));
   const met = couples.filter(meets);
 
@@ -102,7 +103,7 @@ export function billedTeams({ teams, pairs }: { teams: string[]; pairs: readonly
 
 /** Các trận mà tin này kể: cả hai đội đều có trong tít hoặc lời đoạn, xếp theo thứ tự được nhắc. */
 export function storyMatches({ text, matches }: { text: string; matches: SceneMatch[] }): SceneMatch[] {
-  const spoken = detectFootballTeams(text);
+  const spoken = sceneTeams(text);
   const told = matches.filter((match) => match.teams?.every((team) => spoken.includes(team)));
   const firstMention = ({ teams = [] }: SceneMatch) => {
     const places = teams.map((team) => spoken.indexOf(team));
@@ -117,7 +118,7 @@ export function storyMatches({ text, matches }: { text: string; matches: SceneMa
 
 /** Trận mà câu đang đọc nói tới: nhiều đội khớp hơn thì thắng, không khớp đội nào thì không có. */
 export function matchSpoken({ text, matches }: { text: string; matches: SceneMatch[] }): SceneMatch | undefined {
-  const spoken = detectFootballTeams(text);
+  const spoken = sceneTeams(text);
   const hits = ({ teams = [] }: SceneMatch) => teams.filter((team) => spoken.includes(team)).length;
   const touched = matches.filter((match) => hits(match) > 0);
   const [best] = touched.toSorted((left, right) => hits(right) - hits(left));

@@ -25,8 +25,8 @@ import { composeLayer, rectSvg, type Box, type SceneLayer } from "./football-sce
 const ROW = { margin: 0.06, width: 0.88, first: 0.2, stagger: 0.35 };
 const FLIGHT = { size: 0.42, half: 0.5, top: 0.04, drop: 0.22, lift: 0.12 };
 const MOVE = { slot: 0.34, under: 60, floor: 10, inset: 0.8, lane: 0.62, baseline: 40, start: 20, end: 30, bend: 0.6 };
-const FIELD = { ratio: 1.6, shirtRoom: 440, ball: 56, noteWidth: 210, noteHeight: 50, noteRight: 220, noteBottom: 58, noteSize: 24 };
-const SIDE = { width: 210, fromBottom: 260, height: 250, at: 0.5, stagger: 0.3, rise: 60 };
+const FIELD = { ratio: 1.6, shirtRoom: 640, ball: 56, noteWidth: 210, noteHeight: 50, noteRight: 220, noteBottom: 58, noteSize: 24 };
+const SIDE = { width: 310, fromBottom: 400, height: 390, at: 0.5, stagger: 0.3, rise: 60 };
 const CUP = { share: 0.55, spark: 64, glint: 0.9 };
 const DUGOUT = { share: 0.62, shift: 90 };
 const HAMMER = { share: 0.6, head: 0.14, above: 40, blockShare: 0.56, blockTop: 96, blockHeight: 86, floorSpread: 80, floorHeight: 8 };

@@ -41,12 +41,23 @@ const MIRRORED_TEXT_X = 950;
 const HEADLINE_ART_X = 1090;
 const DASH_INSET = 6;
 const TITLE_INDENT = 50;
-const PICTURE = { short: 430, tall: 525, left: LEFT, width: CONTENT_WIDTH };
+const PICTURE = { art: { x: LEFT, y: 290, width: CONTENT_WIDTH, height: 555 }, kickerWithNote: 1060 };
+const NOTE_PLACES: Readonly<Record<"bottom" | "top", NotePlace>> = {
+  bottom: { y: 762, height: 80, width: CONTENT_WIDTH },
+  top: { y: 178, height: 66, width: 620, right: LEFT + CONTENT_WIDTH },
+};
 
 /** Một chu kỳ sọc nền (px); nền trượt đúng chu kỳ này thì liền mạch. */
 export const STRIPE_PERIOD = 320;
 /** Chiều cao thanh chạy trên đỉnh khung. */
 export const PROGRESS_HEIGHT = 12;
+
+interface NotePlace {
+  y: number;
+  height: number;
+  width: number;
+  right?: number;
+}
 
 interface Column {
   x: number;
@@ -90,19 +101,19 @@ function stampLayer({ scene }: Painted): SceneLayer {
   return composeLayer({ box, blocks: [stamp] });
 }
 
-function noteLayers({ scene, colors }: Painted): SceneLayer[] {
+function noteLayers({ scene, colors, place = NOTE_PLACES.bottom }: Painted & { place?: NotePlace }): SceneLayer[] {
   if (!scene.note) {
     return [];
   }
 
-  const box = { x: LEFT, y: 762, width: CONTENT_WIDTH, height: 80 };
-  const inner = { x: box.x + NOTE_INSET, y: box.y, width: box.width - NOTE_INSET - NOTE_INSET, height: box.height };
   const measured = measureText({ text: scene.note, size: 40, family: FONT_BODY });
   const padded = Math.ceil(measured) + NOTE_PADDING;
-  const width = Math.min(box.width, padded);
-  const panel = { x: box.x, y: box.y, width, height: box.height };
-  const shapes = rectSvg({ box: panel, fill: colors.panel, radius: 10 });
-  const note = { box: inner, text: scene.note, family: FONT_BODY, size: 40, minSize: 26, maxLines: 1, color: SCENE_COLORS.text };
+  const width = Math.min(place.width, padded);
+  const x = place.right ? place.right - width : LEFT;
+  const box = { x, y: place.y, width, height: place.height };
+  const inner = { x: x + NOTE_INSET, y: box.y, width: width - NOTE_INSET - NOTE_INSET, height: box.height };
+  const shapes = rectSvg({ box, fill: colors.panel, radius: 10 });
+  const note = { box: inner, text: scene.note, family: FONT_BODY, size: 40, minSize: 24, maxLines: 1, color: SCENE_COLORS.text };
 
   return [composeLayer({ box, at: 0.6, shapes, blocks: [note] })];
 }
@@ -121,23 +132,33 @@ function headlineLayers(painted: Painted): SceneLayer[] {
   const title = { box: titleBox, text: scene.title, family: FONT_HEADLINE, size: 108, minSize: 46, maxLines: 6, color: SCENE_COLORS.text };
   const backing = rumoured ? frame : rail;
   const headline = composeLayer({ box: card, at: 0.1, motion: slideIn, shapes: backing, blocks: [title] });
-  const artBox = { x: artX, y: 240, width: 720, height: 480 };
+  const artBox = { x: artX, y: 205, width: 720, height: 550 };
   const kind = scene.art.icon ?? FootballSceneKind.BALL;
   const drawing = artLayers({ kind, frame: { art: scene.art, box: artBox, accent: colors.accent } });
 
   return [badgeLayer(painted), ...drawing, headline, ...noteLayers(painted)];
 }
 
+function kickerLayer({ scene, colors }: Painted): SceneLayer {
+  const width = scene.note ? PICTURE.kickerWithNote : CONTENT_WIDTH;
+  const box = { x: LEFT, y: 170, width, height: 112 };
+  const kicker = { box, text: scene.title, family: FONT_HEADLINE, size: 52, minSize: 30, maxLines: 2, color: colors.accent };
+
+  return composeLayer({ box, motion: slideIn, blocks: [kicker] });
+}
+
 function pictureLayers(painted: Painted): SceneLayer[] {
   const { scene, colors } = painted;
-  const kickerBox = { x: LEFT, y: 172, width: CONTENT_WIDTH, height: 130 };
-  const kicker = { box: kickerBox, text: scene.title, family: FONT_HEADLINE, size: 52, minSize: 32, maxLines: 2, color: colors.accent };
-  const heading = composeLayer({ box: kickerBox, motion: slideIn, blocks: [kicker] });
-  const height = scene.note ? PICTURE.short : PICTURE.tall;
-  const artBox = { x: PICTURE.left, y: 310, width: PICTURE.width, height };
-  const drawing = artLayers({ kind: scene.kind, frame: { art: scene.art, box: artBox, accent: colors.accent } });
+  const drawing = artLayers({ kind: scene.kind, frame: { art: scene.art, box: PICTURE.art, accent: colors.accent } });
+  const note = noteLayers({ ...painted, place: NOTE_PLACES.top });
 
-  return [badgeLayer(painted), heading, ...drawing, ...noteLayers(painted)];
+  return [badgeLayer(painted), kickerLayer(painted), ...drawing, ...note];
+}
+
+function paintingLayers(painted: Painted): SceneLayer[] {
+  const note = noteLayers({ ...painted, place: NOTE_PLACES.top });
+
+  return [badgeLayer(painted), kickerLayer(painted), ...note];
 }
 
 function introLayers({ scene, colors }: Painted): SceneLayer[] {
@@ -295,6 +316,7 @@ const LAYOUTS: Partial<Record<FootballSceneKind, (painted: Painted) => SceneLaye
   [FootballSceneKind.SCORE]: matchLayers,
   [FootballSceneKind.FIXTURES]: matchLayers,
   [FootballSceneKind.TABLE]: tableLayers,
+  [FootballSceneKind.ILLUSTRATION]: paintingLayers,
   [FootballSceneKind.OUTRO]: outroLayers,
 };
 

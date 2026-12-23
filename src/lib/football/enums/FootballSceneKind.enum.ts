@@ -40,6 +40,8 @@ export enum FootballSceneKind {
   FIXTURES = "lich-dau",
   /** Bảng xếp hạng. */
   TABLE = "bang-xep-hang",
+  /** Tranh minh hoạ toàn khung. */
+  ILLUSTRATION = "tranh",
   /** Lời kết. */
   OUTRO = "ket",
 }

@@ -65,6 +65,8 @@ export const TEAM_KITS: Readonly<Record<string, TeamKit>> = {
   "hai-phong": { name: "Hải Phòng", primary: "#d71920", secondary: GOLD, pattern: STRIPES },
   "bac-ninh": { name: "Bắc Ninh", primary: "#0057b8", secondary: WHITE, pattern: SLEEVES },
   becamex: { name: "Becamex", primary: "#1b458f", secondary: WHITE, pattern: STRIPES },
+  espanyol: { name: "Espanyol", primary: "#0072ce", secondary: WHITE, pattern: STRIPES },
+  "al-hilal": { name: "Al Hilal", primary: "#0f4fbf", secondary: WHITE, pattern: SOLID },
 };
 
 /** Áo trung tính cho cầu thủ đang chuyển tới hay đi khỏi một đội không được nêu. */

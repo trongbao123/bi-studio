@@ -3,6 +3,7 @@ import { TEAM_KITS, UNKNOWN_KIT } from "@/lib/football/constants/team-kits.const
 import { SceneMotionType } from "@/lib/football/enums/SceneMotionType.enum";
 import { TextAnchor } from "@/lib/football/enums/TextAnchor.enum";
 import type { SceneArt } from "@/lib/football/scene-art-choice";
+import { footballTeamName } from "@/lib/football/teams";
 import { shirtSvg } from "./football-art-shapes";
 import { composeLayer, type Box, type SceneLayer, type TextBlock } from "./football-scene-draw";
 
@@ -81,14 +82,9 @@ export function inside({ box, left, top, width, height }: Placement): Box {
   return { x, y, width: Math.round(width), height: Math.round(height) };
 }
 
-/** Áo kèm tên đội bên dưới, trượt lên rồi đứng yên; đội không có áo thì bỏ qua. */
+/** Áo kèm tên đội bên dưới, trượt lên rồi đứng yên; đội chưa có màu riêng mặc áo trung tính. */
 export function jersey({ team, box, at, rise = SHIRT_RISE, slide = 0, fallbackName }: Jersey): SceneLayer[] {
-  const neutral = fallbackName ? { ...UNKNOWN_KIT, name: fallbackName } : undefined;
-  const kit = TEAM_KITS[team] ?? neutral;
-  if (!kit) {
-    return [];
-  }
-
+  const kit = TEAM_KITS[team] ?? { ...UNKNOWN_KIT, name: fallbackName ?? footballTeamName(team) };
   const cloth = { x: box.x, y: box.y, width: box.width, height: box.height - NAME_HEIGHT };
   const nameBox = { x: box.x, y: box.y + cloth.height, width: box.width, height: NAME_HEIGHT };
   const shapes = shirtSvg({ box: cloth, kit });

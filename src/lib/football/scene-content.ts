@@ -46,6 +46,8 @@ export interface SceneContent {
   art: SceneArt;
   /** Màu chủ đạo. */
   theme: string;
+  /** File tranh của cảnh tranh toàn khung. */
+  illustration?: string;
 }
 
 /** Khúc lời đọc của một cảnh. */

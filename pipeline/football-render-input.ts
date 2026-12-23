@@ -44,6 +44,7 @@ const inputShape = z.object({
   stories: z.array(storyShape),
   results: z.array(fixtureShape.extend({ homeScore: z.number(), awayScore: z.number() })),
   confirmedResults: z.array(confirmedShape).optional(),
+  illustrations: z.array(z.object({ storyId: z.string(), file: z.string() })).optional(),
   upcoming: z.array(fixtureShape),
   fixtures: z.array(fixtureShape).optional(),
 });

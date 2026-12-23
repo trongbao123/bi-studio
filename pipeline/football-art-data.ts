@@ -8,7 +8,7 @@ import { composeLayer, rectSvg, type Box, type SceneLayer } from "./football-sce
 const OWNER = { share: 0.38, top: 0.04, slide: 600 };
 const COUNT = { steps: 7, start: 0.5, every: 0.13, overlap: 0.001 };
 const FIGURE = { size: 300, top: 10, bottom: 160, ruleWidth: 440, ruleTop: 136, ruleHeight: 14, unitTop: 116, unitHeight: 114, unitSize: 72 };
-const SHEET = { height: 500, ratio: 0.95, margin: 20, monthTop: 14, monthHeight: 94, dayTop: 114, dayTrim: 196, yearTop: 80, yearHeight: 72 };
+const SHEET = { height: 560, ratio: 0.95, margin: 20, monthTop: 14, monthHeight: 94, dayTop: 114, dayTrim: 196, yearTop: 80, yearHeight: 72 };
 const SHEET_TYPE = { month: 62, day: 260, year: 46 };
 const RANKS = { oldTop: 0.25, oldHeight: 0.55, oldWidth: 0.3, newLeft: 0.62, newWidth: 0.38, laneWidth: 0.32, footer: 100 };
 const RANK_ARROW = { low: 60, high: 70, start: 30, end: 40, climb: 160 };

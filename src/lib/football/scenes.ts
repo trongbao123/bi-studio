@@ -13,11 +13,14 @@ import { FootballSceneKind } from "./enums/FootballSceneKind.enum";
 import { sceneBeats, sentenceBeats, type Beat } from "./scene-beats";
 import { fixtureMakers, resultMakers } from "./scene-boards";
 import { emptyContent, type SceneContent, type SceneMaker, type SegmentPart } from "./scene-content";
-import { sceneFacts } from "./scene-facts";
+import { spokenContent } from "./scene-billing";
+import { sceneFacts, teamsNamed } from "./scene-facts";
+import { illustrateScenes } from "./scene-illustrations";
 import type { FootballNarrationSegment, FootballScriptInput, SceneCue, SegmentTiming } from "./scene-input";
 import { openingMakers, plainView, storyMakers, type SegmentPlan } from "./scene-makers";
-import { billedTeams, knownPairs, statedPairs } from "./scene-meetings";
+import { knownPairs, statedPairs } from "./scene-meetings";
 import { pictureContent } from "./scene-story";
+import { clauseUnits, resolveNicknames } from "./scene-teams";
 import { bulletinDate, narrationSentences } from "./scene-text";
 
 export type { SceneContent, SceneMatch } from "./scene-content";
@@ -126,8 +129,18 @@ function closingScenes({ input, segment, parts }: SegmentPlan): (at: number) => 
   const base = emptyContent({ kind: FootballSceneKind.OUTRO, theme: view.theme });
   const note = bulletinDate(input.date);
   const outro = fixed({ ...base, title: SCENE_LABELS.outro, note });
+  const fixtureShirts = { ...emptyContent({ kind: FootballSceneKind.SHIRTS, theme: view.theme }), badge: SCENE_LABELS.fixtures };
+  const shirtsFor = (text: string) => fixed({ ...fixtureShirts, art: { teams: teamsNamed(text), dashed: false } });
 
-  return (at) => (at === parts.length - 1 ? outro : picture);
+  return (at) => {
+    if (at === parts.length - 1) {
+      return outro;
+    }
+
+    const { text } = parts[at];
+
+    return statedPairs(text).length > 0 ? shirtsFor(text) : picture;
+  };
 }
 
 const PLANS: Readonly<Record<string, (plan: SegmentPlan) => (at: number) => SceneMaker>> = {
@@ -162,22 +175,17 @@ function regionOf({ input, segment }: { input: FootballScriptInput; segment: Foo
   return found?.region;
 }
 
-function billedContent({ content, text, input }: { content: SceneContent; text: string; input: FootballScriptInput }): SceneContent {
-  const pairs = [...knownPairs(input), ...statedPairs(text)];
-  const teams = billedTeams({ teams: content.art.teams, pairs });
-  const art = { ...content.art, teams };
-
-  return { ...content, art };
-}
-
 function withScene({ planned, content, part, stamp }: { planned: Planned; content: SceneContent; part: SegmentPart; stamp: string }): Planned {
   const { start, end } = part;
   const variant = planned.scenes.length;
   const scene = { ...content, start, end, variant, stamp };
-  const { icon } = content.art;
-  const shown = icon ? [icon, content.kind] : [content.kind];
+  const shown = shownKinds(content);
 
   return { ...planned, scenes: [...planned.scenes, scene], history: [...planned.history, ...shown] };
+}
+
+function shownKinds({ art, kind }: SceneContent): FootballSceneKind[] {
+  return art.icon ? [art.icon, kind] : [kind];
 }
 
 function withChapter({ input, segment, timing, stamp, planned }: SegmentRender): { planned: Planned; timing: SegmentTiming } {
@@ -202,16 +210,27 @@ function withChapter({ input, segment, timing, stamp, planned }: SegmentRender):
 function withSegment(render: SegmentRender): Planned {
   const { input, segment, stamp } = render;
   const opened = withChapter(render);
-  const sentences = narrationSentences(segment.text);
-  const parts = spokenParts({ ...opened.timing, sentences });
+  const sentences = narrationSentences(segment.text).flatMap(clauseUnits);
+  const timed = spokenParts({ ...opened.timing, sentences });
+  const parts = timed.map((part) => ({ ...part, text: resolveNicknames({ text: part.text, context: segment.text }) }));
   const planOf = PLANS[segment.kind] ?? storyMakers;
   const makerAt = planOf({ input, segment, parts });
-  let { planned } = opened;
+  const known = knownPairs(input);
+  const contents: SceneContent[] = [];
+  let { history } = opened.planned;
   for (const [at, part] of parts.entries()) {
     const make = makerAt(at);
-    const drawn = make({ part, history: planned.history });
-    const content = billedContent({ content: drawn, text: part.text, input });
-    planned = withScene({ planned, content, part, stamp });
+    const drawn = make({ part, history });
+    const content = spokenContent({ content: drawn, text: part.text, known });
+    contents.push(content);
+    history = [...history, ...shownKinds(content)];
+  }
+
+  const { storyIds } = segment;
+  const illustrated = illustrateScenes({ contents, storyIds, illustrations: input.illustrations });
+  let { planned } = opened;
+  for (const [at, content] of illustrated.entries()) {
+    planned = withScene({ planned, content, part: parts[at], stamp });
   }
 
   return planned;
