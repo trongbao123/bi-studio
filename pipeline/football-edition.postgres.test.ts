@@ -11,9 +11,15 @@ import { FootballClaimRefusal } from "@/lib/football/enums/FootballClaimRefusal.
 import { FootballEdition } from "@/lib/football/enums/FootballEdition.enum";
 import { FootballSlotReason } from "@/lib/football/enums/FootballSlotReason.enum";
 import { toUsedStory, type FootballStory } from "@/lib/football/stories";
+import type { FootballBulletinSnapshot } from "@/lib/football/edition-bulletin";
+import { FootballRegion } from "@/lib/football/enums/FootballRegion.enum";
+import { ScriptSegmentKind } from "@/lib/football/enums/ScriptSegmentKind.enum";
+import { SensitivityLevel } from "@/lib/football/enums/SensitivityLevel.enum";
+import { TransferState } from "@/lib/football/enums/TransferState.enum";
+import { dossierText } from "@/lib/story/dossier";
 import { beginFootballEdition, isFootballEditionExpired, readFootballHistory, skipFootballEdition } from "./football-edition";
 import { withFootballHeartbeat } from "./football-edition-heartbeat";
-import { saveFootballScript } from "./football-edition-script";
+import { readFootballBulletin, saveFootballScript } from "./football-edition-script";
 import {
   assertFootballClaim, completeFootballEdition, failFootballEdition, heartbeatFootballEdition, saveFootballCollection, type FootballClaim,
 } from "./football-edition-store";
@@ -67,10 +73,22 @@ const claimAt = async (instant: Date) => {
 
   return claim as FootballClaim;
 };
+const bulletinFor = ({ date, edition }: FootballSlot): FootballBulletinSnapshot => {
+  const kickoff = new Date("2026-12-22T20:00:00.000Z");
+  const result = { id: 1, kickoff, finished: true, started: true, home: "Arsenal", away: "Chelsea", homeScore: 2, awayScore: 1 };
+  const pick = {
+    id: "a1", storyIds: ["a1"], headline: "Tít", outlets: ["BBC"], transfer: TransferState.RUMOUR, sensitivity: SensitivityLevel.NORMAL,
+    region: FootballRegion.ENGLAND, court: false, unconfirmed: true,
+  };
+  const segments = [{ kind: ScriptSegmentKind.STORY, storyIds: ["a1"], text: "Lời đọc" }];
+
+  return { version: 1, date, edition, title: "Bản tin", segments, picks: [pick], results: [result], upcoming: [] };
+};
 const script = ({ claim, title }: { claim: FootballClaim; title: string }) => {
   const dossier = { topic: title, sources: [], fetchedAt: "2026-12-23T01:00:00.000Z" };
+  const bulletin = bulletinFor(claim.slot);
 
-  return { claim, title, outline: "o", content: "nội dung", dossier };
+  return { claim, title, outline: "o", content: "nội dung", dossier, bulletin };
 };
 const keyOf = (slot: FootballSlot) => `football_edition:${seriesId}:${slot.date}:${slot.edition}`;
 const record = async (key: string) => (await client`select value from app_settings where key = ${key}`)[0]?.value;
@@ -571,6 +589,31 @@ describe.skipIf(!TEST_DATABASE_URL)("FOOTBALL-CHANNEL lát 3: khung trên Postgr
     const history = await readFootballHistory(tonight);
     expect(history).toEqual({ used: [used], reportedResults: [1], lastEditionAt: lastEvening.startsAt });
     expect(history.used[0].id).toBe("abc12345");
+  });
+
+  it("bản tin lưu cùng chương trong một giao dịch và job lấy lại đọc đủ để dựng", async () => {
+    const first = await claimAt(atMorning());
+    const request = script({ claim: first, title: "a" });
+    await saveFootballScript(request);
+    const [chapter] = await database.select().from(schema.chapters);
+    expect(chapter.dossier).toMatchObject({ topic: "a", sources: [], bulletin: { version: 1, results: [{ kickoff: "2026-12-22T20:00:00.000Z" }] } });
+    expect(dossierText(chapter.dossier!)).toBe("");
+    const second = await claimAt(atMorning(20));
+    expect(await readFootballBulletin(second)).toEqual(request.bulletin);
+    await expect(readFootballBulletin(first)).rejects.toThrow(first.key);
+  });
+
+  it("bản tin sai thì không tạo chương; thiếu hoặc hỏng khi đọc thì báo lỗi rõ", async () => {
+    const claim = await claimAt(atMorning());
+    const request = script({ claim, title: "a" });
+    await expect(saveFootballScript({ ...request, bulletin: { ...request.bulletin, segments: [] } })).rejects.toThrow("Bản tin");
+    expect(await counts()).toEqual([0, 0]);
+    await expect(readFootballBulletin(claim)).rejects.toThrow(claim.key);
+    await saveFootballScript(request);
+    await client`update chapters set dossier = jsonb_set(dossier, '{bulletin,segments}', '[]'::jsonb)`;
+    await expect(readFootballBulletin(claim)).rejects.toThrow("Bản tin đã lưu");
+    await client`update chapters set dossier = dossier - 'bulletin'`;
+    await expect(readFootballBulletin(claim)).rejects.toThrow("Bản tin đã lưu");
   });
 
   it("M3 isFootballEditionExpired theo hạn đăng; thiếu bản ghi thì chặn", async () => {
