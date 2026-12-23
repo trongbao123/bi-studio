@@ -25,8 +25,11 @@ const dossierOf = ({ list, fixtures = [] }: { list: ReturnType<typeof merge>; fi
 
 describe("hồ sơ bản tin", () => {
   it("AC-5 đúng 3 tin là thiếu, đúng 4 tin là đủ", () => {
-    expect(hasEnoughFootballNews(stories(3))).toBe(false);
-    expect(hasEnoughFootballNews(stories(4))).toBe(true);
+    const body = "Đội chủ nhà kiểm soát bóng tốt và tạo nhiều cơ hội. ".repeat(60);
+    const rich = (count: number) => merge(TITLES.slice(0, count).map((title) => article({ title, body })));
+
+    expect(hasEnoughFootballNews(rich(3))).toBe(false);
+    expect(hasEnoughFootballNews(rich(4))).toBe(true);
   });
 
   it("nguồn đều kind web, tỉ số chỉ đến từ FPL", () => {

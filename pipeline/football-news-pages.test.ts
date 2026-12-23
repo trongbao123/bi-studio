@@ -1,0 +1,67 @@
+import { describe, expect, it, vi } from "vitest";
+import { FootballEdition } from "@/lib/football/enums/FootballEdition.enum";
+import { collectFootballNews, fetchNewsText } from "./football-news";
+
+const NOW = new Date("2026-12-23T13:00:00Z");
+const REQUEST = { date: "2026-12-23", edition: FootballEdition.EVENING, now: NOW, used: [] };
+const TITLES = ["Arsenal công bố áo mới", "Haaland chấn thương ở Man City", "Ruiz chia tay Brighton", "Liverpool gia hạn với thủ môn"];
+const SENTENCE = "Đội chủ nhà kiểm soát bóng tốt và tạo nhiều cơ hội. ";
+
+const item = ({ title, link }: { title: string; link: string }) => `<item><title>${title}</title><link>${link}</link><pubDate>Wed, 23 Dec 2026 10:00:00 +0700</pubDate></item>`;
+const vnFeed = `<rss>${TITLES.map((title, index) => item({ title, link: `https://vnexpress.net/${index}.html` })).join("")}</rss>`;
+const espnFeed = `<rss>${["fresh", "stale", "broken"].map((slug) => item({ title: `Rovers sign ${slug}`, link: `https://www.espn.com/soccer/${slug}` })).join("")}</rss>`;
+const datedPage = (date: string) => `<script type="application/ld+json">{"datePublished":"${date}"}</script><div class="article-body"><p>${SENTENCE}</p></div>`;
+const responses: Record<string, () => Response> = {
+  "https://vnexpress.net/rss/the-thao.rss": () => new Response(vnFeed),
+  "https://www.espn.com/espn/rss/soccer/news": () => new Response(espnFeed),
+  "https://fantasy.premierleague.com/api/fixtures/": () => new Response("[]"),
+  "https://fantasy.premierleague.com/api/bootstrap-static/": () => new Response('{"teams":[]}'),
+  "https://www.espn.com/soccer/fresh": () => new Response(datedPage("2026-12-23T02:00:00Z")),
+  "https://www.espn.com/soccer/stale": () => new Response(datedPage("2026-12-18T02:00:00Z")),
+  "https://vnexpress.net/1.html": () => new Response("cấm", { status: 403 }),
+};
+const respond = (url: string) => {
+  const known = responses[url]?.();
+  if (known) return known;
+  if (url.endsWith(".html")) return new Response(`<article class="fck_detail "><p>${SENTENCE.repeat(40)}</p></article>`);
+  if (url.includes("rss")) return new Response("<rss></rss>");
+
+  return new Response("không có", { status: 404 });
+};
+const fakeFetch = () => vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+  void init;
+
+  return respond(String(input));
+});
+
+describe("B1 M1 tải trang bài", () => {
+  it("lấy thân bài, bài hỏng lùi về tóm tắt và đếm theo báo", async () => {
+    const news = await collectFootballNews({ ...REQUEST, fetchImpl: fakeFetch() });
+    const bodies = news.stories.flatMap((story) => story.articles).filter((article) => article.body);
+
+    expect(bodies.length).toBeGreaterThanOrEqual(3);
+    expect(news.pages.vnexpress).toEqual({ requested: 4, loaded: 3 });
+    expect(news.usefulWords).toBeGreaterThan(1500);
+    expect(news.enough).toBe(true);
+  });
+
+  it("ESPN lấy ngày của trang; ngoài cửa sổ hoặc không đọc được thì bỏ", async () => {
+    const news = await collectFootballNews({ ...REQUEST, fetchImpl: fakeFetch() });
+    const espn = news.stories.flatMap((story) => story.articles).filter((article) => article.sourceId === "espn");
+
+    expect(espn.map((article) => [article.title, article.publishedAt.toISOString()])).toEqual([["Rovers sign fresh", "2026-12-23T02:00:00.000Z"]]);
+  });
+
+  it("trần dung lượng theo loại request", async () => {
+    const fetchImpl = vi.fn(async () => new Response("x".repeat(2_000_000)));
+
+    await expect(fetchNewsText({ url: "https://vnexpress.net/a", fetchImpl, maxBytes: 1_000_000 })).rejects.toThrow(/quá lớn/);
+  });
+
+  it("feed lớn hơn trần RSS bị bỏ", async () => {
+    const huge = vi.fn(async (input: string | URL | Request) => (String(input).includes("vnexpress.net/rss") ? new Response(`<rss>${" ".repeat(1_500_000)}</rss>`) : respond(String(input))));
+    const news = await collectFootballNews({ ...REQUEST, fetchImpl: huge });
+
+    expect(news.feeds.find((feed) => feed.id === "vnexpress")?.error).toContain("quá lớn");
+  });
+});

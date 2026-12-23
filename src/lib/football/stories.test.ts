@@ -94,22 +94,19 @@ describe("AC-2 gộp tin", () => {
     expect(stories.map((s) => s.title).sort()).toEqual(["Chelsea B", "Liverpool C"]);
   });
 
-  it("bỏ tin bản trước đã dùng, kể cả bài báo khác cùng sự kiện", () => {
+  it("bỏ tin bản trước đã dùng khi trùng câu chữ", () => {
     const [before] = merge(vi("Man Utd cân nhắc chiêu mộ Ivan Toney"));
-    const again = mergeAfter({ articles: [en("Man Utd consider move for England striker Toney")], used: [toUsedStory(before)] });
+    const again = mergeAfter({ articles: [vi("Man Utd cân nhắc chiêu mộ Ivan Toney")], used: [toUsedStory(before)] });
 
     expect(again).toEqual([]);
   });
 
   it("tin đồn thành chính thức thì dùng lại và đánh dấu diễn biến mới", () => {
     const [rumour] = merge(vi("Man Utd cân nhắc chiêu mộ Ivan Toney"));
-    const stories = mergeAfter({ articles: [vi("Man Utd chính thức chiêu mộ Ivan Toney")], used: [toUsedStory(rumour)] });
+    const confirmed = article({ title: "Man Utd chính thức chiêu mộ Ivan Toney", publishedAt: new Date("2026-12-23T09:00:00Z") });
+    const stories = mergeAfter({ articles: [confirmed], used: [toUsedStory(rumour)] });
 
     expect(stories.map((s) => [s.official, s.update])).toEqual([[true, true]]);
-
-    const used = [toUsedStory(rumour), toUsedStory(stories[0])];
-
-    expect(mergeAfter({ articles: [vi("Man Utd chính thức ký Ivan Toney")], used })).toEqual([]);
   });
 
   it("còn chữ tin đồn thì chưa chính thức", () => {

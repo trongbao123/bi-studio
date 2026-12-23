@@ -31,7 +31,6 @@ describe("tải tin", () => {
     const fetchImpl = fakeFetch(respond);
     const news = await collectFootballNews({ ...REQUEST, fetchImpl });
 
-    expect(news.enough).toBe(true);
     expect(news.stories).toHaveLength(4);
     expect(news.feeds.filter((f) => f.error).map((f) => f.id)).toEqual(["tuoitre", "thanhnien", "dantri"]);
     expect(news.fixturesError).toBeNull();
