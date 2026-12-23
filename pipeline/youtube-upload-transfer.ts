@@ -102,7 +102,9 @@ function recheckDelayMs({ sessionState, fallbackMs }: PendingSession): number {
     return fallbackMs;
   }
 
-  return Math.min(seconds * MS_PER_SECOND, YOUTUBE_UPLOAD_RETRY_AFTER_LIMIT_MS);
+  const askedMs = Math.max(seconds * MS_PER_SECOND, fallbackMs);
+
+  return Math.min(askedMs, YOUTUBE_UPLOAD_RETRY_AFTER_LIMIT_MS);
 }
 
 async function settledAnswer(sessionState: Response | null): Promise<SessionVerdict> {

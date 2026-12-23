@@ -37,6 +37,8 @@ export interface PublicationSettlement {
   advice: string;
   /** YouTube chưa nhận video nhưng DB không ghi được `failed`. */
   unrecorded?: boolean;
+  /** Lượt khác đã giữ video: không ghi trạng thái, không báo. */
+  claimed?: boolean;
 }
 
 interface UploadedFailure extends PublicationFailure {
@@ -49,15 +51,13 @@ const ALERT_ERROR_LIMIT = 300;
 
 const PUBLISHED_VIDEO_STATUS = "published" as const;
 
-async function tryWriteVideo(write: VideoWrite): Promise<boolean> {
+async function tryWriteVideo(write: VideoWrite): Promise<boolean | undefined> {
   try {
-    await writeUploadState(write);
-
-    return true;
+    return await writeUploadState(write);
   } catch (error) {
     console.warn(`⚠ Video #${write.videoId}: không ghi được trạng thái đăng — ${error instanceof Error ? error.message : error}`);
 
-    return false;
+    return undefined;
   }
 }
 
@@ -84,7 +84,11 @@ async function settleUnknownUpload({ videoId, message }: PublicationFailure): Pr
 
 async function settleRejectedUpload({ videoId, receipt, message }: PublicationFailure): Promise<PublicationSettlement> {
   const patch = { uploadStatus: YOUTUBE_UPLOAD_FAILED_STATUS, uploadError: message.slice(0, UPLOAD_ERROR_LIMIT) };
-  const recorded = await tryWriteVideo({ videoId, patch });
+  const recorded = await tryWriteVideo({ videoId, patch, onlyUnclaimed: !receipt.marked });
+  if (recorded === false) {
+    return { advice: "", claimed: true };
+  }
+
   if (recorded) {
     return { advice: "Video vẫn sẵn sàng để đăng tay" };
   }
@@ -129,6 +133,14 @@ function settleFailedUpload(failure: PublicationFailure): Promise<PublicationSet
   return settleRejectedUpload(failure);
 }
 
+async function announceFailure({ videoId, message, needsReconnect, advice }: PublicationFailure & { advice: string }): Promise<void> {
+  const reason = escapeHtml(message.slice(0, ALERT_ERROR_LIMIT));
+  const reconnect = needsReconnect ? "Vào web bấm “Kết nối YouTube” lại.\n" : "";
+  const link = `${WEB_URL}/videos/${videoId}`;
+  const alert = `⚠️ <b>Tự đăng YouTube lỗi</b> video #${videoId}\n${reason}\n${reconnect}${escapeHtml(advice)} 👉 ${link}`;
+  await notify(alert);
+}
+
 /**
  * Ghi trạng thái sau lượt đăng lỗi mà không mở đường đăng lại một video có thể đã nằm trên YouTube, rồi báo chủ kênh.
  * @param failure - video, tiến độ upload và lỗi
@@ -137,12 +149,9 @@ function settleFailedUpload(failure: PublicationFailure): Promise<PublicationSet
  */
 export async function recordPublicationFailure(failure: PublicationFailure): Promise<PublicationSettlement> {
   const settlement = await settleFailedUpload(failure);
-  const reason = escapeHtml(failure.message.slice(0, ALERT_ERROR_LIMIT));
-  const reconnect = failure.needsReconnect ? "Vào web bấm “Kết nối YouTube” lại.\n" : "";
-  const link = `${WEB_URL}/videos/${failure.videoId}`;
-  const advice = escapeHtml(settlement.advice);
-  const alert = `⚠️ <b>Tự đăng YouTube lỗi</b> video #${failure.videoId}\n${reason}\n${reconnect}${advice} 👉 ${link}`;
-  await notify(alert);
+  if (!settlement.claimed) {
+    await announceFailure({ ...failure, advice: settlement.advice });
+  }
 
   return settlement;
 }

@@ -15,26 +15,52 @@ export interface VideoWrite {
   videoId: number;
   /** Cột cần ghi. */
   patch: PgUpdateSetSource<typeof videos>;
+  /** Chỉ ghi khi chưa lượt nào giữ hàng; dùng cho lượt chưa giành được dấu. */
+  onlyUnclaimed?: boolean;
+}
+
+/**
+ * Hàng còn giữ chỗ mà chưa lượt nào gửi tệp: đang đăng, chưa có id, không mang dấu.
+ * @param videoId - video đang đăng
+ * @returns điều kiện SQL
+ */
+export function unclaimedUpload(videoId: number) {
+  const condition = and(
+    eq(videos.id, videoId), eq(videos.uploadStatus, YOUTUBE_UPLOAD_RESERVED_STATUS), isNull(videos.youtubeVideoId), notAwaitingUploadReconcile,
+  );
+
+  return condition;
+}
+
+async function applyWrite({ videoId, patch, onlyUnclaimed }: VideoWrite): Promise<boolean> {
+  if (!onlyUnclaimed) {
+    await db().update(videos).set(patch).where(eq(videos.id, videoId));
+
+    return true;
+  }
+
+  const written = await db().update(videos).set(patch).where(unclaimedUpload(videoId)).returning({ id: videos.id });
+
+  return written.length > 0;
 }
 
 /**
  * Ghi trạng thái đăng, thử lại có giãn cách khi DB từ chối.
  * @param write - video và cột cần ghi
+ * @returns false khi `onlyUnclaimed` mà hàng đã thuộc lượt khác
  * @throws lỗi của lần thử cuối
  */
-export async function writeUploadState({ videoId, patch }: VideoWrite): Promise<void> {
+export async function writeUploadState(write: VideoWrite): Promise<boolean> {
   for (const delayMs of YOUTUBE_UPLOAD_WRITE_RETRY_DELAYS_MS) {
     try {
-      await db().update(videos).set(patch).where(eq(videos.id, videoId));
-
-      return;
+      return await applyWrite(write);
     } catch (error) {
-      console.warn(`⚠ Video #${videoId}: ghi trạng thái đăng lỗi, thử lại — ${error instanceof Error ? error.message : error}`);
+      console.warn(`⚠ Video #${write.videoId}: ghi trạng thái đăng lỗi, thử lại — ${error instanceof Error ? error.message : error}`);
       await pause(delayMs);
     }
   }
 
-  await db().update(videos).set(patch).where(eq(videos.id, videoId));
+  return applyWrite(write);
 }
 
 async function beat(videoId: number): Promise<void> {
@@ -47,10 +73,8 @@ async function beat(videoId: number): Promise<void> {
 }
 
 async function claimUpload(videoId: number): Promise<void> {
-  const unclaimed = and(
-    eq(videos.id, videoId), eq(videos.uploadStatus, YOUTUBE_UPLOAD_RESERVED_STATUS), isNull(videos.youtubeVideoId), notAwaitingUploadReconcile,
-  );
-  const claimed = await db().update(videos).set({ uploadError: uploadInFlightMarker(new Date()) }).where(unclaimed).returning({ id: videos.id });
+  const marker = { uploadError: uploadInFlightMarker(new Date()) };
+  const claimed = await db().update(videos).set(marker).where(unclaimedUpload(videoId)).returning({ id: videos.id });
   if (!claimed.length) {
     throw new YoutubeUploadClaimed(`Video #${videoId} đang được một lượt khác đăng — lượt này dừng, không gửi tệp.`);
   }

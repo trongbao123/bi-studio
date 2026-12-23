@@ -6,7 +6,7 @@ import { loadQcThresholds } from "@/lib/crew/qc-score";
 import { companionMeta, publishCompanionShort, queueCompanion } from "./companion-short";
 import { addToSeriesPlaylist, playlistUrl } from "./playlist";
 import { readFile, stat } from "node:fs/promises";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { chapters, series, videos } from "@/db/schema";
 import { escapeHtml, notify, WEB_URL } from "@/lib/notify";
@@ -23,7 +23,7 @@ import { isFootballStory } from "@/lib/football/football-story";
 import { isAwaitingUploadReconcile } from "@/lib/youtube-reconcile";
 import { recordPublicationFailure, type UploadReceipt } from "./youtube-publication-failure";
 import { PublicationStateUnrecorded } from "./youtube-publication-unrecorded";
-import { markUploadInFlight, writeUploadState } from "./youtube-upload-state";
+import { markUploadInFlight, unclaimedUpload, writeUploadState } from "./youtube-upload-state";
 import { transferVideo } from "./youtube-upload-transfer";
 import { YoutubeUploadUncertain } from "./youtube-upload-uncertain";
 import { YoutubeUploadClaimed } from "./youtube-upload-claimed";
@@ -215,7 +215,10 @@ async function settleUploadError({ videoId, receipt, error, message, track, job 
   const needsReconnect = error instanceof YoutubeAuthError;
   const outcomeUnknown = error instanceof YoutubeUploadUncertain;
   const failure = { videoId, receipt, message, needsReconnect, outcomeUnknown };
-  const { unrecorded } = await recordPublicationFailure(failure);
+  const { unrecorded, claimed } = await recordPublicationFailure(failure);
+  if (claimed) {
+    await yieldClaimedUpload({ error: new YoutubeUploadClaimed(`Video #${videoId} đang được một lượt khác đăng — lượt này dừng.`, { cause: error }), job });
+  }
 
   await track.flush().catch(warnUnrecorded);
   await job.fail(error).catch(warnUnrecorded);
@@ -234,7 +237,7 @@ interface ReservedUploadCheck {
 
 /** Release declined reservations while preserving their rendered assets and status. */
 async function retainUploadReservation({ video: v, ownerPublication }: ReservedUploadCheck): Promise<boolean> {
-  const reservation = and(eq(videos.id, v.id), eq(videos.uploadStatus, YOUTUBE_UPLOAD_RESERVED_STATUS), isNull(videos.youtubeVideoId));
+  const reservation = unclaimedUpload(v.id);
   try {
     if (v.meta?.slimRewriting || await hasLifeElderRewriteHold(v.chapterId)) {
       throw new Error("Chương đang giữ viết lại, bỏ qua đăng video cùng chương.");

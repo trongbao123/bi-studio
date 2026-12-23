@@ -97,7 +97,13 @@ async function readChannelVideo({ videoId, youtubeId }: ClaimedVideo): Promise<Y
 }
 
 async function assertUnclaimedId({ videoId, youtubeId }: ReconcileTarget) {
-  const sameId = or(eq(videos.youtubeVideoId, youtubeId), eq(videos.youtubeShortId, youtubeId));
+  const clipsHoldingId = JSON.stringify([{ youtubeId }]);
+  const sameId = or(
+    eq(videos.youtubeVideoId, youtubeId),
+    eq(videos.youtubeShortId, youtubeId),
+    sql`${videos.meta}->'companionShort'->>'youtubeId' = ${youtubeId}`,
+    sql`${videos.meta}->'companionShort'->'clips' @> ${clipsHoldingId}::jsonb`,
+  );
   const [holder] = await db().select({ id: videos.id }).from(videos).where(and(ne(videos.id, videoId), sameId));
   if (holder) {
     throw new Error(`Video ${youtubeId} đã gắn cho video #${holder.id} — kiểm lại id trên YouTube Studio.`);

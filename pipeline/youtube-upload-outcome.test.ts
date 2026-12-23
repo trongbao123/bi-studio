@@ -248,7 +248,8 @@ describe.each([["Bóng đá", "bong-da"], ["Chuyện đời", "chuyen-doi"]])("k
 
       return new Response("no", { status: 403 });
     });
-    await expect(publish()).rejects.toMatchObject({ constructor: { name: "YoutubeUploadClaimed" } });
+    const stopped = await publish().then(() => "xong", (error: Error) => error.constructor.name);
+    expect(stopped).toBe("YoutubeUploadClaimed");
     expect(mocks.row).toMatchObject({ uploadStatus: "uploading", ...takenByA });
     expect(notify).not.toHaveBeenCalled();
   });
