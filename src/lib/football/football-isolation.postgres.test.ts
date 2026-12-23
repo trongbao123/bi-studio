@@ -194,7 +194,7 @@ describe.skipIf(!TEST_DATABASE_URL)("cách ly kênh bóng đá trên Postgres th
     };
     await expectStillLocked();
     await publishToYoutube(video.id, { long: file, longAssetId: 17 });
-    await publishFromRelease(video.id, true);
+    await expect(publishFromRelease(video.id, true)).rejects.toThrow(`video_id = reconcile:${video.id}:`);
     await expectStillLocked();
     await holdEpisodes([video.id]);
     await claimRenderJob({ videoId: video.id, seriesId: 1, channel, episodeChapters: 0, runUrl: null });

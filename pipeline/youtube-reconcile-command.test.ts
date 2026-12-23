@@ -6,10 +6,20 @@ import { reconcileUpload } from "./reconcile";
 const mocks = vi.hoisted(() => ({
   uploadError: "" as string | null, auth: null as { refreshToken: string; channelId: string | null } | null,
   items: [] as unknown[], channel: vi.fn(), set: vi.fn(), where: vi.fn(), fetch: vi.fn(),
+  holders: [] as unknown[], lookup: vi.fn(), owner: {} as Record<string, unknown>, notify: vi.fn(),
 }));
+vi.mock("@/lib/notify", () => ({ WEB_URL: "http://localhost", escapeHtml: String, notify: mocks.notify }));
 vi.mock("@/db", () => ({
   db: () => ({
-    select: () => ({ from: () => ({ where: async () => [{ uploadError: mocks.uploadError }] }) }),
+    select: (columns: Record<string, unknown>) => ({ from: () => {
+      if ("seriesId" in columns) {
+        const joined = { innerJoin: () => joined, where: async () => [mocks.owner] };
+
+        return joined;
+      }
+
+      return { where: (condition: unknown) => selected(columns, condition) };
+    } }),
     update: () => ({ set: (patch: unknown) => ({ where: (condition: unknown) => {
       mocks.set(patch);
       mocks.where(condition);
@@ -18,6 +28,13 @@ vi.mock("@/db", () => ({
     } }) }),
   }),
 }));
+async function selected(columns: Record<string, unknown>, condition: unknown) {
+  if ("uploadError" in columns) return [{ uploadError: mocks.uploadError }];
+  mocks.lookup(condition);
+
+  return mocks.holders;
+}
+
 vi.mock("@/lib/youtube", () => ({ accessToken: async () => "bearer", channelOfVideo: mocks.channel, getYoutubeAuth: async () => mocks.auth }));
 vi.mock("@/lib/secrets", () => ({ loadSecrets: vi.fn() }));
 vi.mock("@/lib/yt-units", () => ({ recordYoutubeUnits: async () => undefined }));
@@ -30,6 +47,8 @@ beforeEach(() => {
   mocks.uploadError = marked;
   mocks.auth = { refreshToken: "r", channelId: "UC-mine" };
   mocks.items = [scheduled];
+  mocks.holders = [];
+  mocks.owner = { seriesId: 3, genre: "Chuyện đời", channel: "chuyen-doi", meta: {} };
   mocks.channel.mockResolvedValue("chuyen-doi");
   mocks.fetch.mockImplementation(async () => Response.json({ items: mocks.items }));
   vi.stubGlobal("fetch", mocks.fetch);
@@ -51,6 +70,33 @@ describe("reconcile:<videoId>:<youtubeId|none>", () => {
     const condition = new PgDialect().sqlToQuery(mocks.where.mock.calls[0][0] as SQL);
     expect(condition.sql).toContain(`coalesce("videos"."upload_error", '') like`);
     expect(condition.params).toEqual([12, "CẦN ĐỐI SOÁT YOUTUBE:%", marked]);
+  });
+
+  it("id đã gắn cho hàng khác (video dài hoặc Short): từ chối, không ghi", async () => {
+    mocks.holders = [{ id: 9 }];
+    await expect(reconcileUpload("reconcile:12:abcDEF12345")).rejects.toThrow("video #9");
+    const lookup = new PgDialect().sqlToQuery(mocks.lookup.mock.calls[0][0] as SQL);
+    expect(lookup.sql).toContain(`"videos"."youtube_video_id" =`);
+    expect(lookup.sql).toContain(`"videos"."youtube_short_id" =`);
+    expect(lookup.params).toEqual([12, "abcDEF12345", "abcDEF12345"]);
+    expect(mocks.set).not.toHaveBeenCalled();
+    expect(mocks.notify).not.toHaveBeenCalled();
+  });
+
+  it("kênh có Short: tin báo liệt kê playlist, thumbnail, Short", async () => {
+    await reconcileUpload("reconcile:12:abcDEF12345");
+    const [text] = mocks.notify.mock.calls[0];
+    expect(text).toContain("playlist:3");
+    expect(text).toContain("thumbnail");
+    expect(text).toContain("Short");
+  });
+
+  it("bóng đá: không nhắc Short", async () => {
+    mocks.owner = { seriesId: 4, genre: "Bóng đá", channel: "bong-da", meta: {} };
+    await reconcileUpload("reconcile:12:abcDEF12345");
+    const [text] = mocks.notify.mock.calls[0];
+    expect(text).toContain("playlist:4");
+    expect(text).not.toContain("Short");
   });
 
   it("video công khai ngay: lấy giờ đăng từ publishedAt", async () => {

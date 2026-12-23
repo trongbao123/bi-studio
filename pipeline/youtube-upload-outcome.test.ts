@@ -1,6 +1,8 @@
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import type { SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { series, videos } from "@/db/schema";
 import { notify } from "@/lib/notify";
@@ -12,7 +14,9 @@ const RECONCILE = "CẦN ĐỐI SOÁT YOUTUBE:";
 const mocks = vi.hoisted(() => ({
   row: {} as Record<string, unknown>, genre: "Bóng đá", channel: "bong-da", connected: true,
   patches: [] as Record<string, unknown>[], reject: vi.fn(), put: vi.fn(), query: vi.fn(), post: vi.fn(), events: [] as string[],
+  wait: vi.fn(),
 }));
+vi.mock("./youtube-upload-wait", () => ({ waitBeforeRecheck: mocks.wait }));
 const qc = { decision: "publish", sourceAssetId: 17, issues: [], score: 96, editorialFloor: 96, machinePass: true, aiCoverage: 1, machineProblems: [] };
 
 function chain(rows: () => unknown[]): unknown {
@@ -33,7 +37,15 @@ async function write(patch: Record<string, unknown>) {
   mocks.events.push("write");
   Object.assign(mocks.row, patch);
 
-  return [];
+  return [{ id: 1 }];
+}
+
+function updated(patch: Record<string, unknown>, condition: SQL) {
+  const isClaim = new PgDialect().sqlToQuery(condition).sql.includes("not like");
+  const taken = isClaim && String(mocks.row.uploadError).startsWith(RECONCILE);
+  const written = taken ? Promise.resolve([]) : write(patch);
+
+  return Object.assign(written, { returning: () => written });
 }
 
 vi.mock("@/db", () => ({
@@ -44,7 +56,7 @@ vi.mock("@/db", () => ({
 
       return chain(() => [{ seriesId: 1 }]);
     } }),
-    update: () => ({ set: (patch: Record<string, unknown>) => ({ where: () => write(patch) }) }),
+    update: () => ({ set: (patch: Record<string, unknown>) => ({ where: (condition: SQL) => updated(patch, condition) }) }),
   }),
 }));
 vi.mock("@/lib/youtube", () => ({
@@ -80,6 +92,13 @@ const lost = () => {
 const badBody = () => new Response("<html>");
 const unavailable = () => new Response("x", { status: 503 });
 const incomplete = () => new Response(null, { status: 308 });
+const received = (bytes: number) => () => new Response(null, { status: 308, headers: { range: `bytes=0-${bytes - 1}` } });
+const askedToWait = (retryAfter: string) => () => new Response(null, { status: 308, headers: { range: "bytes=0-1", "retry-after": retryAfter } });
+const inTurn = (...answers: (() => Response)[]) => {
+  let turn = 0;
+
+  return () => answers[Math.min(turn++, answers.length - 1)]();
+};
 const gone = (status: number) => () => new Response("no", { status });
 let file = "";
 const publish = () => publishToYoutube(1, { long: file, longAssetId: 17 });
@@ -96,6 +115,7 @@ beforeEach(async () => {
     assets: { "long.mp4": 17 }, meta: { title: "Bản tin", description: "Mô tả", tags: [] },
   };
   mocks.reject.mockReset().mockReturnValue(false);
+  mocks.wait.mockReset().mockResolvedValue(undefined);
   mocks.post.mockReset().mockImplementation(() => new Response(null, { status: 200, headers: { location: SESSION } }));
   mocks.put.mockReset().mockImplementation(accepted);
   mocks.query.mockReset().mockImplementation(accepted);
@@ -171,6 +191,58 @@ describe.each([["Bóng đá", "bong-da"], ["Chuyện đời", "chuyen-doi"]])("k
     expect(mocks.row).toMatchObject({ uploadStatus: "failed", youtubeVideoId: null });
     expect(message()).toContain("đăng tay");
     expect(String(mocks.row.uploadError)).not.toContain(RECONCILE);
+  });
+
+  it.each([
+    ["đã đủ byte, đang xử lý", inTurn(received(5))],
+    ["còn đang nhận thêm", inTurn(received(2), received(3))],
+    ["tăng ở lần hỏi cuối", inTurn(received(2), received(2), received(2), received(3))],
+    ["Range không đọc được", inTurn(() => new Response(null, { status: 308, headers: { range: "lạ" } }))],
+    ["308 rồi mất liên lạc", inTurn(received(2), lost)],
+  ])("phiên 308 %s: giữ chờ đối soát", async (_, query) => {
+    mocks.put.mockImplementation(lost);
+    mocks.query.mockImplementation(query);
+    await publish();
+    expect(mocks.row).toMatchObject({ uploadStatus: "uploading", youtubeVideoId: null, uploadError: expect.stringContaining(RECONCILE) });
+    expect(message()).not.toContain("đăng tay");
+  });
+
+  it.each([["không Range", incomplete], ["Range thiếu byte", received(2)]])("phiên 308 đứng yên (%s): hỏi lại 3 lần rồi mới failed", async (_, query) => {
+    mocks.put.mockImplementation(lost);
+    mocks.query.mockImplementation(query);
+    await publish();
+    expect(mocks.query).toHaveBeenCalledTimes(4);
+    expect(mocks.wait.mock.calls.map(([ms]) => ms)).toEqual([2000, 5000, 10_000]);
+    expect(mocks.row).toMatchObject({ uploadStatus: "failed", youtubeVideoId: null });
+  });
+
+  it("phiên 308 rồi 200: lấy id như thành công", async () => {
+    mocks.put.mockImplementation(lost);
+    mocks.query.mockImplementation(inTurn(received(5), received(5), accepted));
+    await publish();
+    expect(mocks.row).toMatchObject({ status: "published", uploadStatus: "scheduled", youtubeVideoId: "yt-1", uploadError: null });
+  });
+
+  it("phiên 308 có Retry-After: chờ theo đó, có trần", async () => {
+    mocks.put.mockImplementation(lost);
+    mocks.query.mockImplementation(inTurn(askedToWait("7"), askedToWait("600"), askedToWait("bậy"), received(2)));
+    await publish();
+    expect(mocks.wait.mock.calls.map(([ms]) => ms)).toEqual([7000, 30_000, 10_000]);
+  });
+
+  it("hai lượt cùng một video: chỉ một lượt gửi tệp, lượt thua không đụng dấu của lượt thắng", async () => {
+    const held = Promise.withResolvers<Response>();
+    mocks.put.mockImplementation(() => held.promise);
+    const first = publish();
+    const second = publish();
+    const loser = await Promise.race([first, second]).then(() => "xong", (error: Error) => error.constructor.name);
+    expect(loser).toBe("YoutubeUploadClaimed");
+    expect(mocks.row).toMatchObject({ uploadStatus: "uploading", uploadError: expect.stringContaining("đang tải lên") });
+    expect(notify).not.toHaveBeenCalled();
+    held.resolve(accepted());
+    await Promise.allSettled([first, second]);
+    expect(mocks.put).toHaveBeenCalledTimes(1);
+    expect(mocks.row).toMatchObject({ status: "published", youtubeVideoId: "yt-1" });
   });
 
   it.each([["404", gone(404)], ["410", gone(410)], ["403", gone(403)], ["500", gone(500)], ["đứt mạng", lost], ["200 body hỏng", badBody]])(

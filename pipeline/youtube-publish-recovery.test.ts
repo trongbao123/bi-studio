@@ -31,14 +31,22 @@ vi.mock("@/db", () => ({
 
       return chain([{ seriesId: 1 }]);
     } }),
-    update: () => ({ set: (patch: Record<string, unknown>) => ({ where: async () => {
-      if (mocks.reject(patch)) throw new Error("ECONNRESET");
-      mocks.patches.push(patch);
-
-      return [];
-    } }) }),
+    update: () => ({ set: (patch: Record<string, unknown>) => ({ where: () => updated(patch) }) }),
   }),
 }));
+
+async function write(patch: Record<string, unknown>) {
+  if (mocks.reject(patch)) throw new Error("ECONNRESET");
+  mocks.patches.push(patch);
+
+  return [{ id: 1 }];
+}
+
+function updated(patch: Record<string, unknown>) {
+  const written = write(patch);
+
+  return Object.assign(written, { returning: () => written });
+}
 vi.mock("@/lib/youtube", () => ({
   accessToken: async () => "bearer", channelOfVideo: async () => mocks.channel, getYoutubeAuth: async () => ({ refreshToken: "r", channel: "c" }),
   cleanTags: () => [], noAngle: (value: string) => value, YoutubeAuthError: class extends Error {},
