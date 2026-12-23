@@ -6,6 +6,7 @@ import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { approveVideo, returnVideo } from "@/app/studio/actions";
 import * as schema from "@/db/schema";
+import { YOUTUBE_UPLOAD_RECONCILE_PREFIX } from "@/lib/constants/youtube-upload.constant";
 import { EDITION_LEASE_MS } from "@/lib/football/constants/edition.constant";
 import { footballSlot } from "@/lib/football/edition";
 import { FootballAutoOutcome } from "@/lib/football/enums/FootballAutoOutcome.enum";
@@ -19,12 +20,14 @@ import { TransferState } from "@/lib/football/enums/TransferState.enum";
 import { factDossier } from "@/lib/football/script-prompts";
 import { clearPromptPack, installPromptPack } from "@/lib/prompts/store";
 import { reserveVideoPublish } from "@/lib/studio-publish";
+import { uploadInFlightMarker } from "@/lib/youtube-reconcile";
 import { buildFixturePack } from "../tests/fixtures/prompt-pack";
 import { footballAuto } from "./football-auto";
 import { footballDueSeries, pendingFootballVideo } from "./football-due";
 import { FootballQcError } from "./football-qc-error";
 import { canonicalThumbnailAssetName } from "./release";
 import { autoPublishEligible, publishToYoutube } from "./youtube";
+import { markUploadInFlight } from "./youtube-upload-state";
 
 const TEST_DATABASE_URL = process.env.FOOTBALL_TEST_DATABASE_URL;
 const ADMIN_URL = TEST_DATABASE_URL ?? "postgres://127.0.0.1/khong-dung";
@@ -636,6 +639,95 @@ describe.skipIf(!TEST_DATABASE_URL)("FOOTBALL-CHANNEL lát 6a: điều phối, d
 
     expect(texts(REMINDER)).toHaveLength(1);
     expect(texts(REMINDER)[0]).toContain("16:00");
+  });
+
+  const STALLED = "Lượt đăng";
+  const LEASE_PAST_MINUTES = 31;
+  const approvedVideo = async () => {
+    const video = await produceVideo();
+    await approveVideo(video.id, video.assets["long.mp4"]);
+
+    return video;
+  };
+  const touchedAt = async ({ videoId, instant }: { videoId: number; instant: Date }) => {
+    await client`update videos set updated_at = ${instant.toISOString()} where id = ${videoId}`;
+  };
+  const sweep = async (instant: Date) => {
+    await setClock(instant);
+    await footballDueSeries();
+  };
+  const publishLate = (video: { id: number; assets: Record<string, number> }) =>
+    publishToYoutube(video.id, { long: import.meta.filename, longAssetId: video.assets["long.mp4"], ownerPublication: true });
+
+  it("N1 đã duyệt mà lượt đăng không chạy, quá hạn: gỡ, báo một lần, lượt đến muộn tự dừng", async () => {
+    const video = await approvedVideo();
+    await touchedAt({ videoId: video.id, instant: at(5) });
+
+    await sweep(morning.publishBy);
+    await footballDueSeries();
+
+    expect(await onlyVideo()).toMatchObject({ status: "failed", upload_status: "none" });
+    expect(texts(OVERDUE)).toHaveLength(1);
+    await publishLate(video);
+    expect(fetch).not.toHaveBeenCalled();
+    await expect(markUploadInFlight(video.id)).rejects.toThrow("đang được một lượt khác đăng");
+  });
+
+  it.each([
+    ["đang tải thật", () => uploadInFlightMarker(new Date())],
+    ["chờ đối soát", () => `${YOUTUBE_UPLOAD_RECONCILE_PREFIX} youtu.be/x`],
+  ])("N1 lượt %s không bị đụng, dù quá hạn đăng hay quá 30 phút", async (_name, marker) => {
+    const video = await approvedVideo();
+    const error = marker();
+    await client`update videos set upload_error = ${error} where id = ${video.id}`;
+    await touchedAt({ videoId: video.id, instant: at(5) });
+
+    await sweep(at(5 + LEASE_PAST_MINUTES));
+    await sweep(morning.publishBy);
+
+    expect(await onlyVideo()).toMatchObject({ status: "ready", upload_status: "uploading", upload_error: error });
+    expect(texts(OVERDUE)).toEqual([]);
+    expect(texts(STALLED)).toEqual([]);
+  });
+
+  it("N1 còn hạn: quá 30 phút chưa gửi file thì nhả về đăng lại được, báo một lần kèm cách bấm", async () => {
+    const video = await approvedVideo();
+    await touchedAt({ videoId: video.id, instant: at(5) });
+
+    await sweep(at(5 + 29));
+    expect(await onlyVideo()).toMatchObject({ upload_status: "uploading" });
+
+    await sweep(at(5 + LEASE_PAST_MINUTES));
+    await footballDueSeries();
+
+    expect(await onlyVideo()).toMatchObject({ status: "ready", upload_status: "failed" });
+    expect(texts(STALLED)).toHaveLength(1);
+    expect(texts(STALLED)[0]).toContain("Đăng lại");
+    expect(texts(STALLED)[0]).toContain(`/videos/${video.id}`);
+    await publishLate(video);
+    expect(fetch).not.toHaveBeenCalled();
+    await expect(reserveVideoPublish({ videoId: video.id })).resolves.toEqual(expect.any(String));
+    expect(await onlyVideo()).toMatchObject({ upload_status: "uploading" });
+  });
+
+  it("N1 giữ chỗ đăng lại làm mới mốc giờ, không bị coi là kẹt ngay", async () => {
+    const video = await approvedVideo();
+    await client`update videos set upload_status = 'failed'`;
+    await touchedAt({ videoId: video.id, instant: new Date("2020-01-01T00:00:00.000Z") });
+
+    await reserveVideoPublish({ videoId: video.id });
+
+    const [{ stale }] = await client`select updated_at < '2021-01-01' as stale from videos`;
+    expect(stale).toBe(false);
+  });
+
+  it("P2 chưa có file xuất thì không nhắc duyệt", async () => {
+    await produceVideo();
+    await client`update videos set status = 'held', assets = '{}'::jsonb`;
+
+    await sweep(beforeDeadline(50));
+
+    expect(texts(REMINDER)).toEqual([]);
   });
 
   it("M2 video đã duyệt thì không nhắc", async () => {

@@ -20,10 +20,15 @@ let binaries = "";
 
 const vietnamClock = (instant: Date) => new Date(instant.getTime() + 7 * HOUR).toISOString().slice(11, 16).replace(":", "");
 
-const gate = async ({ now, manual = "", waiting = "0" }: { now: string; manual?: string; waiting?: string }) => {
+const manualRun = ({ minutesAgo, status = "queued" }: { minutesAgo: number; status?: string }) => ({
+  displayTitle: "football-manual", status, createdAt: new Date(Date.now() - minutesAgo * MINUTE).toISOString().replace(/\.\d{3}/, ""),
+});
+
+const gate = async ({ now, manual = "", runs = [] }: { now: string; manual?: string; runs?: object[] }) => {
   const output = path.join(binaries, `output-${Math.random().toString(36).slice(2)}`);
   await writeFile(output, "");
-  const env = { NODE_ENV: "test" as const, PATH: `${binaries}:/usr/bin:/bin`, NOW_HHMM: now, MANUAL_SERIES: manual, WAITING: waiting, GITHUB_OUTPUT: output, GITHUB_REPOSITORY: "a/b" };
+  const listed = JSON.stringify(runs);
+  const env = { NODE_ENV: "test" as const, PATH: `${binaries}:/usr/bin:/bin`, NOW_HHMM: now, MANUAL_SERIES: manual, RUNS: listed, GITHUB_OUTPUT: output, GITHUB_REPOSITORY: "a/b" };
   await run("bash", ["-eo", "pipefail", "-c", windowScript], { env });
 
   return (await readFile(output, "utf8")).trim();
@@ -37,7 +42,7 @@ beforeAll(async () => {
   windowScript = block.replace(/^ {10}/gm, "");
   binaries = await mkdtemp(path.join(tmpdir(), "football-gate-"));
   const fakeGh = path.join(binaries, "gh");
-  await writeFile(fakeGh, "#!/bin/sh\necho \"$WAITING\"\n");
+  await writeFile(fakeGh, "#!/bin/sh\nwhile [ \"$1\" != \"-q\" ]; do shift; done\nprintf '%s' \"$RUNS\" | jq -r \"$2\"\n");
   await chmod(fakeGh, 0o755);
 });
 
@@ -53,10 +58,10 @@ describe("football.yml: bước xem giờ", () => {
     const slot = footballSlot({ date: DATE, edition });
     const latest = latestFootballStart({ slot, scripted: true });
     for (const instant of [slot.startsAt, new Date(slot.startsAt.getTime() + HOUR), latest]) {
-      await expect(gate({ now: vietnamClock(instant) })).resolves.toBe("open=true");
+      await expect(gate({ now: vietnamClock(instant) })).resolves.toContain("open=true");
     }
 
-    await expect(gate({ now: vietnamClock(new Date(slot.startsAt.getTime() - MINUTE)) })).resolves.toBe("open=false");
+    await expect(gate({ now: vietnamClock(new Date(slot.startsAt.getTime() - MINUTE)) })).resolves.toContain("open=false");
   });
 
   it.each(NEWS)("khung %s: mở để dọn sau hạn dựng, nhắc trước hạn đăng và gỡ sau hạn đăng", async (edition) => {
@@ -64,19 +69,23 @@ describe("football.yml: bước xem giờ", () => {
     const moments = [slot.buildBy, new Date(slot.publishBy.getTime() - HOUR), slot.publishBy];
     for (const instant of moments) {
       for (const offset of [0, 30, 55]) {
-        await expect(gate({ now: vietnamClock(new Date(instant.getTime() + offset * MINUTE)) })).resolves.toBe("open=true");
+        await expect(gate({ now: vietnamClock(new Date(instant.getTime() + offset * MINUTE)) })).resolves.toContain("open=true");
       }
     }
   });
 
   it.each(["0130", "0300", "0559", "1330", "1430", "1730", "2300"])("%s giờ VN không có việc thì đóng", async (now) => {
-    await expect(gate({ now })).resolves.toBe("open=false");
+    await expect(gate({ now })).resolves.toContain("open=false");
   });
 
-  it("chạy tay luôn mở; nhịp tự động nhường khi còn lượt chạy tay chưa xong", async () => {
-    await expect(gate({ now: "0300", manual: "2" })).resolves.toBe("open=true");
-    await expect(gate({ now: "0700", waiting: "1" })).resolves.toBe("open=false");
-    await expect(gate({ now: "0700", manual: "2", waiting: "1" })).resolves.toBe("open=true");
+  it("P3 nhịp tự động nhường lượt chạy tay dưới 60 phút chưa xong, vẫn mở để dọn và báo", async () => {
+    await expect(gate({ now: "0300", manual: "2" })).resolves.toBe("open=true\nyield=false");
+    await expect(gate({ now: "0700", runs: [manualRun({ minutesAgo: 5 })] })).resolves.toBe("open=true\nyield=true");
+    await expect(gate({ now: "0700", runs: [manualRun({ minutesAgo: 61 })] })).resolves.toBe("open=true\nyield=false");
+    await expect(gate({ now: "0700", runs: [manualRun({ minutesAgo: 5, status: "completed" })] })).resolves.toBe("open=true\nyield=false");
+    await expect(gate({ now: "0700", manual: "2", runs: [manualRun({ minutesAgo: 5 })] })).resolves.toBe("open=true\nyield=false");
+    expect(workflow).toMatch(/\(steps\.window\.outputs\.yield != 'true' && steps\.due\.outputs\.series\) \|\| '\[\]'/);
+    expect(section("check")).toMatch(/- id: due\n {8}if: steps\.window\.outputs\.open == 'true' && !inputs\.series_id\n/);
   });
 
   it("chạy trước checkout và pnpm install; mọi bước sau đều chờ nó", () => {
@@ -110,7 +119,7 @@ describe("football.yml: job dựng", () => {
     }
   });
 
-  it("cache cảnh: khôi phục đúng video đang dở, chỉ lưu khi còn dở, xoá bản cũ", () => {
+  it("cache cảnh: khôi phục đúng video đang dở, chỉ lưu khi còn dở, để GitHub tự hết hạn", () => {
     const produce = section("produce");
 
     expect(produce).toContain('football-due.ts pending "$SERIES_ARG"');
@@ -119,7 +128,7 @@ describe("football.yml: job dựng", () => {
     expect(produce).toMatch(/if: always\(\) && steps\.left\.outputs\.video != ''/);
     expect(produce.match(/path: \.render\/football\n/g)).toHaveLength(2);
     expect(produce).not.toMatch(/path: \.render\n/);
-    expect(produce).toContain("gh cache delete");
+    expect(produce).not.toContain("gh cache delete");
   });
 
   it("model và gói cài dùng đúng khoá cache của render.yml", async () => {
@@ -132,11 +141,12 @@ describe("football.yml: job dựng", () => {
     }
   });
 
-  it("quyền tối thiểu: mặc định chỉ đọc; job dựng ghi release và xoá cache", () => {
+  it("P4 quyền tối thiểu: mặc định chỉ đọc; job dựng chỉ ghi release", () => {
     const permissions = /\npermissions:\n((?: {2}.+\n)+)/.exec(workflow)?.[1];
 
     expect(permissions?.trim()).toBe("contents: read");
     expect(section("check")).toMatch(/permissions:\n {6}actions: read\n {6}contents: read\n/);
-    expect(section("produce")).toMatch(/permissions:\n {6}actions: write\n {6}contents: write\n/);
+    expect(section("produce")).toMatch(/permissions:\n {6}contents: write\n/);
+    expect(workflow).not.toContain("actions: write");
   });
 });

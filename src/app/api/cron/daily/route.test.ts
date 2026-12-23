@@ -111,6 +111,18 @@ describe("cron gọi thêm football.yml", () => {
     expect(urls(dispatch).map((url) => url.split("/workflows/")[1])).toEqual(["daily.yml/dispatches", "football.yml/dispatches"]);
   });
 
+  it("P5 daily lỗi mạng hay hết giờ vẫn gọi football, lỗi của daily giữ nguyên", async () => {
+    const dispatch = vi.fn<typeof fetch>(async (url) => {
+      if (String(url).includes("daily.yml")) throw new Error("hết giờ");
+
+      return new Response(null, { status: 204 });
+    });
+    arrange({ paused: false, dispatch });
+
+    await expect(GET(request())).rejects.toThrow("hết giờ");
+    expect(urls(dispatch).map((url) => url.split("/workflows/")[1])).toEqual(["daily.yml/dispatches", "football.yml/dispatches"]);
+  });
+
   it.each(["http", "mạng"])("football.yml lỗi %s không làm hỏng việc cũ", async (kind) => {
     const dispatch = vi.fn<typeof fetch>(async (url) => {
       if (!String(url).includes("football.yml")) return new Response(null, { status: 204 });

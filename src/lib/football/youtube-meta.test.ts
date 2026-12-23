@@ -71,18 +71,34 @@ describe("footballVideoMeta", () => {
     expect(cost).toBeLessThanOrEqual(501);
   });
 
-  it("minor3 danh sách tin dài không lấy mất chỗ của nguồn và ghi công", () => {
-    const headline = "Câu lạc bộ chuẩn bị chiêu mộ tiền đạo người Bồ Đào Nha trong tháng Một với mức phí kỷ lục của đội";
+  it("P1 12 tin mỗi tin 4 link: đủ danh sách tin, mốc thời gian, mỗi tin 1 tới 2 link, ghi công còn nguyên", () => {
+    const headline = "Câu lạc bộ chuẩn bị chiêu mộ tiền đạo người Bồ Đào Nha trong tháng Một";
     const picks = Array.from({ length: 12 }, (_, index) => pick({
       id: `p${index}`, headline: `${headline} ${index}`,
-      links: ["vnexpress.net", "www.bbc.co.uk"].map((host) => ({ outlet: host, url: `https://${host}/bong-da/bai-viet-rat-dai-ve-chuyen-nhuong-mua-dong-${index}.html` })),
+      links: [0, 1, 2, 3].map((link) => ({ outlet: `Báo ${link}`, url: `https://vnexpress.net/cau-lac-bo-chuan-bi-chieu-mo-tien-dao-nguoi-bo-dao-nha-${index}-${link}.html` })),
     }));
     const starts = [0, ...picks.map((_, index) => 30 + index * 40), 600];
-    const long = footballVideoMeta({ bulletin: bulletin({ picks }), segmentStarts: starts, credits: "Nhạc nền: bài thử" });
+    const results = [{ id: 1, kickoff: new Date(), finished: true, started: true, home: "a", away: "b", homeScore: 1, awayScore: 0 }];
+    const long = footballVideoMeta({ bulletin: { ...bulletin({ picks }), results }, segmentStarts: starts, credits: "Nhạc nền: bài thử" });
+    const linksOf = (index: number) => long.description.split("\n").filter((line) => line.startsWith("- Báo") && line.endsWith(`-${index}-0.html`) || line.includes(`dao-nha-${index}-`));
 
-    expect(long.description.match(/^- .+: https:/gm)).toHaveLength(24);
+    expect(long.description.match(/^• /gm)).toHaveLength(12);
+    expect(long.description.match(/^\d\d:\d\d /gm)).toHaveLength(14);
+    for (let index = 0; index < picks.length; index += 1) {
+      expect(linksOf(index).length).toBeGreaterThanOrEqual(1);
+      expect(linksOf(index).length).toBeLessThanOrEqual(2);
+    }
+    expect(long.description.split("Nguồn:\n")[1].startsWith("- Tỉ số và lịch Ngoại hạng Anh")).toBe(true);
     expect(long.description).toContain("Nhạc nền: bài thử");
     expect(Buffer.byteLength(long.description, "utf8")).toBeLessThanOrEqual(5000);
+  });
+
+  it("P1 ghi công các báo dùng để xác nhận tỉ số giải khác", () => {
+    const match = { home: "Inter", away: "Milan", homeScore: 1, awayScore: 0, kickoff: new Date(), league: "Serie A" };
+    const confirmed = [{ ...match, sources: ["ESPN", "BBC"] }, { ...match, sources: ["BBC"] }];
+    const { description } = footballVideoMeta({ bulletin: { ...bulletin({ picks: stories }), confirmed }, segmentStarts, credits: "" });
+
+    expect(description).toContain("- Tỉ số giải khác theo: ESPN, BBC");
   });
 
   it("minor3 mốc kết quả không gán mọi trận cho Ngoại hạng Anh", () => {
