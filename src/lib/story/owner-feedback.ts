@@ -1,6 +1,6 @@
 import { LifeElderRewriteState } from "./enums/LifeElderRewriteState.enum";
-import { isLifeStory, LIFE_LEGACY_TARGET_WORDS } from "./life";
-import { lifeTargetKey } from "./life-target";
+import { isLifeStory, LIFE_TARGET_WORDS } from "./life";
+import { lifeTargetUpsert } from "./life-target";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isDeepStrictEqual } from "node:util";
 import { chapters, type Chapter } from "@/db/schema";
@@ -26,6 +26,8 @@ export interface OwnerRewriteContext {
   draft?: Chapter;
   /** Original owner note pinned across writer and Doctor calls. */
   body: string;
+  /** Mục tiêu số từ dùng cho mọi bước của lượt viết lại. */
+  targetWords?: number;
 }
 
 /** Accepted note and the series-specific continuation budget. */
@@ -36,6 +38,8 @@ export interface AcceptedOwnerRewrite {
   token: string;
   /** Actual length target used by the life-story writer. */
   targetWords: number;
+  /** Chuyện đời: ghi bản viết lại xong thì lưu mục tiêu này cho chương. */
+  recordsLifeTarget?: boolean;
   /** Text copied from the exact claimed feedback row. */
   body: string;
 }
@@ -102,12 +106,10 @@ export async function acceptOwnerRewrite(request: OwnerRewriteRequest): Promise<
     }
 
     const [series] = await connection.execute(sql`select genre,target_words from series where id=${source.seriesId}`);
-    const targetRows = await connection.execute(sql`select value from app_settings where key=${lifeTargetKey(source.id)}`);
-    const stored = targetRows.at(0);
-    const lifeTarget = Number(stored?.value ?? LIFE_LEGACY_TARGET_WORDS);
-    const targetWords = isLifeStory({ genre: String(series.genre) }) ? lifeTarget : Number(series.target_words);
+    const recordsLifeTarget = isLifeStory({ genre: String(series.genre) });
+    const targetWords = recordsLifeTarget ? LIFE_TARGET_WORDS : Number(series.target_words);
 
-    return { source, token, targetWords, body: String(note.body) };
+    return { source, token, targetWords, recordsLifeTarget, body: String(note.body) };
   });
 }
 
@@ -130,6 +132,10 @@ export async function commitOwnerRewrite(request: OwnerRewriteRequest, claim: Ac
     const { content, outline, storyBible, openingGate, openingStyle, summary, dossier, factIssues } = draft;
     await connection.update(chapters).set({ content, outline, storyBible, openingGate, openingStyle, summary, dossier, factIssues, status: "draft", updatedAt: new Date() }).where(eq(chapters.id, source.id));
     await connection.execute(sql`update chapter_feedback set used_at=now() where id=${request.feedbackId}`);
+    if (claim.recordsLifeTarget) {
+      await connection.execute(lifeTargetUpsert({ chapterId: source.id, words: claim.targetWords }));
+    }
+
     if (!preserveElderVideos) {
       await connection.execute(sql`update videos set status='held',meta=coalesce(meta,'{}'::jsonb)||jsonb_build_object('ownerFeedbackSuperseded',true) where chapter_id=${request.chapterId}`);
     }

@@ -1,6 +1,6 @@
-import { eq } from "drizzle-orm";
+import { eq, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
-import { appSettings, type Series } from "@/db/schema";
+import { appSettings, chapters, type Series } from "@/db/schema";
 import { isLifeStory, LIFE_LEGACY_TARGET_WORDS, LIFE_TARGET_WORDS } from "./life";
 
 const LIFE_TARGET_KEY_PREFIX = "lifeTargetWords:";
@@ -44,15 +44,36 @@ export interface StoryLifeTarget {
   chapterId: number;
   /** Truyện được viết lại từ đầu nên nhận mục tiêu hiện hành. */
   startsNewStory: boolean;
+  /** Mục tiêu đã nhận cho lượt viết lại theo góp ý, dùng cho mọi bước của lượt đó. */
+  rewriteTarget?: number;
 }
 
 /** Chuyện đời lấy độ dài theo mục tiêu ghi cho từng truyện; thể loại khác giữ cấu hình của bộ. */
-export async function sizedLifeStory({ story, chapterId, startsNewStory }: StoryLifeTarget): Promise<Series> {
+export async function sizedLifeStory({ story, chapterId, startsNewStory, rewriteTarget }: StoryLifeTarget): Promise<Series> {
   if (!isLifeStory(story)) {
     return story;
+  }
+
+  if (rewriteTarget) {
+    return { ...story, targetWords: rewriteTarget };
   }
 
   const targetWords = startsNewStory ? await startLifeTarget(chapterId) : await readLifeTarget({ chapterId, hasStarted: true });
 
   return { ...story, targetWords };
+}
+
+/** Chủ kênh tự nhập truyện vào chương đang trống thì đó là truyện mới. */
+export async function rememberNewStoryTarget(chapterId: number): Promise<void> {
+  const rows = await db().select({ content: chapters.content }).from(chapters).where(eq(chapters.id, chapterId));
+  const isEmpty = rows.at(0)?.content.trim() === "";
+  if (isEmpty) {
+    await startLifeTarget(chapterId);
+  }
+}
+
+/** Câu ghi mục tiêu số từ để chạy chung giao dịch với việc ghi truyện. */
+export function lifeTargetUpsert({ chapterId, words }: { chapterId: number; words: number }): SQL {
+  return sql`insert into app_settings(key,value) values (${lifeTargetKey(chapterId)},to_jsonb(${words}::integer))
+    on conflict(key) do update set value=excluded.value,updated_at=now()`;
 }

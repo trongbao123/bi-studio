@@ -12,6 +12,7 @@ import {
 } from "./constants/prompt-pack.constant";
 import { PromptPackError } from "./errors";
 import { PROMPT_KEYS } from "./registry";
+import { RETIRED_PROMPT_KEYS } from "./constants/prompt-pack.constant";
 import { PromptKind } from "./enums/PromptKind.enum";
 import type { PromptSpec } from "./registry/spec";
 import { placeholderNames, renderTemplate, type PromptVars } from "./render";
@@ -218,7 +219,7 @@ export async function ensurePromptPack(options: LoadPromptPackOptions = {}): Pro
 
 /** Khoá trong `entries` không thuộc registry hoặc sai loại/biến (dùng khi seed, không đòi đủ khoá). */
 export function invalidPromptKeys(entries: PromptEntries, registry: Readonly<Record<string, PromptSpec>> = PROMPT_KEYS): string[] {
-  const rejected = Object.entries(entries).filter(([key, value]) => !(key in registry) || !isValidFor(registry[key], value));
+  const rejected = Object.entries(entries).filter(([key, value]) => !RETIRED_PROMPT_KEYS.has(key) && (!(key in registry) || !isValidFor(registry[key], value)));
   const names = rejected.map(([key]) => key);
 
   return names;
@@ -255,6 +256,15 @@ export function promptText(key: string, vars: PromptVars = {}): string {
 
 
   return renderTemplate(value.t, vars, spec.vars);
+}
+
+/** Nội dung thô của khoá (chưa thay biến), để soi câu chữ trong kho. */
+export function promptSource(key: string): string {
+  const { value } = entryOf(key);
+
+  const source = "t" in value ? value.t : value.list.join("\n");
+
+  return source;
 }
 
 /** Bản sao danh sách chuỗi của khoá. */

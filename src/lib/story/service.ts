@@ -351,8 +351,7 @@ async function runChapterStep(chapterId: number, mode: WriteMode, recorder: Crew
   let chapter = await getWritableChapter(chapterId);
   if (chapter.status === "approved") throw new Error("Chương đã duyệt — bỏ duyệt trước khi viết lại.");
   const series0 = await getSeries(chapter.seriesId);
-  const startsNewStory = mode === "start" && !ownerRewriteInstruction.getStore(); // clean-scan-allow: WriteMode là union có sẵn, chưa có enum
-  const s = await sizedLifeStory({ story: series0, chapterId, startsNewStory });
+  const s = await sizedLifeStory({ story: series0, chapterId, startsNewStory: mode === "start", rewriteTarget: ownerRewriteInstruction.getStore()?.targetWords }); // clean-scan-allow: WriteMode là union có sẵn, chưa có enum
   const history = isHistoryStory(s);
   if (history && !chapter.dossier) chapter = { ...chapter, dossier: await ensureDossier(chapter) };
   // Lượt chốt trước lỗi (soát hỏng giữa chừng) mà kịch bản đã viết tới kết: chỉ chốt lại, không viết tiếp đè sau đoạn kết.

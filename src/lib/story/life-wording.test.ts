@@ -17,7 +17,7 @@ describe("câu chữ cũ trong kho được thay theo mục tiêu của truyện
     ["độ dài khoảng 25.000 từ, khoảng 2 giờ. Hết", 17000, "độ dài khoảng 17.000 từ, khoảng 90 phút. Hết"],
     ["truyện khoảng 2 giờ (~25.000 từ)", 25000, "truyện khoảng 135 phút (~25.000 từ)"],
   ])("%s → %i", (source, target, expected) => {
-    expect(currentLifeWording(source, target)).toBe(expected);
+    expect(currentLifeWording({ source, targetWords: target })).toBe(expected);
     expect(warn).not.toHaveBeenCalled();
   });
 
@@ -25,13 +25,13 @@ describe("câu chữ cũ trong kho được thay theo mục tiêu của truyện
     "truyện dài hai tiếng, chừng 25 nghìn chữ",
     "tóm việc sốc rồi Mọi chuyện bắt đầu từ đó",
   ])("không còn khớp thì cảnh báo: %s", source => {
-    currentLifeWording(source, 17000);
+    currentLifeWording({ source, targetWords: 17000 });
 
     expect(warn).toHaveBeenCalledOnce();
   });
 
   it("nguồn không nhắc độ dài hay cụm cũ thì im lặng", () => {
-    currentLifeWording("chỉ dặn viết liền mạch, trong ~1.800 từ đầu có 2 sự việc", 17000);
+    currentLifeWording({ source: "chỉ dặn viết liền mạch, trong ~1.800 từ đầu có 2 sự việc", targetWords: 17000 });
 
     expect(warn).not.toHaveBeenCalled();
   });

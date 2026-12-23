@@ -15,10 +15,12 @@ vi.mock("@/db", () => ({
   }),
 }));
 vi.mock("@/db/transaction", () => ({
-  withReservedTransaction: (work: (connection: unknown) => unknown) => Promise.resolve(work({
-    execute: mocks.execute,
-    select: () => ({ from: () => ({ where: () => ({ for: () => Promise.resolve([{ id: 40, seriesId: 3, number: 40, content: "bản cũ" }]) }) }) }),
-  })),
+  withReservedTransaction: (work: (connection: unknown) => unknown) => {
+    const locked = Promise.resolve([{ id: 40, seriesId: 3, number: 40, content: "bản cũ" }]);
+    const selection = { from: () => selection, where: () => selection, for: () => locked };
+
+    return Promise.resolve(work({ execute: mocks.execute, select: () => selection }));
+  },
 }));
 vi.mock("@/lib/studio-auth", () => ({ isStudioAuthorized: () => Promise.resolve(true) }));
 vi.mock("@/app/actions", () => ({ attempt: async (work: () => Promise<unknown>) => { await work(); return {}; }, setApprovedAction: () => Promise.resolve({ ok: true }) }));

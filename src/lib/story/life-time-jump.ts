@@ -5,31 +5,42 @@ const DIALOGUE = /“[^”\n]*”|«[^»\n]*»|"[^"\n]*"|^[ \t]*[—–-].*$/gmu
 
 const SENTENCE_BREAK = /(?<=[.!?…])\s+|\n+/u;
 
-const COUNT = "(?:\\d+|một|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười|vài|mấy)";
+const NUMBER = "(?:\\d+|một|mốt|hai|ba|bốn|tư|năm|lăm|sáu|bảy|tám|chín|mười|mươi|chục|vài|mấy|nửa)";
 
-const UNIT = "(?:ngày|hôm|bữa|tuần|tháng)";
+const COUNT = `${NUMBER}(?:\\s+${NUMBER})*`;
 
-const CONNECTOR = "(?:(?:bởi|vì|số là|chuyện là|thật ra|thì ra|nhưng|mà)\\s+)?(?:(?:mới|chỉ)\\s+)?(?:có\\s+)?";
+const UNIT = "(?:ngày|hôm|bữa|tuần|tháng)(?:\\s+(?:lễ|trời))?";
 
-const COUNTED_PAST_LEAD = new RegExp(
-  `^${CONNECTOR}(?:(?:cách đây|trước đó)\\s+${COUNT}\\s+${UNIT}(?:\\s+trước)?|(?:(?:đúng|hơn|gần|khoảng|chừng)\\s+)?${COUNT}\\s+${UNIT}\\s+trước(?:\\s+đó)?)(?:\\s+(?:thôi|đó|đây))?\\s*,`,
-  "iu",
-);
+const APPROXIMATELY = "(?:(?:đúng|hơn|gần|khoảng|chừng|độ)\\s+)?";
+
+const BEFORE = "trước(?!\\p{L}|\\s+(?:khi|ngày|lúc|giờ|mặt|mắt|cửa|nhà|sân|tết|lễ)(?!\\p{L}))(?:\\s+(?:đó|đây))?";
+
+const CONNECTOR = "(?:(?:bởi|vì|số là|chuyện là|thật ra|thì ra|nhưng|mà|còn)\\s+)?(?:(?:mới|chỉ)\\s+)?(?:có\\s+)?";
+
+const SINCE_THEN = `(?:cách đây|trước đó)\\s+${APPROXIMATELY}${COUNT}\\s+${UNIT}(?!\\p{L})`;
+
+const COUNTED_BEFORE = `${APPROXIMATELY}${COUNT}\\s+${UNIT}\\s+${BEFORE}`;
+
+const LAST_PERIOD = `(?:tuần|tháng|hôm|bữa)\\s+${BEFORE}`;
+
+const COUNTED_PAST_LEAD = new RegExp(`^${CONNECTOR}(?:${SINCE_THEN}|${COUNTED_BEFORE}|${LAST_PERIOD})`, "iu");
 
 const BACK_TO_NOW = /(?<!\p{L})(?:vậy mà|bây giờ|giờ đây|còn giờ)(?!\p{L})/iu;
 
 const STORY_START =
-  /^(?:(?:và|thế rồi|thật ra|thì ra)\s+)?(?:mọi chuyện|mọi sự|chuyện|câu chuyện|tất cả)\s+(?:thật ra\s+)?(?:đã\s+)?(?:bắt đầu|khởi đầu|khởi nguồn)\s+(?:từ|vào)(?!\p{L})/iu;
+  /^(?:(?:và|thế rồi|thật ra|thì ra)\s+)?(?:mọi chuyện|mọi sự|chuyện|câu chuyện|tất cả)\s+(?:thật ra\s+)?(?:đã\s+)?(?:bắt đầu|khởi đầu|khởi nguồn)\s+(?:từ|vào|cách đây)(?!\p{L})/iu;
 
-const EXPLICIT_REWIND =
-  /quay ngược (?:dòng )?thời gian|ngược dòng thời gian|(?:quay|trở)(?: ngược)?(?: trở)? lại (?:cái )?(?:buổi|ngày|hôm|đêm|bữa|sáng|chiều|thời điểm)(?: \p{L}+){0,3}? (?:ấy|đó|trước)(?!\p{L})/iu;
+const TOLD_REWIND = /quay ngược (?:dòng )?thời gian|ngược dòng thời gian/iu;
 
-const TIME_JUMP_CUE = /\s*\+\s*['‘“"]Mọi chuyện bắt đầu từ['’”"]/gu;
+const NARRATOR_REWIND =
+  /(?:^|(?<!\p{L})(?:xin|chúng ta|hãy|để hiểu[^.]*?,)\s+(?:được\s+)?)(?:quay|trở)(?: ngược)?(?: trở)? lại (?:cái )?(?:buổi|ngày|hôm|đêm|bữa|sáng|chiều|thời điểm)(?: \p{L}+){0,3}? (?:ấy|đó|trước)(?!\p{L})/iu;
 
 function jumpsBack(sentence: string): boolean {
   const isCountedLead = COUNTED_PAST_LEAD.test(sentence) && !BACK_TO_NOW.test(sentence);
 
-  return isCountedLead || STORY_START.test(sentence) || EXPLICIT_REWIND.test(sentence);
+  const isToldRewind = TOLD_REWIND.test(sentence) || NARRATOR_REWIND.test(sentence);
+
+  return isCountedLead || STORY_START.test(sentence) || isToldRewind;
 }
 
 function scannedOpening(content: string): string {
@@ -49,9 +60,4 @@ export function openingTimeJump(content: string): string | null {
   const found = sentences.find(jumpsBack);
 
   return found ?? null;
-}
-
-/** Bỏ cụm mở lùi thời gian khỏi prompt chấm lấy từ kho. */
-export function withoutTimeJumpCue(promptSource: string): string {
-  return promptSource.replace(TIME_JUMP_CUE, "");
 }

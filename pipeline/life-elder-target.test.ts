@@ -21,7 +21,7 @@ it("AC-5 bản viết lại tuổi già lưu đúng mục tiêu đã dùng cùng
     const statement = new PgDialect().sqlToQuery(query as SQL);
     statements.push(statement);
 
-    return Promise.resolve(/from life_elder_rewrites q join chapters/u.test(statement.sql) ? [{ chapter_id: 40 }] : []);
+    return Promise.resolve(statement.sql.includes("from life_elder_rewrites q join chapters") ? [{ chapter_id: 40 }] : []);
   });
   vi.mocked(generateLifeElderCandidate).mockResolvedValue({ content: "Truyện", title: "T", targetWords: 17000 } as never);
 

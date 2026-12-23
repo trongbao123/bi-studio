@@ -7,6 +7,7 @@ import {
 } from "./constants/web-writer.constant";
 import { WebWriteEventKind } from "./enums/WebWriteEventKind.enum";
 import { readLifeTarget } from "./life-target";
+import { staleLifeWording } from "./life-wording";
 import { wordCount } from "./prompts";
 import { listWebWriteCandidates } from "./web-writer";
 import { readWebWriteLog, type WebWriteEvent } from "./web-writer-log";
@@ -116,6 +117,8 @@ export interface WebWriterBoard {
   awaitingApproval: WebWriteChapterRef[];
   /** Nhật ký, mới nhất trước. */
   log: WebWriteLogLine[];
+  /** Nguồn prompt còn câu chữ cũ mà code không thay được. */
+  staleWording: string[];
 }
 
 /**
@@ -236,5 +239,8 @@ export async function loadWebWriterBoard(now: Date = new Date()): Promise<WebWri
   const awaitingApproval = pickAwaitingApproval(log, chapterById);
   const logLines = log.map((event) => ({ ...event, title: chapterById.get(event.chapterId)?.title ?? "" }));
 
-  return { active, queueCount: waiting.length, queue, awaitingApproval, log: logLines };
+  const channelBibles = candidates.map((candidate) => candidate.series.bible);
+  const staleWording = staleLifeWording(channelBibles);
+
+  return { active, queueCount: waiting.length, queue, awaitingApproval, log: logLines, staleWording };
 }

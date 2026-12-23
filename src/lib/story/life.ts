@@ -21,7 +21,7 @@ import { lifeStoryNameOf } from "./life-story-name";
 import { currentLifeBible } from "./life-bible";
 import { lifeRivalBodySamples, lifeRivalOpeningBlock } from "./life-rival-opening";
 import { LIFE_SCENE_CRITIC_RULE, LIFE_SCENE_OUTLINE_RULE } from "./constants/life-opening.constant";
-import { withoutTimeJumpCue } from "./life-time-jump";
+import { currentLifeWording } from "./life-wording";
 
 export { lifeActs, lifeTitleRule, lifeThumbTextRule };
 
@@ -35,9 +35,6 @@ export const isLifeStory = (s: Pick<Series, "genre"> | null | undefined) => s?.g
 export const LIFE_TARGET_WORDS = 17000;
 /** Mục tiêu của truyện đã viết hoặc đang viết dở trước quyết định 23/12/2026. */
 export const LIFE_LEGACY_TARGET_WORDS = 25000;
-/** Truyện đã viết dài hơn mức giữa hai mục tiêu thì viết lại theo mục tiêu cũ. */
-export const lifeRewriteTargetWords = (writtenWords: number) =>
-  writtenWords > (LIFE_TARGET_WORDS + LIFE_LEGACY_TARGET_WORDS) / 2 ? LIFE_LEGACY_TARGET_WORDS : LIFE_TARGET_WORDS;
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- giữ chữ ký cũ cho nơi gọi (meta.lengthVariant)
 export const lifeLengthVariant = (_chapterNumber: number): 60 | 90 => 60;
 export const LIFE_TURNS_TARGET = 16;
@@ -106,7 +103,7 @@ export function lifeOpeningCheck(elderAudience = true): OpeningCheck {
     rules: [...lifeOpeningRules(), LIFE_SCENE_CRITIC_RULE, ...(elderAudience ? [lifeElderRule()] : [])],
     openingWords: LIFE_OPENING_WORDS,
     revisionStyle: lifeStyleMaster(),
-    editor: withoutTimeJumpCue(promptText(LifePromptKey.OpeningEditor)),
+    editor: currentLifeWording({ source: promptText(LifePromptKey.OpeningEditor), targetWords: LIFE_TARGET_WORDS }),
   };
 
   return openingCheck;
@@ -252,15 +249,11 @@ function conflictLines(): string {
   return lines.join(", ");
 }
 
-const LEGACY_OUTLINE_LENGTH = /~\s*2 giờ \(~\s*25\.000 từ\)/u;
-
-const OUTLINE_LENGTH = "~90 phút (~17.000 từ)";
-
 /** Hết cốt truyện đã lên sẵn: nghĩ thêm truyện mới theo định hướng LIFE_DIRECTION_BRIEF, luân phiên cơ chế/nhóm so với các truyện gần nhất. */
 export function lifeOutlinePrompt(s: Series, previous: LifePreviousStory[], count: number, { avoid, audience = "" }: LifeOutlineSignals = {}) {
   const system = lifeWriterSystem({ ...s, targetWords: LIFE_TARGET_WORDS });
-  const base = promptText(LifePromptKey.OutlinePrompt, outlineVars({ s, previous, count, avoid, audience }));
-  const prompt = `${base.replace(LEGACY_OUTLINE_LENGTH, OUTLINE_LENGTH)}\n\n${LIFE_SCENE_OUTLINE_RULE}`;
+  const base = promptText(LifePromptKey.OutlinePrompt, outlineVars({ s: { ...s, targetWords: LIFE_TARGET_WORDS }, previous, count, avoid, audience }));
+  const prompt = `${currentLifeWording({ source: base, targetWords: LIFE_TARGET_WORDS })}\n\n${LIFE_SCENE_OUTLINE_RULE}`;
 
   return { system, prompt };
 }
@@ -284,7 +277,7 @@ const CHANNEL_BIBLE_CHARS = 2000;
 
 /** Biến tên kênh và định hướng kênh dùng chung cho prompt viết/dàn ý. */
 function channelVars(s: Series): Record<string, string> {
-  const vars = { channelTitle: s.title, channelBible: s.bible.slice(0, CHANNEL_BIBLE_CHARS) };
+  const vars = { channelTitle: s.title, channelBible: currentLifeWording({ source: s.bible, targetWords: s.targetWords }).slice(0, CHANNEL_BIBLE_CHARS) };
 
   return vars;
 }

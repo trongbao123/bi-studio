@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { PageHeader } from "@/components/ui/page-header";
+import { ensurePromptPack } from "@/lib/prompts/store";
 import { WebWriteEventKind } from "@/lib/story/enums/WebWriteEventKind.enum";
 import { loadWebWriterBoard, type ActiveWebWrite, type WebWriteChapterRef, type WebWriterBoard } from "@/lib/story/web-writer-board";
 import type { WebWriteEvent } from "@/lib/story/web-writer-log";
@@ -165,12 +166,25 @@ function EventLog({ board }: { board: WebWriterBoard }) {
   );
 }
 
+function StaleWordingNotice({ sources }: Readonly<{ sources: string[] }>) {
+  if (sources.length === 0) {
+    return null;
+  }
+
+  return (
+    <p role="alert" className={`${PANEL} border-amber-300/40 text-sm text-amber-200`}>
+      Kho prompt còn câu chữ cũ (độ dài truyện hoặc cách mở quay ngược) mà Studio không tự thay được: {sources.join(", ")}. Sửa trong kho để người viết không nhận hai lời dặn trái nhau.
+    </p>
+  );
+}
+
 /**
  * Nội dung trang: đang viết, hàng chờ, chờ duyệt, nhật ký.
  * @returns nội dung trang
  */
 async function WebWriterContent() {
   await connection();
+  await ensurePromptPack();
   const board = await loadWebWriterBoard();
   const idleText = board.queueCount > 0
     ? "Không có lượt viết nào đang chạy. Mở Studio trong Chrome có cài extension là nó tự nhận chương kế tiếp."
@@ -181,6 +195,7 @@ async function WebWriterContent() {
       <WebWriterAutoRefresh />
       <PageHeader title="Viết bằng web" backHref="/studio" />
       <p className="text-base text-muted">Extension viết truyện trên Gemini / ChatGPT trong cửa sổ thu nhỏ. Trang tự cập nhật mỗi 10 giây.</p>
+      <StaleWordingNotice sources={board.staleWording} />
       <section className="space-y-3">
         <h2 className="text-lg font-semibold">Đang viết</h2>
         {board.active.length === 0 && <p className={`${PANEL} text-sm text-muted`}>{idleText}</p>}

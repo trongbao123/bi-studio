@@ -1,6 +1,9 @@
 /** Số từ đầu truyện bị soát quay ngược thời gian: 5 phút ở ~3,07 từ/giây (đo từ ba video thật, 23/12/2026). */
 export const LIFE_TIME_JUMP_SCAN_WORDS = 920;
 
+/** Tốc độ đọc đo từ ba video thật (23/12/2026). */
+export const LIFE_SPOKEN_WORDS_PER_SECOND = 3.07;
+
 /** Số lần tối đa yêu cầu web viết lại hồi đầu; hết lượt thì vẫn nhận truyện kèm cảnh báo. */
 export const LIFE_OPENING_MAX_REWRITES = 2;
 
