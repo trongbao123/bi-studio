@@ -304,6 +304,18 @@ describe("META-GATE-HOLD nối dây render", () => {
     expect(fixture.metaCalls).toBe(1);
   });
 
+  it("AC-9 lượt dựng hỏng hẳn: lần dựng lại viết metadata mới", async () => {
+    fixture.format = VisualFormat.RADIO;
+    fixture.youtubeId = null;
+    fixture.metadataIssues = ["tags: thiếu"];
+    fixture.compositor.mockRejectedValueOnce(new Error("Encoding failed"));
+    await expect(renderVideo(fixture.videoId)).rejects.toThrow("Encoding failed");
+
+    await renderVideo(fixture.videoId);
+
+    expect(fixture.metaCalls).toBe(2);
+  });
+
   it("AC-10 câu đạt in nguyên, câu trượt dùng chữ từ tiêu đề và meta ghi đúng chữ đã in", async () => {
     const passedCaption = "Con đóng cổng không nhìn cha";
     const rejectedCaption = "Vợ bán nhà đuổi chồng đi";
