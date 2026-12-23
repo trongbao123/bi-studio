@@ -195,7 +195,205 @@ const CHATGPT_WRITE = {
   onTick: clickContinueGenerating,
 };
 
+const WAIT_TEXT_MS = 12 * 60_000;
+
+const WAIT_UPLOAD_MS = 60_000;
+
+const WAIT_SENT_MS = 15_000;
+
+const FILE_INPUT = 'input[type="file"]';
+
+let textLibPromise = null;
+function loadTextLib() {
+  if (!textLibPromise) {
+    textLibPromise = import(chrome.runtime.getURL("text-lib.mjs"));
+  }
+
+  return textLibPromise;
+}
+
+function composerText(selector) {
+  const composer = firstMatch(selector);
+  if (composer instanceof HTMLTextAreaElement) {
+    return composer.value;
+  }
+
+  return composer?.textContent ?? "";
+}
+
+function typeCompletely({ site, prompt, lib }) {
+  typeIntoComposer(site.composer, prompt);
+
+  return lib.isComposerComplete({ expected: prompt, actual: composerText(site.composer) });
+}
+
+const USER_TURN = '[data-message-author-role="user"]';
+
+function countCode({ text, turnId }) {
+  return text.split(turnId).length - 1;
+}
+
+function sentCount({ selector, turnId }) {
+  const userTurns = [...document.querySelectorAll(USER_TURN)];
+  if (userTurns.length > 0) {
+    const turnsText = userTurns.map((turn) => turn.textContent).join("\n");
+
+    return countCode({ text: turnsText, turnId });
+  }
+
+  const composer = firstMatch(selector);
+  const area = document.querySelector("main") ?? document.body;
+  const box = composer?.closest("form") ?? composer;
+  const isInside = Boolean(box && area.contains?.(box));
+  const draftText = isInside ? (box.innerText ?? box.textContent) : "";
+
+  return countCode({ text: pageText(), turnId }) - countCode({ text: draftText, turnId });
+}
+
+async function confirmSent({ selector, turnId, before }) {
+  const sent = await waitFor(() => sentCount({ selector, turnId }) > before, WAIT_SENT_MS);
+
+  return Boolean(sent);
+}
+
+async function attachTextFile({ site, content, fileName }) {
+  const fileInput = firstMatch(FILE_INPUT);
+  if (!fileInput) {
+    return false;
+  }
+
+  const transfer = new DataTransfer();
+  transfer.items.add(new File([content], fileName, { type: "text/plain" }));
+  fileInput.files = transfer.files;
+  fileInput.dispatchEvent(new Event("change", { bubbles: true }));
+  const isShown = () => {
+    const composer = firstMatch(site.composer);
+    const area = composer?.closest("form") ?? document.body;
+
+    return area.textContent.includes(fileName);
+  };
+
+  const shown = await waitFor(isShown, WAIT_UPLOAD_MS);
+
+  return Boolean(shown);
+}
+
+async function sendAsFile({ prompt, turnId, site, lib }) {
+  const fileName = `yeu-cau-${turnId}.txt`;
+
+  typeIntoComposer(site.composer, "");
+  const attached = await attachTextFile({ site, content: prompt, fileName });
+  if (!attached) {
+    return false;
+  }
+
+  const note = [
+    `Toàn bộ yêu cầu nằm trong tệp đính kèm ${fileName}. Đọc hết tệp tới dòng cuối rồi làm đúng yêu cầu trong đó,`,
+    `trả lời theo ĐỊNH DẠNG TRẢ VỀ ghi ở cuối tệp với mã lượt ${turnId}.`,
+    `HẾT YÊU CẦU ${turnId}`,
+  ].join("\n");
+  if (!typeCompletely({ site, prompt: note, lib })) {
+    return false;
+  }
+
+  const button = await waitFor(() => {
+    const candidate = firstMatch(site.send);
+
+    return candidate && !candidate.disabled ? candidate : null;
+  }, WAIT_UPLOAD_MS);
+  if (!button) {
+    return false;
+  }
+
+  const before = sentCount({ selector: site.composer, turnId });
+
+  button.click();
+
+  return confirmSent({ selector: site.composer, turnId, before });
+}
+
+async function waitForAnswer({ baseline, turnId, site, lib }) {
+  const deadline = Date.now() + WAIT_TEXT_MS;
+  let tracker = null;
+  while (Date.now() < deadline) {
+    await sleep(POLL_MS);
+    clickContinueGenerating();
+    const current = pageText();
+    const now = Date.now();
+    const json = lib.envelopeJson({ text: current, turnId });
+    const tail = lib.replyAfterSentinel({ baseline, current, turnId });
+    const observed = json ? `json:${json.length}` : `tail:${tail}`;
+    tracker = lib.trackStable(tracker, observed, now);
+    const isBusy = Boolean(firstMatch(site.busy));
+    const verdict = lib.textVerdict({ json, tail, stableMs: now - tracker.since, isBusy });
+    if (verdict === "json") {
+      return { ok: true, answer: json };
+    }
+
+    if (verdict === "limit") {
+      const notice = tail.trim().slice(-300);
+
+      return { ok: false, kind: "limit", message: notice };
+    }
+
+    if (verdict === "plain") {
+      return { ok: true, answer: tail };
+    }
+
+    if (verdict === "too-long") {
+      return { ok: false, kind: "too-long", message: `${site.name} báo tin quá dài` };
+    }
+  }
+
+  return { ok: false, kind: "failed", message: `Hết hạn chờ ${site.name} trả lời` };
+}
+
+async function askInline({ prompt, turnId, site, lib }) {
+  const baseline = pageText();
+  const isTyped = typeCompletely({ site, prompt, lib });
+  if (!isTyped) {
+    return null;
+  }
+
+  const before = sentCount({ selector: site.composer, turnId });
+
+  await submitComposer(site.send, site.composer);
+  const isSent = await confirmSent({ selector: site.composer, turnId, before });
+  if (!isSent) {
+    return null;
+  }
+
+  return waitForAnswer({ baseline, turnId, site, lib });
+}
+
+async function askTextOnPage({ job, site }) {
+  const lib = { ...(await loadLib()), ...(await loadTextLib()) };
+  const composerReady = await waitFor(() => firstMatch(site.composer), WAIT_COMPOSER_MS);
+  if (!composerReady) {
+    return { ok: false, kind: "failed", message: `Không thấy ô chat của ${site.name} (chưa đăng nhập hoặc DOM đổi)` };
+  }
+
+  const inline = await askInline({ ...job, site, lib });
+  if (inline && inline.kind !== "too-long") {
+    return inline;
+  }
+
+  const baseline = pageText();
+  const isSent = await sendAsFile({ ...job, site, lib });
+  if (!isSent) {
+    typeIntoComposer(site.composer, "");
+
+    return { ok: false, kind: "failed", message: `${site.name} không nhận prompt ${job.prompt.length} ký tự (cả dán lẫn đính kèm tệp) — chưa gửi được` };
+  }
+
+  const outcome = await waitForAnswer({ baseline, turnId: job.turnId, site, lib });
+  const isStillTooLong = outcome.kind === "too-long";
+
+  return isStillTooLong ? { ...outcome, kind: "failed" } : outcome;
+}
+
 registerRunHandlers({
   draw: drawOnce,
   write: (job) => writeOnPage(job, CHATGPT_WRITE),
+  text: (job) => askTextOnPage({ job, site: CHATGPT_WRITE }),
 });

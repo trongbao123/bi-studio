@@ -1,6 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { appSettings } from "@/db/schema";
+import { claimSettingLease } from "@/lib/app-settings-lease";
 import { WEB_ARTIST_ITEM_PREFIX, WEB_ARTIST_LEASE_MS, WEB_ARTIST_LEASE_PREFIX } from "./constants/web-artist.constant";
 import { WebArtistItemStatus } from "./enums/WebArtistItemStatus.enum";
 import type { WebArtistStore } from "./queue.types";
@@ -86,17 +87,9 @@ export const databaseWebArtistStore: WebArtistStore = {
   },
 
   async tryClaimLease(videoId, file, now) {
-    const staleBefore = new Date(now.getTime() - WEB_ARTIST_LEASE_MS);
-    const claimed = await db().insert(appSettings)
-      .values({ key: webArtistLeaseKey(videoId, file), value: { claimedAt: now.toISOString() }, updatedAt: now })
-      .onConflictDoUpdate({
-        target: appSettings.key,
-        set: { value: { claimedAt: now.toISOString() }, updatedAt: now },
-        setWhere: sql`${appSettings.updatedAt} < ${staleBefore.toISOString()}`,
-      })
-      .returning({ key: appSettings.key });
+    const claimed = await claimSettingLease({ key: webArtistLeaseKey(videoId, file), leaseMs: WEB_ARTIST_LEASE_MS, now });
 
-    return claimed.length > 0;
+    return claimed;
   },
 
   async refreshLease(videoId, file, now) {

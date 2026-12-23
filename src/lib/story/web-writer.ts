@@ -1,6 +1,7 @@
-import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, ne } from "drizzle-orm";
 import { db } from "@/db";
 import { appSettings, chapters, series, videos, type Chapter, type Series } from "@/db/schema";
+import { claimSettingLease } from "@/lib/app-settings-lease";
 import { saveOwnerChapterDraft } from "./chapter-edits";
 import {
   LIFE_WRITER_SOURCE_WEB, WEB_ANSWER_NO_JSON_ERROR, WEB_ANSWER_SHORT_ERROR, WEB_PART_MIN_WORDS, WEB_WRITE_CHAPTER_STATUS,
@@ -157,17 +158,9 @@ function draftKeyOf(chapterId: number): string {
  * @returns true nếu giữ được
  */
 async function claimLease(chapterId: number): Promise<boolean> {
-  const staleBefore = new Date(Date.now() - WEB_WRITE_LEASE_MS);
-  const claimed = await db().insert(appSettings)
-    .values({ key: leaseKeyOf(chapterId), value: { claimedAt: new Date().toISOString() } })
-    .onConflictDoUpdate({
-      target: appSettings.key,
-      set: { value: { claimedAt: new Date().toISOString() }, updatedAt: new Date() },
-      setWhere: sql`${appSettings.updatedAt} < ${staleBefore.toISOString()}`,
-    })
-    .returning({ key: appSettings.key });
+  const claimed = await claimSettingLease({ key: leaseKeyOf(chapterId), leaseMs: WEB_WRITE_LEASE_MS, now: new Date() });
 
-  return claimed.length > 0;
+  return claimed;
 }
 
 /** System prompt và góp ý gần đây của chủ kênh cho một bộ truyện. */

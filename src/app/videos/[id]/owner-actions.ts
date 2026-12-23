@@ -4,6 +4,7 @@ import { rerenderAction, retryPublishAction, type ActionState } from "@/app/acti
 import { approveVideo } from "@/app/studio/actions";
 import { confirmMetadataPublish } from "@/lib/story/metadata-hold";
 import { OwnerActionKind } from "./enums/OwnerActionKind.enum";
+import { webTextFallbackAction } from "./web-text-actions";
 
 /** Hỏi lại trước khi dựng lại, vì việc này xếp hàng dựng từ đầu. */
 const CONFIRM_RERENDER = "Dựng lại video này?";
@@ -41,6 +42,7 @@ export function buildOwnerHandlers({ videoId, assetId, run, confirm, metadataIss
       if (confirm(CONFIRM_RERENDER)) run(() => rerenderAction(videoId));
     },
     [OwnerActionKind.Republish]: () => publish(() => retryPublishAction(videoId)),
+    [OwnerActionKind.CliText]: () => run(() => webTextFallbackAction(videoId)),
     [OwnerActionKind.Link]: () => undefined,
   };
 
