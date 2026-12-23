@@ -1,0 +1,156 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { chapters, series, videos } from "@/db/schema";
+import { createSeriesAction, rerenderAction, writeChapterAction } from "@/app/actions";
+import { saveWorkflowSettings } from "@/app/studio/workflow/actions";
+import { channelProfile } from "@/lib/channel-profile";
+import { channelName } from "@/lib/channel-filter";
+import { normalizePublishPolicies } from "@/lib/crew/publish-policy";
+import { ACTIVE_CHANNELS } from "@/lib/story-flow/channels";
+import { planChapters, writeChapterStep } from "@/lib/story/service";
+import { queueVideo } from "@/lib/story/videos";
+import { FOOTBALL_CHANNEL_KEY, FOOTBALL_GENRE, hasDedicatedPipeline, isFootballStory } from "./football-story";
+
+const mocks = vi.hoisted(() => ({
+  owner: { channel: "bong-da", genre: "Bóng đá" } as Record<string, unknown>,
+  existing: [] as { id: number }[],
+  inserted: vi.fn(), updated: vi.fn(), reserve: vi.fn(), ai: vi.fn(), fetch: vi.fn(),
+}));
+
+function chain(rows: unknown[]): unknown {
+  const target = Promise.resolve(rows);
+
+  return new Proxy({}, { get: (_, key) => key === "then" ? target.then.bind(target) : () => chain(rows) });
+}
+
+vi.mock("@/db", () => ({
+  db: () => ({
+    select: (columns?: Record<string, unknown>) => ({
+      from: (table: unknown) => {
+        const onlyId = columns && Object.keys(columns).length === 1;
+        if (table === videos && onlyId) return chain(mocks.existing);
+        if (table === videos) return chain([{ status: "failed", uploadStatus: "none", slimRewriting: false, genre: mocks.owner.genre }]);
+        if (table === series) return chain([{ id: 1, title: "t", ...mocks.owner }]);
+        if (table === chapters) return chain([{ id: 5, seriesId: 1, number: 1, status: "outline", content: "", ...mocks.owner }]);
+
+        return chain([]);
+      },
+    }),
+    insert: (table: unknown) => ({ values: (values: unknown) => {
+      mocks.inserted(table, values);
+
+      return chain([{ id: 41 }]);
+    } }),
+    update: () => ({ set: (patch: unknown) => {
+      mocks.updated(patch);
+
+      return chain([]);
+    } }),
+  }),
+}));
+vi.mock("@/db/transaction", async () => {
+  const { db } = await import("@/db");
+
+  return { withReservedTransaction: (work: (tx: unknown) => unknown) => work({ ...db(), execute: async () => [] }) };
+});
+vi.mock("@/lib/ai/studio-pause", async (original) => ({ ...(await original<object>()), studioAiPaused: async () => false }));
+vi.mock("@/lib/ai/chapter-write-quota", async (original) => ({ ...(await original<object>()), tryReserveChapterWrite: mocks.reserve }));
+vi.mock("@/lib/ai", async (original) => ({ ...(await original<object>()), textProvider: mocks.ai }));
+vi.mock("@/lib/prompts/store", async (original) => ({ ...(await original<object>()), ensurePromptPack: async () => undefined }));
+vi.mock("@/lib/studio-auth", () => ({ isStudioAuthorized: async () => true }));
+vi.mock("next/cache", async (original) => ({ ...(await original<object>()), revalidatePath: vi.fn(), updateTag: vi.fn() }));
+
+const life = { channel: "chuyen-doi", genre: "Chuyện đời" };
+const football = { channel: "bong-da", genre: "Bóng đá" };
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.owner = football;
+  mocks.existing = [];
+  vi.stubEnv("GITHUB_ACTIONS", "");
+  vi.stubEnv("GH_REPO", "test/repo");
+  vi.stubEnv("GH_TOKEN", "fixture-token");
+  mocks.fetch.mockResolvedValue(new Response(null, { status: 204 }));
+  vi.stubGlobal("fetch", mocks.fetch);
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+describe("nhận diện kênh bóng đá", () => {
+  it("khoá kênh, thể loại và predicate pipeline riêng", () => {
+    expect([FOOTBALL_CHANNEL_KEY, FOOTBALL_GENRE]).toEqual(["bong-da", "Bóng đá"]);
+    expect(isFootballStory(football)).toBe(true);
+    expect(isFootballStory(life)).toBe(false);
+    expect(hasDedicatedPipeline(football)).toBe(true);
+    expect(hasDedicatedPipeline({ genre: "Lịch sử" })).toBe(true);
+    expect(hasDedicatedPipeline(life)).toBe(false);
+  });
+
+  it("hồ sơ kênh, tên kênh, kênh đang chạy và chính sách đăng giữ khoá thứ ba", () => {
+    expect(channelProfile("bong-da").youtubeTitle).toBe("Bóng Đá Cà Khịa");
+    expect(channelName("bong-da")).toBe("Bóng Đá Cà Khịa");
+    expect(channelProfile("chuyen-doi").youtubeTitle).toBe("Chuyện Đời Lắng Đọng");
+    expect(ACTIVE_CHANNELS).toEqual(["chuyen-doi", "lich-su", "bong-da"]);
+    expect(normalizePublishPolicies({ "bong-da": "approve", "chuyen-doi": "auto", la: "auto" })).toEqual({ "bong-da": "approve", "chuyen-doi": "auto" });
+  });
+
+  it("lưu quy trình ghi cả chính sách kênh bóng đá", async () => {
+    const form = new FormData();
+    const fields = { pass: "90", light: "80", revise: "60", historyPolicy: "auto", lifePolicy: "hybrid", footballPolicy: "approve" };
+    for (const [key, value] of Object.entries(fields)) form.set(key, value);
+    await expect(saveWorkflowSettings({}, form)).resolves.toEqual({ ok: "Đã lưu quy trình." });
+    const [, rows] = mocks.inserted.mock.calls[0];
+    expect(rows[1].value).toEqual({ "lich-su": "auto", "chuyen-doi": "hybrid", "bong-da": "approve" });
+  });
+});
+
+describe("web không viết hay tạo video sai pipeline cho bóng đá", () => {
+  it("duyệt chương hai lần chỉ có một video và không dispatch render.yml", async () => {
+    expect(await queueVideo(5, { ownerApproval: true })).toBe(41);
+    mocks.existing = [{ id: 41 }];
+    expect(await queueVideo(5, { ownerApproval: true })).toBe(41);
+    expect(mocks.inserted).toHaveBeenCalledTimes(1);
+    expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+
+  it("phản ví dụ: chuyện đời duyệt vẫn tạo video và dispatch như cũ", async () => {
+    mocks.owner = life;
+    mocks.existing = [{ id: 40 }];
+    expect(await queueVideo(5, { ownerApproval: true })).toBe(41);
+    expect(mocks.inserted).toHaveBeenCalledTimes(1);
+    expect(mocks.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("nút viết chương từ chối trước khi giữ suất", async () => {
+    await expect(writeChapterAction(5, "start")).resolves.toEqual({ error: expect.stringContaining("pipeline riêng") });
+    expect(mocks.reserve).not.toHaveBeenCalled();
+  });
+
+  it("phản ví dụ: chuyện đời vẫn giữ suất viết", async () => {
+    mocks.owner = life;
+    mocks.reserve.mockResolvedValue(null);
+    await writeChapterAction(5, "start");
+    expect(mocks.reserve).toHaveBeenCalledWith(5);
+  });
+
+  it("lên dàn ý và viết chương ở tầng service đều từ chối, không gọi AI", async () => {
+    await expect(planChapters(1, 3)).rejects.toThrow("pipeline riêng");
+    await expect(writeChapterStep(5, "start")).rejects.toThrow("pipeline riêng");
+    expect(mocks.ai).not.toHaveBeenCalled();
+  });
+
+  it("không tạo bộ truyện chung trên kênh bóng đá", async () => {
+    const form = new FormData();
+    form.set("channel", "bong-da");
+    form.set("idea", "Một ý tưởng đủ dài để qua kiểm tra");
+    await expect(createSeriesAction({}, form)).resolves.toEqual({ error: expect.stringContaining("bóng đá") });
+    expect(mocks.ai).not.toHaveBeenCalled();
+    expect(mocks.inserted).not.toHaveBeenCalled();
+  });
+
+  it("nút Render lại báo lỗi, không xếp hàng", async () => {
+    await expect(rerenderAction(7)).resolves.toEqual({ error: expect.stringContaining("bóng đá") });
+    expect(mocks.updated).not.toHaveBeenCalled();
+  });
+});
