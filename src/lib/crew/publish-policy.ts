@@ -16,6 +16,8 @@ export const PUBLISH_POLICY_KEY = "publish_policy";
 
 export const DEFAULT_PUBLISH_POLICY: PublishPolicy = "hybrid";
 
+const FOOTBALL_PUBLISH_POLICY: PublishPolicy = "approve"; // clean-scan-allow: PublishPolicy là union của PUBLISH_POLICIES, chưa có enum
+
 /** Kênh có chính sách đăng riêng: hai kênh dựng bằng đoàn phim và kênh bóng đá (không vào EDL). */
 export type PublishPolicyChannel = ChannelId | typeof FOOTBALL_CHANNEL_KEY;
 
@@ -32,9 +34,13 @@ let cache: { at: number; value: PublishPolicyByChannel } | null = null;
 /**
  * Chính sách đăng đang áp dụng cho một kênh — không có DB/chưa từng lưu/kênh chưa có mục riêng đều rơi về
  * `DEFAULT_PUBLISH_POLICY`. Đọc lỗi (mất kết nối…) trả cache cũ nếu có (giống `loadQcThresholds`), để lần sau
- * thử đọc lại thật khi DB hồi phục, không "dính" mặc định mãi.
+ * thử đọc lại thật khi DB hồi phục, không "dính" mặc định mãi. Bóng đá luôn chờ chủ kênh duyệt, cài đặt đã lưu không đổi được.
  */
 export async function publishPolicy(channel: PublishPolicyChannel, fresh = false): Promise<PublishPolicy> {
+  if (channel === FOOTBALL_CHANNEL_KEY) {
+    return FOOTBALL_PUBLISH_POLICY;
+  }
+
   const byChannel = await loadPublishPolicies(fresh);
   return byChannel[channel] ?? DEFAULT_PUBLISH_POLICY;
 }
