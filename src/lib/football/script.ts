@@ -1,6 +1,4 @@
 import { z } from "zod";
-import { applyFactFixes } from "../story/fact-check";
-import type { FactIssue } from "../story/history-types";
 import { MAX_WORDS_PER_STORY, MIN_WORDS_PER_STORY, SCRIPT_MAX_WORDS, SCRIPT_MIN_WORDS } from "./constants/script.constant";
 import type { FootballPick } from "./editorial";
 import { ScriptSegmentKind } from "./enums/ScriptSegmentKind.enum";
@@ -12,6 +10,9 @@ export const footballWriterSchema = z.object({
   segments: z.array(z.object({ storyId: z.string(), text: z.string() })),
   closing: z.string(),
 });
+
+/** Khuôn JSON của lượt viết lại một đoạn. */
+export const footballSegmentSchema = z.object({ text: z.string().min(1) });
 
 /** Bản nháp của lượt viết. */
 export type FootballDraft = z.infer<typeof footballWriterSchema>;
@@ -65,10 +66,23 @@ function bodySegment({ storyId, text, picks }: { storyId: string; text: string; 
   return { kind: ScriptSegmentKind.STORY, storyIds, text };
 }
 
-/** Bản nháp thành các đoạn: tiêu đề, mở đầu, từng tin, lời kết. */
+/** Đoạn tin theo đúng thứ tự phát, đoạn điểm kết quả và lịch đứng sau. */
+export function orderSegments({ segments, picks }: { segments: ScriptSegment[]; picks: FootballPick[] }): ScriptSegment[] {
+  const order = picks.map((pick) => pick.id);
+  const rank = ({ storyIds }: ScriptSegment) => {
+    const position = order.findIndex((id) => storyIds.includes(id));
+
+    return position < 0 ? order.length : position;
+  };
+
+  return segments.toSorted((left, right) => rank(left) - rank(right));
+}
+
+/** Bản nháp thành các đoạn: tiêu đề, mở đầu, từng tin theo thứ tự phát, lời kết. */
 export function draftSegments({ draft, picks }: { draft: FootballDraft; picks: FootballPick[] }): ScriptSegment[] {
   const { title, opening, segments, closing } = draft;
-  const body = segments.map(({ storyId, text }) => bodySegment({ storyId, text: text.trim(), picks }));
+  const written = segments.map(({ storyId, text }) => bodySegment({ storyId, text: text.trim(), picks }));
+  const body = orderSegments({ segments: written, picks });
   const heading = { kind: ScriptSegmentKind.TITLE, storyIds: [], text: title.trim() };
   const lead = { kind: ScriptSegmentKind.OPENING, storyIds: [], text: opening.trim() };
   const farewell = { kind: ScriptSegmentKind.CLOSING, storyIds: [], text: closing.trim() };
@@ -76,16 +90,7 @@ export function draftSegments({ draft, picks }: { draft: FootballDraft; picks: F
   return [heading, lead, ...body, farewell];
 }
 
-/** Áp từng câu sửa vào đoạn đầu tiên chứa câu sai, giữ ranh giới đoạn. */
-export function patchSegments({ segments, issues }: { segments: ScriptSegment[]; issues: FactIssue[] }): ScriptSegment[] {
-  const patched = [...segments];
-  for (const issue of issues) {
-    const at = patched.findIndex((segment) => issue.quote !== "" && segment.text.includes(issue.quote));
-    if (at >= 0) {
-      const text = applyFactFixes(patched[at].text, [issue]).trim();
-      patched[at] = { ...patched[at], text };
-    }
-  }
-
-  return patched;
+/** Tít trên hình của các tin, dạng đoạn để soát cùng lời đọc. */
+export function headlineSegments(picks: FootballPick[]): ScriptSegment[] {
+  return picks.map((pick) => ({ kind: ScriptSegmentKind.HEADLINE, storyIds: pick.storyIds, text: pick.headline }));
 }

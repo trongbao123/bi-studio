@@ -1,135 +1,125 @@
 import type { FactIssue } from "../story/history-types";
-import { DRAW_VERBS, LOSS_VERBS, WIN_VERBS } from "./constants/score-check.constant";
+import { UNVERIFIABLE_WORDS } from "./constants/score-check.constant";
 import { ScoreOutcome } from "./enums/ScoreOutcome.enum";
 import { wordPattern } from "./feed-text";
 import type { PremierLeagueResult } from "./fixtures";
+import { goalClaims, verbClaims, type GoalClaim, type VerbClaim } from "./score-check-claims";
 import { scoreMentions, type ScoreMention } from "./score-check-mentions";
-import { detectFootballTeams } from "./teams";
-
-interface Claim {
-  team: string;
-  outcome: ScoreOutcome;
-  beforeScore: boolean;
-}
+import { teamMentions, type TeamMention } from "./score-check-teams";
 
 interface Sides {
   first: string;
   second: string;
   goals: Map<string, number>;
+  result: PremierLeagueResult;
 }
 
-interface VerbAt {
-  scope: string;
-  index: number;
-  outcome: ScoreOutcome;
-  scoreAt: number;
-}
-
-interface ScoreScope {
-  sentence: string;
+interface Sentence {
+  text: string;
+  teams: TeamMention[];
   mentions: ScoreMention[];
-  position: number;
   results: readonly PremierLeagueResult[];
 }
 
 const SENTENCE_BREAK = /(?<=[.!?…]["”']?)(?<!\p{Lu}\.\p{Lu}\.)\s+(?=["“'(]?[\p{Lu}\p{N}])|\n+|(?<=;)\s*/u;
-const CLAUSE_END = /[,;:]/;
-const PASSIVE = /(?<!\p{L})bị(?!\p{L})/iu;
-const WINNER_MARK = /(?<!\p{L})(?:cho|nghiêng về)\s+$/iu;
-const OPPONENT_MARK = /(?<!\p{L})trước\s+$/iu;
-const TEAM_NAME_WORDS = 3;
-const VERBS: readonly { outcome: ScoreOutcome; words: readonly string[] }[] = [
-  { outcome: ScoreOutcome.WIN, words: WIN_VERBS },
-  { outcome: ScoreOutcome.LOSS, words: LOSS_VERBS },
-  { outcome: ScoreOutcome.DRAW, words: DRAW_VERBS },
-];
+const DASHES = /[\u2010-\u2015\u2212]/g;
+const UNVERIFIABLE = wordPattern(UNVERIFIABLE_WORDS);
+const FUTURE_LEAD = /(?<!\p{L})(?:sẽ|tối mai|ngày mai)(?!\p{L})/iu;
+const ADJACENT = /^\s*(?:(?:với|bằng)?\s*(?:tỷ|tỉ) số\s*)?$/iu;
+const CLOSE_PAIR = /^\s+(?:\p{Ll}+\s+){0,2}$/u;
 
-function lastTeam(text: string): { team: string; tail: string } | null {
-  const starts = [...text.matchAll(/\S+/g)].map((match) => match.index).toReversed();
-  for (const start of starts) {
-    const tail = text.slice(start);
-    const [team] = detectFootballTeams(tail);
-    if (team) {
-      return { team, tail };
+function teamGoals({ result, team }: { result: PremierLeagueResult; team: string }): number | undefined {
+  const [homeTeam] = teamMentions(result.home);
+  const [awayTeam] = teamMentions(result.away);
+
+  if (homeTeam?.team === team) {
+    return result.homeScore;
+  }
+
+  return awayTeam?.team === team ? result.awayScore : undefined;
+}
+
+function sidesOf({ pair, results }: { pair: string[]; results: readonly PremierLeagueResult[] }): Sides[] {
+  const [first, second] = pair;
+  const toSides = (result: PremierLeagueResult): Sides[] => {
+    const firstGoals = teamGoals({ result, team: first });
+    const secondGoals = teamGoals({ result, team: second });
+    const played = firstGoals !== undefined && secondGoals !== undefined;
+    if (!played) {
+      return [];
     }
+
+    const goals = new Map([[first, firstGoals], [second, secondGoals]]);
+
+    return [{ first, second, goals, result }];
+  };
+
+  return results.flatMap(toSides);
+}
+
+function distinct(mentions: TeamMention[]): string[] {
+  const names = mentions.map((mention) => mention.team);
+  const unique = new Set(names);
+
+  return [...unique];
+}
+
+function adjacentPair({ sentence, mention }: { sentence: Sentence; mention: ScoreMention }): string[] | null {
+  const { text, teams } = sentence;
+  const before = teams.findLast((team) => team.end <= mention.start);
+  const after = teams.find((team) => team.start >= mention.end);
+  const flanked = before !== undefined && after !== undefined && before.team !== after.team;
+  if (!flanked) {
+    return null;
   }
 
-  return null;
+  const lead = text.slice(before.end, mention.start);
+  const rest = text.slice(mention.end, after.start);
+  const touching = ADJACENT.test(lead) && ADJACENT.test(rest);
+
+  return touching ? [before.team, after.team] : null;
 }
 
-function markedTeam({ scope, mark }: { scope: string; mark: RegExp }): string | undefined {
-  const starts = [...scope.matchAll(/\S+/g)].map((match) => match.index);
-  for (const start of starts) {
-    const nextWords = scope.slice(start).split(/\s+/).slice(0, TEAM_NAME_WORDS);
-    const opening = nextWords.join(" ");
-    const [team] = detectFootballTeams(opening);
-    const lead = scope.slice(0, start);
-    if (team && mark.test(lead)) {
-      return team;
-    }
+function pairOf({ sentence, mention }: { sentence: Sentence; mention: ScoreMention }): string[] {
+  const touching = adjacentPair({ sentence, mention });
+  if (touching) {
+    return touching;
   }
 
-  return undefined;
-}
-
-function verbClaim({ scope, index, outcome, scoreAt }: VerbAt): Claim {
-  const beforeScore = index < scoreAt;
-  const preceding = scope.slice(0, index);
-  const subject = lastTeam(preceding);
-  if (!subject) {
-    const [first, second] = detectFootballTeams(scope);
-    const opponent = markedTeam({ scope, mark: OPPONENT_MARK });
-    const team = opponent === first ? second : first;
-
-    return { team, outcome, beforeScore };
+  const { teams } = sentence;
+  const preceding = teams.filter((team) => team.end <= mention.start).toReversed();
+  const following = teams.filter((team) => team.start >= mention.end);
+  const before = distinct(preceding);
+  if (before.length >= 2) {
+    return before.slice(0, 2).toReversed();
   }
 
-  const passive = outcome === ScoreOutcome.WIN && PASSIVE.test(subject.tail);
-  const actual = passive ? ScoreOutcome.LOSS : outcome;
+  const merged = new Set([...before, ...distinct(following)]);
 
-  return { team: subject.team, outcome: actual, beforeScore };
+  return [...merged].slice(0, 2);
 }
 
-function verbClaims({ scope, scoreAt, outcome, words }: Omit<VerbAt, "index"> & { words: readonly string[] }): Claim[] {
-  const { source } = wordPattern(words);
-  const pattern = new RegExp(source, "giu");
-  const toClaim = (match: RegExpExecArray) => verbClaim({ scope, index: match.index, outcome, scoreAt });
-
-  return [...scope.matchAll(pattern)].map(toClaim);
-}
-
-function claimsIn({ scope, scoreAt }: { scope: string; scoreAt: number }): Claim[] {
-  const claims = VERBS.flatMap(({ outcome, words }) => verbClaims({ scope, scoreAt, outcome, words }));
-  const winner = markedTeam({ scope, mark: WINNER_MARK });
-  const favoured = winner ? [{ team: winner, outcome: ScoreOutcome.WIN, beforeScore: false }] : [];
-  const decisive = [...claims, ...favoured].filter((claim) => claim.outcome !== ScoreOutcome.DRAW);
-
-  return decisive.length > 0 ? decisive : claims;
-}
-
-function claimHolds({ claim, sides }: { claim: Claim; sides: Sides }): boolean {
+function claimHolds({ claim, sides }: { claim: VerbClaim; sides: Sides }): boolean {
   const { first, second, goals } = sides;
   const rival = claim.team === first ? second : first;
-  const own = goals.get(claim.team);
-  const other = goals.get(rival);
-  const known = own !== undefined && other !== undefined;
-  if (!known) {
-    return false;
-  }
-  if (claim.outcome === ScoreOutcome.DRAW) {
-    return own === other;
-  }
+  const own = goals.get(claim.team) ?? 0;
+  const other = goals.get(rival) ?? 0;
+  const outcomes: Record<ScoreOutcome, boolean> = {
+    [ScoreOutcome.WIN]: own > other,
+    [ScoreOutcome.LOSS]: own < other,
+    [ScoreOutcome.DRAW]: own === other,
+  };
 
-  return claim.outcome === ScoreOutcome.WIN ? own > other : own < other;
+  return outcomes[claim.outcome] !== claim.negated;
 }
 
-function numbersMatch({ stated, claims, sides }: { stated: [number, number]; claims: Claim[]; sides: Sides }): boolean {
+function numbersMatch({ stated, claims, sides }: { stated: [number, number]; claims: VerbClaim[]; sides: Sides }): boolean {
   const { first, second, goals } = sides;
   const [firstGoals, secondGoals] = [goals.get(first), goals.get(second)];
   const [left, right] = stated;
   const inOrder = firstGoals === left && secondGoals === right;
   const reversed = firstGoals === right && secondGoals === left;
-  const decisive = claims.filter((claim) => claim.outcome !== ScoreOutcome.DRAW);
+  const decisive = claims.filter((claim) => claim.outcome !== ScoreOutcome.DRAW && !claim.negated);
   if (decisive.length === 0) {
     return inOrder;
   }
@@ -140,69 +130,134 @@ function numbersMatch({ stated, claims, sides }: { stated: [number, number]; cla
   return !winnerSecond && (inOrder || reversed);
 }
 
-function sidesOf({ scope, results }: { scope: string; results: readonly PremierLeagueResult[] }): Sides[] {
-  const teams = detectFootballTeams(scope);
-  if (teams.length !== 2) {
-    return [];
-  }
+function teamsWithin({ teams, from, until }: { teams: TeamMention[]; from: number; until: number }): TeamMention[] {
+  const inside = teams.filter((team) => team.start >= from && team.end <= until);
 
-  const [first, second] = teams;
-
-  const toSides = ({ home, away, homeScore, awayScore }: PremierLeagueResult): Sides[] => {
-    const [homeTeam] = detectFootballTeams(home);
-    const [awayTeam] = detectFootballTeams(away);
-    const samePair = teams.includes(homeTeam) && teams.includes(awayTeam);
-    const goals = new Map([[homeTeam, homeScore], [awayTeam, awayScore]]);
-
-    return samePair ? [{ first, second, goals }] : [];
-  };
-
-  return results.flatMap(toSides);
+  return inside.map(({ team, start, end }) => ({ team, start: start - from, end: end - from }));
 }
 
-function scopeBounds({ sentence, mentions, position }: Omit<ScoreScope, "results">): { from: number; until: number } {
-  if (detectFootballTeams(sentence).length === 2) {
-    return { from: 0, until: sentence.length };
+function scoreSupported({ sentence, position }: { sentence: Sentence; position: number }): boolean {
+  const { text, mentions, results } = sentence;
+  const mention = mentions[position];
+  const pair = pairOf({ sentence, mention });
+  if (pair.length < 2) {
+    return false;
   }
 
   const previous = mentions[position - 1];
   const next = mentions[position + 1];
-  const { end } = mentions[position];
-  const clause = sentence.slice(end).search(CLAUSE_END);
-  const clauseEnd = clause < 0 ? sentence.length : end + clause;
   const from = previous ? previous.end : 0;
-  const until = next ? Math.min(next.start, clauseEnd) : clauseEnd;
-
-  return { from, until };
-}
-
-function mentionSupported({ sentence, mentions, position, results }: ScoreScope): boolean {
-  const mention = mentions[position];
-  const { from, until } = scopeBounds({ sentence, mentions, position });
-  const scope = sentence.slice(from, until);
-  const claims = claimsIn({ scope, scoreAt: mention.start - from });
+  const until = next ? next.start : text.length;
+  const scope = text.slice(from, until);
+  const teams = teamsWithin({ teams: sentence.teams, from, until });
+  const claims = verbClaims({ scope, teams, pair, scoreAt: mention.start - from });
   const matches = (sides: Sides) =>
     numbersMatch({ stated: mention.goals, claims, sides }) && claims.every((claim) => claimHolds({ claim, sides }));
 
-  return sidesOf({ scope, results }).some(matches);
+  return sidesOf({ pair, results }).some(matches);
 }
 
-function unsupported({ sentence, results }: { sentence: string; results: readonly PremierLeagueResult[] }): boolean {
-  const normalized = sentence.normalize("NFC");
-  const mentions = scoreMentions(normalized);
+function goalSupported({ claim, sentence }: { claim: GoalClaim; sentence: Sentence }): boolean {
+  const { teams, results } = sentence;
+  const names = distinct(teams);
+  const subject = claim.team ?? names[0];
+  const rival = names.find((name) => name !== subject);
+  const confirms = (result: PremierLeagueResult) => {
+    const own = teamGoals({ result, team: subject });
+    const strangers = rival !== undefined && teamGoals({ result, team: rival }) === undefined;
+    if (own === undefined || strangers) {
+      return false;
+    }
 
-  return mentions.some((_mention, position) => !mentionSupported({ sentence: normalized, mentions, position, results }));
+    const margin = Math.abs(result.homeScore - result.awayScore);
+    const stated = claim.margin ? margin : own;
+
+    return stated === claim.goals;
+  };
+
+  return results.some(confirms);
+}
+
+function directionSupported(sentence: Sentence): boolean {
+  const { text, teams, results } = sentence;
+  const pairs = teams.slice(1).map((object, index) => ({ subject: teams[index], object }));
+  const holds = ({ subject, object }: (typeof pairs)[number]) => {
+    const between = text.slice(subject.end, object.start);
+    if (!CLOSE_PAIR.test(between)) {
+      return true;
+    }
+
+    const scope = text.slice(subject.start, object.end);
+    const local = teamsWithin({ teams: [subject, object], from: subject.start, until: object.end });
+    const pair = [subject.team, object.team];
+    const claims = verbClaims({ scope, teams: local, pair, scoreAt: 0 });
+    const known = sidesOf({ pair, results });
+    const unchecked = known.length === 0 || FUTURE_LEAD.test(text.slice(0, subject.start));
+
+    return unchecked || known.some((sides) => claims.every((claim) => claimHolds({ claim, sides })));
+  };
+
+  return pairs.every(holds);
+}
+
+function unsupported(sentence: Sentence): boolean {
+  const { text, teams, mentions } = sentence;
+  const goals = goalClaims({ sentence: text, teams });
+  if (mentions.length + goals.length === 0) {
+    return !directionSupported(sentence);
+  }
+
+  const first = mentions[0]?.start ?? text.length;
+  const unverifiable = UNVERIFIABLE.test(text) || FUTURE_LEAD.test(text.slice(0, first));
+  if (unverifiable) {
+    return true;
+  }
+
+  const wrongScore = mentions.some((_mention, position) => !scoreSupported({ sentence, position }));
+
+  return wrongScore || goals.some((claim) => !goalSupported({ claim, sentence }));
+}
+
+function parseSentence({ quote, results }: { quote: string; results: readonly PremierLeagueResult[] }): Sentence {
+  const text = quote.normalize("NFC").replace(DASHES, "-");
+  const teams = teamMentions(text);
+  const mentions = scoreMentions(text);
+
+  return { text, teams, mentions, results };
+}
+
+function resultSentence(sentence: Sentence): string {
+  const pair = distinct(sentence.teams);
+  const [sides, extra] = pair.length === 2 ? sidesOf({ pair, results: sentence.results }) : [];
+  const ambiguous = extra !== undefined || UNVERIFIABLE.test(sentence.text);
+  if (!sides || ambiguous) {
+    return "";
+  }
+
+  const { home, away, homeScore, awayScore } = sides.result;
+  if (homeScore === awayScore) {
+    return `${home} hòa ${away} ${homeScore}-${awayScore}.`;
+  }
+
+  const homeWon = homeScore > awayScore;
+  const winner = homeWon ? home : away;
+  const loser = homeWon ? away : home;
+  const high = Math.max(homeScore, awayScore);
+  const low = Math.min(homeScore, awayScore);
+
+  return `${winner} thắng ${loser} ${high}-${low}.`;
 }
 
 /**
- * Câu nêu tỉ số (số hoặc chữ) không khớp nguồn FPL cho đúng cặp đội và đúng chiều.
+ * Câu nêu tỉ số, số bàn hoặc đội thắng không khớp nguồn FPL cho đúng cặp đội và đúng chiều; `fix` là câu dựng từ FPL nếu dựng được.
  *
- * @remarks Cố ý chặt: câu có tỉ số phải tự nêu đủ hai đội, nếu không là lỗi và câu bị viết lại hoặc xoá.
+ * @remarks Cố ý chặt: tỉ số phải đứng cùng đủ hai đội có kết quả FPL; hiệp một, luân lưu, mùa trước là không kiểm được.
  */
 export function scoreIssues({ text, results }: { text: string; results: readonly PremierLeagueResult[] }): FactIssue[] {
-  const sentences = text.split(SENTENCE_BREAK).map((sentence) => sentence.trim());
-  const wrong = sentences.filter((sentence) => unsupported({ sentence, results }));
-  const note = "Tỉ số không khớp kết quả FPL cho đúng cặp đội và đúng chiều. Câu có tỉ số phải nêu đủ tên hai đội, đúng như danh sách kết quả.";
+  const quotes = text.split(SENTENCE_BREAK).map((quote) => quote.trim());
+  const sentences = quotes.map((quote) => ({ quote, sentence: parseSentence({ quote, results }) }));
+  const wrong = sentences.filter(({ sentence }) => unsupported(sentence));
+  const note = "Tỉ số hoặc kết quả không khớp FPL cho đúng cặp đội và đúng chiều. Câu có tỉ số phải nêu đủ tên hai đội, đúng như danh sách kết quả.";
 
-  return wrong.map((quote) => ({ quote, verdict: "mau-thuan" as const, note, fix: "" }));
+  return wrong.map(({ quote, sentence }) => ({ quote, verdict: "mau-thuan" as const, note, fix: resultSentence(sentence) }));
 }

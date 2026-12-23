@@ -1,4 +1,6 @@
-import { HARD_UNITS, NOT_SCORE_AFTER_WORDS, NOT_SCORE_BEFORE, NUMBER_WORDS, SCORE_CONTEXT_WORDS, SOFT_UNITS } from "./constants/score-check.constant";
+import {
+  FOUR_ALIAS, HARD_UNITS, NOT_SCORE_AFTER_WORDS, NOT_SCORE_BEFORE, NUMBER_WORDS, SCORE_CONTEXT_WORDS, SOFT_UNITS,
+} from "./constants/score-check.constant";
 import { wordPattern } from "./feed-text";
 import { detectFootballTeams } from "./teams";
 
@@ -20,17 +22,25 @@ interface PairCandidate {
 
 const ALL_MATCHES = "giu";
 const IGNORE_CASE = "iu";
-const NUMBER = `(\\d{1,2}|${NUMBER_WORDS.join("|")})`;
+const MONTHS_PER_YEAR = 12;
+const [ZERO_WORD, , , , , FIVE_WORD] = NUMBER_WORDS;
+const TEN_WORD = NUMBER_WORDS[NUMBER_WORDS.length - 1];
+const SPOKEN_NUMBERS = [...NUMBER_WORDS, FOUR_ALIAS];
+const NUMBER = `(\\d{1,2}|${SPOKEN_NUMBERS.join("|")})`;
 const CONTEXT = SCORE_CONTEXT_WORDS.join("|");
-const PAIR_SOURCE = `(?<![\\p{L}\\p{N}/]|\\p{N}[.,]|\\p{N}\\s?[-–—])${NUMBER}(\\s?[-–—:]\\s?|\\s+)(?=${NUMBER}(?![\\p{L}\\p{N}]|\\s?[-–—]\\s?\\p{N}|[.,]\\p{N}))`;
-const LEVEL_SOURCE = `(?<![\\p{L}\\p{N}]|[-–—])${NUMBER}\\s+đều(?!\\p{L})`;
-const CLEAN_SHEET_SOURCE = `(?<![\\p{L}\\p{N}])${NUMBER}\\s+bàn\\s+không(?:\\s+gỡ)?(?!\\p{L})`;
+const SEPARATOR = `(\\s?[-:]\\s?|\\s+/\\s+|\\s+đến\\s+|\\s+)`;
+const PAIR_SOURCE = `(?<![\\p{L}\\p{N}/]|\\p{N}[.,]|\\p{N}\\s?-)${NUMBER}${SEPARATOR}(?=${NUMBER}(?![\\p{L}\\p{N}/]|\\s?-\\s?\\p{N}|[.,]\\p{N}))`;
+const LEVEL_SOURCE = `(?<![\\p{L}\\p{N}]|-)${NUMBER}\\s+đều(?!\\p{L})`;
+const CLEAN_SHEET_SOURCE = `(?<![\\p{L}\\p{N}])${NUMBER}\\s+bàn\\s+(?:không(?:\\s+gỡ)?|trắng)(?!\\p{L})`;
+const GOALS_FOR_SOURCE = `(?<![\\p{L}\\p{N}])${NUMBER}\\s+bàn\\s+cho\\s+${NUMBER}(?![\\p{L}\\p{N}])`;
 const PAIR = new RegExp(PAIR_SOURCE, ALL_MATCHES);
 const LEVEL = new RegExp(LEVEL_SOURCE, ALL_MATCHES);
 const CLEAN_SHEET = new RegExp(CLEAN_SHEET_SOURCE, ALL_MATCHES);
+const GOALS_FOR = new RegExp(GOALS_FOR_SOURCE, ALL_MATCHES);
 const GOALLESS = /(?<!\p{L})(?:hòa|hoà)\s+(?:trắng|không\s+bàn\s+thắng)(?!\p{L})/giu;
 const SCORE_LABEL = /(?:tỷ|tỉ) số(?: là)?\s*$/iu;
 const SCORE_CONTEXT = wordPattern(SCORE_CONTEXT_WORDS);
+const AFTER_NUMBER = /(?:một|hai|ba|bốn|sáu|bảy|tám|chín|mười|nhiều|hơn|vài|mấy|suốt|trong|sau|\d)\s+$/iu;
 
 function endingWith(words: readonly string[]): RegExp {
   const source = `(?<![\\p{L}\\p{N}])(?:${words.join("|")})\\s*$`;
@@ -51,14 +61,26 @@ const SOFT_UNIT_AFTER = startingWith(SOFT_UNITS);
 const LEVEL_CONTEXT_SOURCE = `(?:${CONTEXT})(?!\\p{L})[^,.]{0,40}$`;
 const LEVEL_CONTEXT = new RegExp(LEVEL_CONTEXT_SOURCE, IGNORE_CASE);
 
-function numberOf(token: string): number {
-  const word = NUMBER_WORDS.indexOf(token.toLowerCase());
+/** Giá trị của một chữ số viết bằng chữ hoặc bằng số. */
+export function spokenNumber(token: string): number {
+  const lowered = token.toLowerCase();
+  if (lowered === FOUR_ALIAS) {
+    return NUMBER_WORDS.indexOf("bốn");
+  }
+
+  const word = NUMBER_WORDS.indexOf(lowered);
 
   return word >= 0 ? word : Number(token);
 }
 
+function isDate({ left, separator, right }: PairCandidate): boolean {
+  const twoDigit = left.length === 2 && right.length === 2;
+
+  return separator.trim() === "-" && twoDigit && Number(right) <= MONTHS_PER_YEAR;
+}
+
 function countsSomething({ left, right, rest, teams, lead }: PairCandidate): boolean {
-  const ascending = numberOf(right) > numberOf(left);
+  const ascending = spokenNumber(right) > spokenNumber(left);
   if (ascending && HARD_UNIT_AFTER.test(rest)) {
     return true;
   }
@@ -69,12 +91,12 @@ function countsSomething({ left, right, rest, teams, lead }: PairCandidate): boo
 }
 
 function isDigitScore(candidate: PairCandidate): boolean {
-  const { left, separator, right, lead } = candidate;
+  const { left, separator, right, lead, rest, teams } = candidate;
   const mark = separator.trim();
   const clock = mark === ":" && (left.length > 1 || right.length > 1);
   const spaced = mark === "" && !SCORE_LABEL.test(lead);
-  const dayMonth = left.length === 2 && right.length === 2 && !SCORE_CONTEXT.test(lead);
-  const otherNotation = clock || spaced || dayMonth;
+  const loose = ["/", "đến"].includes(mark) && (teams < 2 || SOFT_UNIT_AFTER.test(rest));
+  const otherNotation = [clock, spaced, loose, isDate(candidate)].some(Boolean);
   if (otherNotation || EXCLUDING_BEFORE.test(lead)) {
     return false;
   }
@@ -82,14 +104,26 @@ function isDigitScore(candidate: PairCandidate): boolean {
   return !countsSomething(candidate);
 }
 
-function isWordScore({ separator, lead, rest, teams }: PairCandidate): boolean {
-  if (EXCLUDING_BEFORE.test(lead) || EXCLUDING_AFTER.test(rest)) {
+function isWordCount({ left, right, lead }: PairCandidate): boolean {
+  const first = left.toLowerCase();
+  const second = right.toLowerCase();
+  const yearCount = second === FIVE_WORD && !SCORE_LABEL.test(lead);
+  const yearsSpan = first === FIVE_WORD && second === ZERO_WORD && AFTER_NUMBER.test(lead);
+  const tenCount = first === TEN_WORD && second !== ZERO_WORD;
+
+  return [yearCount, yearsSpan, tenCount].some(Boolean);
+}
+
+function isWordScore(candidate: PairCandidate): boolean {
+  const { separator, lead, rest, teams } = candidate;
+  const excluded = EXCLUDING_BEFORE.test(lead) || EXCLUDING_AFTER.test(rest);
+  if (excluded || isWordCount(candidate)) {
     return false;
   }
 
-  const hyphenated = separator.trim() !== "";
+  const marked = separator.trim() !== "";
 
-  return hyphenated || SCORE_CONTEXT.test(lead) || teams >= 2;
+  return marked || SCORE_CONTEXT.test(lead) || teams >= 2;
 }
 
 function pairMention({ match, sentence, teams }: { match: RegExpExecArray; sentence: string; teams: number }): ScoreMention[] {
@@ -100,7 +134,7 @@ function pairMention({ match, sentence, teams }: { match: RegExpExecArray; sente
   const candidate = { left, separator, right, lead, rest, teams };
   const wordy = !/\d/.test(left) && !/\d/.test(right);
   const scored = wordy ? isWordScore(candidate) : isDigitScore(candidate);
-  const goals: [number, number] = [numberOf(left), numberOf(right)];
+  const goals: [number, number] = [spokenNumber(left), spokenNumber(right)];
 
   return scored ? [{ start: match.index, end, goals }] : [];
 }
@@ -122,18 +156,28 @@ function isLevelScore({ match, sentence }: { match: RegExpExecArray; sentence: s
   return !EXCLUDING_BEFORE.test(lead) && (LEVEL_CONTEXT.test(lead) || pairedTeams);
 }
 
-function levelMention(match: RegExpExecArray): ScoreMention {
-  const goals = numberOf(match[1]);
+function spanOf({ match, goals }: { match: RegExpExecArray; goals: [number, number] }): ScoreMention {
   const end = match.index + match[0].length;
 
-  return { start: match.index, end, goals: [goals, goals] };
+  return { start: match.index, end, goals };
+}
+
+function levelMention(match: RegExpExecArray): ScoreMention {
+  const goals = spokenNumber(match[1]);
+
+  return spanOf({ match, goals: [goals, goals] });
 }
 
 function cleanSheetMention(match: RegExpExecArray): ScoreMention {
-  const end = match.index + match[0].length;
-  const scored = numberOf(match[1]);
+  const scored = spokenNumber(match[1]);
 
-  return { start: match.index, end, goals: [scored, 0] };
+  return spanOf({ match, goals: [scored, 0] });
+}
+
+function goalsForMention(match: RegExpExecArray): ScoreMention {
+  const goals: [number, number] = [spokenNumber(match[1]), spokenNumber(match[2])];
+
+  return spanOf({ match, goals });
 }
 
 function goallessMention(match: RegExpExecArray): ScoreMention {
@@ -146,8 +190,9 @@ function goallessMention(match: RegExpExecArray): ScoreMention {
 export function scoreMentions(sentence: string): ScoreMention[] {
   const levels = [...sentence.matchAll(LEVEL)].filter((match) => isLevelScore({ match, sentence }));
   const cleanSheets = [...sentence.matchAll(CLEAN_SHEET)].map(cleanSheetMention);
+  const goalsFor = [...sentence.matchAll(GOALS_FOR)].map(goalsForMention);
   const goalless = [...sentence.matchAll(GOALLESS)].map(goallessMention);
-  const mentions = [...pairMentions(sentence), ...levels.map(levelMention), ...cleanSheets, ...goalless];
+  const mentions = [...pairMentions(sentence), ...levels.map(levelMention), ...cleanSheets, ...goalsFor, ...goalless];
 
   return mentions.toSorted((left, right) => left.start - right.start);
 }

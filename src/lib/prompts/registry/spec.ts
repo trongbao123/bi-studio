@@ -10,7 +10,14 @@ export type PromptSpec = {
   vars: readonly string[];
   /** Thiếu hoặc sai khoá này không chặn pack; chỉ lỗi khi có nơi dùng tới. */
   optional?: boolean;
+  /** Danh sách rỗng bị coi là sai. */
+  nonEmpty?: boolean;
 };
+
+/** Khai báo danh sách không được rỗng: rỗng nghĩa là mất hàng rào. */
+export function nonEmptyList(): PromptSpec {
+  return { kind: PromptKind.List, vars: [], nonEmpty: true };
+}
 
 /** Đánh dấu khoá của một kênh chưa chắc đã seed. */
 export function optional(spec: PromptSpec): PromptSpec {

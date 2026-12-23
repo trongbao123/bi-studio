@@ -8,6 +8,8 @@ export enum FootballPromptKey {
   WriterSystem = "football.writer_system",
   /** Prompt viết kịch bản. */
   WriterPrompt = "football.writer_prompt",
+  /** Prompt viết lại một đoạn. */
+  SegmentPrompt = "football.segment_prompt",
   /** Trọng tâm bản sáng. */
   EmphasisMorning = "football.emphasis_morning",
   /** Trọng tâm bản tối. */

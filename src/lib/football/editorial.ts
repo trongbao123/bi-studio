@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { MAX_PICKS, MIN_QUOTE_WORDS } from "./constants/editorial.constant";
+import { classifyPick } from "./editorial-labels";
+import { arrangePicks } from "./editorial-order";
 import { articleText, normalizeQuote, normalizeQuoteText } from "./editorial-text";
+import { FootballRegion } from "./enums/FootballRegion.enum";
 import { NoveltyState } from "./enums/NoveltyState.enum";
 import { SensitivityLevel } from "./enums/SensitivityLevel.enum";
 import { TransferState } from "./enums/TransferState.enum";
@@ -18,6 +21,8 @@ export const editorialSchema = z.object({
       transfer: z.object({ state: z.enum(TransferState), ...quoteShape }),
       novelty: z.object({ state: z.enum(NoveltyState), ...quoteShape }),
       sensitivity: z.object({ level: z.enum(SensitivityLevel), ...quoteShape }),
+      region: z.enum(FootballRegion),
+      court: z.boolean(),
     }),
   ),
   skipped: z.array(z.object({ storyId: z.string(), reason: z.string(), ...quoteShape })),
@@ -48,6 +53,9 @@ export interface FootballPick {
   outlets: string[];
   transfer: TransferState;
   sensitivity: SensitivityLevel;
+  region: FootballRegion;
+  court: boolean;
+  unconfirmed: boolean;
   evidence: EvidenceQuote[];
   notes: string[];
 }
@@ -80,62 +88,58 @@ function supportedStories({ pick, pool }: { pick: AiPick; pool: Map<string, Foot
   return claimed.filter(proven);
 }
 
-function verifiedTransfer({ pick, stories }: SupportedPick): { transfer: TransferState; notes: string[] } {
-  const { state } = pick.transfer;
-  if (quoteFound({ claim: pick.transfer, stories })) {
-    return { transfer: state, notes: [] };
-  }
+function restates({ quote, title }: { quote: string; title: string }): boolean {
+  const claimed = normalizeQuote(quote).toLowerCase();
+  const told = normalizeQuote(title).toLowerCase();
 
-  return { transfer: TransferState.UNCLEAR, notes: [`phân loại "${state}" không có câu trích khớp, hạ thành chưa rõ`] };
-}
-
-function verifiedSensitivity({ pick, stories }: SupportedPick): { sensitivity: SensitivityLevel; notes: string[] } {
-  const { level } = pick.sensitivity;
-  const proven = quoteFound({ claim: pick.sensitivity, stories });
-  if (proven || level !== SensitivityLevel.NORMAL) {
-    return { sensitivity: level, notes: [] };
-  }
-
-  return { sensitivity: SensitivityLevel.SENSITIVE, notes: ["mức nhạy cảm không có câu trích khớp, coi là nhạy cảm"] };
+  return told.includes(claimed) || claimed.includes(told);
 }
 
 function repeatsEarlier({ pick, stories }: SupportedPick): boolean {
-  if (stories.every((story) => !story.earlier)) {
+  const earlierTitles = stories.flatMap((story) => (story.earlier ? [story.earlier.title] : []));
+  if (earlierTitles.length === 0) {
     return false;
   }
 
-  const fresh = pick.novelty.state === NoveltyState.NEW && quoteFound({ claim: pick.novelty, stories });
+  const { state, quote } = pick.novelty;
+  const echoed = earlierTitles.some((title) => restates({ quote, title }));
+  const fresh = state === NoveltyState.NEW && quoteFound({ claim: pick.novelty, stories });
 
-  return !fresh;
+  return !fresh || echoed;
 }
 
 function toPick({ pick, stories }: SupportedPick): FootballPick {
-  const { transfer, notes: transferNotes } = verifiedTransfer({ pick, stories });
-  const { sensitivity, notes: sensitivityNotes } = verifiedSensitivity({ pick, stories });
   const storyIds = stories.map((story) => story.id);
   const allOutlets = stories.flatMap((story) => story.outlets);
   const outlets = [...new Set(allOutlets)];
   const evidence = pick.evidence.filter((claim) => quoteFound({ claim, stories }));
-  const notes = [...transferNotes, ...sensitivityNotes];
+  const articleTitles = stories.flatMap((story) => story.articles.map((article) => article.title));
+  const labels = classifyPick({
+    transfer: pick.transfer.state,
+    transferQuote: pick.transfer.quote,
+    transferProven: quoteFound({ claim: pick.transfer, stories }),
+    sensitivity: pick.sensitivity.level,
+    sensitivityProven: quoteFound({ claim: pick.sensitivity, stories }),
+    titles: [...stories.map((story) => story.title), ...articleTitles],
+    quotes: [pick.transfer.quote, ...evidence.map((claim) => claim.quote)],
+  });
+  const court = labels.court || pick.court;
   const [id] = storyIds;
 
-  return { id, storyIds, stories, headline: pick.headline, outlets, transfer, sensitivity, evidence, notes };
+  return { id, storyIds, stories, headline: pick.headline.trim(), outlets, evidence, region: pick.region, ...labels, court };
 }
 
-function refusalOf({ pick, stories, accepted }: SupportedPick & { accepted: number }): string | null {
+function refusalOf({ pick, stories }: SupportedPick): string | null {
   if (stories.length === 0) {
     return "mã tin lạ, đã dùng hoặc không còn dẫn chứng khớp";
   }
-  if (repeatsEarlier({ pick, stories })) {
-    return "không chứng minh được có gì mới so với bản trước";
-  }
 
-  return accepted >= MAX_PICKS ? `quá trần ${MAX_PICKS} tin` : null;
+  return repeatsEarlier({ pick, stories }) ? "không chứng minh được có gì mới so với bản trước" : null;
 }
 
 /**
- * Đối chiếu từng quyết định của lượt biên tập với bài thật: mã lạ, câu trích bịa hoặc sai bài,
- * tin lặp không có gì mới đều bị loại hay hạ mức.
+ * Đối chiếu từng quyết định của lượt biên tập với bài thật rồi sắp thứ tự phát: mã lạ, câu trích bịa hoặc
+ * sai bài, tin lặp không có gì mới đều bị loại; nhãn không được dẫn chứng thì bị hạ.
  */
 export function reviewEditorial({ answer, stories }: { answer: EditorialAnswer; stories: FootballStory[] }): {
   picks: FootballPick[];
@@ -143,19 +147,23 @@ export function reviewEditorial({ answer, stories }: { answer: EditorialAnswer; 
 } {
   const entries = stories.map((story) => [story.id, story] as const);
   const pool = new Map(entries);
-  const picks: FootballPick[] = [];
-  const rejected: RejectedPick[] = [];
+  const accepted: FootballPick[] = [];
+  const refused: RejectedPick[] = [];
   for (const pick of answer.picks) {
     const supported = supportedStories({ pick, pool });
-    const reason = refusalOf({ pick, stories: supported, accepted: picks.length });
+    const reason = refusalOf({ pick, stories: supported });
     if (reason) {
-      rejected.push({ storyIds: pick.storyIds, reason });
+      refused.push({ storyIds: pick.storyIds, reason });
       continue;
     }
 
-    picks.push(toPick({ pick, stories: supported }));
+    accepted.push(toPick({ pick, stories: supported }));
     supported.forEach((story) => pool.delete(story.id));
   }
 
-  return { picks, rejected };
+  const arranged = arrangePicks(accepted);
+  const picks = arranged.picks.slice(0, MAX_PICKS);
+  const overflow = arranged.picks.slice(MAX_PICKS).map((pick) => ({ storyIds: pick.storyIds, reason: `quá trần ${MAX_PICKS} tin` }));
+
+  return { picks, rejected: [...refused, ...arranged.rejected, ...overflow] };
 }

@@ -2,6 +2,8 @@
 export enum ScriptSegmentKind {
   /** Tiêu đề bản tin; chỉ dùng khi soát, không phải đoạn lời đọc. */
   TITLE = "tieu-de",
+  /** Tít trên hình của một tin; chỉ dùng khi soát. */
+  HEADLINE = "tit",
   /** Lời mở đầu. */
   OPENING = "mo-dau",
   /** Một tin. */

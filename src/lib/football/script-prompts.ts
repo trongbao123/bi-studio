@@ -1,8 +1,8 @@
 import { FootballPromptKey } from "../prompts/enums/FootballPromptKey.enum";
-import { absentPromptKeys, PromptPackError, promptText } from "../prompts/store";
-import { VN_KICKOFF_FORMAT } from "./constants/script.constant";
+import { absentPromptKeys, PromptPackError, promptText, rejectedPromptKeys } from "../prompts/store";
+import { EDITION_NAMES, SLOT_HOURS, VN_KICKOFF_FORMAT } from "./constants/script.constant";
 import type { FootballPick } from "./editorial";
-import { footballDataBlock } from "./editorial-text";
+import { footballDataBlock, vietnamStamp } from "./editorial-text";
 import { FootballEdition } from "./enums/FootballEdition.enum";
 import type { PremierLeagueFixture, PremierLeagueResult } from "./fixtures";
 import { scriptWordRange } from "./script";
@@ -23,6 +23,13 @@ interface EditorialBrief {
   feedback: string;
 }
 
+interface SegmentBrief {
+  context: BulletinContext;
+  picks: FootballPick[];
+  current: string;
+  feedback: string;
+}
+
 const EMPHASIS_KEYS: Readonly<Partial<Record<FootballEdition, FootballPromptKey>>> = {
   [FootballEdition.MORNING]: FootballPromptKey.EmphasisMorning,
   [FootballEdition.EVENING]: FootballPromptKey.EmphasisEvening,
@@ -30,7 +37,7 @@ const EMPHASIS_KEYS: Readonly<Partial<Record<FootballEdition, FootballPromptKey>
 const KICKOFF_FORMAT = new Intl.DateTimeFormat("vi-VN", VN_KICKOFF_FORMAT);
 const NOTHING = "(không có)";
 
-/** Chặn sớm trước lượt AI đầu: thiếu khoá bóng đá hoặc khung chưa hỗ trợ thì ném lỗi. */
+/** Chặn sớm trước lượt AI đầu: khoá bóng đá thiếu hay sai, hoặc khung chưa hỗ trợ, thì ném lỗi. */
 export function assertBulletinPrompts(edition: FootballEdition): void {
   if (!EMPHASIS_KEYS[edition]) {
     throw new Error(`Khung "${edition}" chưa viết được: tập hài làm ở lát sau.`);
@@ -38,14 +45,33 @@ export function assertBulletinPrompts(edition: FootballEdition): void {
 
   const keys = Object.values(FootballPromptKey);
   const missing = absentPromptKeys(keys);
-  const missingList = missing.join(", ");
-  if (missingList) {
-    throw new PromptPackError(`Kho prompt thiếu khoá bóng đá: ${missingList}`, { missing });
+  const invalid = rejectedPromptKeys(keys);
+  const faults = [...missing.map((key) => `thiếu ${key}`), ...invalid.map((key) => `sai loại/biến ${key}`)];
+  const faultList = faults.join(", ");
+  if (faultList) {
+    throw new PromptPackError(`Kho prompt bóng đá không dùng được: ${faultList}`, { missing, invalid });
   }
 }
 
+/** Dòng nêu ngày và khung phát, để "hôm nay", "tối nay" được quy đúng theo ngày đăng. */
+export function bulletinHeader({ date, edition }: { date: string; edition: FootballEdition }): string {
+  const [year, month, day] = date.split("-");
+  const name = EDITION_NAMES[edition];
+  const hour = SLOT_HOURS[edition];
+
+  const header = `${name} ngày ${day}/${month}/${year}, phát lúc ${hour} giờ VN. "Hôm nay", "tối nay" trong một bài hiểu theo giờ đăng của bài đó.`;
+
+  return header;
+}
+
+function resultLine({ home, away, homeScore, awayScore, kickoff }: PremierLeagueResult): string {
+  const when = vietnamStamp(kickoff);
+
+  return `${home} ${homeScore}-${awayScore} ${away} (đá ${when}, đã kết thúc)`;
+}
+
 function resultLines(results: readonly PremierLeagueResult[]): string {
-  const lines = results.map(({ home, away, homeScore, awayScore }) => `${home} ${homeScore}-${awayScore} ${away} (đã kết thúc)`);
+  const lines = results.map(resultLine);
 
   return lines.join("\n") || NOTHING;
 }
@@ -62,27 +88,33 @@ function fixtureLines(upcoming: readonly PremierLeagueFixture[]): string {
   return lines.join("\n") || NOTHING;
 }
 
-function rundownLine({ pick, order }: { pick: FootballPick; order: number }): string {
-  const { id, storyIds, transfer, sensitivity, outlets } = pick;
-  const mergedIds = storyIds.join(", ");
-  const merged = storyIds.length > 1 ? ` (gộp ${mergedIds})` : "";
-  const outletList = outlets.join(", ");
+function sourceBlock({ context, picks }: { context: BulletinContext; picks: FootballPick[] }): string {
+  const header = bulletinHeader(context);
+  const stories = picks.flatMap((pick) => pick.stories);
 
-  const line = `${order}. Mã tin ${id}${merged} | chuyển nhượng: ${transfer} | nhạy cảm: ${sensitivity} | báo: ${outletList}`;
+  const newsBlock = footballDataBlock(stories);
+  const block = `${header}\n${newsBlock}`;
 
-  return line;
+  return block;
 }
 
-function rundownLines(picks: FootballPick[]): string {
-  const lines = picks.map((pick, index) => rundownLine({ pick, order: index + 1 }));
+function rundownLine({ pick, order }: { pick: FootballPick; order: number }): string {
+  const { id, storyIds, transfer, sensitivity, outlets, court, unconfirmed } = pick;
+  const mergedIds = storyIds.join(", ");
+  const merged = storyIds.length > 1 ? ` (gộp ${mergedIds})` : "";
+  const flags = [court ? "tin toà án" : "", unconfirmed ? "chưa xác nhận" : ""].filter(Boolean);
+  const extra = flags.map((flag) => ` | ${flag}`).join("");
+  const outletList = outlets.join(", ");
+  const line = `${order}. Mã tin ${id}${merged} | chuyển nhượng: ${transfer} | nhạy cảm: ${sensitivity} | báo: ${outletList}${extra}`;
 
-  return lines.join("\n");
+  return line;
 }
 
 /** Prompt của lượt biên tập. */
 export function editorialPrompt({ date, edition, stories, feedback }: EditorialBrief) {
   const system = promptText(FootballPromptKey.EditorialSystem);
-  const newsBlock = footballDataBlock(stories);
+  const header = bulletinHeader({ date, edition });
+  const newsBlock = `${header}\n${footballDataBlock(stories)}`;
   const prompt = promptText(FootballPromptKey.EditorialPrompt, { edition, date, stories: newsBlock, feedback });
 
   return { system, prompt };
@@ -91,39 +123,49 @@ export function editorialPrompt({ date, edition, stories, feedback }: EditorialB
 /** Prompt của lượt viết. */
 export function writerPrompt({ context, picks, feedback }: { context: BulletinContext; picks: FootballPick[]; feedback: string }) {
   const { date, edition, results, upcoming } = context;
-  const { minWords, maxWords } = scriptWordRange(picks.length);
-  const stories = picks.flatMap((pick) => pick.stories);
+  const range = scriptWordRange(picks.length);
   const emphasisKey = EMPHASIS_KEYS[edition] ?? FootballPromptKey.EmphasisMorning;
   const system = promptText(FootballPromptKey.WriterSystem);
   const emphasis = promptText(emphasisKey);
-  const rundown = rundownLines(picks);
-  const sources = footballDataBlock(stories);
+  const rundownLines = picks.map((pick, index) => rundownLine({ pick, order: index + 1 }));
+  const rundown = rundownLines.join("\n");
+  const sources = sourceBlock({ context, picks });
   const scores = resultLines(results);
   const fixtures = fixtureLines(upcoming);
-  const floor = String(minWords);
-  const ceiling = String(maxWords);
-  const vars = { date, emphasis, minWords: floor, maxWords: ceiling, rundown, sources, results: scores, fixtures, feedback };
+  const minWords = String(range.minWords);
+  const maxWords = String(range.maxWords);
+  const vars = { date, emphasis, minWords, maxWords, rundown, sources, results: scores, fixtures, feedback };
   const prompt = promptText(FootballPromptKey.WriterPrompt, vars);
 
   return { system, prompt };
 }
 
-/** Hồ sơ cho lượt soát: thứ tự phát, dữ liệu báo, kết quả và lịch FPL. */
-export function factDossier({ context, picks }: { context: BulletinContext; picks: FootballPick[] }): string {
-  const { results, upcoming } = context;
-  const stories = picks.flatMap((pick) => pick.stories);
-  const rundown = rundownLines(picks);
-  const newsBlock = footballDataBlock(stories);
-  const scores = resultLines(results);
-  const fixtures = fixtureLines(upcoming);
+/** Prompt viết lại đúng một đoạn. */
+export function segmentPrompt({ context, picks, current, feedback }: SegmentBrief) {
+  const system = promptText(FootballPromptKey.WriterSystem);
+  const sources = sourceBlock({ context, picks });
+  const results = resultLines(context.results);
+  const fixtures = fixtureLines(context.upcoming);
+  const prompt = promptText(FootballPromptKey.SegmentPrompt, { sources, results, fixtures, current, feedback });
 
-  return `${rundown}\n\n${newsBlock}\n\nKết quả Ngoại hạng Anh (FPL):\n${scores}\n\nLịch Ngoại hạng Anh (FPL):\n${fixtures}`;
+  return { system, prompt };
+}
+
+/** Hồ sơ cho lượt soát: dữ liệu báo, kết quả và lịch FPL; không kèm nhãn do AI đặt. */
+export function factDossier({ context, picks }: { context: BulletinContext; picks: FootballPick[] }): string {
+  const sources = sourceBlock({ context, picks });
+  const scores = resultLines(context.results);
+  const fixtures = fixtureLines(context.upcoming);
+
+  const dossier = `${sources}\n\nKết quả Ngoại hạng Anh (FPL):\n${scores}\n\nLịch Ngoại hạng Anh (FPL):\n${fixtures}`;
+
+  return dossier;
 }
 
 /** Prompt soát sự thật riêng của kênh bóng đá. */
-export function factPrompt({ script, dossierText }: { script: string; dossierText: string }) {
+export function footballReviewPrompt({ script, dossier }: { script: string; dossier: string }) {
   const system = promptText(FootballPromptKey.FactCheckSystem);
-  const prompt = promptText(FootballPromptKey.FactCheckPrompt, { dossier: dossierText, script });
+  const prompt = promptText(FootballPromptKey.FactCheckPrompt, { dossier, script });
 
   return { system, prompt };
 }

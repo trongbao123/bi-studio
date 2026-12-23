@@ -26,4 +26,6 @@ export enum FootballPromptVar {
   Dossier = "dossier",
   /** Kịch bản cần soát. */
   Script = "script",
+  /** Đoạn đang phải viết lại. */
+  Current = "current",
 }

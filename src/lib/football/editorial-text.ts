@@ -1,3 +1,5 @@
+import { VN_OFFSET_HOURS } from "../home/constants/home.constant";
+import { MS_PER_HOUR } from "../video-highlights";
 import { DATA_CLOSE, DATA_OPEN } from "./constants/editorial.constant";
 import { stripScores } from "./dossier-scores";
 import type { FootballStory, IdentifiedArticle } from "./stories";
@@ -36,12 +38,31 @@ export function normalizeQuote(quote: string): string {
   return normalizeQuoteText(quote).replace(EDGE_MARKS, "");
 }
 
+/** Giờ VN dạng "07:00 ngày 23/12". */
+export function vietnamStamp(instant: Date): string {
+  const vietnamMs = instant.getTime() + VN_OFFSET_HOURS * MS_PER_HOUR;
+  const shifted = new Date(vietnamMs);
+  const iso = shifted.toISOString();
+  const clock = iso.slice(11, 16);
+  const day = `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+
+  return `${clock} ngày ${day}`;
+}
+
+function reportLine(article: IdentifiedArticle): string {
+  const { id, outlet, publishedAt } = article;
+  const posted = vietnamStamp(publishedAt);
+  const report = articleText(article);
+
+  return `[${id}] ${outlet}, đăng ${posted}: ${report}`;
+}
+
 function storyBlock({ id, outlets, articles, earlier }: FootballStory): string {
   const outletList = outlets.join(", ");
   const heading = `Mã tin: ${id} (báo đưa: ${outletList})`;
   const earlierTitle = earlier ? sanitize(stripScores(earlier.title)) : "";
   const hint = earlier ? [`Có thể trùng bản trước: ${earlierTitle}`] : [];
-  const reports = articles.map((article) => `[${article.id}] ${article.outlet}: ${articleText(article)}`);
+  const reports = articles.map(reportLine);
   const lines = [heading, ...hint, ...reports];
 
   return lines.join("\n");

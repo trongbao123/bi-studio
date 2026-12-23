@@ -1,6 +1,6 @@
 import { StoryPromptKey } from "../enums/StoryPromptKey.enum";
 import { StoryPromptVar } from "../enums/StoryPromptVar.enum";
-import { list, text, type PromptSpec } from "./spec";
+import { list, nonEmptyList, text, type PromptSpec } from "./spec";
 
 /** Loại và biến của từng khoá truyện (tiên hiệp, lịch sử, meta-rules). */
 export const STORY_PROMPT_SPECS: Record<StoryPromptKey, PromptSpec> = {
@@ -70,7 +70,7 @@ export const STORY_PROMPT_SPECS: Record<StoryPromptKey, PromptSpec> = {
   [StoryPromptKey.XianxiaTropeXuyenkhong]: text(),
   [StoryPromptKey.XianxiaTropeHethong]: text(),
   [StoryPromptKey.XianxiaTropeGiaunghe]: text(),
-  [StoryPromptKey.HistoryReferenceMentions]: list(),
+  [StoryPromptKey.HistoryReferenceMentions]: nonEmptyList(),
   [StoryPromptKey.HistoryFactCheckSystem]: text(),
   [StoryPromptKey.HistoryFactCheckPrompt]: text(StoryPromptVar.Dossier, StoryPromptVar.Script),
   [StoryPromptKey.HistoryStoryboardSystem]: text(),
