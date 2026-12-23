@@ -5,7 +5,7 @@ import { claimSettingLease } from "@/lib/app-settings-lease";
 import { saveOwnerChapterDraft } from "./chapter-edits";
 import {
   LIFE_WRITER_SOURCE_WEB, WEB_ANSWER_NO_JSON_ERROR, WEB_ANSWER_SHORT_ERROR, WEB_PART_MIN_WORDS, WEB_WRITE_CHAPTER_STATUS,
-  WEB_WRITE_DRAFT_PREFIX, WEB_WRITE_JSON_INSTRUCTION, WEB_WRITE_LEASE_MS, WEB_WRITE_LEASE_PREFIX, WEB_WRITE_PART_JSON_INSTRUCTION,
+  WEB_WRITE_DRAFT_PREFIX, WEB_WRITE_JSON_INSTRUCTION, WEB_WRITE_LEASE_MS, WEB_WRITE_OPENING_INSTRUCTION, WEB_WRITE_LEASE_PREFIX, WEB_WRITE_PART_JSON_INSTRUCTION,
   WEB_WRITER_AUTO_APPROVE_ON, WEB_WRITE_DRAFT_STATUS, WEB_WRITE_HELD_ERROR, WEB_WRITE_NOT_WAITING_ERROR, WEB_WRITE_OWNER_GUIDANCE_TITLE, WEB_WRITE_LESSON_ROLE,
 } from "./constants/web-writer.constant";
 import { MAX_PENDING_DRAFT_CHAPTERS } from "./constants/chapter-writing.constant";
@@ -80,7 +80,7 @@ interface WebWriteDraft {
  * @returns prompt đầy đủ
  */
 export function webWritePrompt(basePrompt: string): string {
-  return `${basePrompt}\n\n${WEB_WRITE_JSON_INSTRUCTION}`;
+  return `${basePrompt}\n\n${WEB_WRITE_OPENING_INSTRUCTION}\n\n${WEB_WRITE_JSON_INSTRUCTION}`;
 }
 
 /** Biến môi trường các công tắc viết web đọc. */

@@ -22,6 +22,15 @@ const STUTTER_MIN_STALLS = 3;
 const SILENCE_NOISE_DB = -45;
 const SILENCE_MIN_SECONDS_DEFAULT = 3;
 const SUBTITLE_DRIFT_TOLERANCE_SECONDS = 0.5;
+/** Vùng khung radio chỉ có nền: phải chân dung, dưới sóng âm và nút đăng ký, trên phụ đề (RADIO_LAYOUT/RADIO_WAVE). */
+const RADIO_BACKGROUND_CROP = "crop=iw*0.6:ih*0.24:iw*0.39:ih*0.46";
+/** Nền lặp clip tối đa 36 giây vẫn chuyển động; chỉ nền không đổi suốt ngần này mới là treo. */
+const RADIO_FREEZE_MIN_SECONDS = 30;
+const RADIO_BLACK_MIN_SECONDS = 10;
+/** Chặt hơn ngưỡng cả khung để cảnh đêm tối không bị coi là khung đen. */
+const RADIO_BLACK_PIX_THRESHOLD = 0.03;
+const RADIO_SAMPLE_FPS = 2;
+const RADIO_BACKGROUND_NOTE = "Nền radio: ";
 /** Mốc giọng đọc và mốc canh (WhisperX) lệch quá xa thì không coi là cùng một dòng — khớp sai còn hại hơn không khớp. */
 const SUBTITLE_MATCH_WINDOW_SECONDS = 1;
 /** Cửa sổ nới rộng — thử lại khi cửa sổ hẹp khớp dưới nửa số dòng, để bắt được lệch HẰNG SỐ thật (vd khớp giọng đọc trôi nguyên khối) mà không vội kết luận "chưa đủ tin". */
@@ -36,7 +45,7 @@ const TECHNICAL_SCORE_CEILING = 100;
 export type MachineQcProblemKind = "duration" | "black" | "freeze" | "stutter" | "repeated_motion" | "silence" | "clipping" | "loudness" | "subtitle_drift" | "license";
 export type MachineQcProblem = { at?: number; kind: MachineQcProblemKind; note: string; issue?: QcIssue };
 export type MachineQc = { pass: boolean; technicalScore: number; problems: MachineQcProblem[] };
-export type MachineQcInput = { file: string; expectedSeconds: number; cues?: Cue[]; alignedCues?: Cue[]; images?: ArtImage[] };
+export type MachineQcInput = { file: string; expectedSeconds: number; cues?: Cue[]; alignedCues?: Cue[]; images?: ArtImage[]; radio?: boolean };
 /** Chỗ tiêm bộ chạy ffmpeg cho test (đọc log/độ dài giả, khỏi cần ffmpeg thật) — mặc định dùng `pipeline/ffmpeg.ts`. */
 export type MachineQcDeps = { scanVideo?: typeof scanVideoFrames; measureDuration?: (file: string) => Promise<number>; runFfmpegLog?: (args: string[]) => Promise<string> };
 
@@ -121,7 +130,6 @@ function blackoutIntervals(log: string): MachineQcProblem[] {
   });
 }
 
-/** Một lần giữ khung ngắn có thể là nhịp dựng chủ ý. Chỉ báo khựng khi các lần giữ khung lặp sát nhau. */
 function motionProblems(freezes: ReturnType<typeof parseFreeze>): MachineQcProblem[] {
   const defects: TimedDefect[] = [];
   const recent: typeof freezes = [];
@@ -174,12 +182,6 @@ export function parseTruePeak(log: string): number | null {
   return match ? Number(match[1]) : null;
 }
 
-/**
- * Khớp từng dòng gốc (`cues`, theo thứ tự thời gian) với 1 mốc canh (`alignedCues`) gần nhất trong cửa sổ
- * `windowSeconds` — khớp 1-1 kiểu "tham lam, không lùi" (greedy monotonic): mốc canh đã dùng cho dòng trước
- * không dùng lại cho dòng sau. Tránh 1 mốc canh (dòng ghép từ 2 dòng gốc) bị gán cho nhiều dòng, gây lệch
- * giả khi tính trung bình/trung vị.
- */
 function matchedSubtitleDrifts(cues: Cue[], alignedCues: Cue[], windowSeconds: number): number[] {
   const drifts: number[] = [];
   let alignedIndex = 0;
@@ -202,7 +204,6 @@ function matchedSubtitleDrifts(cues: Cue[], alignedCues: Cue[], windowSeconds: n
   return drifts;
 }
 
-/** Trung vị — ít nhạy với vài dòng lệch mạnh hơn trung bình, hợp khi số dòng khớp được có thể ít. */
 function medianOf(values: number[]): number {
   const sorted = [...values].sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
@@ -228,8 +229,32 @@ export function subtitleDriftProblem(cues?: Cue[], alignedCues?: Cue[]): Machine
   return { kind: "subtitle_drift", note: `Phụ đề lệch trung vị ${medianDrift.toFixed(2)} giây so với mốc giọng đọc (khớp ${drifts.length}/${cues.length} dòng)` };
 }
 
+interface RadioBackgroundScan {
+  file: string;
+  totalSeconds: number;
+  runFfmpegLog: (args: string[]) => Promise<string>;
+}
+
+function asRadioBackground(problem: MachineQcProblem): MachineQcProblem {
+  const note = `${RADIO_BACKGROUND_NOTE}${problem.note}`;
+  const issue = problem.issue && { ...problem.issue, note };
+
+  return { ...problem, note, issue };
+}
+
+async function radioBackgroundProblems({ file, totalSeconds, runFfmpegLog }: RadioBackgroundScan): Promise<MachineQcProblem[]> {
+  const black = `blackdetect=d=${RADIO_BLACK_MIN_SECONDS}:pix_th=${RADIO_BLACK_PIX_THRESHOLD}`;
+  const freeze = `freezedetect=n=${FREEZE_NOISE_DB}dB:d=${RADIO_FREEZE_MIN_SECONDS}`;
+  const filter = `fps=${RADIO_SAMPLE_FPS},${RADIO_BACKGROUND_CROP},${black},${freeze}`;
+  const log = await runFfmpegLog(["-xerror", "-i", file, "-map", "0:v:0", "-an", "-vf", filter, "-f", "null", "-"]);
+  const stalls = motionProblems(parseFreeze(log, totalSeconds));
+  const measured = [...blackoutIntervals(log), ...stalls];
+
+  return measured.map(asRadioBackground);
+}
+
 /** QC máy gộp (§8.1): đo file thật bằng ffmpeg rồi chấm theo mọi tiêu chí kỹ thuật, trả danh sách lỗi + điểm kỹ thuật. */
-export async function machineQc({ file, expectedSeconds, cues, alignedCues, images }: MachineQcInput, deps: MachineQcDeps = {}): Promise<MachineQc> {
+export async function machineQc({ file, expectedSeconds, cues, alignedCues, images, radio }: MachineQcInput, deps: MachineQcDeps = {}): Promise<MachineQc> {
   const measureDuration = deps.measureDuration ?? duration;
   const runFfmpegLog = deps.runFfmpegLog ?? ((args: string[]) => ffmpegLog(args, { requireSuccess: true }));
 
@@ -249,6 +274,11 @@ export async function machineQc({ file, expectedSeconds, cues, alignedCues, imag
 
   for (const repeat of repeatedMotionIntervals(frames)) {
     problems.push(timedProblem({ ...repeat, kind: "repeated_motion", note: "Đoạn chuyển động lặp lại chuỗi khung hình vừa phát" }));
+  }
+
+  if (radio) {
+    const background = await radioBackgroundProblems({ file, totalSeconds: measured, runFfmpegLog });
+    problems.push(...background);
   }
 
   const audioLog = await runFfmpegLog([

@@ -29,6 +29,9 @@ export type QcIssue = {
 /** Mọi id tiêu chí QC, theo đúng thứ tự khai báo trong `QcCriterion` — dùng để duyệt/validate điểm từng tiêu chí. */
 export const QC_CRITERIA: QcCriterion[] = ["visualMatch", "pacing", "characterConsistency", "voice", "musicSfx", "retentionRisk", "subtitles", "technical"];
 
+/** Tiêu chí hình khớp lời kể. */
+export const VISUAL_MATCH_CRITERION = "visualMatch" satisfies QcCriterion;
+
 /** Editorial criteria that must meet the channel standard in every reviewed window. */
 export const REQUIRED_EDITORIAL_SCORES = ["visualMatch", "pacing", "retentionRisk"] as const satisfies readonly QcCriterion[];
 
