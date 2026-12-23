@@ -152,7 +152,10 @@ interface MergeOptions {
 /** Gộp bài trong cửa sổ thành tin, bỏ tin đã dùng (trừ khi vừa thành chính thức), xếp theo số báo đưa rồi độ mới. */
 export function mergeFootballStories({ articles, window, used }: MergeOptions): FootballStory[] {
   const inWindow = articles.filter((article) => article.publishedAt >= window.start && article.publishedAt <= window.end);
-  const oldestFirst = inWindow.toSorted((left, right) => left.publishedAt.getTime() - right.publishedAt.getTime() || left.url.localeCompare(right.url));
+  const urlEntries = inWindow.map((article) => [article.url, article] as const);
+  const byUrl = new Map(urlEntries);
+  const unique = [...byUrl.values()];
+  const oldestFirst = unique.toSorted((left, right) => left.publishedAt.getTime() - right.publishedAt.getTime() || left.url.localeCompare(right.url));
   const stories = clusterArticles(oldestFirst).map(toStory);
   const judged = stories.map((story) => againstUsed({ story, used }));
   const fresh = judged.filter((story) => story !== null);
