@@ -276,7 +276,7 @@ export async function runOwnerReturn(videoId: number, expectedSourceAssetId?: nu
     const status = error instanceof OwnerReturnUnresolvedError ? "held" : "queued";
     const failure = error instanceof Error ? error.message.slice(0, 1000) : String(error).slice(0, 1000);
     const reasons = metadataHoldReasons(saved.meta.metadataIssues);
-    const reason = [...reasons, failure].join("\n");
+    const reason = [failure, ...reasons].join("\n");
     const [released] = await db().update(videos).set({
       status,
       meta: sql`${videos.meta} #- '{qcReturn,lease}'`,

@@ -19,6 +19,7 @@ import {
 } from "@/lib/story/life";
 import { lifeThumbTextRule, lifeThumbCastField, lifeThumbPromptA, lifeThumbPromptB, lifeThumbPromptC } from "@/lib/story/life-thumb";
 
+import { auditFilledFields, captionProblems, ownerFacingIssues, replacedTitleIssues } from "./life-meta-issues";
 import { auditLifePublication, lifePublicationCopyOf, type LifePublicationCopy } from "./life-publication-audit";
 import { FACT_FIX_ROUNDS } from "@/lib/story/fact-check";
 import { LifePublicationAuditScope } from "@/lib/story/enums/LifePublicationAuditScope.enum";
@@ -261,7 +262,7 @@ function heldLifeMeta(attempts: readonly LifeMetaAttempt[], publication: Omit<Pa
   const composed = assembleLifePublication({ ...publication, draft: best.draft });
   const hasRejectedCaption = best.passedCaptionFields.length < LIFE_CAPTION_FIELDS.length;
   const captionNote = hasRejectedCaption ? ["Ảnh bìa: câu trượt được thay bằng chữ lấy từ tiêu đề."] : [];
-  const metadataIssues = [...best.issues, ...captionNote];
+  const metadataIssues = ownerFacingIssues([...best.issues, ...captionNote]);
   const held = { ...best.draft, ...composed, metadataIssues, passedCaptionFields: best.passedCaptionFields, lifePublicationAudit: undefined };
 
   return held;
@@ -284,35 +285,6 @@ async function unlessUsableAttempt<T>(call: Promise<T>, hasUsableAttempt: boolea
     const detail = error instanceof Error ? error.message : error;
     console.warn("⚠ Lượt sửa metadata hỏng, dùng bản đã có:", detail);
   }
-}
-
-/** Dữ liệu viết lại lỗi khi tiêu đề AI bị thay bằng tiêu đề chương. */
-interface ReplacedTitle {
-  /** Lỗi thô của lượt. */
-  notes: readonly string[];
-  /** Lỗi khuôn của tiêu đề AI, nếu có. */
-  rejectedProblem: string | undefined;
-  /** Tiêu đề chương sẽ được lưu. */
-  title: string;
-  /** Lời kể của chương. */
-  story: string;
-}
-
-/**
- * Lỗi hiện cho chủ kênh phải nói về tiêu đề đang lưu, không phải tiêu đề đã bỏ.
- * @param replaced - Lỗi thô, tiêu đề bị bỏ và tiêu đề chương.
- * @returns Lỗi đã thay phần tiêu đề.
- */
-function replacedTitleIssues({ notes, rejectedProblem, title, story }: ReplacedTitle): string[] {
-  const prefix = `${LifePublicationField.Title}:`;
-  const others = notes.filter((note) => note !== rejectedProblem && !note.startsWith(prefix));
-  const problem = lifePublicTitleProblem({ title, story });
-  const replaced = `${prefix} Tiêu đề AI không đạt, đã thay bằng tiêu đề chương (chưa qua kiểm định AI).`;
-
-  const chapterProblems = problem ? [`${prefix} ${problem}`] : [];
-  const issues = [...others, replaced, ...chapterProblems];
-
-  return issues;
 }
 
 /** Yêu cầu sinh meta: prompt đã dựng (`metaRequest`) cộng bài học của vai SEO. */
@@ -428,10 +400,9 @@ async function lifeMeta({ chapter, generation: gen, context }: LifeMetaGeneratio
     const currentTitle = context.publishedTitle ?? generated.title;
     const title = keepPublishedTitle ? currentTitle : generated.title;
     const draft = { ...generated, ...context.publishedCaptions, title, ...context.reviewedCopy };
-    const captions = captionFields.map(field => draft[field]);
     const freshElderCaptions = chapter.elderProfile && !isRefresh;
     const validateCaption = freshElderCaptions ? elderThumbnailCaptionIssues : lifeThumbnailCaptionIssues;
-    const captionIssues = isRefresh ? [] : captions.flatMap(validateCaption);
+    const captionIssues = isRefresh ? [] : captionFields.flatMap(field => captionProblems(field, draft[field], validateCaption));
 
     if (context.reviewedCopy) {
       assertReviewedShape({ ...publication, draft });
@@ -444,7 +415,7 @@ async function lifeMeta({ chapter, generation: gen, context }: LifeMetaGeneratio
     const auditDraft = lifePublicationCopyOf({ draft: { ...draft, timestampLabels }, fields: auditFields });
     const previousFinalCopy = lifePublicationCopyOf({ draft, fields });
     attemptedCopies.push(previousFinalCopy);
-    const auditIssues = await unlessUsableAttempt(auditLifePublication({ story, draft: auditDraft, fields: auditFields }), mayKeepBest && attempts.length > 0);
+    const auditIssues = await unlessUsableAttempt(auditFilledFields({ story, draft: auditDraft, fields: auditFields }), mayKeepBest && attempts.length > 0);
     if (!auditIssues) {
       break;
     }

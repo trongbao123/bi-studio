@@ -1,6 +1,6 @@
 "use client";
 
-import { isMetadataHoldError } from "@/lib/story/metadata-hold";
+import { failureBeforeHold, isMetadataHoldError } from "@/lib/story/metadata-hold";
 import { videoEditorHref } from "@/lib/studio/editor-href";
 import { CalendarClock, CheckCircle2, ChevronRight, ExternalLink, Film, Grid2x2, History, OctagonExclamationPoint, TriangleExclamationPoint, Users } from "lucide-react";
 import Link from "next/link";
@@ -107,6 +107,10 @@ const REVIEW_HEADLINE: Record<string, string> = { held: "QC giữ video lại �
  * @returns dòng nhắc việc duyệt
  */
 function reviewHeadline(status: string, error: string | null): string {
+  if (failureBeforeHold(error)) {
+    return "Lượt sửa chưa chạy được — xem lỗi gần nhất bên dưới";
+  }
+
   if (isMetadataHoldError(error)) {
     return "Tiêu đề/mô tả/thẻ chưa đạt — cần bạn xem rồi quyết định";
   }

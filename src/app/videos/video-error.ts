@@ -4,10 +4,16 @@
  * nhân của nguồn này cho nguồn khác, vd quota YouTube ≠ quota AI), rồi theo nội dung lỗi trong nguồn đó.
  * Chưa khớp nguồn/mẫu nào → "Lỗi khác", không suy đoán.
  */
-import { isMetadataHoldError, METADATA_HOLD_GUIDE } from "@/lib/story/metadata-hold";
+import { failureBeforeHold, isMetadataHoldError, METADATA_HOLD_GUIDE } from "@/lib/story/metadata-hold";
 import { QC_REVIEW_ERROR } from "@/lib/video-review";
 
 export type ErrorClass = { id: string; label: string; fix: string };
+
+/** Mã lỗi của video chờ chủ kênh xem vì QC. */
+export const QC_REVIEW_CLASS = "qc-review";
+
+/** Mã lỗi của video giữ vì metadata chưa đạt. */
+export const METADATA_HOLD_CLASS = "metadata-hold";
 
 const UNKNOWN: ErrorClass = { id: "unknown", label: "Lỗi khác", fix: "Mở video để xem chi tiết lỗi gốc" };
 
@@ -33,7 +39,7 @@ const TOKEN_RACE = /refresh token was already used/i;
 
 const CONTENT_RULES: { id: string; label: string; fix: string; match: RegExp }[] = [
   // Pipeline dừng video chờ chủ kênh xem bằng lỗi "QC: approval…/held…" — không phải hỏng, nên neo đầu chuỗi và đứng đầu bảng.
-  { id: "qc-review", label: "QC chờ bạn xem", fix: "Mở video, xem bản xuất rồi Duyệt đăng hoặc Trả về", match: QC_REVIEW_ERROR },
+  { id: QC_REVIEW_CLASS, label: "QC chờ bạn xem", fix: "Mở video, xem bản xuất rồi Duyệt đăng hoặc Trả về", match: QC_REVIEW_ERROR },
   // Kaggle đứng TRƯỚC TTS: tên kernel Kaggle có thể chứa "vieneu" (vd "bi-vieneu-tts") dù lỗi thật là hạ tầng Kaggle.
   { id: "kaggle", label: "Lỗi hạ tầng Kaggle/GPU", fix: "Kiểm tra GPU/Kaggle rồi dựng lại", match: /kaggle lỗi|đẩy kernel lỗi|tạo dataset lỗi|push kernel lỗi/i },
   // quotaExceeded của YouTube Data/Analytics API — KHÔNG phải hạn mức AI (yêu cầu nằm cùng cụm "upload/kết nối youtube").
@@ -50,10 +56,23 @@ const CONTENT_RULES: { id: string; label: string; fix: string; match: RegExp }[]
 ];
 
 /** Video giữ vì metadata chưa đạt; thắng cả lỗi QC đứng cùng vì đây là thứ sẽ lên YouTube. */
-const METADATA_HOLD: ErrorClass = { id: "metadata-hold", label: "Tiêu đề/mô tả/thẻ chưa đạt kiểm định", fix: capitalize(METADATA_HOLD_GUIDE) };
+const METADATA_HOLD: ErrorClass = { id: METADATA_HOLD_CLASS, label: "Tiêu đề/mô tả/thẻ chưa đạt kiểm định", fix: capitalize(METADATA_HOLD_GUIDE) };
+
+/**
+ * @param failure - lỗi thật của lượt sửa
+ * @returns nhãn nói lỗi thật trước, metadata sau
+ */
+function revisionFailed(failure: string): ErrorClass {
+  const fix = `${failure}. Metadata cũng chưa đạt: ${METADATA_HOLD_GUIDE}`;
+
+  return { id: "revision-failed", label: "Lượt sửa chưa chạy được", fix };
+}
 
 /** Phân loại 1 chuỗi lỗi thô (tiếng Anh/kỹ thuật) thành nhãn + cách sửa tiếng Việt ngắn gọn. */
 export function classifyVideoError(message: string): ErrorClass {
+  const failure = failureBeforeHold(message);
+  if (failure) return revisionFailed(failure);
+
   if (isMetadataHoldError(message)) return METADATA_HOLD;
   const wrapped = message.match(AI_WRAPPER);
   if (wrapped) {

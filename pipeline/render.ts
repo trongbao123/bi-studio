@@ -1,6 +1,6 @@
 // clean-scan-allow: file-length — file điều phối render có từ trước (~1.100 dòng logic); tách là việc riêng. Lệnh CLI mới đặt ở new-series.ts (seriesCommand).
 import { LifePublicationField } from "@/lib/story/enums/LifePublicationField.enum";
-import { keepPublishedCopy, METADATA_HOLD_NOTIFY_CHARS, metadataHold, printedCaptionPatch } from "./life-meta-hold";
+import { keepPublishedCopy, METADATA_HOLD_NOTIFY_CHARS, metadataHold, printedCaptionPatch, withBuildCredits } from "./life-meta-hold";
 import { LIFE_LONG_CAPTION } from "./constants/life-caption.constant";
 import { IMAGE_PROGRESS_NODE, IMAGE_ARTIST_ROLE, LONG_VIDEO_PROGRESS } from "./constants/image-progress.constant";
 import { channelProfile } from "@/lib/channel-profile";
@@ -177,6 +177,7 @@ interface MetadataSlots {
 /**
  * Chỉ cache metadata đạt kiểm định. Bản trượt nằm ở ô tạm để lượt dựng tiếp (chờ ảnh, hết lượt AI) giữ nguyên
  * tiêu đề và prompt ảnh; ô tạm bị xoá khi xuất xong hoặc hỏng hẳn nên lần dựng lại sau viết mới.
+ * Ô tạm chỉ đọc từ DB: cache `.render` của Actions có thể khôi phục file cũ đã bị xoá.
  * @param slots - Ô cache chính, ô tạm của lượt dựng đang dở và dấu phiên bản truyện/prompt.
  * @param make - Sinh metadata.
  * @returns Metadata.
@@ -185,7 +186,7 @@ async function cachedMetadata<T extends { metadataIssues?: string[] }>({ file, p
   const stored = await readCached<T>(file);
   if (stored !== undefined && !stored.metadataIssues?.length) return stored;
 
-  const unfinished = await readCached<{ tag: string; value: T }>(pending);
+  const unfinished = await readStored<{ tag: string; value: T }>(pending);
   if (unfinished?.tag === tag) return unfinished.value;
 
   const value = await make();
@@ -200,21 +201,38 @@ async function cachedMetadata<T extends { metadataIssues?: string[] }>({ file, p
 }
 
 /**
- * Xoá một ô cache cả trên đĩa lẫn DB.
+ * Xoá một ô cache cả trên đĩa lẫn DB; lỗi chỉ cảnh báo vì dọn dẹp không được làm hỏng video.
  * @param file - Ô cache.
  */
 async function forgetCached(file: string): Promise<void> {
-  await rm(file, { force: true });
-  await db().delete(appSettings).where(eq(appSettings.key, cacheKeyOf(file)));
+  try {
+    await rm(file, { force: true });
+    await db().delete(appSettings).where(eq(appSettings.key, cacheKeyOf(file)));
+  } catch (error) {
+    console.warn("⚠ Chưa xoá được ô metadata tạm:", error);
+  }
 }
 
 /** Đọc kết quả đã lưu (đĩa trước, DB sau); `undefined` khi chưa có. Tìm thấy ở DB thì ghi lại xuống đĩa. */
 async function readCached<T>(file: string): Promise<T | undefined> {
   if (await access(file).then(() => true, () => false)) return JSON.parse(await readFile(file, "utf8"));
-  const stored = await db().select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, cacheKeyOf(file))).then(([row]) => row?.value, () => undefined);
-  if (stored === undefined || stored === null) return undefined;
+
+  const stored = await readStored<T>(file);
+  if (stored === undefined) return undefined;
+
   await writeFile(file, JSON.stringify(stored));
   return stored as T;
+}
+
+/**
+ * Đọc riêng bản trong DB, không qua đĩa.
+ * @param file - Ô cache.
+ * @returns Giá trị đã lưu, `undefined` khi chưa có hoặc đọc lỗi.
+ */
+async function readStored<T>(file: string): Promise<T | undefined> {
+  const stored = await db().select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, cacheKeyOf(file))).then(([row]) => row?.value, () => undefined);
+
+  return (stored ?? undefined) as T | undefined;
 }
 
 /** Ghi kết quả xuống đĩa + DB (lỗi DB chỉ cảnh báo). */
@@ -2697,7 +2715,7 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
         meta.description = creditedDescription;
       }
     }
-    meta = publishedMeta ? keepPublishedCopy(meta, publishedMeta) : meta;
+    meta = publishedMeta ? withBuildCredits(keepPublishedCopy(meta, publishedMeta), meta) : meta;
     const metaFile = path.join(dir, "youtube.txt");
     await writeFile(metaFile, `${meta.title}\n\n${meta.description}\n\nTags: ${meta.tags.join(", ")}\n\n--- SHORT ---\n${meta.shortTitle}\n\n${meta.shortDescription}\n`);
 
@@ -2854,7 +2872,7 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
     await db().update(videos).set({ status, error: msg.slice(0, 2000), updatedAt: new Date(), ...(metaPatch ? { meta: metaPatchSql(metaPatch) } : {}) }).where(eq(videos.id, videoId));
     await releaseWebArtistQueueAfterRender(videoId, status);
     const abandonedMetaFile = path.join(dir, PENDING_META_FILE);
-    if (!retryable) await forgetCached(abandonedMetaFile).catch((error: unknown) => console.warn("⚠ Chưa xoá được ô metadata tạm:", error));
+    if (!retryable) await forgetCached(abandonedMetaFile);
     if (lifePass) await afterLifePass({ videoId, giveUp: lifePass.giveUp, chapterNumber: c.number, runUrl });
     else if (voiceFail?.notifyOwner) {
       await notify(`🔇 <b>Giọng đọc hỏng ${voiceFail.streak} lượt liên tiếp</b> — video #${videoId}, chương ${c.number}. Dừng chờ, cần xem VieNeu.\n${escapeHtml(msg.slice(0, 300))}\n${runUrl ?? ""}\n👉 ${WEB_URL}/videos/${videoId}`);

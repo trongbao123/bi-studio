@@ -118,3 +118,23 @@ export function keepPublishedCopy(meta: VideoMeta, published: VideoMeta): VideoM
 
   return { ...meta, ...copy, metadataIssues: published.metadataIssues };
 }
+
+/** Đoạn ghi công nhạc hoặc clip nền trong mô tả. */
+const CREDIT_PARAGRAPH = /^(Nhạc nền|Video nền Pixabay):/u;
+
+/** Ranh giới giữa các đoạn mô tả. */
+const PARAGRAPH_BREAK = "\n\n";
+
+/**
+ * Chữ giữ theo bản đang đăng nhưng ghi công phải là của bản dựng mới, vì `replace:` đăng file mới.
+ * @param kept - Meta đã giữ bản đang đăng.
+ * @param built - Meta của lượt dựng, có ghi công đúng.
+ * @returns Meta với mô tả đã thay đoạn ghi công.
+ */
+export function withBuildCredits(kept: VideoMeta, built: VideoMeta): VideoMeta {
+  const body = kept.description.split(PARAGRAPH_BREAK).filter((paragraph) => !CREDIT_PARAGRAPH.test(paragraph));
+  const credits = built.description.split(PARAGRAPH_BREAK).filter((paragraph) => CREDIT_PARAGRAPH.test(paragraph));
+  const description = [...body, ...credits].join(PARAGRAPH_BREAK);
+
+  return { ...kept, description };
+}

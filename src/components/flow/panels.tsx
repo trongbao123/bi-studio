@@ -7,6 +7,7 @@ import { createPortal } from "react-dom";
 import { AudioLines, Check, ChevronDown, Inbox, Wand2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { disconnectYoutubeAction, markPublishedAction, optimizeSeoAction, retryPublishAction, updateFlowSettingsAction, updateNarratorAction } from "@/app/actions";
+import { confirmMetadataPublish } from "@/lib/story/metadata-hold";
 import { saveJobRoutesAction } from "@/app/studio/ai/actions";
 import { BrandIcon } from "@/components/brand-icons";
 import { PublicationLinks, Row } from "./publication-links";
@@ -1100,6 +1101,7 @@ function Youtube({ data, tab }: PanelProps) {
   // Thumbnail đang chạy trên YouTube (đồng bộ về, kể cả đổi tay trong Studio) — không có mới dùng ảnh app dựng.
   const thumb = m?.yt?.thumb ?? v.files["thumbnail.jpg"];
   const hasShort = Boolean(v.files["short.mp4"]);
+
   return (
     <>
       <div className="mb-5 overflow-hidden rounded-xl border border-border">
@@ -1191,12 +1193,12 @@ function Youtube({ data, tab }: PanelProps) {
         {v.uploadStatus === "failed" && (
           <div className="mt-3 space-y-2">
             {v.uploadError && <Code>{v.uploadError}</Code>}
-            <ActionForm action={retryPublishAction.bind(null, v.id)} submitLabel="↻ Đăng lại" />
+            <ActionForm action={retryPublishAction.bind(null, v.id)} submitLabel="↻ Đăng lại" confirmSubmit={() => confirmMetadataPublish(v.meta?.metadataIssues, (message) => window.confirm(message))} />
           </div>
         )}
         {v.uploadStatus === "none" && v.status === "ready" && data.youtube.connected && !v.youtubeVideoId && (
           <div className="mt-3">
-            <ActionForm action={retryPublishAction.bind(null, v.id)} submitLabel="▶ Đăng lên YouTube ngay" />
+            <ActionForm action={retryPublishAction.bind(null, v.id)} submitLabel="▶ Đăng lên YouTube ngay" confirmSubmit={() => confirmMetadataPublish(v.meta?.metadataIssues, (message) => window.confirm(message))} />
           </div>
         )}
         {v.uploadStatus === "scheduled" && (

@@ -16,6 +16,7 @@ import { exportPeakGuard } from "./audio-limits";
 import { qcDecisionStatus, qcKeptProblems } from "./crew/qc-outcome";
 import { reviewFinalExport, videoQcFromRevision } from "./crew/revision";
 import { duration, ffmpeg } from "./ffmpeg";
+import { metadataHold } from "./life-meta-hold";
 import { canonicalLongAssetName, downloadReleaseAsset, ensureRelease, uploadAsset } from "./release";
 
 const LONG_ASSET = "long.mp4";
@@ -61,9 +62,14 @@ export async function remasterVideo(videoId: number): Promise<void> {
     if (!newAssetId) throw new Error("Chưa lưu được bản remaster lên release.");
     if (assetName !== LONG_ASSET) await db().update(videos).set({ assets: sql`${videos.assets} || ${JSON.stringify({ [LONG_ASSET]: newAssetId })}::jsonb` }).where(eq(videos.id, videoId));
     const qc = bindExportQc({ qc: videoQcFromRevision(review), assetId: newAssetId, timing: { kind: "export" } });
-    const problems = qcKeptProblems(review);
+    const metadataIssues = v.meta?.metadataIssues;
+    const keptProblems = qcKeptProblems(review);
+    const gate = metadataHold({ decision: review.decision, issues: metadataIssues, problems: keptProblems });
+    const { problems } = gate;
+    const error = problems.length ? problems.join("\n").slice(0, 2000) : null;
+    const status = qcDecisionStatus(gate.decision);
     await db().update(videos).set({
-      status: qcDecisionStatus(review.decision), qc, durationSec: Math.round(seconds), error: problems.length ? problems.join("\n").slice(0, 2000) : null, updatedAt: new Date(),
+      status, qc, durationSec: Math.round(seconds), error, updatedAt: new Date(),
     }).where(eq(videos.id, videoId));
     console.log(`✔ Remaster #${videoId}: asset ${assetId} → ${newAssetId}, QC ${review.decision}, máy ${review.machinePass ? "đạt" : "TRƯỢT"}`);
     await notify(`🔊 <b>Remaster tiếng #${videoId}</b> · QC ${review.decision}\n${escapeHtml(v.meta?.title ?? c.title)}\n👉 ${WEB_URL}/videos/${videoId}`);

@@ -352,6 +352,20 @@ describe("META-GATE-HOLD nối dây render", () => {
     expect(meta.thumbnailTextConfront).toContain("NGƯỜI CHA");
   });
 
+  it("AC-1 chữ ảnh rỗng ở mọi phương án: vẫn dựng xong, giữ held và ghi chữ lấy từ tiêu đề", async () => {
+    fixture.format = VisualFormat.RADIO;
+    fixture.youtubeId = null;
+    fixture.metadataIssues = ["Ảnh B: Trường đang trống"];
+    fixture.captions = { thumbnailText: "", thumbnailTextConfront: "", thumbnailTextReversal: "", passedCaptionFields: [] };
+
+    await renderVideo(fixture.videoId);
+
+    const [{ status, meta }] = completedWrites();
+    expect(status).toBe("held");
+    expect(meta.thumbnailText).toContain("NGƯỜI CHA");
+    expect(meta.thumbnailTextReversal).toContain("NGƯỜI CHA");
+  });
+
   it("AC-11 video đã có trên YouTube: không ghi đè metadata đang đăng bằng bản trượt", async () => {
     fixture.format = VisualFormat.RADIO;
     fixture.metadataIssues = ["title: sai"];
