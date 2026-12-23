@@ -7,6 +7,7 @@ import { scriptCritiqueSchema, type Ai, type Prompt, type ScriptCritique, type S
 import { LifePromptKey } from "@/lib/prompts/enums/LifePromptKey.enum";
 import { promptList, promptText } from "@/lib/prompts/store";
 import { lifeScriptRules } from "./life";
+import { withoutTimeJumpCue } from "./life-time-jump";
 import { titleInBodyIssues } from "./life-story-name";
 import { bannedPhraseHits, lifeClichePhrases, lifeClosingIssues } from "./life-anti-template";
 import { LIFE_ACT_SHARES, LIFE_DISQUALIFIER_IDS, lifeDisqualifiers, lifeForbiddenTropes, lifeStyleMaster } from "./life-direction";
@@ -50,7 +51,7 @@ export const LIFE_DOCTOR_RUBRIC = [
 export function lifeDoctorCriteria(): { id: LifeDoctorAxisId; max: number; criterion: string }[] {
   const criteria = promptList(LifePromptKey.DoctorCriteria);
 
-  return LIFE_DOCTOR_RUBRIC.map((axis, index) => ({ ...axis, criterion: criteria[index] }));
+  return LIFE_DOCTOR_RUBRIC.map((axis, index) => ({ ...axis, criterion: withoutTimeJumpCue(criteria[index] ?? "") }));
 }
 
 /** Thang 8 trục cũ (10/12/2026): chỉ để Studio đọc điểm đã lưu — Doctor không còn chấm theo thang này. */

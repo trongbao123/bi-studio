@@ -20,6 +20,8 @@ const EVENT_LABELS: Record<WebWriteEventKind, string> = {
   [WebWriteEventKind.PartRejected]: "Bỏ hồi",
   [WebWriteEventKind.SiteFailed]: "Web hỏng, chuyển web khác",
   [WebWriteEventKind.Finished]: "Viết xong, chờ duyệt",
+  [WebWriteEventKind.OpeningRewrite]: "Yêu cầu viết lại đoạn mở",
+  [WebWriteEventKind.OpeningKept]: "Đoạn mở còn quay ngược",
 };
 
 /** Màu chấm của từng loại sự kiện. */
@@ -29,6 +31,8 @@ const EVENT_DOTS: Record<WebWriteEventKind, string> = {
   [WebWriteEventKind.PartRejected]: "bg-amber-300",
   [WebWriteEventKind.SiteFailed]: "bg-red-400",
   [WebWriteEventKind.Finished]: "bg-emerald-400",
+  [WebWriteEventKind.OpeningRewrite]: "bg-amber-300",
+  [WebWriteEventKind.OpeningKept]: "bg-red-400",
 };
 
 /** Ngôn ngữ định dạng số và giờ. */

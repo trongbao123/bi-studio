@@ -5,12 +5,16 @@ import { saveOwnerChapterDraft } from "./chapter-edits";
 import {
   LIFE_WRITER_SOURCE_WEB, WEB_ANSWER_NO_JSON_ERROR, WEB_ANSWER_SHORT_ERROR, WEB_PART_MIN_WORDS, WEB_WRITE_CHAPTER_STATUS,
   WEB_WRITE_DRAFT_PREFIX, WEB_WRITE_JSON_INSTRUCTION, WEB_WRITE_LEASE_MS, WEB_WRITE_OPENING_INSTRUCTION, WEB_WRITE_LEASE_PREFIX, WEB_WRITE_PART_JSON_INSTRUCTION,
-  WEB_WRITER_AUTO_APPROVE_ON, WEB_WRITE_DRAFT_STATUS, WEB_WRITE_HELD_ERROR, WEB_WRITE_NOT_WAITING_ERROR, WEB_WRITE_OWNER_GUIDANCE_TITLE, WEB_WRITE_LESSON_ROLE,
+  WEB_WRITER_AUTO_APPROVE_ON, WEB_WRITE_DRAFT_STATUS, WEB_WRITE_REWRITE_JSON_INSTRUCTION, WEB_WRITE_HELD_ERROR, WEB_WRITE_NOT_WAITING_ERROR, WEB_WRITE_OWNER_GUIDANCE_TITLE, WEB_WRITE_LESSON_ROLE,
 } from "./constants/web-writer.constant";
 import { MAX_PENDING_DRAFT_CHAPTERS } from "./constants/chapter-writing.constant";
 import { ChapterStatus } from "./enums/ChapterStatus.enum";
 import { PASTED_STORY_KEY } from "./constants/pasted-story.constant";
-import { LIFE_GENRE, lifeContinueTask, lifeTargetWords } from "./life";
+import { LIFE_GENRE, lifeContinueTask } from "./life";
+import { LIFE_OPENING_MAX_REWRITES, LIFE_SCENE_OPENING_RULE, LIFE_TIME_JUMP_QUOTE_CHARS } from "./constants/life-opening.constant";
+import { readLifeTarget, startLifeTarget } from "./life-target";
+import { openingTimeJump } from "./life-time-jump";
+import { escapeHtml, notify } from "@/lib/notify";
 import { parsePastedStory, type PastedStory } from "./pasted-story";
 import { chapterPrompt, dropRepeatedParagraphs, maxContinues, wordCount } from "./prompts";
 import { loadLifeAvoid, previousChapters } from "./service";
@@ -71,6 +75,7 @@ interface WebWriteDraft {
   lastPart?: number;
   /** Prompt hồi kế đã giao cho hồi cuối đã nhận. */
   nextPrompt?: string;
+  openingRewrites?: number;
 }
 
 /**
@@ -198,7 +203,7 @@ export function withOwnerGuidance({ system, guidance }: OwnerGuidanceInput): str
  * @returns prompt hồi đầu
  */
 async function firstPartPrompt(story: Series, chapter: Chapter): Promise<string> {
-  const life = { ...story, targetWords: lifeTargetWords(chapter.number) };
+  const life = { ...story, targetWords: await startLifeTarget(chapter.id) };
   const lifeAvoid = await loadLifeAvoid(story.id, chapter.number);
   const previous = await previousChapters(chapter);
   const base = chapterPrompt(life, previous, chapter, { partial: true, lifeAvoid });
@@ -403,6 +408,43 @@ async function assertChapterAcceptsWebWrite(chapter: Chapter): Promise<void> {
   }
 }
 
+function openingRewritePrompt(sentence: string): string {
+  const request = `Đoạn mở vừa viết quay ngược thời gian ở câu: “${sentence}”. Viết lại TOÀN BỘ hồi đầu vừa rồi từ câu đầu tiên, giữ nhân vật, tình huống và độ dài.`;
+
+  return [request, LIFE_SCENE_OPENING_RULE, WEB_WRITE_REWRITE_JSON_INSTRUCTION].join("\n\n");
+}
+
+interface OpeningReview {
+  webPart: WebWritePart;
+  chapter: Chapter;
+  story: PastedStory;
+  previous: WebWriteDraft;
+}
+
+async function requestOpeningRewrite({ webPart, chapter, story, previous }: OpeningReview): Promise<WebPartReply | null> {
+  const isOpening = previous.parts === 0;
+  const sentence = isOpening ? openingTimeJump(story.content) : null;
+  if (sentence === null) {
+    return null;
+  }
+
+  const quote = sentence.slice(0, LIFE_TIME_JUMP_QUOTE_CHARS);
+  const partEvent = { chapterId: chapter.id, site: webPart.site, part: webPart.part, message: quote };
+  const used = previous.openingRewrites ?? 0;
+  if (used >= LIFE_OPENING_MAX_REWRITES) {
+    await recordWebWriteEvent({ ...partEvent, kind: WebWriteEventKind.OpeningKept });
+    await notify(`⚠️ Truyện "${escapeHtml(chapter.title)}" vẫn quay ngược thời gian ở đoạn mở sau ${used} lượt viết lại: “${escapeHtml(quote)}”. Studio vẫn nhận truyện, hãy đọc lại đoạn mở.`);
+
+    return null;
+  }
+
+  const prompt = openingRewritePrompt(quote);
+  await saveDraft(chapter.id, { ...previous, openingRewrites: used + 1, lastPart: webPart.part, nextPrompt: prompt });
+  await recordWebWriteEvent({ ...partEvent, kind: WebWriteEventKind.OpeningRewrite });
+
+  return { done: false, prompt, words: 0 };
+}
+
 /**
  * Nhận một hồi từ web AI: gom vào bản nháp, rồi hoặc giao prompt hồi kế (cùng khung chat), hoặc lưu và dựng.
  * @param webPart - hồi vừa nhận
@@ -422,11 +464,16 @@ export async function submitWebPart(webPart: WebWritePart): Promise<WebPartReply
     return { done: false, prompt: previous.nextPrompt, words: wordCount(previous.content) };
   }
 
+  const rewrite = await requestOpeningRewrite({ webPart, chapter, story, previous });
+  if (rewrite) {
+    return rewrite;
+  }
+
   const fresh = dropRepeatedParagraphs(previous.content, story.content);
   const content = [previous.content, fresh].filter(Boolean).join("\n\n");
   const title = previous.title ?? story.title;
   const draft: WebWriteDraft = { title, content, parts: previous.parts + 1, finalRequested: previous.finalRequested };
-  const target = lifeTargetWords(chapter.number);
+  const target = await readLifeTarget({ chapterId: chapter.id, hasStarted: true });
   const words = wordCount(content);
   const plan = planNextWebPart({ words, parts: draft.parts, target, finalRequested: draft.finalRequested, maxParts: maxContinues(target) + 1 });
   const partEvent = { chapterId: chapter.id, site: webPart.site, part: webPart.part, words };

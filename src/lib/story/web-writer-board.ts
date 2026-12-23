@@ -6,7 +6,7 @@ import {
   WEB_WRITE_STALL_MINUTES,
 } from "./constants/web-writer.constant";
 import { WebWriteEventKind } from "./enums/WebWriteEventKind.enum";
-import { lifeTargetWords } from "./life";
+import { readLifeTarget } from "./life-target";
 import { wordCount } from "./prompts";
 import { listWebWriteCandidates } from "./web-writer";
 import { readWebWriteLog, type WebWriteEvent } from "./web-writer-log";
@@ -170,13 +170,16 @@ async function loadActiveWrites(log: WebWriteEvent[], now: Date): Promise<Active
   const draftByKey = new Map(draftEntries);
   const chapterById = await chapterTitles(chapterIds);
 
+  const targetReads = chapterIds.map((chapterId) => readLifeTarget({ chapterId, hasStarted: true }));
+  const targets = await Promise.all(targetReads);
+
   const describeLease = (lease: typeof leases[number], index: number): ActiveWebWrite => {
     const chapterId = chapterIds[index];
     const chapter = chapterById.get(chapterId);
     const draft = draftByKey.get(draftKeys[index]);
     const claimedAtText = (lease.value as { claimedAt?: string }).claimedAt;
     const claimedAt = claimedAtText ? new Date(claimedAtText) : lease.updatedAt;
-    const target = chapter ? lifeTargetWords(chapter.number) : 0;
+    const target = chapter ? targets[index] : 0;
     const words = wordCount(draft?.content ?? "");
     const parts = draft?.parts ?? 0;
     const summary = describeActiveWrite({ claimedAt, lastActivityAt: lease.updatedAt, words, parts, target, now });

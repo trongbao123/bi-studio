@@ -1,5 +1,6 @@
 import { LifeElderRewriteState } from "./enums/LifeElderRewriteState.enum";
-import { isLifeStory, lifeTargetWords } from "./life";
+import { isLifeStory, LIFE_LEGACY_TARGET_WORDS } from "./life";
+import { lifeTargetKey } from "./life-target";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isDeepStrictEqual } from "node:util";
 import { chapters, type Chapter } from "@/db/schema";
@@ -101,7 +102,10 @@ export async function acceptOwnerRewrite(request: OwnerRewriteRequest): Promise<
     }
 
     const [series] = await connection.execute(sql`select genre,target_words from series where id=${source.seriesId}`);
-    const targetWords = isLifeStory({ genre: String(series.genre) }) ? lifeTargetWords(source.number) : Number(series.target_words);
+    const targetRows = await connection.execute(sql`select value from app_settings where key=${lifeTargetKey(source.id)}`);
+    const stored = targetRows.at(0);
+    const lifeTarget = Number(stored?.value ?? LIFE_LEGACY_TARGET_WORDS);
+    const targetWords = isLifeStory({ genre: String(series.genre) }) ? lifeTarget : Number(series.target_words);
 
     return { source, token, targetWords, body: String(note.body) };
   });

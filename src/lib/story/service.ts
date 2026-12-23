@@ -19,7 +19,8 @@ import {
   type Prompt,
 } from "./editor";
 import { applyTeaserGate, onLifeBody, type GateOutcome } from "./life-teaser-gate";
-import { isLifeStory, lifeOpeningCheck, lifeIsFinalPart, lifeOutlinePrompt, lifeTargetWords } from "./life";
+import { isLifeStory, lifeOpeningCheck, lifeIsFinalPart, lifeOutlinePrompt } from "./life";
+import { sizedLifeStory } from "./life-target";
 import { ensureLifeStoryBible } from "./life-architect";
 import { selectPlannedDrafts } from "./story-plan";
 import { lifeElderProfileSchema, plannedLifeElderProfile } from "./life-elder";
@@ -152,7 +153,8 @@ export async function repolishLifeOpening(chapterId: number): Promise<{ changed:
   const s = await getSeries(chapter.seriesId);
   if (!isLifeStory(s)) throw new Error(`Chương #${chapterId} không phải chuyện đời.`);
   if (!chapter.content.trim()) return { changed: false, warning: "Chưa có nội dung" };
-  const life = { ...s, targetWords: lifeTargetWords(chapter.number) };
+
+  const life = await sizedLifeStory({ story: s, chapterId, startsNewStory: false });
   const lifeAvoid = await loadLifeAvoid(s.id, chapter.number);
   const base = chapterPrompt(life, await previousChapters(chapter), chapter, { partial: isLongChapter(life.targetWords), lifeAvoid });
   const openingPolicy = { ...openingCheckFor(life, false, Boolean(chapter.elderProfile)), title: chapter.title, lint: lifeOpeningLint(lifeAvoid, lifeLintContext(chapter)) };
@@ -349,8 +351,8 @@ async function runChapterStep(chapterId: number, mode: WriteMode, recorder: Crew
   let chapter = await getWritableChapter(chapterId);
   if (chapter.status === "approved") throw new Error("Chương đã duyệt — bỏ duyệt trước khi viết lại.");
   const series0 = await getSeries(chapter.seriesId);
-  // Chuyện đời: độ dài theo thử nghiệm A/B 60'/90' theo số truyện (lifeTargetWords), không theo cấu hình chung của bộ.
-  const s = isLifeStory(series0) ? { ...series0, targetWords: lifeTargetWords(chapter.number) } : series0;
+  const startsNewStory = mode === "start" && !ownerRewriteInstruction.getStore(); // clean-scan-allow: WriteMode là union có sẵn, chưa có enum
+  const s = await sizedLifeStory({ story: series0, chapterId, startsNewStory });
   const history = isHistoryStory(s);
   if (history && !chapter.dossier) chapter = { ...chapter, dossier: await ensureDossier(chapter) };
   // Lượt chốt trước lỗi (soát hỏng giữa chừng) mà kịch bản đã viết tới kết: chỉ chốt lại, không viết tiếp đè sau đoạn kết.
@@ -455,7 +457,7 @@ export async function regradeOpeningGate(chapterId: number, recorder: CrewRecord
     return { ran: false, blocked: chapter.openingGate?.status === "blocked" };
   }
   const series0 = await getSeries(chapter.seriesId);
-  const s = isLifeStory(series0) ? { ...series0, targetWords: lifeTargetWords(chapter.number) } : series0;
+  const s = await sizedLifeStory({ story: series0, chapterId, startsNewStory: false });
   const history = isHistoryStory(s);
   // Như `writeChapterStep` — đảm bảo có hồ sơ tư liệu trước khi `gradeOpening`/`applyCriticGate` cần soát sự
   // thật (review round 1: tránh `dossier!` ném khi null).

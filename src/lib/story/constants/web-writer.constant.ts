@@ -16,6 +16,10 @@ export const WEB_WRITE_JSON_INSTRUCTION = [
   "{\"title\": \"<tên truyện>\", \"content\": \"<toàn bộ truyện, các đoạn cách nhau bằng \\n\\n>\"}",
 ].join("\n");
 
+/** Dặn web AI trả JSON khi viết lại hồi đầu. */
+export const WEB_WRITE_REWRITE_JSON_INSTRUCTION =
+  "ĐỊNH DẠNG TRẢ VỀ (bắt buộc): chỉ trả MỘT khối JSON: {\"content\": \"<toàn bộ hồi đầu viết lại, các đoạn cách nhau bằng \\n\\n>\"}";
+
 /** Trạng thái chương mới có dàn ý, chưa có truyện — loại chương extension nhận viết. */
 export const WEB_WRITE_CHAPTER_STATUS = "outline" as const;
 

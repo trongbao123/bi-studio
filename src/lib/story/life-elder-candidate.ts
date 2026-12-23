@@ -20,7 +20,7 @@ import { OpeningStyle } from "./enums/OpeningStyle.enum";
 import { lifeOpeningStyleFor } from "./life-rival-opening";
 import { LIFE_ELDER_UNGRADED_GATE_STATUS, LIFE_ELDER_BODY_STAGE, LIFE_ELDER_MAX_PARTS, LIFE_ELDER_PREVIEW_WORDS, LIFE_ELDER_CHANNEL, LIFE_ELDER_AI_TIER, LIFE_ELDER_AI_JOBS, LIFE_ELDER_OUTLINE_ENDINGS } from "./constants/life-elder.constant";
 import { combineOpeningGate, openingGateVerdict, polishOpening } from "./editor";
-import { isLifeStory, lifeChapterPrompt, lifeOpeningCheck, lifeTargetWords } from "./life";
+import { isLifeStory, lifeChapterPrompt, lifeOpeningCheck, lifeRewriteTargetWords } from "./life";
 import { lifeElderIssues, lifeElderProfileBlock, lifeElderRule, proposeLifeElderProfile, type LifeElderProfile, type LifeElderEvidenceInput } from "./life-elder";
 import { draftLifeStoryBible } from "./life-architect";
 import { lifeBibleSourceKey, lifeBibleText, type LifeStoryBible } from "./life-bible";
@@ -190,7 +190,7 @@ interface ElderCandidateRun {
 async function produceElderCandidate({ generation, ai, enterStage }: ElderCandidateRun): Promise<LifeElderCandidate> {
   enterStage("outline");
   const profile = proposeLifeElderProfile(generation.chapter);
-  const targetWords = generation.preview ? LIFE_ELDER_PREVIEW_WORDS : lifeTargetWords(generation.chapter.number);
+  const targetWords = generation.preview ? LIFE_ELDER_PREVIEW_WORDS : lifeRewriteTargetWords(wordCount(generation.chapter.content));
   const series = { ...generation.series, targetWords };
   const plan = await replanElderSource({ input: generation, ai, profile });
   const chapter: Chapter = { ...generation.chapter, ...plan, content: "", summary: "", storyBible: null, elderProfile: profile, openingStyle: null, openingGate: null };
