@@ -15,6 +15,7 @@ import { PanelActions, PanelTools } from "./hub-client";
 import { QcJumpButton } from "./panel-sheet";
 import { PanelShorts } from "./panel-shorts";
 import { ScoreTile } from "./score-chips";
+import { MetadataHoldNotice } from "@/components/flow/metadata-hold-notice";
 import { classifyVideoError } from "./video-error";
 import { STAGE, formatDuration } from "./video-row";
 
@@ -92,10 +93,13 @@ export async function VideoPanel({ id }: { id: number }) {
         </div>
 
         {/* Key riêng từng khối: hai con anh em cùng key={video.id} làm router.refresh nhân bản cụm nút (RCA PANEL-DUP-KEY). */}
+        <MetadataHoldNotice issues={panel.metadataIssues} />
+
         <PanelActions
           key={`actions-${video.id}`}
           videoId={video.id}
           assetId={longAssetId}
+          metadataIssues={panel.metadataIssues}
           canApprove={canApprove}
           canRerender={!panel.editableChapter && tools.includes("rerender")}
           canRepublish={!published && video.status === "ready" && video.uploadStatus === "failed"}
@@ -132,7 +136,7 @@ export async function VideoPanel({ id }: { id: number }) {
 /** Lỗi: nhãn + cách sửa tiếng Việt là dòng chính; chuỗi gốc kỹ thuật gập trong "Chi tiết lỗi gốc". */
 function ErrorNotice({ message }: { message: string }) {
   const cls = classifyVideoError(message);
-  const review = cls.id === "qc-review";
+  const review = cls.id === "qc-review" || cls.id === "metadata-hold";
   const Icon = review ? TriangleAlert : CircleAlert;
   const tone = review ? "border-amber-400/30 bg-amber-500/10 text-amber-100" : "border-danger/30 bg-danger/10 text-red-200";
   return (

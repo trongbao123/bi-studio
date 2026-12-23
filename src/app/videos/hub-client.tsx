@@ -6,6 +6,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, u
 import type { ActionState } from "@/app/actions";
 import { rerenderAction, retryPublishAction } from "@/app/actions";
 import { approveVideo, returnVideo } from "@/app/studio/actions";
+import { confirmMetadataPublish } from "@/lib/story/metadata-hold";
 import { useVideoTool, VideoToolResultNote, VIDEO_TOOL_COPY } from "@/components/flow/video-tools";
 import type { VideoToolId } from "@/lib/flow/video-tools";
 
@@ -192,10 +193,16 @@ type PanelActionProps = {
   canRepublish: boolean;
   /** Video chờ duyệt/giữ lại và chưa đăng: chạy lại riêng bước chấm QC. */
   canRequc?: boolean;
+  /** Lỗi metadata còn lại; có thì hỏi lại trước khi duyệt/đăng. */
+  metadataIssues?: readonly string[] | null;
 };
 
-/** Nút hành động trong panel phải. `data-hotkey` để phím A/R bấm đúng nút này. Người gọi đặt `key={videoId}` để đổi video là reset form. */
-export function PanelActions({ videoId, canApprove, assetId, canRerender, canRepublish, canRequc = false }: PanelActionProps) {
+/**
+ * Nút hành động trong panel phải. `data-hotkey` để phím A/R bấm đúng nút này. Người gọi đặt `key={videoId}` để đổi video là reset form.
+ * @param props - video, các việc được phép và lỗi metadata còn lại
+ * @returns cụm nút, null khi không có việc
+ */
+export function PanelActions({ videoId, canApprove, assetId, canRerender, canRepublish, canRequc = false, metadataIssues }: PanelActionProps) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [result, setResult] = useState<ActionState>({});
@@ -208,13 +215,18 @@ export function PanelActions({ videoId, canApprove, assetId, canRerender, canRep
     if (next.ok) router.refresh();
   });
 
+  const publish = (run: () => Promise<ActionState>) => {
+    if (confirmMetadataPublish(metadataIssues, (message) => window.confirm(message))) act(run);
+  };
+
   if (!canApprove && !canRerender && !canRepublish && !canRequc) return null;
+
   return (
     <div className={ACTIONS_BAR}>
       <div className="flex gap-2 lg:flex-wrap">
         {canApprove && (
           <>
-            <button type="button" data-hotkey="approve" disabled={pending || !assetId} onClick={() => act(() => approveVideo(videoId, assetId))}
+            <button type="button" data-hotkey="approve" disabled={pending || !assetId} onClick={() => publish(() => approveVideo(videoId, assetId))}
               title={assetId ? "Duyệt đăng (A)" : "Chưa có bản xuất long.mp4"} className={`btn-primary ${ACTION_BUTTON}`}>
               Duyệt đăng <kbd className="rounded bg-black/25 px-1 text-xs max-lg:hidden">A</kbd>
             </button>
@@ -237,7 +249,7 @@ export function PanelActions({ videoId, canApprove, assetId, canRerender, canRep
           </button>
         )}
         {canRepublish && (
-          <button type="button" disabled={pending} onClick={() => act(() => retryPublishAction(videoId))}
+          <button type="button" disabled={pending} onClick={() => publish(() => retryPublishAction(videoId))}
             className={`btn-secondary ${ACTION_BUTTON}`}>
             <Send className="size-3.5" aria-hidden="true" /> Đăng lại
           </button>

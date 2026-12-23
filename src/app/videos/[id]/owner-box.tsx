@@ -92,7 +92,7 @@ function NotesReturnForm({ notes, isPending, onSubmit }: NotesReturnFormProps) {
  * @returns hộp
  */
 export function OwnerBoxView({ box, videoId, assetId, notes = [] }: OwnerBoxViewProps) {
-  const { run, handlers, isPending, result } = useOwnerActions(videoId, assetId);
+  const { run, handlers, isPending, result } = useOwnerActions(videoId, assetId, box.metadataIssues);
   const [isReturning, setIsReturning] = useState(false);
   const style = TONE_STYLE[box.tone];
   const hasNotes = notes.length > 0;

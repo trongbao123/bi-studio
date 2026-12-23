@@ -223,6 +223,8 @@ export type VideoMeta = {
       facebookReel?: { status: "queued" | "reconcile" | "scheduled"; id?: string; error?: string };
     }[];
   };
+  /** Lỗi kiểm định metadata còn lại; có giá trị thì máy không được tự đăng, chỉ chủ kênh bấm Đăng. */
+  metadataIssues?: string[];
   thumbnailText?: string;
   /** Câu chữ phương án A đã được kiểm cùng tiêu đề và nội dung truyện. */
   thumbnailTextConfront?: string;

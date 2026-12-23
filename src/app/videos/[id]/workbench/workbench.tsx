@@ -98,7 +98,7 @@ export function Workbench({ view, tracks, editor, narrationUrl, subtitle, review
     }
     seek(initialTime);
   }, [selection.segmentIndex, selection.cueIndex, selection.isCueExplicit, initialTime, seek]);
-  const actions = useWorkbenchActions({ videoId: view.videoId, assetId: view.assetId, editor });
+  const actions = useWorkbenchActions({ videoId: view.videoId, assetId: view.assetId, editor, metadataIssues: view.box.metadataIssues });
   const chrome = useWorkbenchChrome({ view, tracks, editor, handlers: actions.handlers, isBusy: actions.isBusy, actionError: actions.error, actionOk: actions.ok });
   const downloadHref = editor?.desk.downloadUrl ?? null;
   const firstRetellCue = tracks.cues.find((cue) => cue.needsTts);

@@ -110,7 +110,7 @@ describe("LIFE-META-FROM-RIVALS AC5 independent final copy audit", () => {
     generateJson.mockImplementation(async (request: { system: string }) => request.system.includes("KIỂM ĐỊNH ĐỘC LẬP") ? { ...passed, title: ["Tiêu đề sai chi tiết"] } : draft);
     const result = await videoMeta({ series, chapter, publication });
     expect(result.title).toBe(chapter.title);
-    expect(result.metadataIssues?.join(" ")).toContain("Tiêu đề sai chi tiết");
+    expect(result.metadataIssues?.join(" ")).toContain("Tiêu đề AI không đạt");
   });
 
   it("META-GATE-HOLD AC-3 passing metadata carries no issues", async () => {

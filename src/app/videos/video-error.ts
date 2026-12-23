@@ -4,6 +4,7 @@
  * nhân của nguồn này cho nguồn khác, vd quota YouTube ≠ quota AI), rồi theo nội dung lỗi trong nguồn đó.
  * Chưa khớp nguồn/mẫu nào → "Lỗi khác", không suy đoán.
  */
+import { isMetadataHoldError, METADATA_HOLD_GUIDE } from "@/lib/story/metadata-hold";
 import { QC_REVIEW_ERROR } from "@/lib/video-review";
 
 export type ErrorClass = { id: string; label: string; fix: string };
@@ -48,8 +49,12 @@ const CONTENT_RULES: { id: string; label: string; fix: string; match: RegExp }[]
   { id: "tts", label: "Lỗi tạo giọng đọc (TTS)", fix: "Dựng lại — nếu lặp lại, thử đổi giọng đọc", match: /tts lỗi|ivoi job lỗi|nạp model lỗi|vieneu/i },
 ];
 
+/** Video giữ vì metadata chưa đạt; thắng cả lỗi QC đứng cùng vì đây là thứ sẽ lên YouTube. */
+const METADATA_HOLD: ErrorClass = { id: "metadata-hold", label: "Tiêu đề/mô tả/thẻ chưa đạt kiểm định", fix: capitalize(METADATA_HOLD_GUIDE) };
+
 /** Phân loại 1 chuỗi lỗi thô (tiếng Anh/kỹ thuật) thành nhãn + cách sửa tiếng Việt ngắn gọn. */
 export function classifyVideoError(message: string): ErrorClass {
+  if (isMetadataHoldError(message)) return METADATA_HOLD;
   const wrapped = message.match(AI_WRAPPER);
   if (wrapped) {
     const [, kind, category] = wrapped;

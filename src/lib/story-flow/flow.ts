@@ -1,5 +1,6 @@
 import { classifyVideoError } from "@/app/videos/video-error";
 import type { Chapter, Video } from "@/db/schema";
+import { isMetadataHoldError } from "@/lib/story/metadata-hold";
 import { QC_REVIEW_ERROR } from "@/lib/video-review";
 import { WEB_ARTIST_STATE_LABEL, WEB_ARTIST_USER_HINT } from "@/lib/web-artist/constants/web-artist.constant";
 import type { WebArtProgress } from "@/lib/web-artist/web-artist";
@@ -176,6 +177,10 @@ function flowForFailedRender(video: StoryFlowVideo): FlowCore {
  * @returns câu lý do
  */
 function reviewReason(video: StoryFlowVideo): string {
+  if (isMetadataHoldError(video.error)) {
+    return "Tiêu đề/mô tả/thẻ chưa đạt kiểm định, cần bạn xem trước khi đăng.";
+  }
+
   const isHeldByQc = QC_REVIEW_ERROR.test(video.error ?? "");
 
   return isHeldByQc ? "Máy QC giữ lại, cần bạn xem trước khi đăng." : "Video đã dựng xong, chờ bạn xem và duyệt.";

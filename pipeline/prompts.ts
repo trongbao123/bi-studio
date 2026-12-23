@@ -1,3 +1,4 @@
+import { QuotaExhaustedError } from "@/lib/ai/gemini";
 import type { LifeElderReviewCopy } from "@/lib/story/life-elder-review-copy";
 import { loadLifeMetaPlaybookSettings, nearestLifeMetaExamples, type LifeMetaPlaybook } from "@/lib/story/life-meta-playbook";
 import { assembleLifePublication, composeLifePublication, lifeDescriptionShapeProblems, lifeTimestampLines, lifePublicTitleProblem, lifePublicationProblems, storedLifeTimestamps, type LifeMetadataChannel, type LifeTimestamp } from "@/lib/story/life-publication-meta";
@@ -140,6 +141,8 @@ type LifeMeta = z.infer<ReturnType<typeof lifeMetaSchema>>;
 interface LifeMetaOutcome {
   /** Lỗi kiểm định chưa sửa hết; thiếu khi metadata đạt. Có giá trị thì video phải giữ chờ chủ kênh. */
   metadataIssues?: string[];
+  /** Câu chữ ảnh đã đạt trong bản trượt; câu ngoài danh sách dùng chữ lấy từ tiêu đề. */
+  passedCaptionFields?: string[];
 }
 
 /** Một lượt sinh metadata đã chấm: bản nháp và số lỗi còn lại. */
@@ -148,6 +151,10 @@ interface LifeMetaAttempt {
   draft: LifeMeta;
   /** Lỗi kiểm định của lượt này. */
   issues: string[];
+  /** Số lỗi thô để so các lượt. */
+  errorCount: number;
+  /** Câu chữ ảnh đạt kiểm định ở lượt này. */
+  passedCaptionFields: string[];
 }
 
 /**
@@ -156,9 +163,156 @@ interface LifeMetaAttempt {
  * @returns Lượt tốt nhất.
  */
 function bestLifeMetaAttempt(attempts: readonly LifeMetaAttempt[]): LifeMetaAttempt {
-  const best = attempts.reduce((current, next) => (next.issues.length <= current.issues.length ? next : current));
+  const best = attempts.reduce((current, next) => (next.errorCount <= current.errorCount ? next : current));
 
   return best;
+}
+
+/**
+ * Chữ trên ảnh đã đăng sai khuôn thì viết lại metadata không cứu được.
+ * @param captions - Chữ đang nằm trên ảnh.
+ * @param elderAudience - Chương có hồ sơ người kể.
+ */
+function assertRetainedCaptions(captions: LifePublicationContext["publishedCaptions"], elderAudience: boolean): void {
+  const problems = retainedLifeCaptionProblems(captions, elderAudience);
+  if (problems.length) {
+    throw new Error(`Chữ trên ảnh hiện tại không đạt; chạy lifethumbs trước rồi thử lại SEO. ${problems.join(" ")}`);
+  }
+}
+
+/**
+ * Bản chủ kênh đã duyệt sai khuôn mô tả thì báo ngay, không viết lại.
+ * @param publication - Bản đã duyệt cùng truyện và kênh.
+ */
+function assertReviewedShape(publication: Parameters<typeof lifeDescriptionShapeProblems>[0]): void {
+  const issues = lifeDescriptionShapeProblems(publication);
+  if (issues.length) {
+    throw new Error(`Bản chủ kênh đã duyệt không đạt khuôn mô tả: ${issues.join(" ")}`);
+  }
+}
+
+/**
+ * Làm lại SEO không đổi được chữ đã in trên ảnh.
+ * @param captionFields - Các câu đang nằm trên ảnh.
+ * @param auditIssues - Kết luận kiểm định.
+ */
+function assertRefreshCaptions(captionFields: readonly LifePublicationField[], auditIssues: readonly string[]): void {
+  const isWrong = auditIssues.some(issue => captionFields.some(field => issue.startsWith(`${field}:`)));
+  if (isWrong) {
+    throw new Error(`Chữ trên ảnh hiện tại sai nguồn; chạy lifethumbs trước rồi thử lại SEO. ${auditIssues.join(" ")}`);
+  }
+}
+
+/**
+ * @param publication - Bản đã qua kiểm định.
+ * @param auditedCaptionCount - Số câu chữ ảnh đã được kiểm.
+ * @returns Metadata đã ghép; chỉ ghi dấu đạt khi đủ mọi câu.
+ */
+function passedLifeMeta(publication: Parameters<typeof composeLifePublication>[0] & { draft: LifeMeta }, auditedCaptionCount: number) {
+  const publicMeta = composeLifePublication(publication);
+  const allCaptionsKnown = auditedCaptionCount === LIFE_CAPTION_FIELDS.length;
+  const lifePublicationAudit = allCaptionsKnown ? { status: "passed" as const, scope: LifePublicationAuditScope.Publication } : undefined;
+  const audited = { ...publication.draft, ...publicMeta, lifePublicationAudit };
+
+  return audited;
+}
+
+/** Dữ liệu một lượt vừa chấm. */
+interface ScoredAttempt {
+  /** Bản đem kiểm định. */
+  draft: LifeMeta;
+  /** Lỗi thô của lượt. */
+  notes: readonly string[];
+  /** Kết luận kiểm định độc lập. */
+  auditIssues: readonly string[];
+  /** Các câu chữ ảnh được kiểm. */
+  captionFields: readonly (typeof LIFE_CAPTION_FIELDS)[number][];
+  /** Ràng buộc khuôn của một câu chữ ảnh. */
+  validateCaption: (caption: string) => string[];
+  /** Chương được phát hành. */
+  chapter: Chapter;
+}
+
+/**
+ * Ghi lại một lượt để còn dùng khi hết lượt sửa.
+ * @param scored - Bản nháp và kết luận của lượt.
+ * @returns Lượt đã chấm, tiêu đề trượt đã thay bằng tiêu đề chương.
+ */
+function scoreLifeMetaAttempt({ draft, notes, auditIssues, captionFields, validateCaption, chapter }: ScoredAttempt): LifeMetaAttempt {
+  const { title, content: story } = chapter;
+  const rejectedProblem = lifePublicTitleProblem({ title: draft.title, story });
+  const aiTitleFailed = Boolean(rejectedProblem) || auditIssues.some(issue => issue.startsWith(`${LifePublicationField.Title}:`));
+  const attemptDraft = aiTitleFailed ? { ...draft, title } : draft;
+  const issues = aiTitleFailed ? replacedTitleIssues({ notes, rejectedProblem, title, story }) : [...notes];
+  const passedCaptionFields = captionFields.filter(field => !validateCaption(draft[field]).length && !auditIssues.some(issue => issue.startsWith(`${field}:`)));
+  const attempt = { draft: attemptDraft, issues, errorCount: notes.length, passedCaptionFields };
+
+  return attempt;
+}
+
+/**
+ * Bản giữ chờ chủ kênh sau khi hết lượt sửa.
+ * @param attempts - Các lượt đã chấm, có ít nhất một lượt.
+ * @param publication - Truyện, kênh và mốc để ghép mô tả.
+ * @returns Lượt tốt nhất kèm lỗi còn lại và các câu chữ ảnh đã đạt.
+ */
+function heldLifeMeta(attempts: readonly LifeMetaAttempt[], publication: Omit<Parameters<typeof assembleLifePublication>[0], "draft">) {
+  const best = bestLifeMetaAttempt(attempts);
+  const composed = assembleLifePublication({ ...publication, draft: best.draft });
+  const hasRejectedCaption = best.passedCaptionFields.length < LIFE_CAPTION_FIELDS.length;
+  const captionNote = hasRejectedCaption ? ["Ảnh bìa: câu trượt được thay bằng chữ lấy từ tiêu đề."] : [];
+  const metadataIssues = [...best.issues, ...captionNote];
+  const held = { ...best.draft, ...composed, metadataIssues, passedCaptionFields: best.passedCaptionFields, lifePublicationAudit: undefined };
+
+  return held;
+}
+
+/**
+ * Lượt sửa sau hỏng khi đã có bản dùng được thì dừng ở bản đó; hết lượt AI vẫn ném để video về hàng đợi.
+ * @param call - Lượt gọi AI.
+ * @param hasUsableAttempt - Đã có bản có thể giữ chờ chủ kênh.
+ * @returns Kết quả, hoặc undefined khi nên dùng bản đã có.
+ */
+async function unlessUsableAttempt<T>(call: Promise<T>, hasUsableAttempt: boolean): Promise<T | undefined> {
+  try {
+    return await call;
+  } catch (error) {
+    if (!hasUsableAttempt || error instanceof QuotaExhaustedError) {
+      throw error;
+    }
+
+    const detail = error instanceof Error ? error.message : error;
+    console.warn("⚠ Lượt sửa metadata hỏng, dùng bản đã có:", detail);
+  }
+}
+
+/** Dữ liệu viết lại lỗi khi tiêu đề AI bị thay bằng tiêu đề chương. */
+interface ReplacedTitle {
+  /** Lỗi thô của lượt. */
+  notes: readonly string[];
+  /** Lỗi khuôn của tiêu đề AI, nếu có. */
+  rejectedProblem: string | undefined;
+  /** Tiêu đề chương sẽ được lưu. */
+  title: string;
+  /** Lời kể của chương. */
+  story: string;
+}
+
+/**
+ * Lỗi hiện cho chủ kênh phải nói về tiêu đề đang lưu, không phải tiêu đề đã bỏ.
+ * @param replaced - Lỗi thô, tiêu đề bị bỏ và tiêu đề chương.
+ * @returns Lỗi đã thay phần tiêu đề.
+ */
+function replacedTitleIssues({ notes, rejectedProblem, title, story }: ReplacedTitle): string[] {
+  const prefix = `${LifePublicationField.Title}:`;
+  const others = notes.filter((note) => note !== rejectedProblem && !note.startsWith(prefix));
+  const problem = lifePublicTitleProblem({ title, story });
+  const replaced = `${prefix} Tiêu đề AI không đạt, đã thay bằng tiêu đề chương (chưa qua kiểm định AI).`;
+
+  const chapterProblems = problem ? [`${prefix} ${problem}`] : [];
+  const issues = [...others, replaced, ...chapterProblems];
+
+  return issues;
 }
 
 /** Yêu cầu sinh meta: prompt đã dựng (`metaRequest`) cộng bài học của vai SEO. */
@@ -232,7 +386,8 @@ function retainedLifeCaptionProblems(captions: LifePublicationContext["published
 
 /**
  * Kiểm đúng các trường được dùng; tiêu đề lỗi được mở khoá, caption cũ sai thì dừng.
- * Hết lượt sửa vẫn còn lỗi thì trả bản tốt nhất kèm `metadataIssues` để video giữ chờ chủ kênh.
+ * Lượt viết mới hết lượt sửa vẫn còn lỗi thì trả bản tốt nhất kèm `metadataIssues` để video giữ chờ chủ kênh.
+ * Làm lại SEO và bản chủ kênh đã duyệt thì ném như cũ.
  * @param input - Chương, cấu hình sinh và ngữ cảnh phát hành.
  * @returns Metadata đã kiểm, hoặc bản tốt nhất kèm lỗi còn lại.
  */
@@ -242,10 +397,7 @@ async function lifeMeta({ chapter, generation: gen, context }: LifeMetaGeneratio
     throw new Error("Không có chapter.content để kiểm định metadata.");
   }
 
-  const immutableCaptionProblems = retainedLifeCaptionProblems(context.publishedCaptions, Boolean(chapter.elderProfile));
-  if (immutableCaptionProblems.length) {
-    throw new Error(`Chữ trên ảnh hiện tại không đạt; chạy lifethumbs trước rồi thử lại SEO. ${immutableCaptionProblems.join(" ")}`);
-  }
+  assertRetainedCaptions(context.publishedCaptions, Boolean(chapter.elderProfile));
 
   const knownCaptionFields = LIFE_CAPTION_FIELDS.filter(field => Boolean(context.publishedCaptions?.[field]));
   const isRefresh = context.publishedCaptions !== undefined;
@@ -263,10 +415,15 @@ async function lifeMeta({ chapter, generation: gen, context }: LifeMetaGeneratio
   const notes: string[] = [];
   const attemptedCopies: Partial<LifePublicationCopy>[] = [];
   const attempts: LifeMetaAttempt[] = [];
+  const mayKeepBest = !isRefresh && !context.reviewedCopy;
   for (let attempt = 0; attempt <= FACT_FIX_ROUNDS; attempt += 1) {
     const correction = notes.length ? `Viết lại bản công khai trước theo lỗi kiểm định:\n${JSON.stringify({ previousFinalCopy: attemptedCopies.at(-1), issues: notes })}` : "";
     const prompt = [gen.request.prompt, correction].filter(Boolean).join("\n\n");
-    const generated = await generateMeta({ ...gen, schema, prompt });
+    const generated = await unlessUsableAttempt(generateMeta({ ...gen, schema, prompt }), mayKeepBest && attempts.length > 0);
+    if (!generated) {
+      break;
+    }
+
     const keepPublishedTitle = context.publishedTitle !== undefined && !unlockedFields.has(LifePublicationField.Title);
     const currentTitle = context.publishedTitle ?? generated.title;
     const title = keepPublishedTitle ? currentTitle : generated.title;
@@ -275,9 +432,9 @@ async function lifeMeta({ chapter, generation: gen, context }: LifeMetaGeneratio
     const freshElderCaptions = chapter.elderProfile && !isRefresh;
     const validateCaption = freshElderCaptions ? elderThumbnailCaptionIssues : lifeThumbnailCaptionIssues;
     const captionIssues = isRefresh ? [] : captions.flatMap(validateCaption);
-    const reviewedShapeIssues = context.reviewedCopy ? lifeDescriptionShapeProblems({ ...publication, draft }) : [];
-    if (reviewedShapeIssues.length) {
-      throw new Error(`Bản chủ kênh đã duyệt không đạt khuôn mô tả: ${reviewedShapeIssues.join(" ")}`);
+
+    if (context.reviewedCopy) {
+      assertReviewedShape({ ...publication, draft });
     }
 
     const hookIssue = context.reviewedCopy ? undefined : lifeSummaryHookProblem(draft.description);
@@ -287,15 +444,17 @@ async function lifeMeta({ chapter, generation: gen, context }: LifeMetaGeneratio
     const auditDraft = lifePublicationCopyOf({ draft: { ...draft, timestampLabels }, fields: auditFields });
     const previousFinalCopy = lifePublicationCopyOf({ draft, fields });
     attemptedCopies.push(previousFinalCopy);
-    const auditIssues = await auditLifePublication({ story, draft: auditDraft, fields: auditFields });
+    const auditIssues = await unlessUsableAttempt(auditLifePublication({ story, draft: auditDraft, fields: auditFields }), mayKeepBest && attempts.length > 0);
+    if (!auditIssues) {
+      break;
+    }
+
     if (context.reviewedCopy && auditIssues.length) {
       throw new Error(`Bản chủ kênh đã duyệt không qua kiểm định: ${auditIssues.join(" ")}`);
     }
 
-    const immutableFieldIssues = auditIssues.filter(issue => captionFields.some(field => issue.startsWith(`${field}:`)));
-    const immutableIssue = isRefresh && immutableFieldIssues.length > 0;
-    if (immutableIssue) {
-      throw new Error(`Chữ trên ảnh hiện tại sai nguồn; chạy lifethumbs trước rồi thử lại SEO. ${auditIssues.join(" ")}`);
+    if (isRefresh) {
+      assertRefreshCaptions(captionFields, auditIssues);
     }
 
     notes.splice(0, notes.length, ...publicationIssues, ...captionIssues, ...auditIssues);
@@ -308,24 +467,23 @@ async function lifeMeta({ chapter, generation: gen, context }: LifeMetaGeneratio
       timestamps.splice(0, timestamps.length, ...neutralMarks);
     }
 
-    const aiTitleFailed = Boolean(lifePublicTitleProblem({ title: draft.title, story })) || auditIssues.some(issue => issue.startsWith(`${LifePublicationField.Title}:`));
-    const attemptDraft = aiTitleFailed ? { ...draft, title: chapter.title } : draft;
-    attempts.push({ draft: attemptDraft, issues: [...notes] });
+    const scored = scoreLifeMetaAttempt({ draft, notes, auditIssues, captionFields, validateCaption, chapter });
+    attempts.push(scored);
 
     if (!notes.length) {
-      const publicMeta = composeLifePublication({ ...publication, draft });
-      const allCaptionsKnown = captionFields.length === LIFE_CAPTION_FIELDS.length;
-      const lifePublicationAudit = allCaptionsKnown ? { status: "passed" as const, scope: LifePublicationAuditScope.Publication } : undefined;
-      const audited = { ...draft, ...publicMeta, lifePublicationAudit };
+      const audited = passedLifeMeta({ ...publication, draft }, captionFields.length);
 
       return audited;
     }
   }
 
-  const best = bestLifeMetaAttempt(attempts);
-  const fallbackMeta = assembleLifePublication({ ...publication, draft: best.draft });
+  if (!mayKeepBest) {
+    throw new Error(`Metadata chưa đạt sau ${FACT_FIX_ROUNDS} lượt sửa: ${notes.join(" ")}`);
+  }
 
-  return { ...best.draft, ...fallbackMeta, metadataIssues: best.issues, lifePublicationAudit: undefined };
+  const held = heldLifeMeta(attempts, publication);
+
+  return held;
 }
 
 /**
@@ -362,10 +520,8 @@ interface RefreshLifeMetadataInput {
 export async function refreshLifeMetadata({ series, chapter, existing }: RefreshLifeMetadataInput): Promise<VideoMeta> {
   const context = await loadLifePublicationContext(series.channel);
   const timestamps = storedLifeTimestamps(existing.description);
-  const immutableCaptionProblems = retainedLifeCaptionProblems(existing, Boolean(chapter.elderProfile));
-  if (immutableCaptionProblems.length) {
-    throw new Error(`Chữ trên ảnh hiện tại không đạt; chạy lifethumbs trước rồi thử lại SEO. ${immutableCaptionProblems.join(" ")}`);
-  }
+
+  assertRetainedCaptions(existing, Boolean(chapter.elderProfile));
 
   const knownFields = LIFE_CAPTION_FIELDS.filter(field => Boolean(existing[field]?.trim()));
   const publishedCaptions = lifePublicationCopyOf({ draft: existing, fields: knownFields });
@@ -383,7 +539,7 @@ export async function refreshLifeMetadata({ series, chapter, existing }: Refresh
 
   return {
     ...existing, lifePublicationAudit: generated.lifePublicationAudit, lifeMetadataVersion: context.playbook.version, title: generated.title, description, tags: generated.tags, seo,
-    shortTitle: generated.shortTitle, shortDescription: generated.shortDescription,
+    shortTitle: generated.shortTitle, shortDescription: generated.shortDescription, metadataIssues: undefined,
   };
 }
 

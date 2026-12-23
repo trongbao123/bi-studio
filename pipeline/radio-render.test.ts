@@ -20,7 +20,8 @@ import { VIENEU_VOICE_MALE } from "./tts-vieneu";
 
 const fixture = vi.hoisted(() => ({
   heldEdit: {} as Record<string, string>,
-  youtubeId: "uploaded" as string | null, metadataIssues: undefined as string[] | undefined, metaCalls: 0,
+  createdAt: new Date(0),
+  youtubeId: "uploaded" as string | null, metadataIssues: undefined as string[] | undefined, metaCalls: 0, captions: {} as Record<string, unknown>,
   profile: null as { age: number; gender: string; topicGroup: string } | null, body: null as string | null,
   elderRewriteHeld: false, videoId: -process.pid, assetId: 517, episodeChapters: 0, format: null as VisualFormat | null,
   voice: { gender: "female", age: 63 }, text: "Tôi trở về ngôi nhà cũ.",
@@ -36,7 +37,7 @@ const fixture = vi.hoisted(() => ({
 vi.mock("@/db", () => ({
   db: () => ({
     select: () => ({ from: (table: unknown) => ({ where: async () => {
-      if (table === videos) return [{ id: fixture.videoId, chapterId: 2, createdAt: new Date(), visualFormat: fixture.format, radioClipIds: [71, 71], meta: { title: "Bản cũ", elderRewriteState: "approved", ...fixture.heldEdit }, youtubeVideoId: fixture.youtubeId }];
+      if (table === videos) return [{ id: fixture.videoId, chapterId: 2, createdAt: fixture.createdAt, visualFormat: fixture.format, radioClipIds: [71, 71], meta: { title: "Bản cũ", elderRewriteState: "approved", ...fixture.heldEdit }, youtubeVideoId: fixture.youtubeId }];
       if (table === chapters) return [{ elderRewriteHeld: fixture.elderRewriteHeld, id: 2, seriesId: 3, number: 1, title: "Người Cha Nghèo Đến Dự Đám Cưới Con Gái", outline: "Tôi trở về", elderProfile: fixture.profile, content: assembleLifeTeaser(fixture.cues[0].text, fixture.cues[1].text, fixture.body ?? fixture.text) }];
       if (table === series) return [{ id: 3, channel: "chuyen-doi", genre: "Chuyện đời", title: "Bộ truyện", episodeChapters: fixture.episodeChapters, ttsVoice: "male" }];
       return [];
@@ -67,7 +68,7 @@ vi.mock("./prompts", () => ({
   videoMeta: () => {
     fixture.metaCalls += 1;
 
-    return { title: "Người Cha Nghèo Đến Dự Đám Cưới Con Gái", description: "Mô tả", tags: [], shortTitle: "Short", shortDescription: "Mô tả", thumbnailPrompt: "portrait", thumbnailText: "NHÀ CŨ", characterLook: "áo xanh", metadataIssues: fixture.metadataIssues };
+    return { title: "Người Cha Nghèo Đến Dự Đám Cưới Con Gái", description: "Mô tả", tags: [], shortTitle: "Short", shortDescription: "Mô tả", thumbnailPrompt: "portrait", thumbnailText: "NHÀ CŨ", characterLook: "áo xanh", metadataIssues: fixture.metadataIssues, ...fixture.captions };
   },
 }));
 vi.mock("./voice-cast", async (original) => ({ ...await original<typeof import("./voice-cast")>(),
@@ -113,6 +114,7 @@ beforeEach(async () => {
   fixture.youtubeId = "uploaded";
   fixture.metadataIssues = undefined;
   fixture.metaCalls = 0;
+  fixture.captions = {};
   fixture.profile = null;
   fixture.body = null;
   fixture.elderRewriteHeld = false;
@@ -300,6 +302,22 @@ describe("META-GATE-HOLD nối dây render", () => {
     await renderVideo(fixture.videoId);
 
     expect(fixture.metaCalls).toBe(1);
+  });
+
+  it("AC-10 câu đạt in nguyên, câu trượt dùng chữ từ tiêu đề và meta ghi đúng chữ đã in", async () => {
+    const passedCaption = "Con đóng cổng không nhìn cha";
+    const rejectedCaption = "Vợ bán nhà đuổi chồng đi";
+    fixture.format = VisualFormat.RADIO;
+    fixture.youtubeId = null;
+    fixture.metadataIssues = ["thumbnailTextConfront: sai"];
+    fixture.captions = { thumbnailText: passedCaption, thumbnailTextConfront: rejectedCaption, passedCaptionFields: ["thumbnailText"] };
+
+    await renderVideo(fixture.videoId);
+
+    const [{ meta }] = completedWrites();
+    expect(meta.thumbnailText).toBe(passedCaption);
+    expect(meta.thumbnailTextConfront).not.toBe(rejectedCaption);
+    expect(meta.thumbnailTextConfront).toContain("NGƯỜI CHA");
   });
 
   it("AC-11 video đã có trên YouTube: không ghi đè metadata đang đăng bằng bản trượt", async () => {

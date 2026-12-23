@@ -17,7 +17,9 @@ import { bindExportQc } from "@/lib/crew/qc-provenance";
 import { loadQcThresholds } from "@/lib/crew/qc-score";
 import { escapeHtml, notify, WEB_URL } from "@/lib/notify";
 import { loadSecrets } from "@/lib/secrets";
+import { qcDecisionStatus } from "./crew/qc-outcome";
 import { reviewFinalExport, videoQcFromRevision } from "./crew/revision";
+import { metadataHold } from "./life-meta-hold";
 import { duration } from "./ffmpeg";
 import { publishFromRelease } from "./publish";
 import { downloadReleaseAsset } from "./release";
@@ -67,21 +69,26 @@ async function requcVideo(videoId: number): Promise<boolean> {
       return false;
     }
     const qc = bindExportQc({ qc: videoQcFromRevision(review), assetId, timing: { kind: "export" } });
-    const publish = shouldAutoPublish({ onYoutube: false, decision: outcome.decision, eligible: await autoPublishEligible(videoId, qc) });
+    const metadataIssues = v.meta?.metadataIssues;
+    const gate = metadataHold({ decision: outcome.decision, issues: metadataIssues, problems: outcome.problems });
+    const status = qcDecisionStatus(gate.decision);
+    const publish = shouldAutoPublish({ onYoutube: false, decision: gate.decision, eligible: await autoPublishEligible(videoId, qc) });
     // publishAt giữ nguyên: publishToYoutube dùng lại lịch cũ (keepOrNextSlot).
     const uploadClaim = publish ? { uploadStatus: "uploading" as const, uploadError: null } : {};
-    const error = outcome.problems.join("\n").slice(0, ERROR_MAX_LENGTH) || null;
+    const error = gate.problems.join("\n").slice(0, ERROR_MAX_LENGTH) || null;
     const expectedHold = v.meta?.editorApprovalAssetId?.toString() ?? null;
     const sameReview = and(eq(videos.id, videoId), eq(videos.status, v.status), eq(videos.uploadStatus, v.uploadStatus), isNull(videos.youtubeVideoId),
       sql`${videos.assets}->>'long.mp4' = ${String(assetId)}`,
       sql`${videos.qc} IS NOT DISTINCT FROM ${JSON.stringify(v.qc)}::jsonb`,
       sql`(${videos.meta}->>'editorApprovalAssetId') IS NOT DISTINCT FROM ${expectedHold}`);
     const [applied] = await db().update(videos).set({
-      status: outcome.status, qc, error, updatedAt: new Date(), ...uploadClaim,
+      status, qc, error, updatedAt: new Date(), ...uploadClaim,
     }).where(sameReview).returning({ id: videos.id });
+
     if (!applied) return false;
-    console.log(`✔ QC lại #${videoId}: ${v.status} → ${outcome.status} (QC ${outcome.decision}, điểm ${review.score}, máy ${review.machinePass ? "đạt" : "TRƯỢT"})${publish ? " — đăng theo lịch cũ" : ""}`);
-    await notify(`🔎 <b>QC lại #${videoId}</b> · ${outcome.decision} → ${outcome.status}\n${escapeHtml(title)}\n👉 ${WEB_URL}/videos/${videoId}`);
+
+    console.log(`✔ QC lại #${videoId}: ${v.status} → ${status} (QC ${outcome.decision}, điểm ${review.score}, máy ${review.machinePass ? "đạt" : "TRƯỢT"})${publish ? " — đăng theo lịch cũ" : ""}`);
+    await notify(`🔎 <b>QC lại #${videoId}</b> · ${outcome.decision} → ${status}\n${escapeHtml(title)}\n👉 ${WEB_URL}/videos/${videoId}`);
     if (publish) await publishFromRelease(videoId);
     return true;
   } finally {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { METADATA_HOLD_REASON, metadataHold } from "./life-meta-hold";
+import { METADATA_HOLD_REASON } from "@/lib/story/metadata-hold";
+import { metadataHold } from "./life-meta-hold";
 
 describe("META-GATE-HOLD metadataHold", () => {
   it("AC-2 metadata còn lỗi → quyết định held và lý do ghi rõ lỗi", () => {
