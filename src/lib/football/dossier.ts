@@ -101,7 +101,9 @@ function fplSource({ title, lines }: { title: string; lines: string[] }): Dossie
 }
 
 function isSensitive({ articles }: FootballStory): boolean {
-  return articles.some(({ title, summary }) => SENSITIVE.test(`${title} . ${summary}`));
+  const texts = articles.map(({ title, summary, body = "" }) => `${title} . ${summary} . ${body}`);
+
+  return texts.some((text) => SENSITIVE.test(text));
 }
 
 /** Tin được phép vào khung: tập hài không đụng chuyện đau buồn hay miệt thị. */

@@ -156,7 +156,8 @@ async function collectStories({ feeds, window, edition, used, now, fetchImpl }: 
   const unread = candidates.filter((article) => !stampedPages.has(article.url));
   const bodyPages = await loadArticlePages({ articles: unread, fetchImpl });
   const pages = new Map([...stampedPages, ...bodyPages]);
-  const stories = withBodies({ stories: selected, pages });
+  const filled = withBodies({ stories: selected, pages });
+  const stories = selectFootballStories({ stories: filled, edition });
   const requested = [...stamped, ...unread];
   const stats = pageStats({ requested, pages });
 

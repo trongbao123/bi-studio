@@ -18,6 +18,7 @@ const BODY_REGIONS: Readonly<Record<string, RegExp>> = {
   "theguardian.com": /class="[^"]*\barticle-body-commercial-selector\b/,
   "espn.com": /class="article-body"/,
 };
+const LINKED = /https?:\/\//i;
 const SKIPPED_ELEMENTS = new Set(["figure", "figcaption", "aside", "article", "nav", "footer"]);
 const SKIPPED_MARKS = /related|promo|caption|location-stamp/i;
 const ZONED_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/;
@@ -175,7 +176,7 @@ export function parseArticlePage({ html, url }: { html: string; url: string }): 
   const scraped = region ? regionParagraphs({ html, region }) : [];
   const rawParagraphs = declared ? declared.split(/\n+/) : scraped;
   const cleaned = rawParagraphs.map(cleanFeedText);
-  const paragraphs = cleaned.filter((paragraph) => paragraph !== "");
+  const paragraphs = cleaned.filter((paragraph) => paragraph !== "" && !LINKED.test(paragraph));
   const body = capParagraphs(paragraphs);
 
   return { publishedAt, body };
