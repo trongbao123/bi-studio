@@ -286,7 +286,7 @@ function tableCell({ text, column, y, color }: { text: string; column: Column; y
   const { x, width, anchor } = column;
   const box = { x, y, width, height: 54 };
 
-  return { box, text, family: FONT_HEADLINE, size: 38, minSize: 26, maxLines: 1, color, anchor };
+  return { box, text, family: FONT_HEADLINE, size: 42, minSize: 26, maxLines: 1, color, anchor };
 }
 
 function tableCells({ cells, y, color }: { cells: string[]; y: number; color: string }): TextBlock[] {

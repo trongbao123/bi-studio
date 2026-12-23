@@ -44,7 +44,7 @@ export function thumbnailLayers({ stories, title, edition, date }: FootballScrip
   const names = story?.outlets.join(", ");
   const source = unofficial && names ? `${SCENE_LABELS.accordingTo} ${names}` : bulletinDate(date);
   const badgeBlock = { box: { x: 130, y: 70, width: 760, height: 150 }, text: badge, family: FONT_HEADLINE, size: 104, minSize: 60, maxLines: 1, color: SCENE_COLORS.ink };
-  const headlineBlock = { box: { x: 100, y: 260, width: 1720, height: 620 }, text: headline.toUpperCase(), family: FONT_HEADLINE, size: 210, minSize: 96, maxLines: 3, color: SCENE_COLORS.text };
+  const headlineBlock = { box: { x: 100, y: 260, width: 1720, height: 620 }, text: headline.toUpperCase(), family: FONT_HEADLINE, size: 210, minSize: 72, maxLines: 4, color: SCENE_COLORS.text };
   const sourceBlock = { box: { x: 100, y: 910, width: 1720, height: 110 }, text: source, family: FONT_BODY, size: 66, minSize: 40, maxLines: 1, color: accent };
 
   return [labelLayer({ block: badgeBlock, fill: accent }), labelLayer({ block: headlineBlock }), labelLayer({ block: sourceBlock })];
