@@ -22,6 +22,27 @@ export const WEB_TEXT_MAX_BAD_ANSWERS = 3;
 /** Số câu trả lời tối đa của một video, tính cả câu sai. */
 export const WEB_TEXT_MAX_ANSWERS = 9;
 
+/** Nhãn trạng thái của bước Dựng khi video chờ chữ. */
+export const WEB_TEXT_STATE_LABEL = "Chờ chữ";
+
+/** Tiêu đề hộp việc khi video chờ chữ. */
+export const WEB_TEXT_HEADING = "Chờ chữ từ trình duyệt";
+
+/** Nút cho AI dòng lệnh làm thay. */
+export const WEB_TEXT_FALLBACK_LABEL = "Cho AI dòng lệnh làm thay";
+
+/** Việc đang chờ theo job AI. */
+export const WEB_TEXT_STEP_LABELS: Readonly<Record<string, string>> = {
+  seo: "viết tiêu đề, mô tả và chữ ảnh bìa",
+  "fact-check": "kiểm định tiêu đề, mô tả và chữ ảnh bìa",
+};
+
+/** Việc đang chờ khi extension chưa nhận lượt nào. */
+export const WEB_TEXT_UNCLAIMED_LABEL = "làm tiêu đề, mô tả và chữ ảnh bìa";
+
+/** Hướng dẫn chủ kênh khi đang chờ. */
+export const WEB_TEXT_USER_HINT = "Mở Chrome có extension BI Studio Web (đã đăng nhập chatgpt.com) rồi bấm Bắt đầu.";
+
 /** Model ghi ở tiến độ dựng khi metadata làm trên browser. */
 export const WEB_TEXT_MODEL = "chatgpt-web";
 

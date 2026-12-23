@@ -9,6 +9,7 @@ import type { Video } from "@/db/schema";
 import { formatQcTime, REVIEW_STATUSES } from "@/lib/video-review";
 import { DECIMAL_COMMA, MAX_NAMED_MOMENTS, MAX_QC_MARKERS, QC_CRITERION_LABELS, TWO_DIGITS, VIEW_LOCALE, VIEW_TIME_ZONE } from "./constants/video-detail.constant";
 import { OwnerActionKind } from "./enums/OwnerActionKind.enum";
+import { WEB_TEXT_FALLBACK_LABEL, WEB_TEXT_HEADING } from "@/lib/web-text/constants/web-text.constant";
 import { OwnerTone } from "./enums/OwnerTone.enum";
 import { QcVerdict } from "./enums/QcVerdict.enum";
 import { StepStatus } from "./enums/StepStatus.enum";
@@ -571,6 +572,12 @@ function buttonsOf(facts: OwnerBoxInput): Pick<OwnerBox, "primary" | "secondary"
     return blockedButtons(facts);
   }
 
+  if (flow.waitingForWebText) {
+    const primary = { kind: OwnerActionKind.CliText, label: WEB_TEXT_FALLBACK_LABEL, href: null, lockedReason: null };
+
+    return { primary, secondary: null };
+  }
+
   const isOwnerStepBeforeReview = flow.stage !== StoryStage.ReviewVideo && Boolean(flow.action);
   if (isOwnerStepBeforeReview && flow.action) {
     const canOfferRerender = flow.stage === StoryStage.Render && !facts.editChapterHref;
@@ -626,6 +633,10 @@ function headingOf(facts: OwnerBoxInput): string {
 
   if (flow.waitingForWebArt) {
     return WEB_ARTIST_PENDING_MESSAGE;
+  }
+
+  if (flow.waitingForWebText) {
+    return WEB_TEXT_HEADING;
   }
 
   const chapterStepHeading = CHAPTER_STEP_HEADING[flow.stage];

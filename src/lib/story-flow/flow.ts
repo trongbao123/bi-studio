@@ -3,6 +3,8 @@ import type { Chapter, Video } from "@/db/schema";
 import { failureBeforeHold, isMetadataHoldError } from "@/lib/story/metadata-hold";
 import { QC_REVIEW_ERROR } from "@/lib/video-review";
 import { WEB_ARTIST_STATE_LABEL, WEB_ARTIST_USER_HINT } from "@/lib/web-artist/constants/web-artist.constant";
+import { WEB_TEXT_STATE_LABEL, WEB_TEXT_STEP_LABELS, WEB_TEXT_UNCLAIMED_LABEL, WEB_TEXT_USER_HINT } from "@/lib/web-text/constants/web-text.constant";
+import type { WebTextWait } from "@/lib/web-text/records";
 import type { WebArtProgress } from "@/lib/web-artist/web-artist";
 import { StageState } from "./enums/StageState.enum";
 import { StoryStage } from "./enums/StoryStage.enum";
@@ -59,6 +61,8 @@ export type StoryFlowVideo = Pick<Video, "id" | "status" | "uploadStatus" | "err
   hasExport: boolean;
   /** Tiến độ vẽ ảnh trên trình duyệt; null hoặc vắng khi video không có hàng vẽ. */
   webArt?: WebArtProgress | null;
+  /** Bước chữ đang chờ trình duyệt; null hoặc vắng khi không chờ. */
+  webText?: WebTextWait | null;
 };
 
 /** Đầu vào để suy ra chương đang ở bước nào. */
@@ -105,12 +109,14 @@ export interface StoryFlow {
   doneStages: StoryStage[];
   /** Video đang chờ extension vẽ ảnh trên trình duyệt. */
   waitingForWebArt: boolean;
+  /** Video đang chờ tiêu đề, mô tả từ trình duyệt; vắng khi không chờ. */
+  waitingForWebText?: boolean;
   /** Giờ hẹn đăng, null khi chưa hẹn. */
   publishAt: Date | null;
 }
 
 /** Phần riêng của từng trường hợp; phần chung (bước đã xong, quá hẹn) tính sau. */
-type FlowCore = Pick<StoryFlow, "stage" | "state" | "stateLabel" | "reason" | "action" | "urgency"> & Partial<Pick<StoryFlow, "waitingForWebArt">>;
+type FlowCore = Pick<StoryFlow, "stage" | "state" | "stateLabel" | "reason" | "action" | "urgency"> & Partial<Pick<StoryFlow, "waitingForWebArt" | "waitingForWebText">>;
 
 /**
  * Trang một video.
@@ -252,6 +258,10 @@ function flowForHeldWithoutExport(chapterId: number, urgency: Urgency): FlowCore
  * @returns phần riêng của trường hợp
  */
 function flowForRendering(video: StoryFlowVideo): FlowCore {
+  if (video.webText) {
+    return flowForWebText(video.id, video.webText);
+  }
+
   const progress = video.webArt;
   if (!progress || progress.done >= progress.total) {
     return RENDERING_FLOW;
@@ -261,6 +271,21 @@ function flowForRendering(video: StoryFlowVideo): FlowCore {
   const action = { label: "Xem tiến độ vẽ", href: videoHref(video.id) };
 
   return { stage: StoryStage.Render, state: StageState.Waiting, stateLabel: WEB_ARTIST_STATE_LABEL, reason, action, urgency: Urgency.Yours, waitingForWebArt: true };
+}
+
+/**
+ * Bước khi video còn chờ chữ: nêu lượt đang chờ, lỗi gần nhất và nhắc mở Chrome.
+ * @param videoId - video
+ * @param wait - bước đang chờ
+ * @returns phần riêng của trường hợp
+ */
+function flowForWebText(videoId: number, { step, job, lastError }: WebTextWait): FlowCore {
+  const task = WEB_TEXT_STEP_LABELS[job] ?? WEB_TEXT_UNCLAIMED_LABEL;
+  const problem = lastError ? ` Lỗi gần nhất: ${lastError}` : "";
+  const reason = `Đang chờ ChatGPT ${task} (lượt ${step}). ${WEB_TEXT_USER_HINT}${problem}`;
+  const action = { label: "Xem video", href: videoHref(videoId) };
+
+  return { stage: StoryStage.Render, state: StageState.Waiting, stateLabel: WEB_TEXT_STATE_LABEL, reason, action, urgency: Urgency.Yours, waitingForWebText: true };
 }
 
 /** Bước khi máy đang dựng. */
