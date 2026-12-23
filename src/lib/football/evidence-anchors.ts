@@ -61,6 +61,7 @@ const MARKS = /\p{M}/gu;
 const GROUPED = /(?<=\d)[.,](?=\d{3}(?!\d))/g;
 const DECIMAL = /(?<=\d),(?=\d)/g;
 const DIGITS = /\d+(?:\.\d+)?/g;
+const DOTTED_DATE = /(\d{1,2})\.(\d{1,2})\.(\d{4})/g;
 const [, ONE, ...COUNTING] = NUMBER_WORDS;
 const SPOKEN = [...COUNTING, FOUR_ALIAS];
 const SPOKEN_CHOICE = SPOKEN.join("|");
@@ -102,7 +103,8 @@ function wordValue(word: string): number {
 }
 
 function plainDigits(text: string): string {
-  const plain = text.replace(GROUPED, "").replace(DECIMAL, ".");
+  const slashed = text.replace(DOTTED_DATE, "$1/$2/$3");
+  const plain = slashed.replace(GROUPED, "").replace(DECIMAL, ".");
 
   return plain;
 }

@@ -16,20 +16,22 @@ export const COUNTED_UNITS: readonly string[] = [
 export const ENGLISH_NUMBERS: Readonly<Record<string, number>> = {
   one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, first: 1, second: 2, third: 3,
   fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10, january: 1, february: 2, march: 3, april: 4, june: 6, july: 7,
-  august: 8, september: 9, october: 10, november: 11, december: 12,
+  august: 8, september: 9, october: 10, november: 11, december: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17,
+  eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90, hundred: 100,
 };
 /** Từ viết hoa vì đứng đầu câu, không phải tên riêng. */
 export const STARTER_WORDS: readonly string[] = [
   "theo", "còn", "ở", "tại", "từ", "với", "nhưng", "và", "sang", "đội", "ông", "bà", "cô", "anh", "họ", "cầu", "trận", "huyền", "tiền", "hậu",
   "thủ", "sau", "trước", "khi", "dù", "nếu", "vì", "đến", "giờ", "riêng", "cũng", "rời", "mùa", "phút", "chiều", "tối", "sáng", "đêm", "ngày",
-  "năm", "tháng", "hôm", "giải", "hạng", "tin", "vụ", "người", "huấn", "chân", "liên", "câu", "bên", "cùng", "nhờ", "bước", "đây", "đó",
+  "năm", "tháng", "hôm", "giải", "hạng", "tin", "tòa", "toà", "lần", "vụ", "người", "huấn", "chân", "liên", "câu", "bên", "cùng", "nhờ", "bước", "đây", "đó",
   "thế", "vậy", "nhắc", "mình", "chúng", "cả", "chào", "chúc", "hẹn", "cảm", "một", "hai", "ba", "không", "chuyện", "lịch", "kết", "bàn", "phía",
 ];
 /** Chữ hay viết hoa trong cụm tiếng Việt mà bản thân không định danh ai. */
 export const GENERIC_CAPITALS: readonly string[] = ["cúp", "siêu", "giải", "chủ", "nhật", "thứ", "vàng", "liên", "đoàn", "bóng", "đá", "ngoại", "hạng"];
 /** Cách gọi tiếng Anh cho tên viết tiếng Việt; bài có vế phải thì câu được dùng vế trái. */
 export const NAME_ALIASES: readonly (readonly [string, RegExp])[] = [
-  ["Anh", /\b(?:england|english|british|britain|uk|premier league)\b/i],
+  ["Anh", /\b(?:england|english|british|britain|uk|premier league|women's super league|wsl)\b/i],
+  ["Saudi Arabia", /\b(?:a rap xe ut|saudi)\b/i],
   ["Ngoại hạng Anh", /\bpremier league\b/i],
   ["Tây Ban Nha", /\b(?:spain|spanish|laliga|la liga)\b/i],
   ["Đức", /\b(?:germany|german|bundesliga)\b/i],
@@ -64,9 +66,9 @@ export const GUARDED_CLAIMS: readonly GuardedClaim[] = [
   { label: "thất vọng", said: /(?<!\p{L})thất vọng/iu, proof: /thất vọng|buồn|disappoint|frustrat|gutted/iu },
   { label: "tức giận", said: /(?<!\p{L})(?:tức giận|phẫn nộ|bức xúc|nổi giận)/iu, proof: /tức giận|phẫn nộ|bức xúc|nổi giận|angry|furious|anger|fum(?:ed|ing)|outrage/iu },
   { label: "tự hào", said: /(?<!\p{L})tự hào/iu, proof: /tự hào|hãnh diện|proud|pride/iu },
-  { label: "duy nhất", said: /(?<!\p{L})duy nhất/iu, proof: /duy nhất|\b(?:only|lone|sole|solitary|solely)\b/iu },
-  { label: "lần đầu", said: /(?:lần đầu (?:tiên|kể từ)|(?:là|để|đây là) lần đầu)(?!\p{L})/iu, proof: /lần đầu|đầu tiên|\b(?:first|maiden|debut)\b/iu },
-  { label: "kỷ lục", said: /(?<!\p{L})kỷ lục/iu, proof: /kỷ lục|\brecord\b/iu },
+  { label: "duy nhất", said: /(?<!\p{L})duy nhất/iu, proof: /duy nhất|\b(?:only|lone|sole|solitary|solely)\b/iu, anyone: true },
+  { label: "lần đầu", said: /(?:lần đầu (?:tiên|kể từ)|(?:là|để|đây là) lần đầu)(?!\p{L})/iu, proof: /lần đầu|đầu tiên|\b(?:first|maiden|debut)\b/iu, anyone: true },
+  { label: "kỷ lục", said: /(?<!\p{L})kỷ lục/iu, proof: /kỷ lục|\brecord\b/iu, anyone: true },
 ];
 /** Động từ và trợ từ khiến câu có tên riêng là một khẳng định, không còn là lời dẫn. */
 export const ASSERTIVE_WORDS: readonly string[] = [

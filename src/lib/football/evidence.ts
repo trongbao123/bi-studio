@@ -3,7 +3,7 @@ import { ASSERTIVE_WORDS, CLAIMED_WORDS, EVENT_TIME, GUARDED_CLAIMS, MIN_EVIDENC
 import { normalizeQuote, normalizeQuoteText } from "./editorial-text";
 import { SentenceKind } from "./enums/SentenceKind.enum";
 import { SentenceState } from "./enums/SentenceState.enum";
-import { anchorsOf, corpusOf, hasName, hasNumber, knownNames, type Anchors, type Corpus, type SpokenNumber } from "./evidence-anchors";
+import { anchorsOf, corpusOf, hasName, hasNumber, knownNames, type Anchors, type Corpus } from "./evidence-anchors";
 import { wordPattern } from "./feed-text";
 import type { GuardedClaim } from "./interfaces/GuardedClaim.interface";
 import { sentenceSpans } from "./script-patch";
@@ -97,6 +97,7 @@ const ELLIPSIS = /\.{3}|…/u;
 const ASSERTIVE = wordPattern(ASSERTIVE_WORDS);
 const CLAIMED = wordPattern(CLAIMED_WORDS);
 const MINUTE = /phút (?:thứ )?(\d{1,3})/giu;
+const QUESTION = /\?["”’)]*\s*$/u;
 const PROVEN: Judgement = { state: SentenceState.PROVEN, fix: "", note: "" };
 
 function doubt(note: string): Judgement {
@@ -162,22 +163,6 @@ function missingFacts({ anchors, proof, preamble }: Check): string {
   return listed && fault;
 }
 
-function unrelated({ anchors, proof, preamble }: Check): string {
-  const introduced = corpusOf({ text: "", preamble });
-  const names = anchors.names.filter((name) => !hasName({ name, corpus: introduced }));
-  const wanted = { ...anchors, names };
-  const total = names.length + wanted.teams.length + wanted.numbers.length;
-  const quoted = proof.quotes.join("\n");
-  const corpus = corpusOf({ text: quoted });
-  const counted = (number: SpokenNumber) => hasNumber({ number, corpus });
-  const touched = mentioned({ anchors: wanted, corpus }) || wanted.numbers.some(counted);
-  if (total === 0 || touched) {
-    return "";
-  }
-
-  return "Câu trích không nhắc gì tới người, đội hay con số trong câu.";
-}
-
 function misplacedMinute({ text, anchors, proof }: Check): string {
   const spans = proof.quotes.flatMap((quote) => sentenceSpans(quote)).map((span) => span.text);
   const holds = ({ span, minute }: { span: string; minute: number }) => {
@@ -196,8 +181,8 @@ function misplacedMinute({ text, anchors, proof }: Check): string {
 
 function unquotedClaim({ text, anchors, proof }: Check): string {
   const about = (quote: string) => anonymous(anchors) || mentioned({ anchors, corpus: corpusOf({ text: quote }) });
-  const proves = (wanted: RegExp) => proof.quotes.some((quote) => wanted.test(quote) && about(quote));
-  const unproven = ({ said, proof: wanted }: GuardedClaim) => said.test(text) && !proves(wanted);
+  const proves = ({ proof: wanted, anyone }: GuardedClaim) => proof.quotes.some((quote) => wanted.test(quote) && (anyone || about(quote)));
+  const unproven = (claim: GuardedClaim) => claim.said.test(text) && !proves(claim);
   const labels = GUARDED_CLAIMS.filter(unproven).map((claim) => claim.label);
   const listed = labels.join(", ");
   const fault = `Câu trích không nói "${listed}" về đúng người hay đội này.`;
@@ -207,18 +192,23 @@ function unquotedClaim({ text, anchors, proof }: Check): string {
 
 function factNote(check: Check): string {
   const missing = missingFacts(check);
-  const stray = unrelated(check);
   const minute = misplacedMinute(check);
   const claim = unquotedClaim(check);
-  const faults = [missing, stray, minute, claim].filter(Boolean);
+  const faults = [missing, minute, claim].filter(Boolean);
   const note = faults.join(" ");
 
   return note;
 }
 
 function leadNote({ text, anchors }: { text: string; anchors: Anchors }): string {
+  const bareQuestion = QUESTION.test(text) && anchors.numbers.length === 0;
+  if (bareQuestion) {
+    return "";
+  }
+
   const asserted = !anonymous(anchors) && ASSERTIVE.test(text);
   const dated = anchors.numbers.length > 0 || EVENT_TIME.test(text);
+
   if (asserted || dated) {
     return "Câu này nêu dữ kiện, không được tính là lời dẫn: phải dẫn chứng hoặc sửa.";
   }

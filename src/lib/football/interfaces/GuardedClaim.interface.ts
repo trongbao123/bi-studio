@@ -6,4 +6,6 @@ export interface GuardedClaim {
   said: RegExp;
   /** Cách câu trích, Việt hay Anh, chứng minh nó. */
   proof: RegExp;
+  /** Câu trích chứng minh không cần nhắc đúng người; cảm xúc thì luôn cần. */
+  anyone?: boolean;
 }
