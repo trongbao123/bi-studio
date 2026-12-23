@@ -1,6 +1,7 @@
 // Tạo bộ truyện mới theo mô-típ (CLI: render.ts "newseries:trungsinh,xuyenkhong,hethong") và in danh sách bộ ("series").
 // Chạy trên runner (có DATABASE_URL + gói AI). Bộ cùng thể loại đã có thì bỏ qua → chạy lại không tạo trùng.
-import { asc, eq, sql } from "drizzle-orm";
+import { asc, eq, inArray, sql } from "drizzle-orm";
+import { withReservedTransaction } from "@/db/transaction";
 import { db } from "@/db";
 import { chapters, series } from "@/db/schema";
 import { loadSecrets } from "@/lib/secrets";
@@ -11,13 +12,15 @@ import { escapeHtml, notify } from "@/lib/notify";
 import {
   lifeBible, LIFE_GENRE, lifePilot, lifePremise, lifeStyle, LIFE_TARGET_WORDS, LIFE_TTS_VOICE, lifeVoiceStyle, pilotOutline,
 } from "@/lib/story/life";
+import { assertCommonWriting, FOOTBALL_CHANNEL_KEY, FOOTBALL_GENRE, isFootballStory } from "@/lib/football/football-story";
 import { historyBible, HISTORY_GENRE, historyPilot, historyPremise, historyStyle, HISTORY_TARGET_WORDS, topicOutline } from "@/lib/story/history";
 
 export async function newSeries(keys: string[]) {
   await loadSecrets(true);
   const all = await db().select().from(series).orderBy(asc(series.id));
   // Mẫu: bộ autopilot chạy chế độ tập (đang lên kênh) — bộ mới đi theo đúng nhịp đó.
-  const template = all.find((s) => s.autopilot && s.episodeChapters > 0) ?? all.find((s) => s.autopilot);
+  const storyRows = all.filter((s) => !isFootballStory(s));
+  const template = storyRows.find((s) => s.autopilot && s.episodeChapters > 0) ?? storyRows.find((s) => s.autopilot);
   console.log(`Mẫu cấu hình: ${template ? `#${template.id} ${template.title}` : "(không có — dùng mặc định)"}`);
   for (const key of keys) {
     const t = tropeOf(key);
@@ -44,6 +47,8 @@ export async function newSeries(keys: string[]) {
  */
 export async function newLifeSeries(channel = "chuyen-doi") {
   if (!/^[a-z0-9-]{1,24}$/.test(channel)) throw new Error(`Khoá kênh không hợp lệ: ${channel}`);
+
+  assertCommonWriting({ channel });
   await loadSecrets(true);
   const [dup] = await db().select().from(series).where(sql`${series.genre} = ${LIFE_GENRE} and ${series.channel} = ${channel}`);
   if (dup) {
@@ -72,6 +77,8 @@ export async function newLifeSeries(channel = "chuyen-doi") {
  */
 export async function newHistorySeries(channel = "lich-su") {
   if (!/^[a-z0-9-]{1,24}$/.test(channel)) throw new Error(`Khoá kênh không hợp lệ: ${channel}`);
+
+  assertCommonWriting({ channel });
   await loadSecrets(true);
   const [dup] = await db().select().from(series).where(sql`${series.genre} = ${HISTORY_GENRE} and ${series.channel} = ${channel}`);
   if (dup) {
@@ -94,9 +101,51 @@ export async function newHistorySeries(channel = "lich-su") {
   await listSeries();
 }
 
+/**
+ * Kênh bóng đá (CLI: render.ts "newfootball"): 1 bộ = cả kênh. Tạo ở trạng thái tắt tự chạy, tự duyệt, tự đăng và Short;
+ * không đọc kho prompt nên thiếu seed không dừng kênh khác.
+ */
+export async function newFootballSeries() {
+  await loadSecrets(true);
+  const { created, id, title } = await createFootballSeriesOnce();
+  if (!created) {
+    console.log(`• Kênh ${FOOTBALL_CHANNEL_KEY} đã có bộ #${id} ${title} — bỏ qua`);
+
+    return listSeries();
+  }
+
+  console.log(`✔ #${id} Bóng Đá Cà Khịa (kênh ${FOOTBALL_CHANNEL_KEY}) — chưa bật tự chạy`);
+  await notify(`🆕 Kênh <b>Bóng Đá Cà Khịa</b> — bộ #${id}, chưa bật tự chạy.`);
+  await listSeries();
+}
+
+function createFootballSeriesOnce() {
+  return withReservedTransaction(async connection => {
+    await connection.execute(sql`select pg_advisory_xact_lock(hashtext('mts-newfootball'))`);
+    const [duplicate] = await connection.select().from(series).where(sql`${series.genre} = ${FOOTBALL_GENRE} or ${series.channel} = ${FOOTBALL_CHANNEL_KEY}`);
+    if (duplicate) {
+      return { created: false, id: duplicate.id, title: duplicate.title };
+    }
+
+    const title = "Bóng Đá Cà Khịa";
+    const [row] = await connection
+      .insert(series)
+      .values({
+        title, genre: FOOTBALL_GENRE, premise: "Bản tin bóng đá sáng và tối, kèm video hài chọc quê đội bóng.", bible: "",
+        channel: FOOTBALL_CHANNEL_KEY, targetWords: 1500, autopilot: false, autoApprove: false, chaptersPerDay: 2, episodeChapters: 0,
+        voiceStyle: "", makeShort: false, autoPublish: false,
+      })
+      .returning({ id: series.id });
+
+    return { created: true, id: row.id, title };
+  });
+}
+
 /** Đổi ngôi kể sang "Ta" (CLI: render.ts "pov:5,6,7"). Chương đã viết giữ nguyên — chỉ áp từ chương viết sau. */
 export async function firstPerson(ids: number[]) {
   await loadSecrets(true);
+  const owners = await db().select().from(series).where(inArray(series.id, ids));
+  owners.forEach(assertCommonWriting);
   for (const id of ids) {
     const done = await db().select({ n: sql<number>`count(*)::int` }).from(chapters).where(sql`${chapters.seriesId} = ${id} and ${chapters.content} <> ''`);
 
@@ -123,6 +172,14 @@ export function seriesCommand(arg: string): Promise<unknown> | null {
   if (arg.startsWith("newseries:")) return newSeries(arg.slice(10).split(","));
   if (arg === "newlife" || arg.startsWith("newlife:")) return newLifeSeries(arg.slice(8) || undefined);
   if (arg === "newhistory" || arg.startsWith("newhistory:")) return newHistorySeries(arg.slice(11) || undefined);
+  if (arg === "newfootball") return newFootballSeries();
+
+  if (arg.startsWith("footballauto:")) {
+    const command = import("./football-auto").then((x) => x.footballAutoCommand(arg));
+
+    return command;
+  }
+
   if (arg.startsWith("historyscript:")) return import("./history-script").then((x) => x.writeHistoryScript(Number(arg.slice(14))));
   // Soát lại kịch bản lịch sử (sau khi chủ kênh sửa tay đoạn sai) rồi chốt — đạt thì gỡ cờ "chờ sửa".
   if (arg.startsWith("historyvideo:")) return import("./history-script").then((x) => x.buildHistoryVideo(Number(arg.slice(13))));

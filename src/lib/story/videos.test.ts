@@ -8,6 +8,11 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/ai/studio-pause", () => ({ studioAiPaused: mocks.paused }));
 vi.mock("@/db", () => ({ db: () => ({ select: mocks.select, insert: mocks.insert, update: mocks.update }) }));
+vi.mock("@/db/transaction", async () => {
+  const { db } = await import("@/db");
+
+  return { withReservedTransaction: (work: (connection: unknown) => unknown) => work({ ...db(), execute: async () => [] }) };
+});
 
 /** Bản ghi video đang giữ vì liferewrite chưa qua cổng (`heldIds` rỗng = không có). */
 function stubHeldRewrite(heldIds: number[]) {
@@ -37,7 +42,7 @@ describe("automatic render dispatch", () => {
     mocks.returning.mockResolvedValue([{ id: 41 }]);
     const dispatch = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
     vi.stubGlobal("fetch", dispatch);
-    expect(await queueVideo(10)).toBe(41);
+    expect(await queueVideo(10, { ownerApproval: true })).toBe(41);
     expect(mocks.values).toHaveBeenCalledWith({ chapterId: 10, visualFormat: VisualFormat.RADIO });
     expect(dispatch).toHaveBeenCalledTimes(paused ? 0 : 1);
   });
@@ -52,7 +57,7 @@ describe("duyệt tay chương liferewrite đang giữ", () => {
     stubHeldRewrite([77]);
     const dispatch = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
     vi.stubGlobal("fetch", dispatch);
-    expect(await queueVideo(10)).toBe(77);
+    expect(await queueVideo(10, { ownerApproval: true })).toBe(77);
     expect(mocks.insert).not.toHaveBeenCalled();
     expect(dispatch).toHaveBeenCalledTimes(1);
   });

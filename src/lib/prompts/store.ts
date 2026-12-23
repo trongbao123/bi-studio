@@ -65,6 +65,7 @@ type LoadedPack = {
   loadedAt: number;
   /** Hash + số khoá cho log. */
   info: PromptPackInfo;
+  rejected: ReadonlySet<string>;
 };
 
 /** Pack đang dùng của tiến trình; chưa nạp thì undefined. */
@@ -92,7 +93,10 @@ function sameNames(left: readonly string[], right: readonly string[]): boolean {
 
 /** Giá trị đúng loại và đúng bộ biến theo spec. */
 function isValidFor(spec: PromptSpec, value: unknown): value is PromptValue {
-  if (spec.kind === PromptKind.List) return isListValue(value);
+  if (spec.kind === PromptKind.List) {
+    return isListValue(value) && !(spec.nonEmpty && value.list.length === 0);
+  }
+
 
   return isTextValue(value) && sameNames(placeholderNames(value.t), spec.vars);
 }
@@ -110,21 +114,23 @@ function buildPack(raw: ReadonlyMap<string, unknown>, specs: Readonly<Record<str
   const invalid: string[] = [];
   const entries = new Map<string, PromptValue>();
   for (const [key, spec] of Object.entries(specs)) {
-    if (!raw.has(key)) {
-      missing.push(key);
-      continue;
-    }
     const stored = raw.get(key);
-    if (isValidFor(spec, stored)) entries.set(key, stored);
-    else invalid.push(key);
+    if (isValidFor(spec, stored)) {
+      entries.set(key, stored);
+    } else if (!spec.optional) {
+      const bucket = raw.has(key) ? invalid : missing;
+      bucket.push(key);
+    }
   }
   if (missing.length || invalid.length) {
     const parts = [missing.length ? `thiếu khoá: ${missing.join(", ")}` : "", invalid.length ? `sai loại/biến: ${invalid.join(", ")}` : ""];
     throw new PromptPackError(`Kho prompt không hợp lệ — ${parts.filter(Boolean).join("; ")}`, { missing, invalid });
   }
   const info = { hash: hashEntries(entries), keys: entries.size };
+  const unusable = Object.keys(specs).filter((key) => raw.has(key) && !entries.has(key));
+  const rejected = new Set(unusable);
 
-  return { entries, specs, loadedAt: Date.now(), info };
+  return { entries, specs, loadedAt: Date.now(), info, rejected };
 }
 
 /** Dòng DB thành Map theo tên khoá bỏ tiền tố `prompt:`. */
@@ -223,6 +229,28 @@ export function invalidPromptKeys(entries: PromptEntries, registry: Readonly<Rec
   const names = rejected.map(([key]) => key);
 
   return names;
+}
+
+function loadedPack(): LoadedPack {
+  if (!current) {
+    throw new PromptPackError("Kho prompt chưa nạp: gọi loadPromptPack() ở đầu tiến trình");
+  }
+
+  return current;
+}
+
+/** Trong `keys`, những khoá kho không có; chưa nạp pack thì ném lỗi. */
+export function absentPromptKeys(keys: readonly string[]): string[] {
+  const { entries, rejected } = loadedPack();
+
+  return keys.filter((key) => !entries.has(key) && !rejected.has(key));
+}
+
+/** Trong `keys`, những khoá kho có nhưng sai loại hoặc sai biến. */
+export function rejectedPromptKeys(keys: readonly string[]): string[] {
+  const { rejected } = loadedPack();
+
+  return keys.filter((key) => rejected.has(key));
 }
 
 /** Cài pack từ bộ nhớ (test fixture, script golden); kiểm như `loadPromptPack`. */

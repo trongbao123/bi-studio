@@ -76,7 +76,7 @@ export function describeWorkbenchView(detail: VideoDetail): WorkbenchViewParts {
   const hold = describeQcHold({ score, passScore, aiUnavailable, cpuBudgetExhausted, issues });
   const ownerBox = describeOwnerBox({
     flow, phase, videoId: card.id, chapterId: panel.chapterId, hasExport: Boolean(longAssetId),
-    canApprove: detail.canApprove, canRerender: detail.canRerender, canRepublish: detail.canRepublish, isLoginExpired: detail.isLoginExpired, qcRows: rows, editChapterHref: detail.editChapterHref, now,
+    canApprove: detail.canApprove, canRerender: detail.canRerender, canRepublish: detail.canRepublish, isLoginExpired: detail.isLoginExpired, qcRows: rows, editChapterHref: detail.editChapterHref, now, football: detail.football,
   });
   const box = { ...ownerBox, metadataIssues: panel.metadataIssues };
   const poster = card.ytThumb ?? (card.hasThumb ? assetUrl(card.id, card.thumbFile, card.thumbVersion) : undefined);

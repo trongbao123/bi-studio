@@ -17,7 +17,7 @@ export const PROMPT_LOAD_RETRIES = 3;
 export const PROMPT_RETRY_BASE_MS = 1000;
 
 /** Namespace hợp lệ của khoá prompt (phần trước dấu chấm). */
-export const PROMPT_NAMESPACES: readonly string[] = ["life", "story", "history", "xianxia", "meta", "image", "crew", "qc"];
+export const PROMPT_NAMESPACES: readonly string[] = ["life", "story", "history", "xianxia", "meta", "image", "crew", "qc", "football"];
 
 /** Biến trong template: `{{ten}}` gồm chữ, số, gạch dưới. */
 export const PROMPT_PLACEHOLDER_SOURCE = String.raw`\{\{(\w+)\}\}`;

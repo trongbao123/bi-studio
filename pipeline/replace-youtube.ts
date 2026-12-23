@@ -17,6 +17,8 @@ import { loadSecrets } from "@/lib/secrets";
 import { accessToken, channelOfVideo, getYoutubeAuth } from "@/lib/youtube";
 import { downloadReleaseAsset, canonicalThumbnailAssetName } from "./release";
 import { publishToYoutube } from "./youtube";
+import { YOUTUBE_RECONCILE_UNKNOWN_ID } from "@/lib/constants/youtube-upload.constant";
+import { isAwaitingUploadReconcile, reconcileCommand } from "@/lib/youtube-reconcile";
 
 const run = promisify(execFile);
 
@@ -67,6 +69,19 @@ export async function replaceOnYoutube(videoId: number) {
     ownerPublication: true, long, longAssetId,
     thumb,
   });
-  const [after] = await db().select({ yt: videos.youtubeVideoId, at: videos.publishAt }).from(videos).where(eq(videos.id, videoId));
-  console.log(`✔ #${videoId} đã thay: youtu.be/${after?.yt} — công chiếu ${after?.at?.toISOString()}`);
+  await reportReplacement(videoId);
+}
+
+async function reportReplacement(videoId: number): Promise<void> {
+  const [after] = await db().select({ yt: videos.youtubeVideoId, at: videos.publishAt, uploadError: videos.uploadError }).from(videos).where(eq(videos.id, videoId));
+  if (isAwaitingUploadReconcile(after?.uploadError)) {
+    const command = reconcileCommand({ videoId, youtubeId: YOUTUBE_RECONCILE_UNKNOWN_ID });
+    throw new Error(`Video #${videoId} đã xoá bản cũ, bản mới chờ đối soát YouTube. Chạy workflow render với video_id = ${command}`);
+  }
+
+  if (!after?.yt) {
+    throw new Error(`Video #${videoId} đã xoá bản cũ nhưng chưa đăng được bản mới: ${after?.uploadError ?? "không rõ lý do"}`);
+  }
+
+  console.log(`✔ #${videoId} đã thay: youtu.be/${after.yt} — công chiếu ${after.at?.toISOString()}`);
 }

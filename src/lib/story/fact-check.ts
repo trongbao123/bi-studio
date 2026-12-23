@@ -45,8 +45,7 @@ export function factCheckPrompt(script: string, dossierText: string) {
 }
 
 /** Mẫu khớp tên nguồn tra cứu (không phân biệt hoa thường), dựng từ danh sách trong kho prompt; sử liệu gốc / sử gia thì được nêu. */
-function referenceMentionPattern(): RegExp {
-  const words = promptList(StoryPromptKey.HistoryReferenceMentions);
+function referenceMentionPattern(words: readonly string[]): RegExp {
   const escaped = words.map((word) => word.replace(REGEX_SPECIAL, "\\$&"));
   const alternatives = escaped.join("|");
 
@@ -55,7 +54,18 @@ function referenceMentionPattern(): RegExp {
 
 /** Câu trong kịch bản nêu tên nguồn tra cứu — lớp kiểm bằng code sau lượt soát AI (AI có thể bỏ sót). */
 export function referenceMentionIssues(script: string): FactIssue[] {
-  const pattern = referenceMentionPattern();
+  const words = promptList(StoryPromptKey.HistoryReferenceMentions);
+
+  return mentionIssues({ script, words });
+}
+
+/** Như `referenceMentionIssues` nhưng danh sách từ cấm do nơi gọi đưa; danh sách rỗng thì không cấm gì. */
+export function mentionIssues({ script, words }: { script: string; words: readonly string[] }): FactIssue[] {
+  if (words.length === 0) {
+    return [];
+  }
+
+  const pattern = referenceMentionPattern(words);
   const sentences = script.match(/[^.!?…\n]+[.!?…]*/g) ?? [];
   const trimmed = sentences.map((sentence) => sentence.trim());
   const mentions = trimmed.filter((sentence) => pattern.test(sentence));

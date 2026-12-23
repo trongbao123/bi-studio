@@ -17,6 +17,7 @@ import { thumbnail } from "./render";
 import { buildEpisodeContent, makeOutro, type ThumbVariant } from "./episode";
 import { episodeBacklog } from "./episode-plan";
 import { nextPublishSlot } from "./schedule";
+import { FOOTBALL_PIPELINE_MESSAGE, isFootballStory } from "@/lib/football/football-story";
 import { downloadReleaseAsset, ensureRelease, uploadAsset } from "./release";
 import { judgeQc, measureQc, QcFailedError } from "./qc";
 import { bindExportQc } from "@/lib/crew/qc-provenance";
@@ -25,6 +26,8 @@ import { loadQcThresholds } from "@/lib/crew/qc-score";
 import { reviewFinalExport, videoQcFromRevision } from "./crew/revision";
 import { qcDecisionStatus, qcKeptProblems } from "./crew/qc-outcome";
 import { autoPublishEligible, publishToYoutube } from "./youtube";
+import { PublicationStateUnrecorded } from "./youtube-publication-unrecorded";
+import { YoutubeUploadClaimed } from "./youtube-upload-claimed";
 import { chooseTitle, closeVidiq, genreSeeds, keywordResearch, scoreTitles } from "./vidiq";
 import { hookTitleRule, noNameRule, thumbTextRule } from "@/lib/meta-rules";
 import { CrewRecorder, runUrl, type CrewJobCtx } from "./crew";
@@ -195,6 +198,10 @@ export async function compileSeries(seriesId: number) { // clean-scan-allow: hà
   if (await studioAiPaused()) return;
   const [s] = await db().select().from(series).where(eq(series.id, seriesId));
   if (!s) throw new Error(`Không có bộ truyện #${seriesId}`);
+  if (isFootballStory(s)) {
+    return console.log(`⏭ ${s.title}: ${FOOTBALL_PIPELINE_MESSAGE}`);
+  }
+
   const episode = s.episodeChapters > 0;
   const size = episode ? s.episodeChapters : COMPILE_SIZE;
   const state = await compileState(s);
@@ -347,6 +354,10 @@ export async function compileSeries(seriesId: number) { // clean-scan-allow: hà
     if (process.env.GITHUB_ACTIONS) await rm(dir, { recursive: true, force: true });
     console.log(`✔ Xong ${name} #${videoId} (${Math.round(seconds / SECONDS_PER_MINUTE)} phút)`);
   } catch (e) {
+    if (e instanceof PublicationStateUnrecorded || e instanceof YoutubeUploadClaimed) {
+      throw e;
+    }
+
     const msg = e instanceof Error ? e.message : String(e);
     await db().update(videos).set({ status: "failed", error: msg.slice(0, 2000), updatedAt: new Date() }).where(eq(videos.id, videoId));
     await notify(`❌ <b>${episode ? `Tập ${state.episodeNo}` : "Bản gộp"} lỗi</b> ${escapeHtml(s.title)} — chương ${label}\n${escapeHtml(msg.slice(0, 300))}\n👉 ${WEB_URL}/videos/${videoId}`);

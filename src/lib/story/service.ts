@@ -35,6 +35,7 @@ import { historyCriticSettings, lifeDoctorSettings, runScriptCriticRounds } from
 import { loadLifeAudience } from "./life-audience-data";
 import { finishedOpeningStyle, lifeLintContext } from "./life-opening-context";
 import { LIFE_AVOID_STORIES, LIFE_CLOSING_TAIL_CHARS, LIFE_CLOSING_WINDOW, lifeAvoidFromStories, lifeOpeningLint, type LifeAvoid } from "./life-anti-template";
+import { assertCommonWriting } from "@/lib/football/football-story";
 import { historyIsFinalPart, historyOpeningCheck, historyScriptComplete, isHistoryStory, wikiTitleOf } from "./history";
 import { buildDossier, dossierText } from "./dossier";
 import { factCheckScript, FactCheckFailedError } from "./fact-check";
@@ -94,7 +95,7 @@ export async function draftBible(idea: string, genre: string) {
 
 /** Thêm `count` chương ở trạng thái `outline` nối tiếp chương cuối hiện có; trả số chương thực sự đã thêm (lịch sử có thể loại bớt). */
 export async function planChapters(seriesId: number, count: number): Promise<number> {
-  const [s, previous] = await Promise.all([getSeries(seriesId), listChapters(seriesId)]);
+  const [s, previous] = await Promise.all([getSeries(seriesId).then(assertCommonWriting), listChapters(seriesId)]);
   const schema = isLifeStory(s) ? outlineSchema.extend({ chapters: outlineSchema.shape.chapters.element.extend({ elderProfile: lifeElderProfileSchema }).array().min(1) }) : outlineSchema;
   const elderAudience = isLifeStory(s);
   const avoid = elderAudience ? await loadLifeAvoid(seriesId) : undefined;
@@ -350,7 +351,8 @@ export async function writeChapterStep(chapterId: number, mode: WriteMode, recor
 async function runChapterStep(chapterId: number, mode: WriteMode, recorder: CrewRecorder) {
   let chapter = await getWritableChapter(chapterId);
   if (chapter.status === "approved") throw new Error("Chương đã duyệt — bỏ duyệt trước khi viết lại.");
-  const series0 = await getSeries(chapter.seriesId);
+
+  const series0 = assertCommonWriting(await getSeries(chapter.seriesId));
   const s = await sizedLifeStory({ story: series0, chapterId, startsNewStory: mode === "start", rewriteTarget: ownerRewriteInstruction.getStore()?.targetWords }); // clean-scan-allow: WriteMode là union có sẵn, chưa có enum
   const history = isHistoryStory(s);
   if (history && !chapter.dossier) chapter = { ...chapter, dossier: await ensureDossier(chapter) };

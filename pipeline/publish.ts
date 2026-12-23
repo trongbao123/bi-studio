@@ -13,13 +13,38 @@ import { loadPromptPack } from "@/lib/prompts/store";
 import { canonicalLongAssetName, downloadReleaseAsset, canonicalThumbnailAssetName } from "./release";
 import { THUMB_IDS, thumbFile } from "./thumb-plan";
 import { publishToYoutube } from "./youtube";
+import { isAwaitingUploadReconcile, notAwaitingUploadReconcile, reconcileCommand } from "@/lib/youtube-reconcile";
+import { YOUTUBE_RECONCILE_UNKNOWN_ID, YOUTUBE_UPLOAD_FAILED_STATUS, YOUTUBE_UPLOAD_RESERVED_STATUS } from "@/lib/constants/youtube-upload.constant";
 
 const run = promisify(execFile);
 
+const READY_VIDEO_STATUS = "ready" satisfies typeof videos.$inferSelect.status;
+
+function reservedUpload(videoId: number) {
+  const condition = and(
+    eq(videos.id, videoId), eq(videos.status, READY_VIDEO_STATUS), eq(videos.uploadStatus, YOUTUBE_UPLOAD_RESERVED_STATUS),
+    isNull(videos.youtubeVideoId), notAwaitingUploadReconcile,
+  );
+
+  return condition;
+}
+
+function warnStillReserved(error: unknown) {
+  console.warn("⚠ Không nhả được chỗ giữ đăng:", error);
+}
+
+async function assertNotAwaitingReconcile(videoId: number) {
+  const [row] = await db().select({ uploadError: videos.uploadError }).from(videos).where(eq(videos.id, videoId));
+  if (isAwaitingUploadReconcile(row?.uploadError)) {
+    const command = reconcileCommand({ videoId, youtubeId: YOUTUBE_RECONCILE_UNKNOWN_ID });
+    throw new Error(`Video đang chờ đối soát YouTube — không upload lại. Chạy workflow render với video_id = ${command}`);
+  }
+}
+
 /** Đăng lại YouTube cho video đã render (vd lần trước token hỏng): tải file từ release về rồi upload, không render lại. */
 async function uploadReservedVideo(videoId: number, ownerPublication?: true) {
-  const [video] = await db().select({ qc: videos.qc, assets: videos.assets }).from(videos)
-    .where(and(eq(videos.id, videoId), eq(videos.status, "ready"), eq(videos.uploadStatus, "uploading"), isNull(videos.youtubeVideoId)));
+  const reservation = reservedUpload(videoId);
+  const [video] = await db().select({ qc: videos.qc, assets: videos.assets }).from(videos).where(reservation);
   if (!video) return;
   const longAssetId = video.assets["long.mp4"];
   if (!passesPublicationReview({ qc: video.qc, assetId: longAssetId, passScore: (await loadQcThresholds()).pass })) {
@@ -51,13 +76,20 @@ async function uploadReservedVideo(videoId: number, ownerPublication?: true) {
 
 /** Upload a previously reserved video and release a failed reservation for retry. */
 export async function publishFromRelease(videoId: number, ownerPublication?: true): Promise<void> {
+  await assertNotAwaitingReconcile(videoId);
   try {
     await uploadReservedVideo(videoId, ownerPublication);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    await db().update(videos).set({ uploadStatus: "failed", uploadError: message.slice(0, 1000) })
-      .where(and(eq(videos.id, videoId), eq(videos.status, "ready"), eq(videos.uploadStatus, "uploading"), isNull(videos.youtubeVideoId))).catch(() => undefined);
+    const reservation = reservedUpload(videoId);
+    const uploadError = message.slice(0, 1000);
+    await db().update(videos).set({ uploadStatus: YOUTUBE_UPLOAD_FAILED_STATUS, uploadError })
+      .where(reservation).catch(warnStillReserved);
     throw error;
+  }
+
+  if (ownerPublication) {
+    await assertNotAwaitingReconcile(videoId);
   }
 }
 

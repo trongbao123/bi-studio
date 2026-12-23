@@ -4,7 +4,7 @@ import { StoryPromptKey } from "@/lib/prompts/enums/StoryPromptKey.enum";
 import { PromptPackError } from "@/lib/prompts/errors";
 import { installPromptPack } from "@/lib/prompts/store";
 import { buildFixturePack } from "../../../tests/fixtures/prompt-pack";
-import { applyFactFixes, FACT_FIX_ROUNDS, factCheckPrompt, factCheckScript, referenceMentionIssues } from "./fact-check";
+import { applyFactFixes, FACT_FIX_ROUNDS, factCheckPrompt, factCheckScript, mentionIssues, referenceMentionIssues } from "./fact-check";
 import type { FactIssue } from "./history-types";
 
 afterEach(() => {
@@ -134,6 +134,25 @@ describe("lời kể không được nêu tên nguồn tra cứu", () => {
   });
 });
 
+
+describe("danh sách cấm do kênh khác đưa", () => {
+  it("chỉ cấm cụm trong danh sách, không đọc khoá lịch sử", () => {
+    installPromptPack(packWithout(StoryPromptKey.HistoryReferenceMentions), {});
+    const issues = mentionIssues({ script: "Trong mã tin có ghi. Theo BBC thì đúng.", words: ["mã tin"] });
+
+    expect(issues.map((item) => item.quote)).toEqual(["Trong mã tin có ghi."]);
+  });
+
+  it("danh sách cấm rỗng không coi mọi câu là lỗi", () => {
+    expect(mentionIssues({ script: "Một câu. Hai câu.", words: [] })).toEqual([]);
+  });
+
+  it("minor 8: pack có danh sách cấm của lịch sử rỗng bị chặn lúc nạp", () => {
+    const pack = { ...buildFixturePack(), [StoryPromptKey.HistoryReferenceMentions]: { list: [] } };
+
+    expect(() => installPromptPack(pack)).toThrow(StoryPromptKey.HistoryReferenceMentions);
+  });
+});
 
 describe("không bắt nhầm từ thường", () => {
   it("'thời tuổi trẻ', 'thanh niên trai tráng' không phải tên báo", () => {

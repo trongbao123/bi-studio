@@ -24,6 +24,7 @@ import { DesktopTools } from "./desktop-tools";
 import { MetadataHoldNotice } from "@/components/flow/metadata-hold-notice";
 import { PanelActions } from "@/app/videos/hub-client";
 import { canOwnerApprove } from "@/lib/video-review";
+import { isFootballStory } from "@/lib/football/football-story";
 
 /** Canvas React Flow nạp lười, chỉ ở trình duyệt: JS của @xyflow không nằm trong gói đầu trang; trong lúc chờ hiện khung xương. */
 const FlowCanvas = dynamic(() => import("./flow-canvas"), {
@@ -234,6 +235,21 @@ function useLiveFlow(initial: FlowData) {
   return { data, live, conn };
 }
 
+function rerenderControls({ data, stale, baseIssues }: { data: FlowData; stale: boolean; baseIssues: Issue[] }) {
+  const { video, series, youtube } = data;
+  const owner = { genre: series.genre, channel: youtube.channelKey };
+  const slimRewriting = Boolean(video.meta?.slimRewriting);
+  const football = isFootballStory(owner);
+  const candidate = { ...owner, status: video.status, slimRewriting };
+  const rerenderShown = canQuickRerender(candidate, stale);
+  const offersRerenderAdvice = stale && !football;
+  const issues: Issue[] = offersRerenderAdvice
+    ? [{ tone: "warn", text: "Video kẹt ở \"đang render\" — job có thể đã bị huỷ, bấm Render lại", card: "video" }, ...baseIssues]
+    : baseIssues;
+
+  return { football, rerenderShown, issues };
+}
+
 function Studio({ radioEditor, embedded = false, data: initial, layout, layoutH, subLayout, subLayoutH, scores, longAssetId = null }: Props) { // clean-scan-allow: existing render controller; only adds the Crew tab link here.
   const { data, live, conn } = useLiveFlow(initial);
   const { cards, issues: baseIssues } = useMemo(() => buildFlow(data), [data]);
@@ -255,10 +271,7 @@ function Studio({ radioEditor, embedded = false, data: initial, layout, layoutH,
   const onClient = useSyncExternalStore(noopSubscribe, () => true, () => false);
   const stale = onClient && isStale(v);
   const thumb = v.meta?.yt?.thumb ?? v.files["thumbnail.jpg"] ?? null;
-  const rerenderShown = canQuickRerender({ status: v.status, slimRewriting: Boolean(v.meta?.slimRewriting) }, stale);
-  const issues: Issue[] = stale
-    ? [{ tone: "warn", text: "Video kẹt ở \"đang render\" — job có thể đã bị huỷ, bấm Render lại", card: "video" }, ...baseIssues]
-    : baseIssues;
+  const { football, rerenderShown, issues } = rerenderControls({ data, stale, baseIssues });
   const summary = summarizeFlow(cards, issues);
   const overview = !embedded && scores !== undefined;
 
@@ -399,7 +412,7 @@ function Studio({ radioEditor, embedded = false, data: initial, layout, layoutH,
         <div className="border-b border-border bg-surface-1 px-4 py-2.5 lg:flex lg:items-center lg:gap-3">
           <span className="text-sm text-muted max-lg:hidden">Video đang chờ chủ kênh duyệt:</span>
           <MetadataHoldNotice issues={v.meta?.metadataIssues} />
-          <PanelActions key={v.id} videoId={v.id} assetId={longAssetId} metadataIssues={v.meta?.metadataIssues} canApprove canRerender={false} canRepublish={false} />
+          <PanelActions key={v.id} videoId={v.id} assetId={longAssetId} metadataIssues={v.meta?.metadataIssues} canApprove={!data.series.approvalExpired} discards={football} canRerender={false} canRepublish={false} />
         </div>
       )}
       <nav aria-label="Phát hành clip dọc" className="max-lg:hidden flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border bg-surface-1 px-4 py-2 text-sm">

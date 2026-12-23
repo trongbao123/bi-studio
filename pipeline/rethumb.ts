@@ -16,6 +16,7 @@ import { thumbnail } from "./render";
 import { THUMB_IDS, THUMB_LAYOUT, thumbStyles, thumbFile, thumbSeed, type ThumbId } from "./thumb-plan";
 import { chooseThumbnail, setThumbnail } from "./youtube";
 import { noNameRule, thumbTextRule } from "@/lib/meta-rules";
+import { assertCommonWriting } from "@/lib/football/football-story";
 import { PipelinePromptKey } from "@/lib/prompts/enums/PipelinePromptKey.enum";
 import { promptText } from "@/lib/prompts/store";
 
@@ -40,6 +41,8 @@ export async function rethumb(videoId: number) {
   if (!v?.meta || !v.youtubeVideoId) throw new Error(`Video #${videoId} chưa có trên YouTube.`);
   const [c] = await db().select().from(chapters).where(eq(chapters.id, v.chapterId));
   const [s] = await db().select().from(series).where(eq(series.id, c.seriesId));
+  assertCommonWriting(s);
+
   // Tập: đọc tóm tắt mọi chương trong tập; video chương lẻ: chương của nó.
   const ids = v.meta.compilation?.videoIds ?? [];
   const chs = ids.length

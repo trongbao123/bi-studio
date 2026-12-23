@@ -8,6 +8,8 @@ import { STAGE_LABELS, STORY_STAGES, videoHref, type StoryAction, type StoryFlow
 import type { Video } from "@/db/schema";
 import { formatQcTime, REVIEW_STATUSES } from "@/lib/video-review";
 import { DECIMAL_COMMA, MAX_NAMED_MOMENTS, MAX_QC_MARKERS, QC_CRITERION_LABELS, TWO_DIGITS, VIEW_LOCALE, VIEW_TIME_ZONE } from "./constants/video-detail.constant";
+import { EXPIRED_BOX_BODY } from "@/lib/football/constants/review.constant";
+import type { FootballReview } from "@/lib/football/edition-review";
 import { OwnerActionKind } from "./enums/OwnerActionKind.enum";
 import { WEB_TEXT_FALLBACK_LABEL, WEB_TEXT_HEADING } from "@/lib/web-text/constants/web-text.constant";
 import { OwnerTone } from "./enums/OwnerTone.enum";
@@ -179,6 +181,8 @@ export interface OwnerBox {
   canReturn: boolean;
   /** Lỗi metadata còn lại; có thì hỏi lại trước khi duyệt/đăng. */
   metadataIssues?: readonly string[] | null;
+  /** Bản tin bóng đá: lối trả về là bỏ hẳn bản này. */
+  discards?: boolean;
 }
 
 /** Đầu vào dựng hộp Việc của bạn. */
@@ -207,6 +211,8 @@ export interface OwnerBoxInput {
   editChapterHref: string | null;
   /** Bây giờ. */
   now: Date;
+  /** Bản tin bóng đá, null hoặc vắng với kênh khác. */
+  football?: Pick<FootballReview, "expired"> | null;
 }
 
 /**
@@ -647,6 +653,38 @@ function headingOf(facts: OwnerBoxInput): string {
   return STATE_HEADING[flow.state];
 }
 
+const HELD_EDIT_HREF_MARK = "#edit-held";
+
+function acceptedFootballButton({ button, expired }: { button: OwnerButton | null; expired: boolean }): OwnerButton | null {
+  if (!button) {
+    return null;
+  }
+
+  const rebuilds = button.kind === OwnerActionKind.Rerender || Boolean(button.href?.includes(HELD_EDIT_HREF_MARK));
+  const lateApproval = expired && button.kind === OwnerActionKind.Approve;
+  const refused = rebuilds || lateApproval;
+
+  return refused ? null : button;
+}
+
+function asFootballBox({ box, facts }: { box: OwnerBox; facts: OwnerBoxInput }): OwnerBox {
+  const { football, phase, flow, hasExport } = facts;
+  if (!football) {
+    return box;
+  }
+
+  const { expired } = football;
+  const awaitsOwner = phase === VideoPhase.Review && flow.stage === StoryStage.ReviewVideo && flow.state !== StageState.Blocked;
+  const lateReview = awaitsOwner && expired;
+  const lateDiscard = lateReview && hasExport;
+  const primary = acceptedFootballButton({ button: box.primary, expired });
+  const secondary = acceptedFootballButton({ button: box.secondary, expired });
+  const body = lateReview ? EXPIRED_BOX_BODY : box.body;
+  const canReturn = box.canReturn || lateDiscard;
+
+  return { ...box, primary, secondary, body, canReturn, discards: true };
+}
+
 /**
  * Dựng hộp "Việc của bạn": một nút chính, một nút phụ, nút nào khoá đều có lý do.
  * @param facts - luồng, giai đoạn video và những việc đang làm được
@@ -659,7 +697,10 @@ export function describeOwnerBox(facts: OwnerBoxInput): OwnerBox {
   const body = bodyOf(facts, isReview);
   const heading = headingOf(facts);
 
-  return { tone: STATE_TONE[flow.state], badge: STATE_BADGE[flow.state], heading, body, primary, secondary, canReturn: isReview && facts.canApprove };
+  const shared = { tone: STATE_TONE[flow.state], badge: STATE_BADGE[flow.state], heading, body, primary, secondary, canReturn: isReview && facts.canApprove };
+  const box = asFootballBox({ box: shared, facts });
+
+  return box;
 }
 
 /** Đầu vào chọn các khối phụ của mặt duyệt. */

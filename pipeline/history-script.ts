@@ -17,6 +17,9 @@ import { loadSecrets } from "@/lib/secrets";
 import { escapeHtml, notify, WEB_URL } from "@/lib/notify";
 import { FactCheckFailedError } from "@/lib/story/fact-check";
 import { isHistoryStory } from "@/lib/story/history";
+import { assertCommonWriting } from "@/lib/football/football-story";
+import { resolveChapterId } from "./history-chapter-ref";
+import { notAwaitingUploadReconcile } from "@/lib/youtube-reconcile";
 import { maxContinues } from "@/lib/story/prompts";
 import { getChapter, getSeries, hasUnresolvedOpeningGate, notifyUnresolvedOpeningGateOnce, writeChapterStep } from "@/lib/story/service";
 import { CrewRecorder, runUrl, type CrewJobCtx } from "./crew";
@@ -56,11 +59,20 @@ export async function buildHistoryVideo(videoId: number, allowAutoPublish = fals
   const { renderHistoryVideo, HistoryQcError } = await import("./history-render");
   const [current] = await db().select({ meta: videos.meta, chapterId: videos.chapterId }).from(videos).where(eq(videos.id, videoId));
   if (!current) throw new Error(`Không có video #${videoId}`);
+
+  const getVideoSeries = async () => {
+    const chapter = await getChapter(current.chapterId);
+    const owner = await getSeries(chapter.seriesId);
+
+    return owner;
+  };
+  const currentOwner = await getVideoSeries();
+  assertCommonWriting(currentOwner);
+
   if (current.meta?.compilation) {
     await (await import("./compile")).holdCompilationForRework(videoId);
     return null;
   }
-  const getVideoSeries = async () => getSeries((await getChapter(current.chapterId)).seriesId);
   if (current.meta?.historyFinishPending) {
     await finishHistoryVideo({ videoId, series: await getVideoSeries(), allowAutoPublish });
     return null;
@@ -84,28 +96,12 @@ export async function buildHistoryVideo(videoId: number, allowAutoPublish = fals
   }
 }
 
-/** `factcheck:` nhận id chương ("123") hoặc "<id bộ>/<số đề tài>" ("2/1") — không cần tra id chương trong DB. */
-export function parseChapterRef(ref: string): { chapterId: number } | { seriesId: number; number: number } | null {
-  const pair = /^(\d+)\/(\d+)$/.exec(ref.trim());
-  if (pair) return { seriesId: Number(pair[1]), number: Number(pair[2]) };
-  return /^\d+$/.test(ref.trim()) ? { chapterId: Number(ref) } : null;
-}
-
-async function resolveChapterId(ref: string): Promise<number> {
-  const parsed = parseChapterRef(ref);
-  if (!parsed) throw new Error(`factcheck: không hiểu "${ref}" — dùng id chương hoặc <id bộ>/<số đề tài>`);
-  if ("chapterId" in parsed) return parsed.chapterId;
-  const [row] = await db().select({ id: chapters.id }).from(chapters).where(and(eq(chapters.seriesId, parsed.seriesId), eq(chapters.number, parsed.number)));
-  if (!row) throw new Error(`factcheck: bộ #${parsed.seriesId} không có đề tài số ${parsed.number}`);
-  return row.id;
-}
-
 /** Soát lại + chốt một kịch bản lịch sử (CLI `factcheck:<id chương | bộ/số>`); đạt → chương `draft` (historyauto xếp hàng dựng), còn lỗi → null (đã báo Telegram). */
 export async function recheckHistoryScript(ref: string): Promise<{ chapterId: number; words: number; blocked: boolean } | null> {
   await loadSecrets(true);
   const chapterId = await resolveChapterId(ref);
   const chapter = await getChapter(chapterId);
-  const s = await getSeries(chapter.seriesId);
+  const s = assertCommonWriting(await getSeries(chapter.seriesId));
   const skip = recheckSkipReason(isHistoryStory(s), chapter);
   if (skip) {
     console.log(`• Bỏ qua soát lại chương #${chapterId}: ${skip}`);
@@ -128,7 +124,7 @@ export async function recheckHistoryScript(ref: string): Promise<{ chapterId: nu
  * hàng dựng (`startNextHistoryVideo`). */
 export async function writeHistoryScript(seriesId: number): Promise<{ chapterId: number; words: number; blocked: boolean; openingGate: OpeningGateState | null } | null> {
   await loadSecrets(true);
-  const s = await getSeries(seriesId);
+  const s = assertCommonWriting(await getSeries(seriesId));
   const topics = await db().select().from(chapters).where(eq(chapters.seriesId, seriesId)).orderBy(asc(chapters.number));
   const next = await pickChapterWithinQuota(topics);
   if (!next) {
@@ -237,7 +233,7 @@ async function claimHistoryVideo(videoId: number): Promise<boolean> {
   const claimed = await db()
     .update(videos)
     .set({ status: "rendering", error: null, uploadStatus: "none", uploadError: null, updatedAt: new Date() })
-    .where(and(eq(videos.id, videoId), inArray(videos.status, ["queued", "failed"]), isNull(videos.youtubeVideoId), withoutRunningLegacyEdit()))
+    .where(and(eq(videos.id, videoId), inArray(videos.status, ["queued", "failed"]), isNull(videos.youtubeVideoId), withoutRunningLegacyEdit(), notAwaitingUploadReconcile))
     .returning({ id: videos.id });
   return claimed.length > 0;
 }
@@ -525,7 +521,9 @@ export async function resumeOrStopAfterBudget(seriesId: number, title: string, e
 export async function historyAuto(seriesId: number): Promise<void> {
   await loadSecrets(true);
   if (await studioAiPaused()) return;
-  const s = await getSeries(seriesId);
+
+  const s = assertCommonWriting(await getSeries(seriesId));
+
   try {
     await historyAutoStep(seriesId, s);
   } catch (e) {

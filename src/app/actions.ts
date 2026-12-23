@@ -13,7 +13,9 @@ import { SERIES_TAG, TRENDS_TAG } from "@/lib/cache-tags";
 import { appSettings, chapters, series, videos } from "@/db/schema";
 import { layoutKey, mergeLayout, pickSubPositions, type Orientation, type Pos } from "@/lib/flow/layout";
 import { draftBible, planChapters, writeChapterStep, type WriteMode } from "@/lib/story/service";
-import { REWRITE_HOLD_MESSAGE } from "@/lib/flow/video-tools";
+import { chapterApprovalMessage, rerenderBlockedReason } from "@/lib/flow/video-tools";
+import { assertCommonWriting } from "@/lib/football/football-story";
+import { chapterOwnerColumns, videoOwnerColumns } from "@/lib/video-owner-columns";
 import { dispatchRender, dispatchTrends, queueVideo } from "@/lib/story/videos";
 import { manualRequeueValues } from "@/../pipeline/voice-fail-streak";
 import { isChannelKey, saveYoutubeAuth, updateYoutubeSnippet } from "@/lib/youtube";
@@ -60,6 +62,7 @@ export async function createSeriesAction(_: ActionState, form: FormData): Promis
 
   let id = 0;
   const state = await attempt(async () => {
+    assertCommonWriting({ channel, genre });
     const draft = await draftBible(idea, genre);
     const [row] = await db()
       .insert(series)
@@ -134,7 +137,7 @@ export async function saveChapterAction(chapterId: number, _: ActionState, form:
 
 export async function setApprovedAction(chapterId: number, approved: boolean): Promise<ActionState> {
   return attempt(async () => {
-    const [row] = await db().select({ content: chapters.content, factIssues: chapters.factIssues, openingGate: chapters.openingGate }).from(chapters).where(eq(chapters.id, chapterId));
+    const [row] = await db().select({ content: chapters.content, factIssues: chapters.factIssues, openingGate: chapters.openingGate, ...chapterOwnerColumns }).from(chapters).where(eq(chapters.id, chapterId));
 
     if (approved && !row?.content) throw new Error("Chương chưa có nội dung.");
     // Kênh lịch sử: kịch bản còn lỗi sự thật không được duyệt (duyệt = render).
@@ -148,13 +151,8 @@ export async function setApprovedAction(chapterId: number, approved: boolean): P
     }
     updateTag(SERIES_TAG);
     revalidatePath("/", "layout");
-    // LIFE-OPENING-GATE AC-1/AC-3: cổng mở đầu/kịch bản không chặn duyệt tay (chỉ chặn tự duyệt) — báo rõ chủ
-    // kênh đang bỏ qua cổng để reviewer/Studio không hiểu nhầm chương này đã đạt. "pending" (review round 1 #5):
-    // chương viết trên web (Vercel) chưa được chấm — đường web là đường chính tạo "pending" nên cảnh báo rõ
-    // thay vì im lặng duyệt + render luôn một mở đầu/kịch bản chưa qua cổng.
-    if (approved && row?.openingGate?.status === "blocked") return "Đã duyệt tay — bỏ qua cổng mở đầu/kịch bản trượt luật, đang render video.";
-    if (approved && row?.openingGate?.status === "pending") return "Đã duyệt — NHƯNG mở đầu/kịch bản CHƯA được chấm (viết trên web, bỏ qua vì giới hạn 300s). Đang render video — chủ kênh nên tự nghe lại mở đầu.";
-    return approved ? "Đã duyệt — đang render video." : "Đã bỏ duyệt.";
+
+    return chapterApprovalMessage({ approved, ...row });
   });
 }
 
@@ -191,11 +189,13 @@ export async function retryHeldChapterAction(source: Pick<HeldChapterEdit, "vide
 export async function rerenderAction(videoId: number): Promise<ActionState> {
   return attempt(async () => {
     if (await studioAiPaused()) throw new Error(PAUSED_AI_MESSAGE);
-    const [v] = await db().select({ status: videos.status, uploadStatus: videos.uploadStatus, slimRewriting: sql<boolean>`coalesce(${videos.meta}->>'slimRewriting' = 'true', false)` }).from(videos).where(eq(videos.id, videoId));
+
+    const [v] = await db().select({ status: videos.status, uploadStatus: videos.uploadStatus, slimRewriting: sql<boolean>`coalesce(${videos.meta}->>'slimRewriting' = 'true', false)`, ...videoOwnerColumns }).from(videos).where(eq(videos.id, videoId));
     if (!v) throw new Error("Không có video.");
-    if (v.slimRewriting) throw new Error(REWRITE_HOLD_MESSAGE);
-    if (v.status === "published") throw new Error("Video đã đăng — không render lại.");
-    if (v.uploadStatus === "uploading") throw new Error("Đang upload YouTube — chờ xong rồi hãy render lại.");
+
+    const blockedReason = rerenderBlockedReason(v);
+    if (blockedReason) throw new Error(blockedReason);
+
 
     const [queued] = await db().update(videos)
       .set(manualRequeueValues())
@@ -352,7 +352,7 @@ export async function optimizeSeoAction(videoId: number): Promise<ActionState> {
       if (fresh?.meta) row.v.meta = fresh.meta;
     }
     const { v, c, s } = row;
-    const life = isLifeStory(s);
+    const life = isLifeStory(assertCommonWriting(s));
     const existing = v.meta!;
     const regenerate = async () => {
       const meta = await refreshLifeMetadata({ series: s, chapter: c, existing });

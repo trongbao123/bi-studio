@@ -15,6 +15,7 @@ import type { VideoInsight, VideoInsightsSnapshot } from "@/lib/video-insights-s
 import { MetricTone } from "@/lib/studio/enums/MetricTone.enum";
 import { TONE_COLOR } from "@/lib/studio/constants/metric-tone.constant";
 import { ctrTone, percentText, retentionTone } from "@/lib/studio/metric-tone";
+import { describeFootballDeadline, type FootballReview } from "@/lib/football/edition-review";
 
 const REASON_ICON_SIZE = 12;
 const CLOCK_ICON_SIZE = 14;
@@ -150,6 +151,18 @@ interface RowProps {
   scores: ReviewScores | undefined;
   /** Bây giờ. */
   now: Date;
+  review?: FootballReview;
+}
+
+const APPROVAL_STATUSES: readonly VideoCard["status"][] = ["awaiting_approval", "held"];
+
+function ReviewLine({ video, review }: { video: VideoCard; review: FootballReview }) {
+  if (!APPROVAL_STATUSES.includes(video.status)) return null;
+
+  const deadline = describeFootballDeadline(review);
+  const tone = review.expired ? "text-danger" : "text-amber-300";
+
+  return <p className={`text-sm lg:text-xs ${tone}`}>{deadline} · {review.warnings.length} cảnh báo</p>;
 }
 
 /**
@@ -158,7 +171,7 @@ interface RowProps {
  * @param props - video, số liệu đồng bộ, trạng thái mở
  * @returns dòng danh sách
  */
-export function VideoRow({ video, snapshot, insights, active, opened, openHref, scores, now }: RowProps) {
+export function VideoRow({ video, snapshot, insights, active, opened, openHref, scores, now, review }: RowProps) {
   const title = videoTitle(video);
   const channel = channelName(video.channel);
   const origin = channel === video.seriesTitle ? video.seriesTitle : `${video.seriesTitle} · ${channel}`;
@@ -184,6 +197,7 @@ export function VideoRow({ video, snapshot, insights, active, opened, openHref, 
           <span className="truncate" title={origin}>{origin}</span>
           <Reason video={video} />
         </div>
+        {review && <ReviewLine video={video} review={review} />}
       </div>
       <div className="hidden w-28 shrink-0 lg:block"><ProgressBar video={video} /></div>
       {(video.youtubeVideoId || video.youtubeShortId) && (

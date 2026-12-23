@@ -2,6 +2,8 @@
  * Hồ sơ nội dung theo kênh: mỗi kênh một ngách (kênh gốc = tiên hiệp, "chuyen-doi" = chuyện đời / tâm lý).
  * Những chỗ chữ cố định kiểu tiên hiệp (hashtag, tên playlist, câu kêu gọi) đọc từ đây thay vì viết cứng.
  */
+import { FOOTBALL_CHANNEL_KEY } from "@/lib/football/football-story";
+
 export type ChannelProfile = {
   /** Thể loại tổng quát cho tên playlist: "Truyện Audio Tu Tiên". */
   playlistLabel: string;
@@ -53,6 +55,15 @@ const PROFILES: Record<string, ChannelProfile> = {
     publishHourUtc: 12,
     cadence: "video mới mỗi 3 ngày",
     youtubeTitle: "Sử Ký Kể Chuyện",
+  },
+  [FOOTBALL_CHANNEL_KEY]: {
+    playlistLabel: "Bóng Đá Cà Khịa",
+    hashtags: ["#BongDa", "#BongDaCaKhia", "#TinBongDa"],
+    shortHashtags: ["#shorts", "#bongda", "#bongdacakhia"],
+    publishEveryDays: 1,
+    publishHourUtc: 13,
+    cadence: "bản tin sáng và tối mỗi ngày",
+    youtubeTitle: "Bóng Đá Cà Khịa",
   },
 };
 

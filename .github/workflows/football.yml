@@ -1,0 +1,174 @@
+name: football
+run-name: ${{ inputs.series_id && 'football-manual' || 'football' }}
+# Cron chạy cả ngày vì cron GitHub trễ 3-6 giờ (đo các lượt daily); bước "window" xem giờ VN THẬT lúc chạy và thoát trong
+# vài giây khi không có việc. Repo public nên không tốn phút. Route Vercel cron cũng dispatch workflow này.
+on:
+  schedule:
+    - cron: "7,27,47 * * * *"
+  workflow_dispatch:
+    inputs:
+      series_id:
+        description: "Chạy tay một bộ bóng đá (kể cả khi đang tắt tự chạy). Trống = chỉ kiểm khung đang mở."
+        required: false
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ${{ vars.RUNNER_LABEL || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      series: ${{ inputs.series_id && format('[{0}]', inputs.series_id) || (steps.window.outputs.yield != 'true' && steps.due.outputs.series) || '[]' }}
+      manual: ${{ inputs.series_id && 'manual' || '' }}
+    steps:
+      # Giờ VN: khung sáng 06:00, tối 18:00 (làm tiếp tới 10:30, 22:30), dọn sau hạn dựng 12:00 và 24:00, nhắc và gỡ
+      # quanh hạn đăng 16:00 và 10:00. Còn lượt chạy tay dưới 60 phút chưa xong thì nhịp tự động vẫn dọn và báo nhưng không
+      # xếp job dựng, để lượt tay không bị thay trong hàng đợi.
+      - id: window
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MANUAL_SERIES: ${{ inputs.series_id }}
+        run: |
+          now=$((10#${NOW_HHMM:-$(TZ=Asia/Ho_Chi_Minh date +%H%M)}))
+          open=false
+          for span in 0000-0100 0600-1100 1200-1300 1500-1700 1800-2230; do
+            if [ "$now" -ge $((10#${span%-*})) ] && [ "$now" -le $((10#${span#*-})) ]; then open=true; fi
+          done
+          yield=false
+          if [ -n "$MANUAL_SERIES" ]; then
+            open=true
+          elif [ "$open" = true ]; then
+            waiting=$(gh run list -R "$GITHUB_REPOSITORY" -w football.yml -L 30 --json displayTitle,status,createdAt -q '[.[] | select(.displayTitle == "football-manual" and .status != "completed" and (.createdAt | fromdateiso8601) > (now - 3600))] | length' || echo 0)
+            if [ "${waiting:-0}" != 0 ]; then yield=true; fi
+          fi
+          echo "open=$open" >> "$GITHUB_OUTPUT"
+          echo "yield=$yield" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: steps.window.outputs.open == 'true'
+      - uses: pnpm/action-setup@v4
+        if: steps.window.outputs.open == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.window.outputs.open == 'true'
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+        if: steps.window.outputs.open == 'true'
+      - id: due
+        if: steps.window.outputs.open == 'true' && !inputs.series_id
+        run: pnpm exec tsx pipeline/football-due.ts
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SECRETS_KEY: ${{ secrets.SECRETS_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          VAPID_SUBJECT: ${{ secrets.VAPID_SUBJECT }}
+  produce:
+    needs: check
+    if: needs.check.outputs.series != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        series_id: ${{ fromJSON(needs.check.outputs.series) }}
+    concurrency:
+      group: football-${{ matrix.series_id }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    runs-on: ${{ vars.RUNNER_LABEL || 'ubuntu-latest' }}
+    timeout-minutes: 180 # viết ~30 phút + dựng ≤ 90 phút + cài đặt; khung có hạn dựng 6 giờ kể từ lúc mở
+    env:
+      SERIES_ARG: ${{ matrix.series_id }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - uses: ./.github/actions/setup-ffmpeg
+      - uses: ./.github/actions/setup-vieneu
+      - run: pnpm install --frozen-lockfile
+      - run: which google-chrome || pnpm exec playwright-core install chromium --with-deps
+        continue-on-error: true
+      - run: sudo apt-get install -y -qq --no-install-recommends fonts-dejavu-core fonts-noto-core || true
+      - id: cli-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cli
+          key: cli-${{ runner.arch }}-claude2.1.311-codex0.166.0-gemini0.65.0
+      - if: steps.cli-cache.outputs.cache-hit != 'true'
+        run: npm i -g --prefix ~/.cli @anthropic-ai/claude-code@2.1.311 @openai/codex@0.166.0 @google/gemini-cli@0.65.0
+        continue-on-error: true
+      - run: echo "$HOME/.cli/bin" >> "$GITHUB_PATH"
+      - id: agy-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/bin/agy
+          key: agy-${{ runner.os }}-${{ runner.arch }}-v1
+      - name: Antigravity CLI (Gemini gói Pro)
+        continue-on-error: true
+        env:
+          AGY_OAUTH_TOKEN: ${{ secrets.AGY_OAUTH_TOKEN }}
+          AGY_CACHED: ${{ steps.agy-cache.outputs.cache-hit }}
+        run: |
+          [ -n "$AGY_OAUTH_TOKEN" ] || { echo "Chưa có secret AGY_OAUTH_TOKEN — bỏ qua Antigravity"; exit 0; }
+          [ "$AGY_CACHED" = "true" ] && [ -x ~/.local/bin/agy ] || curl -fsSL https://antigravity.google/cli/install.sh | bash
+          mkdir -p ~/.gemini/antigravity-cli
+          printf '%s' "$AGY_OAUTH_TOKEN" > ~/.gemini/antigravity-cli/antigravity-oauth-token
+          chmod 600 ~/.gemini/antigravity-cli/antigravity-oauth-token
+          echo "MATON_AGY_BIN=$HOME/.local/bin/agy" >> "$GITHUB_ENV"
+      - run: node scripts/migrate.mjs || (sleep 15 && node scripts/migrate.mjs)
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      # Cache cảnh chỉ của video đang dở: giọng và cảnh đã xong không phải làm lại, không cộng dồn video khác. Không xoá chủ
+      # động (sẽ phải cấp thêm quyền ghi Actions); khung đã xong không còn ai đọc cache của nó nên GitHub tự bỏ sau 7 ngày.
+      - id: pending
+        run: pnpm exec tsx pipeline/football-due.ts pending "$SERIES_ARG"
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SECRETS_KEY: ${{ secrets.SECRETS_KEY }}
+      - if: steps.pending.outputs.video != ''
+        uses: actions/cache/restore@v4
+        with:
+          path: .render/football
+          key: football-${{ matrix.series_id }}-video-${{ steps.pending.outputs.video }}-${{ github.run_id }}
+          restore-keys: football-${{ matrix.series_id }}-video-${{ steps.pending.outputs.video }}-
+      - id: produce
+        timeout-minutes: 150
+        run: pnpm exec tsx pipeline/render.ts "footballauto:$SERIES_ARG${MANUAL:+:$MANUAL}"
+        env:
+          MANUAL: ${{ needs.check.outputs.manual }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SECRETS_KEY: ${{ secrets.SECRETS_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          CLAUDE_CODE_OAUTH_TOKEN_2: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_2 }}
+          CLAUDE_CODE_OAUTH_TOKEN_3: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_3 }}
+          CODEX_AUTH_JSON: ${{ secrets.CODEX_AUTH_JSON }}
+          CODEX_TEXT_AUTH_JSON: ${{ secrets.CODEX_TEXT_AUTH_JSON }}
+          GROK_AUTH_JSON: ${{ secrets.GROK_AUTH_JSON }}
+          GOOGLE_CLOUD_PROJECT: ${{ vars.GOOGLE_CLOUD_PROJECT }}
+          GEMINI_OAUTH_CREDS: ${{ secrets.GEMINI_OAUTH_CREDS }}
+          MATON_AGY_BIN: ${{ vars.MATON_AGY_BIN || env.MATON_AGY_BIN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          VAPID_SUBJECT: ${{ secrets.VAPID_SUBJECT }}
+      # Chỉ lưu khi khung còn dựng tiếp được: hết lượt hoặc quá giờ thì không lượt nào đọc cache đó nữa.
+      - id: left
+        if: always() && steps.produce.outcome != 'skipped'
+        run: pnpm exec tsx pipeline/football-due.ts pending "$SERIES_ARG"
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SECRETS_KEY: ${{ secrets.SECRETS_KEY }}
+      - if: always() && steps.left.outputs.video != ''
+        uses: actions/cache/save@v4
+        with:
+          path: .render/football
+          key: football-${{ matrix.series_id }}-video-${{ steps.left.outputs.video }}-${{ github.run_id }}

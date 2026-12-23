@@ -4,6 +4,8 @@ import { ExternalLink, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { returnVideo, returnVideoWithNotes } from "@/app/studio/actions";
+import { FootballDiscardConfirm } from "@/components/football-discard";
+import { DISCARD_LABEL } from "@/lib/football/constants/review.constant";
 import { composeReturnNote, returnNoteTooLong } from "@/lib/storyboard/return-notes";
 import { MAX_RETURN_NOTE_CHARS } from "@/lib/storyboard/constants/storyboard.constant";
 import { OwnerActionKind } from "./enums/OwnerActionKind.enum";
@@ -95,7 +97,11 @@ export function OwnerBoxView({ box, videoId, assetId, notes = [] }: OwnerBoxView
   const { run, handlers, isPending, result } = useOwnerActions(videoId, assetId, box.metadataIssues);
   const [isReturning, setIsReturning] = useState(false);
   const style = TONE_STYLE[box.tone];
-  const hasNotes = notes.length > 0;
+  const hasNotes = notes.length > 0 && !box.discards;
+  const returnLabel = box.discards ? DISCARD_LABEL : "Trả về kèm ghi chú";
+  const showsDiscard = isReturning && box.discards;
+  const showsNoteForm = isReturning && !box.discards && !hasNotes;
+  const discard = (note: string) => run(() => returnVideo(videoId, note, assetId));
 
   const renderButton = (button: OwnerButton, className: string) => {
     if (button.kind === OwnerActionKind.Link) {
@@ -126,10 +132,11 @@ export function OwnerBoxView({ box, videoId, assetId, notes = [] }: OwnerBoxView
       {box.canReturn && (
         <div className="space-y-2">
           {!hasNotes && <button type="button" aria-expanded={isReturning} onClick={() => setIsReturning((open) => !open)} disabled={isPending} className="text-sm text-muted underline underline-offset-4">
-            Trả về kèm ghi chú
+            {returnLabel}
           </button>}
           {hasNotes && <NotesReturnForm notes={notes} isPending={isPending} onSubmit={() => run(() => returnVideoWithNotes(videoId, notes, assetId))} />}
-          {isReturning && !hasNotes && (
+          {showsDiscard && <FootballDiscardConfirm pending={isPending} onCancel={() => setIsReturning(false)} onConfirm={discard} />}
+          {showsNoteForm && (
             <form className="flex gap-2" action={(form) => run(() => returnVideo(videoId, String(form.get("note") ?? ""), assetId))}>
               <input type="text" name="note" aria-label="Lý do trả lại" placeholder="Lý do trả lại, hoặc ghi chú từng đoạn ở dải thời gian" required disabled={isPending} />
               <button type="submit" disabled={isPending} className="shrink-0 rounded-lg border border-border-strong px-3 text-sm">Gửi</button>

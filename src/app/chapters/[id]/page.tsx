@@ -53,6 +53,8 @@ import { DoctorEmpty, DoctorPanel, DoctorRounds } from "./doctor-panel";
 import { OutlineBrief } from "./outline-brief";
 import { ScriptRecovery } from "./script-recovery";
 import { WebWritePanel } from "./web-write-panel";
+import { withoutSharedWriting } from "@/lib/football/edition-review";
+import { isFootballStory } from "@/lib/football/football-story";
 import "./chapter.css";
 
 export const maxDuration = 300;
@@ -158,6 +160,15 @@ function RewriteBanner({ video }: { video: NonNullable<ChapterWorkspace["video"]
   return banner;
 }
 
+function chapterChoices({ series, facts }: { series: ChapterWorkspace["series"]; facts: Parameters<typeof chapterPrimaryAction>[0] }) {
+  const football = isFootballStory(series);
+  const chosenAction = chapterPrimaryAction(facts);
+  const primary = withoutSharedWriting({ action: chosenAction, football });
+  const offersWebWrite = !football && canUseWebWrite(facts.state);
+
+  return { football, primary, offersWebWrite };
+}
+
 /**
  * Bố cục trang chương đã có dữ liệu.
  * @param props - Dữ liệu chương và giá trị thô của `?view=` `?tab=`.
@@ -179,7 +190,7 @@ function ChapterWorkspaceView({ workspace, targetWords, view, tab }: { workspace
   const liveWords = progress?.words ?? 0;
   const writing = state === ChapterPageState.Writing;
   const blockedReason = isHistory ? approvalBlockedReason(chapter) : null;
-  const primary = chapterPrimaryAction({ state, hasContent, blockedReason, videoId, progress: snapshot });
+  const { football, primary, offersWebWrite } = chapterChoices({ series, facts: { state, hasContent, blockedReason, videoId, progress: snapshot } });
   const menuItems = chapterMenuItems({ state, primaryKind: primary.kind, videoId });
   const contentWords = wordCount(chapter.content);
   const words = writing ? Math.max(contentWords, liveWords) : contentWords;
@@ -216,13 +227,13 @@ function ChapterWorkspaceView({ workspace, targetWords, view, tab }: { workspace
         {!writing && doctor && <DoctorPanel doctor={doctor} />}
         {!writing && !doctor && <DoctorEmpty />}
       </div>
-      <div className="ch-sec ch-pad"><OwnerFeedback chapterId={chapter.id} /></div>
+      {!football && <div className="ch-sec ch-pad"><OwnerFeedback chapterId={chapter.id} /></div>}
     </>
   );
 
   const toolsPanel = (
     <>
-      {canUseWebWrite(state) && <div className="ch-sec ch-pad"><WebWritePanel chapterId={chapter.id} prompt={prompt ?? ""} hasContent={hasContent} /></div>}
+      {offersWebWrite && <div className="ch-sec ch-pad"><WebWritePanel chapterId={chapter.id} prompt={prompt ?? ""} hasContent={hasContent} /></div>}
       {isLife && hasContent && (
         <div className="ch-sec ch-pad">
           <div className="ch-sec-h"><h2 className="t1">Công cụ kịch bản</h2><span className="t3">Chuyện đời</span></div>

@@ -1,28 +1,29 @@
 import { ChannelTone } from "../enums/ChannelTone.enum";
 import type { ChannelBrand } from "../interfaces/channel-brand.interface";
 
-/** Logo "cả hai kênh". */
+/** Logo "tất cả kênh". */
 export const ALL_CHANNELS_BRAND: ChannelBrand = { mark: "BI", tone: ChannelTone.Brand };
 
 /** Ký hiệu và màu theo khoá kênh. */
 export const CHANNEL_BRANDS: Record<string, ChannelBrand> = {
   "chuyen-doi": { mark: "CĐ", tone: ChannelTone.A },
   "lich-su": { mark: "SK", tone: ChannelTone.B },
+  "bong-da": { mark: "BĐ", tone: ChannelTone.Brand },
 };
 
 /** Tên ngắn của kênh cho màn hẹp, để nút lọc không bị cắt. */
-export const CHANNEL_SHORT_NAMES: Record<string, string> = { "chuyen-doi": "Chuyện Đời", "lich-su": "Sử Ký" };
+export const CHANNEL_SHORT_NAMES: Record<string, string> = { "chuyen-doi": "Chuyện Đời", "lich-su": "Sử Ký", "bong-da": "Bóng Đá" };
 
-/** Chữ lựa chọn "cả hai kênh". */
-export const ALL_CHANNELS_LABEL = "Cả hai kênh";
+/** Chữ lựa chọn "tất cả kênh". */
+export const ALL_CHANNELS_LABEL = "Tất cả kênh";
 
-/** Dòng phụ khi đang xem cả hai kênh. */
-export const ALL_CHANNELS_HINT = "2 kênh chủ lực";
+/** Dòng phụ khi đang xem tất cả kênh. */
+export const ALL_CHANNELS_HINT = "Các kênh chủ lực";
 
 /** Dòng phụ khi đang lọc một kênh. */
 export const FILTERED_CHANNEL_HINT = "Đang lọc theo kênh";
 
-/** Khoá gửi cho cookie kênh khi chọn cả hai kênh. */
+/** Khoá gửi cho cookie kênh khi chọn tất cả kênh. */
 export const ALL_CHANNELS_VALUE = "all";
 
 /** Chữ máy rảnh. */

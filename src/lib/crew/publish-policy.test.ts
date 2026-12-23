@@ -6,6 +6,10 @@ describe("publishPolicy", () => {
     expect(await publishPolicy("lich-su")).toBe(DEFAULT_PUBLISH_POLICY);
     expect(await publishPolicy("chuyen-doi")).toBe("hybrid");
   });
+
+  it("bóng đá luôn chờ chủ kênh duyệt", async () => {
+    expect(await publishPolicy("bong-da")).toBe("approve");
+  });
 });
 
 describe("normalizePublishPolicies", () => {

@@ -5,12 +5,10 @@ import { passesPublicationReview, PUBLICATION_REVIEW_REQUIRED } from "@/lib/crew
 import { loadQcThresholds } from "@/lib/crew/qc-score";
 import { companionMeta, publishCompanionShort, queueCompanion } from "./companion-short";
 import { addToSeriesPlaylist, playlistUrl } from "./playlist";
-import { createReadStream } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
-import { Readable } from "node:stream";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { chapters, series, videos } from "@/db/schema";
+import { chapters, series, videos, type VideoMeta } from "@/db/schema";
 import { escapeHtml, notify, WEB_URL } from "@/lib/notify";
 import { requiresEditorApproval } from "@/lib/radio-editor/publication";
 import { accessToken, channelOfVideo, cleanTags, getYoutubeAuth, noAngle, YoutubeAuthError } from "@/lib/youtube";
@@ -21,6 +19,19 @@ import { Tracker } from "./progress";
 import { isLifeStory } from "@/lib/story/life";
 import { METADATA_HOLD_REASON } from "@/lib/story/metadata-hold";
 import { keepOrNextSlot } from "./schedule";
+import { isFootballStory, type StoryOwner } from "@/lib/football/football-story";
+import { FOOTBALL_OWNER_ONLY_MESSAGE, FOOTBALL_PUBLISH_EXPIRED_MESSAGE } from "@/lib/football/constants/publication.constant";
+import { footballTags } from "@/lib/football/youtube-meta";
+import { videoOwnerColumns } from "@/lib/video-owner-columns";
+import { publicationBlockReason } from "./football-publication";
+import { announceFootballOverdue } from "./football-edition-deadline";
+import { isAwaitingUploadReconcile } from "@/lib/youtube-reconcile";
+import { recordPublicationFailure, type UploadReceipt } from "./youtube-publication-failure";
+import { PublicationStateUnrecorded } from "./youtube-publication-unrecorded";
+import { markUploadInFlight, unclaimedUpload, writeUploadState } from "./youtube-upload-state";
+import { transferVideo } from "./youtube-upload-transfer";
+import { YoutubeUploadUncertain } from "./youtube-upload-uncertain";
+import { YoutubeUploadClaimed } from "./youtube-upload-claimed";
 import { DEFAULT_THUMB, pickBestThumb, type ThumbId, type ThumbScores } from "./thumb-plan";
 import { scoreThumbnail } from "./vidiq";
 
@@ -32,8 +43,10 @@ export type Upload = { file: string; title: string; description: string; tags: s
 /** Ghi vai channel-manager vào crew_jobs (spec §6) — một bản dùng chung cho mọi bộ truyện gọi `publishToYoutube`. */
 const recorder = new CrewRecorder();
 
+type BeforeTransfer = () => Promise<() => Promise<void>>;
+
 /** Upload resumable: xin URL phiên rồi PUT cả file (stream, không nạp vào RAM). Trả id video YouTube. */
-export async function uploadVideo(token: string, u: Upload) {
+export async function uploadVideo(token: string, u: Upload, beforeTransfer?: BeforeTransfer) {
   const size = (await stat(u.file)).size;
   const init = await fetch("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status", {
     method: "POST",
@@ -54,15 +67,13 @@ export async function uploadVideo(token: string, u: Upload) {
   if (init.ok) await recordYoutubeUnits("videoUpload");
   const location = init.headers.get("location");
   if (!init.ok || !location) throw new YoutubeUploadNotStarted(`YouTube từ chối upload: ${init.status} ${(await init.text()).slice(0, 300)}`);
-  const res = await fetch(location, {
-    method: "PUT",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "video/mp4", "Content-Length": String(size) },
-    body: Readable.toWeb(createReadStream(u.file)) as ReadableStream,
-    duplex: "half",
-  } as RequestInit);
-  const body = (await res.json().catch(() => ({}))) as { id?: string; error?: { message?: string } };
-  if (!res.ok || !body.id) throw new Error(`Upload YouTube lỗi: ${res.status} ${body.error?.message ?? ""}`);
-  return body.id;
+
+  const release = await beforeTransfer?.();
+  try {
+    return await transferVideo({ location, token, file: u.file, size });
+  } finally {
+    await release?.();
+  }
 }
 
 export async function setThumbnail(token: string, videoId: string, file: string) {
@@ -115,13 +126,17 @@ export async function autoPublishEligible(videoId: number, currentQc?: typeof vi
   if (!process.env.GITHUB_ACTIONS) return false;
 
   const [row] = await db()
-    .select({ ytId: videos.youtubeVideoId, manualPublication: elderManualPublication, autoPublish: series.autoPublish, episodeChapters: series.episodeChapters, meta: videos.meta, channel: series.channel, qc: videos.qc, assets: videos.assets })
+    .select({ ytId: videos.youtubeVideoId, manualPublication: elderManualPublication, autoPublish: series.autoPublish, episodeChapters: series.episodeChapters, meta: videos.meta, genre: series.genre, channel: series.channel, qc: videos.qc, assets: videos.assets, uploadError: videos.uploadError })
     .from(videos)
     .innerJoin(chapters, eq(chapters.id, videos.chapterId))
     .innerJoin(series, eq(series.id, chapters.seriesId))
     .where(eq(videos.id, videoId));
   const requiresOwnerPublication = row?.manualPublication || row?.meta?.elderRewriteState || row?.meta?.slimRewriting || row?.meta?.metadataIssues?.length;
-  if (requiresOwnerPublication) {
+  if (requiresOwnerPublication || isAwaitingUploadReconcile(row?.uploadError)) {
+    return false;
+  }
+
+  if (isFootballStory(row)) {
     return false;
   }
 
@@ -151,6 +166,76 @@ interface YoutubePublicationFiles {
   thumbs?: { id: ThumbId; file: string }[];
 }
 
+function warnUnrecorded(error: unknown) {
+  const reason = error instanceof Error ? error.message : error;
+  console.warn("⚠ Không ghi được tiến độ lượt đăng:", reason);
+}
+
+interface UploadAnnouncement {
+  videoId: number;
+  youtubeId: string;
+  title: string;
+  publishAt: Date | null;
+  job: Awaited<ReturnType<CrewRecorder["start"]>>;
+}
+
+async function announceUpload({ videoId, youtubeId, title, publishAt, job }: UploadAnnouncement): Promise<void> {
+  const headline = publishAt ? "Đã lên lịch đăng" : "Đã đăng công khai";
+  const when = publishAt ? `📅 ${slot(publishAt)}\n` : "";
+  const link = `youtu.be/${youtubeId}`;
+  await job.done({ summary: `${headline}: ${link}` });
+
+  const message = `📺 <b>${headline} YouTube</b>\n${escapeHtml(title)}\n${when}https://${link}\n👉 ${WEB_URL}/videos/${videoId}`;
+  await notify(message);
+}
+
+interface UploadRun {
+  videoId: number;
+  receipt: UploadReceipt;
+}
+
+function markBeforeTransfer({ videoId, receipt }: UploadRun): BeforeTransfer {
+  const mark = async () => {
+    const release = await markUploadInFlight(videoId);
+
+    receipt.marked = true;
+
+    return release;
+  };
+
+  return mark;
+}
+
+interface UploadFailure extends UploadRun {
+  error: unknown;
+  message: string;
+  track: Tracker;
+  job: Awaited<ReturnType<CrewRecorder["start"]>>;
+}
+
+async function yieldClaimedUpload({ error, job }: Pick<UploadFailure, "error" | "job">): Promise<void> {
+  if (error instanceof YoutubeUploadClaimed) {
+    await job.fail(error).catch(warnUnrecorded);
+    throw error;
+  }
+}
+
+async function settleUploadError({ videoId, receipt, error, message, track, job }: UploadFailure): Promise<void> {
+  const needsReconnect = error instanceof YoutubeAuthError;
+  const outcomeUnknown = error instanceof YoutubeUploadUncertain;
+  const failure = { videoId, receipt, message, needsReconnect, outcomeUnknown };
+  const { unrecorded, claimed } = await recordPublicationFailure(failure);
+  if (claimed) {
+    await yieldClaimedUpload({ error: new YoutubeUploadClaimed(`Video #${videoId} đang được một lượt khác đăng — lượt này dừng.`, { cause: error }), job });
+  }
+
+  await track.flush().catch(warnUnrecorded);
+  await job.fail(error).catch(warnUnrecorded);
+  if (unrecorded) {
+    throw new PublicationStateUnrecorded(`Chưa ghi được trạng thái đăng của video #${videoId}.`, { cause: error });
+  }
+}
+
 /** Persist a declined reservation before the renderer completes. */
 interface ReservedUploadCheck {
   /** Current video that owns the upload reservation. */
@@ -159,10 +244,31 @@ interface ReservedUploadCheck {
   ownerPublication?: true;
 }
 
+async function assertContentPublishable({ video, ownerPublication }: ReservedUploadCheck): Promise<void> {
+  const [owner] = await db().select(videoOwnerColumns).from(videos).where(eq(videos.id, video.id));
+  if (!owner) {
+    return;
+  }
+
+  const blockReason = await publicationBlockReason({ chapterId: video.chapterId, ...owner });
+  if (blockReason === FOOTBALL_PUBLISH_EXPIRED_MESSAGE) {
+    await announceFootballOverdue({ chapterId: video.chapterId, videoId: video.id });
+  }
+
+  if (blockReason) {
+    throw new Error(blockReason);
+  }
+
+  if (!ownerPublication && isFootballStory(owner)) {
+    throw new Error(FOOTBALL_OWNER_ONLY_MESSAGE);
+  }
+}
+
 /** Release declined reservations while preserving their rendered assets and status. */
 async function retainUploadReservation({ video: v, ownerPublication }: ReservedUploadCheck): Promise<boolean> {
-  const reservation = and(eq(videos.id, v.id), eq(videos.uploadStatus, YOUTUBE_UPLOAD_RESERVED_STATUS), isNull(videos.youtubeVideoId));
+  const reservation = unclaimedUpload(v.id);
   try {
+    await assertContentPublishable({ video: v, ownerPublication });
     if (v.meta?.slimRewriting || await hasLifeElderRewriteHold(v.chapterId)) {
       throw new Error("Chương đang giữ viết lại, bỏ qua đăng video cùng chương.");
     }
@@ -187,15 +293,39 @@ async function retainUploadReservation({ video: v, ownerPublication }: ReservedU
   return true;
 }
 
+interface UploadTagSource {
+  owner: StoryOwner | undefined;
+  tags: string[];
+  life: boolean;
+  publicationChannel: string | null | undefined;
+}
+
+function uploadTags({ owner, tags, life, publicationChannel }: UploadTagSource): string[] {
+  if (isFootballStory(owner)) {
+    return footballTags(tags);
+  }
+
+  return cleanTags(tags, life, publicationChannel);
+}
+
+function joinsSeriesPlaylist({ owner, meta }: { owner: StoryOwner | undefined; meta: VideoMeta }): boolean {
+  const singleOrEpisode = !meta.compilation || Boolean(meta.compilation.episode);
+
+  return singleOrEpisode && !isFootballStory(owner);
+}
+
 /**
- * Đăng video đã render lên YouTube theo lịch. Người gọi đã "giữ chỗ" (`uploadStatus = uploading`):
- * render sau khi `autoPublishEligible`, hoặc nút "Đăng lại". Mọi lỗi → `failed` + báo Telegram, video vẫn `ready` để đăng tay.
+ * Đăng video đã render lên YouTube theo lịch (bóng đá: công khai ngay, không khung giờ, không Short).
+ * Người gọi đã "giữ chỗ" (`uploadStatus = uploading`): render sau khi `autoPublishEligible`, hoặc nút "Đăng lại". Lỗi trước khi YouTube
+ * nhận video → `failed`, đăng tay được; lỗi sau đó không mở đường đăng lại (xem `recordPublicationFailure`).
+ * @throws PublicationStateUnrecorded khi YouTube chưa nhận video mà DB cũng không ghi được `failed`
+ * @throws YoutubeUploadClaimed khi lượt khác đã giữ video
  */
 export async function publishToYoutube(videoId: number, files: YoutubePublicationFiles) {
   const [v] = await db().select().from(videos).where(eq(videos.id, videoId));
   if (!v) return;
 
-  if (v.uploadStatus !== YOUTUBE_UPLOAD_RESERVED_STATUS) {
+  if (v.uploadStatus !== YOUTUBE_UPLOAD_RESERVED_STATUS || isAwaitingUploadReconcile(v.uploadError)) {
     return;
   }
 
@@ -207,6 +337,7 @@ export async function publishToYoutube(videoId: number, files: YoutubePublicatio
   const track = new Tracker(videoId, v.progress);
   track.start("youtube", { long: 1 });
   const job = await recorder.start("channel-manager", { videoId, chapterId: v.chapterId, runUrl: runUrl() });
+  const receipt: UploadReceipt = {};
   try {
     if (files.longAssetId !== v.assets["long.mp4"] || !passesPublicationReview({
       qc: v.qc, assetId: files.longAssetId, passScore: (await loadQcThresholds()).pass,
@@ -218,21 +349,26 @@ export async function publishToYoutube(videoId: number, files: YoutubePublicatio
     const auth = await getYoutubeAuth(channel);
     if (!auth) throw new YoutubeAuthError(`Chưa kết nối YouTube${channel === "main" ? "" : ` cho kênh "${channel}"`} — bấm “Kết nối YouTube” trên node Đăng YouTube.`);
     const token = await accessToken(auth.refreshToken);
-    const publishAt = await keepOrNextSlot(v.publishAt, channel);
     const meta = v.meta;
+    const [ser] = await db().select({ genre: series.genre, channel: series.channel }).from(videos).innerJoin(chapters, eq(chapters.id, videos.chapterId)).innerJoin(series, eq(series.id, chapters.seriesId)).where(eq(videos.id, videoId));
+    const publishAt = isFootballStory(ser) ? null : await keepOrNextSlot(v.publishAt, channel);
 
     track.log("youtube", "Upload video dài");
-    const [ser] = await db().select({ genre: series.genre }).from(videos).innerJoin(chapters, eq(chapters.id, videos.chapterId)).innerJoin(series, eq(series.id, chapters.seriesId)).where(eq(videos.id, videoId));
     const life = isLifeStory(ser);
     const publicationChannel = meta.lifeMetadataVersion ? auth.channel : undefined;
-    const tags = cleanTags(meta.tags, life, publicationChannel);
-    const id = await uploadVideo(token, { file: files.long, title: noAngle(meta.title), description: noAngle(meta.description), tags, publishAt });
+    const tags = uploadTags({ owner: ser, tags: meta.tags, life, publicationChannel });
+    const upload = { file: files.long, title: noAngle(meta.title), description: noAngle(meta.description), tags, publishAt };
+    const id = await uploadVideo(token, upload, markBeforeTransfer({ videoId, receipt }));
     // Lưu id ngay: lỗi ở bước sau cũng không upload trùng lần nữa.
-    await db().update(videos).set({ youtubeVideoId: id, youtubeUrl: `https://youtu.be/${id}`, publishAt, meta: companionMeta(queueCompanion(files.longAssetId, id, tags)) }).where(eq(videos.id, videoId));
+    const companion = publishAt ? { meta: companionMeta(queueCompanion(files.longAssetId, id, tags)) } : {};
+
+    receipt.row = { youtubeVideoId: id, youtubeUrl: `https://youtu.be/${id}`, publishAt: publishAt ?? new Date(), ...companion };
+    await writeUploadState({ videoId, patch: { ...receipt.row, uploadError: null } });
+    receipt.saved = true;
     track.tick("youtube", "long", `Video dài: youtu.be/${id}`);
 
     // Video chương tự vào danh sách phát của bộ truyện (bản gộp 5 chương cũ thì không — tránh lặp nội dung; tập ngày thì có).
-    if (!meta.compilation || meta.compilation.episode) {
+    if (joinsSeriesPlaylist({ owner: ser, meta })) {
       const [ch] = await db().select({ seriesId: chapters.seriesId }).from(chapters).where(eq(chapters.id, v.chapterId));
       await addToSeriesPlaylist(ch.seriesId, id).then(
         (pl) => track.log("youtube", `Đã thêm vào danh sách phát ${playlistUrl(pl)}`),
@@ -265,21 +401,11 @@ export async function publishToYoutube(videoId: number, files: YoutubePublicatio
     track.finish("youtube");
     await track.flush();
     await db().update(videos).set({ status: "published", uploadStatus: "scheduled", updatedAt: new Date() }).where(eq(videos.id, videoId));
-    await job.done({ summary: `Đã lên lịch đăng: youtu.be/${id}` });
-    await notify(
-      `📺 <b>Đã lên lịch đăng YouTube</b>\n${escapeHtml(meta.title)}\n📅 ${slot(publishAt)}\n` +
-        `https://youtu.be/${id}\n👉 ${WEB_URL}/videos/${videoId}`,
-    );
+    await announceUpload({ videoId, youtubeId: id, title: meta.title, publishAt, job });
   } catch (e) {
+    await yieldClaimedUpload({ error: e, job });
     const msg = e instanceof Error ? e.message : String(e);
     track.finish("youtube", "error", msg.slice(0, 500));
-    await track.flush();
-    await db().update(videos).set({ uploadStatus: "failed", uploadError: msg.slice(0, 1000) }).where(eq(videos.id, videoId));
-    await job.fail(e);
-    await notify(
-      `⚠️ <b>Tự đăng YouTube lỗi</b> video #${videoId}\n${escapeHtml(msg.slice(0, 300))}\n` +
-        (e instanceof YoutubeAuthError ? "Vào web bấm “Kết nối YouTube” lại.\n" : "") +
-        `Video vẫn sẵn sàng để đăng tay 👉 ${WEB_URL}/videos/${videoId}`,
-    );
+    await settleUploadError({ videoId, receipt, error: e, message: msg, track, job });
   }
 }

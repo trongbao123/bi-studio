@@ -9,6 +9,9 @@ import { approveVideo, returnVideo } from "@/app/studio/actions";
 import { bulkPublishQuestion, confirmMetadataPublish } from "@/lib/story/metadata-hold";
 import { useVideoTool, VideoToolResultNote, VIDEO_TOOL_COPY } from "@/components/flow/video-tools";
 import type { VideoToolId } from "@/lib/flow/video-tools";
+import { FootballDiscardConfirm } from "@/components/football-discard";
+import { DISCARD_LABEL } from "@/lib/football/constants/review.constant";
+import { isBulkAllowed } from "@/lib/football/edition-review";
 
 type Selection = { ids: Set<number>; toggle: (id: number) => void; clear: () => void; selectMany: (ids: number[]) => void };
 
@@ -38,7 +41,7 @@ function pressHotkeyButton(key: string) {
  * @param props - thứ tự video đang hiện, video đang mở, query lọc và video còn lỗi metadata
  * @returns danh sách kèm thanh thao tác
  */
-export function VideoHub({ order, active, filterQuery, metadataPending = [], children }: { order: number[]; active: number | null; filterQuery: string; metadataPending?: readonly number[]; children: React.ReactNode }) {
+export function VideoHub({ order, active, filterQuery, metadataPending = [], rerenderBlocked = [], republishBlocked = [], children }: { order: number[]; active: number | null; filterQuery: string; metadataPending?: readonly number[]; rerenderBlocked?: readonly number[]; republishBlocked?: readonly number[]; children: React.ReactNode }) {
   const [picked, setIds] = useState<Set<number>>(new Set());
   const router = useRouter();
   // Chỉ tính những video còn trên trang (đổi tab/trang) để thanh bulk không đếm sai.
@@ -91,7 +94,7 @@ export function VideoHub({ order, active, filterQuery, metadataPending = [], chi
     document.querySelector(`[data-video-row="${active}"]`)?.scrollIntoView({ block: "nearest" });
   }, [active]);
 
-  return <SelectionContext.Provider value={selection}>{children}<BulkBar metadataPending={metadataPending} /></SelectionContext.Provider>;
+  return <SelectionContext.Provider value={selection}>{children}<BulkBar metadataPending={metadataPending} rerenderBlocked={rerenderBlocked} republishBlocked={republishBlocked} /></SelectionContext.Provider>;
 }
 
 /** Ô chọn của một dòng/thẻ. */
@@ -133,7 +136,7 @@ async function runEach(ids: number[], run: (id: number) => Promise<ActionState>)
  * @param props - video còn lỗi metadata trên trang
  * @returns thanh thao tác, null khi không chọn và không có kết quả
  */
-function BulkBar({ metadataPending }: { metadataPending: readonly number[] }) {
+function BulkBar({ metadataPending, rerenderBlocked, republishBlocked }: { metadataPending: readonly number[]; rerenderBlocked: readonly number[]; republishBlocked: readonly number[] }) {
   const { ids, clear } = useSelection();
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -158,6 +161,10 @@ function BulkBar({ metadataPending }: { metadataPending: readonly number[] }) {
     return bulkPublishQuestion(selected, pendingIds);
   };
 
+  const selected = [...ids];
+  const offersRerender = isBulkAllowed({ selected, blocked: rerenderBlocked });
+  const offersRepublish = isBulkAllowed({ selected, blocked: republishBlocked });
+
   return (
     <div role="toolbar" aria-label="Thao tác hàng loạt"
       className="fixed inset-x-3 bottom-[calc(var(--tabbar-h)+1rem)] z-40 mx-auto flex max-w-xl flex-wrap items-center gap-2 rounded-xl border border-border bg-[#11131c]/95 px-3 py-2 text-sm shadow-2xl backdrop-blur">
@@ -165,12 +172,12 @@ function BulkBar({ metadataPending }: { metadataPending: readonly number[] }) {
         <>
           <span className="font-semibold tabular-nums">{count} đã chọn</span>
           <span className="mx-1 h-4 w-px bg-border" aria-hidden="true" />
-          <button type="button" disabled={pending} onClick={() => run("Render lại", rerenderAction)} className="btn-secondary inline-flex items-center gap-1.5 !px-2.5 !py-1 text-xs max-lg:!min-h-11">
+          {offersRerender && <button type="button" disabled={pending} onClick={() => run("Render lại", rerenderAction)} className="btn-secondary inline-flex items-center gap-1.5 !px-2.5 !py-1 text-xs max-lg:!min-h-11">
             {pending ? <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> : <RotateCcw className="size-3.5" aria-hidden="true" />} Render lại
-          </button>
-          <button type="button" disabled={pending} onClick={() => run("Đăng lại", retryPublishAction, republishQuestion())} className="btn-secondary inline-flex items-center gap-1.5 !px-2.5 !py-1 text-xs max-lg:!min-h-11">
+          </button>}
+          {offersRepublish && <button type="button" disabled={pending} onClick={() => run("Đăng lại", retryPublishAction, republishQuestion())} className="btn-secondary inline-flex items-center gap-1.5 !px-2.5 !py-1 text-xs max-lg:!min-h-11">
             <Send className="size-3.5" aria-hidden="true" /> Đăng lại
-          </button>
+          </button>}
           <button type="button" onClick={clear} className="icon-btn ml-auto !size-7 text-muted max-lg:!size-11" aria-label="Bỏ chọn (Esc)" title="Bỏ chọn (Esc)">
             <X className="size-4" aria-hidden="true" />
           </button>
@@ -206,6 +213,7 @@ type PanelActionProps = {
   canRequc?: boolean;
   /** Lỗi metadata còn lại; có thì hỏi lại trước khi duyệt/đăng. */
   metadataIssues?: readonly string[] | null;
+  discards?: boolean;
 };
 
 /**
@@ -213,7 +221,7 @@ type PanelActionProps = {
  * @param props - video, các việc được phép và lỗi metadata còn lại
  * @returns cụm nút, null khi không có việc
  */
-export function PanelActions({ videoId, canApprove, assetId, canRerender, canRepublish, canRequc = false, metadataIssues }: PanelActionProps) {
+export function PanelActions({ videoId, canApprove, assetId, canRerender, canRepublish, canRequc = false, metadataIssues, discards = false }: PanelActionProps) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [result, setResult] = useState<ActionState>({});
@@ -230,22 +238,29 @@ export function PanelActions({ videoId, canApprove, assetId, canRerender, canRep
     if (confirmMetadataPublish(metadataIssues, (message) => window.confirm(message))) act(run);
   };
 
-  if (!canApprove && !canRerender && !canRepublish && !canRequc) return null;
+  const offersReturn = canApprove || discards;
+  const offered = [offersReturn, canRerender, canRepublish, canRequc];
+  const hasAction = offered.some(Boolean);
+  if (!hasAction) return null;
+
+  const returnLabel = discards ? DISCARD_LABEL : "Trả về";
+  const showsNoteForm = returning && !discards;
+  const showsDiscard = returning && discards;
 
   return (
     <div className={ACTIONS_BAR}>
       <div className="flex gap-2 lg:flex-wrap">
         {canApprove && (
-          <>
-            <button type="button" data-hotkey="approve" disabled={pending || !assetId} onClick={() => publish(() => approveVideo(videoId, assetId))}
-              title={assetId ? "Duyệt đăng (A)" : "Chưa có bản xuất long.mp4"} className={`btn-primary ${ACTION_BUTTON}`}>
-              Duyệt đăng <kbd className="rounded bg-black/25 px-1 text-xs max-lg:hidden">A</kbd>
-            </button>
-            <button type="button" data-hotkey="return" disabled={pending} aria-expanded={returning} onClick={() => setReturning((v) => !v)}
-              className={`btn-secondary ${ACTION_BUTTON}`}>
-              Trả về <kbd className="rounded bg-white/10 px-1 text-xs max-lg:hidden">R</kbd>
-            </button>
-          </>
+          <button type="button" data-hotkey="approve" disabled={pending || !assetId} onClick={() => publish(() => approveVideo(videoId, assetId))}
+            title={assetId ? "Duyệt đăng (A)" : "Chưa có bản xuất long.mp4"} className={`btn-primary ${ACTION_BUTTON}`}>
+            Duyệt đăng <kbd className="rounded bg-black/25 px-1 text-xs max-lg:hidden">A</kbd>
+          </button>
+        )}
+        {offersReturn && (
+          <button type="button" data-hotkey="return" disabled={pending} aria-expanded={returning} onClick={() => setReturning((v) => !v)}
+            className={`btn-secondary ${ACTION_BUTTON}`}>
+            {returnLabel} <kbd className="rounded bg-white/10 px-1 text-xs max-lg:hidden">R</kbd>
+          </button>
         )}
         {canRerender && (
           <button type="button" disabled={pending} onClick={() => window.confirm("Render lại video này?") && act(() => rerenderAction(videoId))}
@@ -267,7 +282,8 @@ export function PanelActions({ videoId, canApprove, assetId, canRerender, canRep
         )}
         {pending && <Loader2 className="size-4 self-center animate-spin text-muted" aria-label="Đang xử lý" />}
       </div>
-      {returning && (
+      {showsDiscard && <FootballDiscardConfirm pending={pending} onCancel={() => setReturning(false)} onConfirm={(note) => act(() => returnVideo(videoId, note, assetId))} />}
+      {showsNoteForm && (
         <form className="flex gap-2" action={(form) => {
           const note = String(form.get("note") ?? "");
           act(() => returnVideo(videoId, note, assetId));

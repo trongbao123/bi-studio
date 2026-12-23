@@ -20,6 +20,7 @@ import { duration, ffmpeg } from "./ffmpeg";
 import { metadataHold } from "./life-meta-hold";
 import { radioQcContext } from "./radio-qc-context";
 import { canonicalLongAssetName, downloadReleaseAsset, ensureRelease, uploadAsset } from "./release";
+import { FOOTBALL_CHANNEL_KEY, isFootballStory } from "@/lib/football/football-story";
 
 const LONG_ASSET = "long.mp4";
 const DURATION_TOLERANCE_SECONDS = 0.5;
@@ -41,6 +42,7 @@ export async function remasterVideo(videoId: number): Promise<void> {
   const [c] = await db().select().from(chapters).where(eq(chapters.id, v.chapterId));
   const [s] = await db().select().from(series).where(eq(series.id, c.seriesId));
   const channel = s.channel === "lich-su" ? "lich-su" : "chuyen-doi";
+  const policyChannel = isFootballStory(s) ? FOOTBALL_CHANNEL_KEY : channel;
 
   const dir = await mkdtemp(path.join(tmpdir(), `remaster-${videoId}-`));
   try {
@@ -60,7 +62,7 @@ export async function remasterVideo(videoId: number): Promise<void> {
       videoId, file: out, channel, cues: [], seconds,
       radio,
       context,
-      policy: await publishPolicy(channel), thresholds: await loadQcThresholds(),
+      policy: await publishPolicy(policyChannel), thresholds: await loadQcThresholds(),
     });
     const releaseId = await ensureRelease(videoId, false);
     // Bản dài có thể đang cất dưới tên edit-export-*/owner-revision-* (cùng id với long.mp4): thay đúng khoá đó, rồi trỏ long.mp4 sang id mới.

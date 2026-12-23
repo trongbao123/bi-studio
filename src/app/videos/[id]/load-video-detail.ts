@@ -6,15 +6,17 @@ import type { StoryFlow } from "@/lib/story-flow/flow";
 import { chapterHref, describeStoryFlow, videoPhaseOf } from "@/lib/story-flow/flow";
 import type { VideoPhase } from "@/lib/story-flow/enums/VideoPhase.enum";
 import { videoPanel, type VideoPanelData } from "@/lib/studio";
-import { canOwnerApprove } from "@/lib/video-review";
+import type { FootballReview } from "@/lib/football/edition-review";
+import { decidePanelActions } from "../panel-decision";
 import { webArtProgressForDisplay } from "@/lib/web-artist/queue";
 import { webTextProgress } from "@/lib/web-text/records";
 import { classifyVideoError } from "@/app/videos/video-error";
 import { availableVideoTools } from "@/lib/flow/video-tools";
+import { videoOwnerColumns } from "@/lib/video-owner-columns";
 import { normalizeProgress, type VideoProgress } from "@/lib/flow/progress";
 import type { StoryboardIndex } from "@/lib/storyboard/storyboard.types";
 import { musicAssetNames } from "./video-detail";
-import { EDIT_HELD_ANCHOR, FAILED_UPLOAD_STATUS, REPUBLISH_VIDEO_STATUS, RERENDER_TOOL } from "./constants/video-detail.constant";
+import { EDIT_HELD_ANCHOR, RERENDER_TOOL } from "./constants/video-detail.constant";
 
 /** Mã phân loại lỗi đăng nhập AI hết phiên (`classifyVideoError`). */
 const AI_AUTH_ERROR = "ai-auth";
@@ -51,6 +53,8 @@ export interface VideoDetail {
   music: string[];
   /** Bây giờ. */
   now: Date;
+  /** Bản tin bóng đá: hạn đăng và cảnh báo; null hoặc vắng với kênh khác. */
+  football?: FootballReview | null;
 }
 
 /**
@@ -77,6 +81,7 @@ async function loadExtras(videoId: number) {
       storyboard: sql<StoryboardIndex | null>`${videos.meta}->'storyboard'`,
       progress: LEAN_PROGRESS_SQL,
       musicSources: sql<unknown>`${videos.meta}->'musicSources'`,
+      ...videoOwnerColumns,
     })
     .from(videos)
     .innerJoin(chapters, eq(chapters.id, videos.chapterId))
@@ -104,14 +109,13 @@ export async function loadVideoDetail(videoId: number): Promise<VideoDetail | nu
   const webText = (await webTextProgress({ videoIds: [card.id] })).get(card.id) ?? null;
   const video = { id: card.id, status: card.status, uploadStatus: card.uploadStatus, error: card.error, uploadError, youtubeVideoId: card.youtubeVideoId, publishAt, hasExport: Boolean(longAssetId), webArt, webText };
   const flow = describeStoryFlow({ chapterId: panel.chapterId, chapterStatus: extras.chapterStatus, hasContent: extras.hasContent, video, isWebWriting: false, now });
-  const tools = availableVideoTools({ hasExport: Boolean(longAssetId), status: card.status, uploadStatus: card.uploadStatus, youtubeVideoId: card.youtubeVideoId, slimRewriting, life });
+  const tools = availableVideoTools({ hasExport: Boolean(longAssetId), status: card.status, uploadStatus: card.uploadStatus, youtubeVideoId: card.youtubeVideoId, slimRewriting, life, genre: extras.genre, channel: extras.channel });
   const isLoginExpired = classifyVideoError(card.error ?? "").id === AI_AUTH_ERROR;
-  const canRepublish = !card.youtubeVideoId && card.status === REPUBLISH_VIDEO_STATUS && card.uploadStatus === FAILED_UPLOAD_STATUS;
+  const { review: football, canApprove, canRepublish } = await decidePanelActions(panel);
 
   const editChapterHref = panel.editableChapter ? `${chapterHref(panel.chapterId)}${EDIT_HELD_ANCHOR}` : null;
-  const canApprove = Boolean(longAssetId) && canOwnerApprove(card);
   const canRerender = !panel.editableChapter && tools.includes(RERENDER_TOOL);
   const phase = videoPhaseOf(video);
 
-  return { panel, flow, phase, storyboard: extras.storyboard, progress: normalizeProgress(extras.progress), music: musicAssetNames(extras.musicSources), qc: extras.qc, passScore: thresholds.pass, title: extras.title, isLoginExpired, now, editChapterHref, canApprove, canRerender, canRepublish };
+  return { panel, flow, phase, storyboard: extras.storyboard, progress: normalizeProgress(extras.progress), music: musicAssetNames(extras.musicSources), qc: extras.qc, passScore: thresholds.pass, title: extras.title, isLoginExpired, now, editChapterHref, canApprove, canRerender, canRepublish, football };
 }

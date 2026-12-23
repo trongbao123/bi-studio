@@ -8,6 +8,7 @@ import { AudioLines, Check, ChevronDown, Inbox, Wand2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { disconnectYoutubeAction, markPublishedAction, optimizeSeoAction, retryPublishAction, updateFlowSettingsAction, updateNarratorAction } from "@/app/actions";
 import { confirmMetadataPublish } from "@/lib/story/metadata-hold";
+import { isFootballStory } from "@/lib/football/football-story";
 import { saveJobRoutesAction } from "@/app/studio/ai/actions";
 import { BrandIcon } from "@/components/brand-icons";
 import { PublicationLinks, Row } from "./publication-links";
@@ -356,7 +357,9 @@ function Seo({ data, tab }: PanelProps) {
   if (tab === "log") return <StepLog data={data} id="agent" />;
   const model = data.video.progress?.steps.agent?.model;
   const score = hasSeoMeta(m) ? scoreMeta(m!, data.series.title) : null;
-  return (
+  const owner = { genre: data.series.genre, channel: data.youtube.channelKey };
+  const rewritable = !isFootballStory(owner);
+  const sections = (
     <>
       <Sec
         title="Chat model"
@@ -379,7 +382,7 @@ function Seo({ data, tab }: PanelProps) {
         <Empty text="Chưa có SEO & thumbnail cho video này." />
       ) : (
         <>
-          <SeoSummary score={score} videoId={data.video.id} />
+          <SeoSummary score={score} videoId={data.video.id} rewritable={rewritable} />
           <ScoredSec title="Tiêu đề YouTube" seo={score.title}>
             <Code>{m.title}</Code>
           </ScoredSec>
@@ -417,6 +420,8 @@ function Seo({ data, tab }: PanelProps) {
       )}
     </>
   );
+
+  return sections;
 }
 
 const info = (id: ProviderId) => PROVIDERS.find((p) => p.id === id)!;
@@ -480,7 +485,7 @@ function AiPicker({ data, job, label }: { data: FlowData; job: keyof typeof PICK
 }
 
 /** Điểm SEO tổng (trung bình 4 mục) — như vòng điểm của vidIQ. */
-function SeoSummary({ score, videoId }: { score: ReturnType<typeof scoreMeta>; videoId: number }) {
+function SeoSummary({ score, videoId, rewritable }: { score: ReturnType<typeof scoreMeta>; videoId: number; rewritable: boolean }) {
   const total = totalScore(score);
   const deg = Math.round((total / 100) * 360);
   const color = total >= 80 ? "#34d399" : total >= 50 ? "#fbbf24" : "#fb7185";
@@ -493,6 +498,7 @@ function SeoSummary({ score, videoId }: { score: ReturnType<typeof scoreMeta>; v
       setMsg(r);
       router.refresh();
     });
+
   return (
     <div className="mb-7 rounded-xl border border-border bg-card/60 px-4 py-3">
       <div className="flex items-center gap-4">
@@ -508,7 +514,7 @@ function SeoSummary({ score, videoId }: { score: ReturnType<typeof scoreMeta>; v
           </p>
         </div>
       </div>
-      {total < SEO_TARGET && (
+      {rewritable && total < SEO_TARGET && (
         <button
           type="button"
           onClick={fill}

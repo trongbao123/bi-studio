@@ -23,6 +23,7 @@ import { parseId } from "@/lib/params";
 import { chapterStep, type ChapterVideoState } from "@/lib/story/chapter-step";
 import { HISTORY_GENRE, isHistoryStory } from "@/lib/story/history";
 import { isLifeStory } from "@/lib/story/life";
+import { isFootballStory } from "@/lib/football/football-story";
 import { latestCriticScores, seriesCover } from "@/lib/story/series-view";
 import { webWritingChapterIds } from "@/lib/story-flow/board";
 import { loadActiveWriteProgress } from "@/lib/story/write-progress-query";
@@ -110,6 +111,8 @@ async function SeriesDetail({ params, searchParams }: { params: Promise<{ id: st
     seriesCover(id),
   ]);
   if (!s) notFound();
+  const football = isFootballStory(s);
+  const emptyHint = football ? "Kênh bóng đá tự tạo bản tin sáng và tối khi bộ đang tự chạy." : "Mở “Lên dàn ý thêm chương” để AI lên dàn ý các chương đầu.";
   const narratorKind = narratorKindOf({ life: isLifeStory(s), history: isHistoryStory(s) });
   const chapterIds = list.map((c) => c.id);
   const [scores, activeWriting] = await Promise.all([latestCriticScores(chapterIds), loadActiveWriteProgress()]);
@@ -128,7 +131,9 @@ async function SeriesDetail({ params, searchParams }: { params: Promise<{ id: st
     const isWriting = writingIds.has(row.chapter.id);
     const bucket = kanbanBucketOf({ chapterStatus: row.chapter.status, video, isWriting });
 
-    return { chapter: row.chapter, step: row.step, score: row.score, verdict: row.scoreVerdict, bucket, canWrite: bucket === ProgressBucket.Outline };
+    const canWrite = !football && bucket === ProgressBucket.Outline;
+
+    return { chapter: row.chapter, step: row.step, score: row.score, verdict: row.scoreVerdict, bucket, canWrite };
   };
   const items = steps.map(toBoardChapter);
   const videoOf = (item: BoardChapter) => videoByChapter.get(item.chapter.id) ?? null;
@@ -183,14 +188,14 @@ async function SeriesDetail({ params, searchParams }: { params: Promise<{ id: st
       {!isSettings && (
         <Section title={`Chương (${list.length}) · điểm Doctor trung bình ${average ?? "—"}`}>
           <BoardToolbar seriesId={id} query={query} mineCount={mineCount} />
-          <details className="group rounded-xl bg-white/[.04]">
+          {!football && <details className="group rounded-xl bg-white/[.04]">
             <summary className="flex min-h-12 cursor-pointer list-none items-center px-3 text-base font-medium [&::-webkit-details-marker]:hidden">Lên dàn ý thêm chương</summary>
             <ActionForm action={planChaptersAction.bind(null, id)} submitLabel="Lên dàn ý tiếp" pendingLabel="AI đang lên dàn ý…" className="space-y-3 p-3" buttonClassName={BUTTON_CLASS}>
               <label className="label" htmlFor="plan-count">Số chương cần dàn ý</label>
               <input id="plan-count" name="count" type="number" min={1} max={MAX_PLAN_COUNT} defaultValue={DEFAULT_PLAN_COUNT} className={FIELD_CLASS} />
             </ActionForm>
-          </details>
-          {list.length === 0 && <EmptyNote title="Chưa có chương nào" hint="Mở “Lên dàn ý thêm chương” để AI lên dàn ý các chương đầu." />}
+          </details>}
+          {list.length === 0 && <EmptyNote title="Chưa có chương nào" hint={emptyHint} />}
           {list.length > 0 && visibleItems.length === 0 && <EmptyNote title="Không có chương nào khớp" hint="Bỏ bớt bộ lọc hoặc đổi từ khoá." />}
           {visibleItems.length > 0 && query.view === BoardView.Kanban && <KanbanView items={visibleItems} />}
           {visibleItems.length > 0 && query.view === BoardView.Table && <TableView items={visibleItems} />}

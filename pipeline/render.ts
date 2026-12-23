@@ -88,6 +88,8 @@ import { castChunkFile, dropStaleTts, fileSafe, MAX_TTS_CHARS, markTts, ttsChunk
 import { kaggleTtsEngine, prefetchKaggleTts, ttsHost, whisperAlignEnabled, withAlignedCues } from "./tts-kaggle";
 import { imageCount, isEpisodeOpener, planChapterScenes, planShots } from "./episode-plan";
 import { HISTORY_IVOI_VOICE, isHistoryStory } from "@/lib/story/history";
+import { assertCommonWriting, FOOTBALL_PIPELINE_MESSAGE, isFootballStory } from "@/lib/football/football-story";
+import { videoOwnerColumns } from "@/lib/video-owner-columns";
 import { isLifeStory, LIFE_IMAGE_SECONDS, lifeLengthVariant, LIFE_MAX_IMAGES, LIFE_TTS_VOICE_FEMALE } from "@/lib/story/life";
 import { OPENER_CLIPS, OPENER_SEGMENT_BUDGET } from "./i2v-plan";
 import { ensureRelease, fitForRelease, restoreImages, restoreTts, savePlanCache, saveTts, uploadAsset } from "./release";
@@ -97,6 +99,8 @@ import { loadPromptPack } from "@/lib/prompts/store";
 import { genreSeeds, keywordResearch, scoreTitles } from "./vidiq";
 import { AI_NOTE, optimizeMeta } from "@/lib/seo-optimize";
 import { autoPublishEligible, publishToYoutube } from "./youtube";
+import { PublicationStateUnrecorded } from "./youtube-publication-unrecorded";
+import { YoutubeUploadClaimed } from "./youtube-upload-claimed";
 import { CrewRecorder, runUrl as crewRunUrl, type CrewJobCtx, type CrewJobHandle } from "./crew";
 import { compactDirectorShots } from "./crew/director-shots";
 import { reviewFinalExport, videoQcFromRevision } from "./crew/revision";
@@ -571,11 +575,13 @@ export async function matchImagesToPlan(dir: string, plan: string, log: (msg: st
 }
 
 /** CLI `rerender:<id>`: chỉ video chưa lên YouTube / không đang upload (giống `rerenderAction` của Studio). */
-async function rerenderNow(videoId: number) {
+export async function rerenderNow(videoId: number) {
   await waitForStudioAi();
   await loadSecrets(true);
-  const [v] = await db().select({ status: videos.status, uploadStatus: videos.uploadStatus, ytId: videos.youtubeVideoId }).from(videos).where(eq(videos.id, videoId));
+  const [v] = await db().select({ status: videos.status, uploadStatus: videos.uploadStatus, ytId: videos.youtubeVideoId, ...videoOwnerColumns }).from(videos).where(eq(videos.id, videoId));
   if (!v) throw new Error(`Không có video #${videoId}`);
+
+  assertCommonWriting(v);
   if (v.status === "published" || v.ytId) throw new Error(`Video #${videoId} đã lên YouTube — không render lại (dùng replace:).`);
   if (v.uploadStatus === "uploading") throw new Error(`Video #${videoId} đang upload YouTube — chờ xong.`);
 
@@ -2159,6 +2165,10 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
   }
 
   const [s] = await db().select().from(series).where(eq(series.id, c.seriesId));
+  if (isFootballStory(s)) {
+    throw new Error(`Video #${videoId}: ${FOOTBALL_PIPELINE_MESSAGE}`);
+  }
+
   if (isLifeStory(s)) {
     const evidenceIssues = renderBlockingIssues(c, videoId, v.meta?.editorialApproval);
     if (evidenceIssues.length) {
@@ -2876,6 +2886,10 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
     console.log(`✔ Xong video #${videoId} (${Math.round(long.seconds / 60)} phút)`);
     recordLocalDuration({ job: "render", model: "ffmpeg" }, renderStartedAt);
   } catch (e) {
+    if (e instanceof PublicationStateUnrecorded || e instanceof YoutubeUploadClaimed) {
+      throw e;
+    }
+
     // Job nào chưa kịp done() (lỗi rơi giữa 2 bước start/finish của chính nó, hoặc ở bước khác trong khi nó
     // còn mở) thì đóng lại bằng fail() ở đây — không để kẹt "running" mãi trong crew_jobs.
     const failedIndices = failedLongImages.get(e);
@@ -2935,6 +2949,11 @@ async function runRadioEditorCommand(argument: string) {
   await runRadioEditorJob(jobId);
 }
 
+async function runReconcileCommand(argument: string) {
+  const { reconcileUpload } = await import("./reconcile");
+  await reconcileUpload(argument);
+}
+
 /** Dispatch story revisions without entering the video rendering path. */
 async function runStoryRewriteCommand(arg: string) {
   if (arg.startsWith("ownerrewrite:")) {
@@ -2963,6 +2982,7 @@ if (process.argv[1]?.endsWith("render.ts")) {
       return runRadioEditorCommand(arg);
     }
     if (arg.startsWith("seo:")) return import("./seo-redo").then((x) => x.redoSeo(Number(arg.slice(4))));
+    if (arg.startsWith("reconcile:")) return runReconcileCommand(arg);
     if (arg.startsWith("setpublish:")) {
       const [, id, iso] = arg.match(/^setpublish:(\d+):(.+)$/) ?? [];
       return import("./schedule").then((x) => x.setPublishAt(Number(id), new Date(iso)));
@@ -3041,8 +3061,14 @@ if (process.argv[1]?.endsWith("render.ts")) {
     if (arg.startsWith("storyboard:")) return storyboardForVideo(parseStoryboardArg(arg));
     if (arg === "lifereference" || arg.startsWith("lifereference:")) return import("./life-reference").then((x) => x.collectLifeReferences(arg));
     if (arg === "trends") return import("./trends").then((x) => Promise.all([x.scanTrends("chuyen-doi"), x.scanTrends("lich-su")]));
+
     // Lệnh về bộ truyện: newseries:, newlife[:kênh], newhistory[:kênh], historyscript:<id>, historyauto:<id>, pov:, series — xem new-series.ts.
-    if (/^(newseries:|newlife(:|$)|newhistory(:|$)|historyscript:|factcheck:|historyvideo:|historyauto:|pov:|series$)/.test(arg)) return import("./new-series").then((x) => x.seriesCommand(arg));
+    if (/^(newseries:|newlife(:|$)|newhistory(:|$)|newfootball$|footballauto:|historyscript:|factcheck:|historyvideo:|historyauto:|pov:|series$)/.test(arg)) {
+      const command = import("./new-series").then((x) => x.seriesCommand(arg));
+
+      return command;
+    }
+
     // architectdry:<chapterId|latest> = chạy thử thật Story Architect + Script Doctor trên truyện có sẵn, chỉ đọc DB.
     if (arg.startsWith("architectdry:")) return import("./architect-dryrun").then((x) => x.architectDryRun(arg.slice(13)));
     if (arg.startsWith("doctorscore:")) return import("./architect-dryrun").then((x) => x.doctorScore(arg));

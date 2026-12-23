@@ -15,6 +15,7 @@ import { Chip, type ChipTone } from "@/components/ui/chip";
 import { PageHeader } from "@/components/ui/page-header";
 import { Section } from "@/components/ui/section";
 import { RewriteHoldNotice } from "./rewrite-hold-notice";
+import { RadioMediaFile } from "@/lib/radio-editor/enums/RadioMediaFile.enum";
 import { VideoToolButtons } from "./video-tools";
 
 const SCORE_MAX = 100;
@@ -211,7 +212,10 @@ export function VideoOverviewBottom({ data }: { data: FlowData }) {
   const { video, series } = data;
   const life = series.life;
   const slimRewriting = Boolean(video.meta?.slimRewriting);
-  const tools = availableVideoTools({ hasExport: Boolean(video.files["long.mp4"]), status: video.status, uploadStatus: video.uploadStatus, youtubeVideoId: video.youtubeVideoId, slimRewriting, life });
+  const owner = { genre: series.genre, channel: data.youtube.channelKey };
+  const hasExport = Boolean(video.files[RadioMediaFile.Long]);
+  const candidate = { ...owner, hasExport, status: video.status, uploadStatus: video.uploadStatus, youtubeVideoId: video.youtubeVideoId, slimRewriting, life };
+  const tools = availableVideoTools(candidate);
 
   return (
     <div className="space-y-4 px-4 pb-28 max-lg:order-1 lg:hidden">

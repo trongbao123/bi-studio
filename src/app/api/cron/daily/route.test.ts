@@ -80,3 +80,67 @@ describe("daily cron pause", () => {
     expect(mocks.prune).toHaveBeenCalledOnce();
   });
 });
+
+describe("cron gọi thêm football.yml", () => {
+  const request = () => new Request("http://127.0.0.1/api/cron/daily", { headers: { authorization: "Bearer cron-fixture" } });
+  const arrange = ({ paused, dispatch }: { paused: boolean; dispatch: unknown }) => {
+    vi.stubEnv("CRON_SECRET", "cron-fixture");
+    vi.stubEnv("GITHUB_REPOSITORY", "test/repo");
+    vi.stubEnv("GH_TOKEN", "fixture-token");
+    mocks.paused.mockResolvedValue(paused);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubGlobal("fetch", dispatch);
+  };
+  const urls = (dispatch: ReturnType<typeof vi.fn>) => dispatch.mock.calls.map(([url]) => String(url));
+  const accepted = () => vi.fn<typeof fetch>(async () => new Response(null, { status: 204 }));
+
+  it("dispatch cả football.yml lẫn daily.yml", async () => {
+    const dispatch = accepted();
+    arrange({ paused: false, dispatch });
+
+    expect((await GET(request())).status).toBe(200);
+    expect(urls(dispatch).filter((url) => url.includes("football.yml"))).toHaveLength(1);
+    expect(urls(dispatch).filter((url) => url.includes("daily.yml"))).toHaveLength(1);
+  });
+
+  it("gọi daily trước, football sau; daily lỗi thì football vẫn được gọi", async () => {
+    const dispatch = vi.fn<typeof fetch>(async (url) => new Response(null, { status: String(url).includes("daily.yml") ? 500 : 204 }));
+    arrange({ paused: false, dispatch });
+
+    expect((await GET(request())).status).toBe(502);
+    expect(urls(dispatch).map((url) => url.split("/workflows/")[1])).toEqual(["daily.yml/dispatches", "football.yml/dispatches"]);
+  });
+
+  it("P5 daily lỗi mạng hay hết giờ vẫn gọi football, lỗi của daily giữ nguyên", async () => {
+    const dispatch = vi.fn<typeof fetch>(async (url) => {
+      if (String(url).includes("daily.yml")) throw new Error("hết giờ");
+
+      return new Response(null, { status: 204 });
+    });
+    arrange({ paused: false, dispatch });
+
+    await expect(GET(request())).rejects.toThrow("hết giờ");
+    expect(urls(dispatch).map((url) => url.split("/workflows/")[1])).toEqual(["daily.yml/dispatches", "football.yml/dispatches"]);
+  });
+
+  it.each(["http", "mạng"])("football.yml lỗi %s không làm hỏng việc cũ", async (kind) => {
+    const dispatch = vi.fn<typeof fetch>(async (url) => {
+      if (!String(url).includes("football.yml")) return new Response(null, { status: 204 });
+      if (kind === "mạng") throw new Error("mất mạng");
+
+      return new Response("x", { status: 422 });
+    });
+    arrange({ paused: false, dispatch });
+
+    expect((await GET(request())).status).toBe(200);
+    expect(mocks.sync).toHaveBeenCalledOnce();
+  });
+
+  it("đang tạm ngưng AI thì không gọi football.yml", async () => {
+    const dispatch = accepted();
+    arrange({ paused: true, dispatch });
+
+    await GET(request());
+    expect(urls(dispatch).some((url) => url.includes("football.yml"))).toBe(false);
+  });
+});

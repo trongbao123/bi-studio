@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PromptKind, type PromptSpec } from "./registry/spec";
 import { PROMPT_CACHE_MS } from "./constants/prompt-pack.constant";
-import { clearPromptPack, ensurePromptPack, installPromptPack, invalidPromptKeys, loadPromptPack, PromptPackError, promptList, promptText } from "./store";
+import { PROMPT_KEYS } from "./registry";
+import { absentPromptKeys, clearPromptPack, ensurePromptPack, installPromptPack, invalidPromptKeys, loadPromptPack, PromptPackError, promptList, promptText, rejectedPromptKeys } from "./store";
 
 const SPECS: Record<string, PromptSpec> = {
   "life.writer_system": { kind: PromptKind.Text, vars: ["name"] },
@@ -143,6 +144,33 @@ describe("độ bền khi DB lỗi và request đồng thời", () => {
     await Promise.all([loadPromptPack({ registry: SPECS, fetchRows }), loadPromptPack({ registry: SPECS, fetchRows }), loadPromptPack({ registry: SPECS, fetchRows })]);
 
     expect(fetchRows).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("khoá tuỳ chọn của một kênh", () => {
+  const specs: Record<string, PromptSpec> = { ...SPECS, "football.writer_system": { kind: PromptKind.Text, vars: [], optional: true } };
+  const base = { "life.writer_system": { t: "[w] {{name}}" }, "life.banned": { list: ["a"] } };
+
+  it("thiếu khoá tuỳ chọn không chặn pack; dùng tới mới báo thiếu", () => {
+    installPromptPack(base, specs);
+
+    expect(promptList("life.banned")).toEqual(["a"]);
+    expect(() => promptText("football.writer_system")).toThrow(PromptPackError);
+    expect(absentPromptKeys(["football.writer_system", "life.banned"])).toEqual(["football.writer_system"]);
+  });
+
+  it("khoá tuỳ chọn sai loại không chặn kênh khác và được báo là sai, không phải thiếu", () => {
+    installPromptPack({ ...base, "football.writer_system": { list: ["x"] } }, specs);
+
+    expect(rejectedPromptKeys(["football.writer_system"])).toEqual(["football.writer_system"]);
+    expect(absentPromptKeys(["football.writer_system"])).toEqual([]);
+  });
+
+  it("mọi khoá football trong registry thật đều tuỳ chọn", () => {
+    const football = Object.entries(PROMPT_KEYS).filter(([key]) => key.startsWith("football."));
+
+    expect(football.length).toBeGreaterThan(0);
+    expect(football.every(([, spec]) => spec.optional)).toBe(true);
   });
 });
 

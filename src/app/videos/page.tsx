@@ -19,6 +19,7 @@ import { PanelSheet } from "./panel-sheet";
 import { groupVideoErrors } from "./video-error";
 import { VideoPanel } from "./video-panel";
 import { VideoBoardCard, VideoRow } from "./video-row";
+import { readFootballReviews } from "@/../pipeline/football-review";
 
 /** Cỡ icon cảnh báo trong banner gom lỗi. */
 const BANNER_ICON_SIZE = 16;
@@ -242,9 +243,12 @@ async function ListView({ q, channel, total }: { q: Query; channel: string | nul
   const metadataPending = await metadataPendingIds(order);
   const now = new Date();
   const filterQuery = href(q, { page: q.page }).split("?")[1] ?? "";
+  const reviews = await readFootballReviews(order);
+  const rerenderBlocked = [...reviews.keys()];
+  const republishBlocked = rerenderBlocked.filter((id) => reviews.get(id)?.expired);
 
   return (
-    <VideoHub order={order} active={active} filterQuery={filterQuery} metadataPending={metadataPending}>
+    <VideoHub order={order} active={active} filterQuery={filterQuery} metadataPending={metadataPending} rerenderBlocked={rerenderBlocked} republishBlocked={republishBlocked}>
       <LiveRefresh initial={stats.metaAt} />
       {q.status.id === "failed" && <Suspense fallback={null}><FailedErrorBanner q={q} channel={channel} /></Suspense>}
       <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(360px,420px)] 2xl:grid-cols-[minmax(0,1fr)_480px]">
@@ -256,7 +260,7 @@ async function ListView({ q, channel, total }: { q: Query; channel: string | nul
           </div>
           <ul className="divide-y divide-border">
             {list.map((video) => (
-              <VideoRow key={video.id} video={video} snapshot={stats.videos} insights={insights} active={video.id === active} opened={video.id === q.open} scores={scores.get(video.id)} now={now} openHref={href(q, { page: q.page, v: video.id })} />
+              <VideoRow key={video.id} video={video} snapshot={stats.videos} insights={insights} active={video.id === active} opened={video.id === q.open} scores={scores.get(video.id)} now={now} openHref={href(q, { page: q.page, v: video.id })} review={reviews.get(video.id)} />
             ))}
           </ul>
           {pages > 1 && <Pager q={q} pages={pages} />}
@@ -292,9 +296,12 @@ async function Board({ q, channel }: { q: Query; channel: string | null }) {
   })));
   const order = columns.flatMap((c) => c.list.map((v) => v.id));
   const metadataPending = await metadataPendingIds(order);
+  const reviews = await readFootballReviews(order);
+  const rerenderBlocked = [...reviews.keys()];
+  const republishBlocked = rerenderBlocked.filter((id) => reviews.get(id)?.expired);
 
   return (
-    <VideoHub order={order} active={null} filterQuery="" metadataPending={metadataPending}>
+    <VideoHub order={order} active={null} filterQuery="" metadataPending={metadataPending} rerenderBlocked={rerenderBlocked} republishBlocked={republishBlocked}>
       <div className="grid snap-x auto-cols-[minmax(240px,1fr)] grid-flow-col gap-3 overflow-x-auto pb-2">
         {columns.map(({ col, total, list }) => (
           <section key={col.id} aria-label={col.label} className="flex min-h-40 snap-start flex-col rounded-lg border border-border bg-surface-1/60">

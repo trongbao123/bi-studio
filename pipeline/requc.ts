@@ -25,6 +25,7 @@ import { shouldAutoPublish } from "./render";
 import { radioQcContext } from "./radio-qc-context";
 import { parseRequcArg, requcOutcome, requcSkipReason } from "./requc-plan";
 import { autoPublishEligible } from "./youtube";
+import { FOOTBALL_CHANNEL_KEY, isFootballStory } from "@/lib/football/football-story";
 
 const LONG_ASSET = "long.mp4";
 const ERROR_MAX_LENGTH = 2000;
@@ -56,7 +57,8 @@ async function requcVideo(videoId: number): Promise<boolean> {
     const returnNote = v.meta?.qcReturn?.note;
     const context = renderRadio ? radioQcContext({ title, returnNote }) : `Kiểm tra lại bản xuất "${title}" (chạy lại QC AI, hình và tiếng giữ nguyên).`;
     const needsOwner = requiresEditorApproval(v);
-    const policy = needsOwner ? "approve" : await publishPolicy(channel);
+    const policyChannel = isFootballStory(s) ? FOOTBALL_CHANNEL_KEY : channel;
+    const policy = needsOwner ? "approve" : await publishPolicy(policyChannel);
     const reviewed = await reviewFinalExport({
       videoId, file, channel, cues: [], seconds,
       context, radio: renderRadio,

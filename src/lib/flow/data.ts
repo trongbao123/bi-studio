@@ -21,6 +21,8 @@ import { isLifeStory } from "@/lib/story/life";
 import { isHistoryStory } from "@/lib/story/history";
 import { longAssetIdOf } from "@/lib/video-review";
 import { NARRATORS_KEY, narratorsOf } from "@/lib/tts/vieneu-voices";
+import { isFootballStory } from "@/lib/football/football-story";
+import { readFootballReviews } from "@/../pipeline/football-review";
 import { VIDIQ_STATS_KEY, type VidiqStats } from "@/lib/vidiq-stats";
 
 /** Rút gọn kết quả quét xu hướng cho màn flow (không gửi dữ liệu thô). */
@@ -119,6 +121,8 @@ export async function loadFlowPage(
   const trends = (setting[TRENDS_KEY] as TrendsData | undefined) ?? null;
   const compiledInto = compilationOf(v.id, compRows);
   const content = c.content.trim();
+  const reviews = isFootballStory(s) ? await readFootballReviews([v.id]) : null;
+  const approvalExpired = reviews?.get(v.id)?.expired ?? false;
 
   const data: FlowData = {
     renderCrew,
@@ -152,6 +156,8 @@ export async function loadFlowPage(
     series: {
       id: s.id,
       title: s.title,
+      genre: s.genre,
+      approvalExpired,
       bibleExcerpt: s.bible.slice(0, 600),
       voiceStyle: seriesVoiceStyle(s.voiceStyle, s.channel),
       ttsVoice: s.ttsVoice,

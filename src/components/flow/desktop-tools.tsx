@@ -25,6 +25,7 @@ export function DesktopTools({ data, scores, rerenderButtonShown }: { data: Flow
     hasExport: Boolean(video.files["long.mp4"]),
     status: video.status, uploadStatus: video.uploadStatus, youtubeVideoId: video.youtubeVideoId,
     slimRewriting, life: series.narratorKind === "life",
+    genre: series.genre, channel: data.youtube.channelKey,
   });
   const tools = allTools.filter((tool) => !(rerenderButtonShown && tool === "rerender"));
   return (

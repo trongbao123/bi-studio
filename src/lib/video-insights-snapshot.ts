@@ -7,6 +7,7 @@
 // của CHÍNH kênh) cho 2 kênh này thay vì phụ thuộc vidIQ.
 import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { ACTIVE_CHANNELS } from "./story-flow/channels";
+import { FOOTBALL_CHANNEL_KEY } from "@/lib/football/football-story";
 import { MS_PER_DAY } from "./home/constants/home.constant";
 import { db } from "@/db";
 import { appSettings, chapters, series, videos } from "@/db/schema";
@@ -27,8 +28,8 @@ const SECONDS_MINUTE_2 = 120;
 const SECONDS_MINUTE_5 = 300;
 /** Cửa sổ CTR/% xem TB — CÙNG 1 khoảng cho cả 2 cột (nhãn hiển thị phải khớp giá trị này). */
 export const CTR_WINDOW_DAYS = 28;
-/** Chỉ 2 kênh đang hoạt động có nguồn CTR/% xem TB thật qua đường này — kênh "main" đã dừng, vidIQ (nếu bật lại) lo kênh đó. */
-const CTR_SOURCE_CHANNELS = new Set(["lich-su", "chuyen-doi"]);
+/** Chỉ kênh đang hoạt động có nguồn CTR/% xem TB thật qua đường này — kênh "main" đã dừng, vidIQ (nếu bật lại) lo kênh đó. */
+const CTR_SOURCE_CHANNELS = new Set(["lich-su", "chuyen-doi", FOOTBALL_CHANNEL_KEY]);
 
 /** Số đo đã đồng bộ của một video YouTube trong snapshot insights. */
 export type VideoInsight = {

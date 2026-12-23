@@ -21,6 +21,7 @@ import { aiUsage } from "@/db/schema";
 import { isLifeStory } from "@/lib/story/life";
 import { MAX_PENDING_DRAFT_CHAPTERS } from "@/lib/story/constants/chapter-writing.constant";
 import { HISTORY_GENRE, isHistoryStory } from "@/lib/story/history";
+import { hasDedicatedPipeline, sharedPipelineSeries } from "@/lib/football/football-story";
 import { FactCheckFailedError } from "@/lib/story/fact-check";
 import { loadSecrets } from "@/lib/secrets";
 import { loadPromptPack } from "@/lib/prompts/store";
@@ -28,7 +29,7 @@ import { closeStaleCrewJobs } from "@/lib/crew/stale-jobs";
 import { ensureWebsub } from "@/lib/websub";
 import { regradeOpeningGateBacklog } from "./opening-gate-sweep";
 import { commentOnPublished, postPendingCreditComments } from "./comment";
-import { runAnalyst } from "./crew/analyst-job";
+import { runAnalystDaily } from "./analyst-daily";
 import { runResearch } from "./crew/research-job";
 import { dailyBrief } from "./crew/daily-brief";
 import { compileSeries, compileState, seriesRows, withStaleAsFailed } from "./compile";
@@ -225,10 +226,12 @@ async function dispatchCompile(seriesId: number) {
 /** Đủ chương đã render chưa nằm trong bản gộp nào thì kích hoạt gộp. Lỗi dispatch chỉ báo (1 lần/ngày), không làm hỏng job. */
 async function dispatchCompilations() {
   if (await automaticAiPaused()) return;
+
   for (const s of await db().select().from(series).where(eq(series.autopilot, true))) {
     // Chuyện đời: mỗi truyện đăng riêng — gộp 5 truyện khác nhau thành 1 video là vô nghĩa.
     // Lịch sử: mỗi video đã trọn một sự kiện, tự đăng qua historyAuto — gộp bằng renderVideo chung là sai pipeline.
-    if (isLifeStory(s) || isHistoryStory(s)) continue;
+    if (isLifeStory(s) || hasDedicatedPipeline(s)) continue;
+
     const { active, recentFailed, batch } = await compileState(s);
     if (!batch) continue;
     if (active || recentFailed) {
@@ -315,14 +318,6 @@ async function chainNextRun() {
 /** 2 kênh đang chạy đoàn phim AI — Analyst phân tích riêng từng kênh (spec §9). */
 const ANALYST_CHANNELS: readonly ChannelId[] = ["lich-su", "chuyen-doi"];
 
-/** Vòng cải tiến Analyst (spec §9) cho cả 2 kênh, chạy trong job daily (không thêm cron Vercel). Lỗi 1 kênh chỉ cảnh báo, không chặn kênh khác/job daily. */
-async function runAnalystDaily(): Promise<void> {
-  for (const channel of ANALYST_CHANNELS) {
-    if (await automaticAiPaused()) return;
-    await runAnalyst({ channel, provider: textProvider() }).catch((e) => console.warn(`⚠ Analyst (${channel}):`, e instanceof Error ? e.message : e));
-  }
-}
-
 /** Theo dõi đối thủ + đề tài (spec §9, Task 18) cho cả 2 kênh, chạy trong job daily (không thêm cron Vercel). Lỗi 1 kênh chỉ cảnh báo, không chặn kênh khác/job daily. */
 async function runResearchDaily(): Promise<void> {
   for (const channel of ANALYST_CHANNELS) {
@@ -360,7 +355,7 @@ const BUFFER = 3;
  * Trả `quotaLeft` mới (false = các lượt gọi `writeSeries` sau trong cùng lượt daily cũng nên dừng).
  */
 async function writeSeries(list: Series[], failures: string[], quotaLeft: boolean): Promise<boolean> {
-  for (const s of list) {
+  for (const s of sharedPipelineSeries(list)) {
     if (!quotaLeft || await automaticAiPaused()) break;
     console.log(`▶ ${s.title}`);
     try {
@@ -510,7 +505,7 @@ export async function runDaily(maintenanceOnly = false) {
     // Xu hướng YouTube: tối đa 1 lần/ngày; lỗi không làm hỏng job.
     await scanTrendsDaily().catch((e) => console.warn("⚠ Quét xu hướng lỗi:", e instanceof Error ? e.message : e));
     // Analyst + Sổ kinh nghiệm (spec §9): video đăng ≥ 48h → tìm điểm rơi, đề xuất/đánh giá quy tắc. Không chặn job daily.
-    await runAnalystDaily();
+    await runAnalystDaily({ channels: ANALYST_CHANNELS, isPaused: automaticAiPaused });
     // Research — theo dõi đối thủ + đề tài (spec §9, Task 18): video outlier 7 ngày → đề xuất đề tài/tiêu đề. Không chặn job daily.
     await runResearchDaily();
     // Producer — bản tin ngày (spec §9): tốc độ đoàn + video đăng hôm qua + Sổ kinh nghiệm → Telegram. Tối đa 1 lần/ngày, lỗi chỉ cảnh báo.

@@ -5,9 +5,10 @@ import { hasUnresolvedOpeningGate } from "@/lib/story/service";
 import { dispatchHistoryAuto } from "./history-dispatch";
 import { HistoryScenesPendingError } from "./history-scene-store";
 import {
-  AWAITING_APPROVAL_REMINDER_THRESHOLD, awaitingApprovalReminder, countAwaitingApproval, countHistoryBacklog, hasRequiredCredits, HISTORY_BUFFER, parseChapterRef,
+  AWAITING_APPROVAL_REMINDER_THRESHOLD, awaitingApprovalReminder, countAwaitingApproval, countHistoryBacklog, hasRequiredCredits, HISTORY_BUFFER,
   pickHistoryVideoToFinish, pickHistoryVideoToRebuild, pickReadyScript, recoverOverflowCredits, resumeOrStopAfterBudget, type HistoryQueueRow,
 } from "./history-script";
+import { parseChapterRef } from "./history-chapter-ref";
 
 vi.mock("@/lib/notify", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/notify")>()),

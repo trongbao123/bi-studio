@@ -10,7 +10,9 @@ import { pickSpacedSlot } from "./episode-plan";
 import { channelRenderLimit } from "./render-limits";
 import { metaPatchSql, metaWithoutKeysSql, sameHeldRevision } from "./video-meta";
 import { studioAiPaused } from "@/lib/ai/studio-pause";
-import { HISTORY_GENRE, isHistoryStory } from "@/lib/story/history";
+import { HISTORY_GENRE } from "@/lib/story/history";
+import { notAwaitingUploadReconcile } from "@/lib/youtube-reconcile";
+import { FOOTBALL_CHANNEL_KEY, FOOTBALL_GENRE, sharedPipelineSeries } from "@/lib/football/football-story";
 import { WEB_ARTIST_ITEM_PREFIX } from "@/lib/web-artist/constants/web-artist.constant";
 import { WebArtistItemStatus } from "@/lib/web-artist/enums/WebArtistItemStatus.enum";
 import { isWebArtistPrimary } from "@/lib/web-artist/routing";
@@ -80,14 +82,17 @@ function byDoneSteps(a: RenderQueueRow, b: RenderQueueRow) {
   return (b.doneSteps ?? 0) - (a.doneSteps ?? 0);
 }
 
+const mainChannelRank = (row: RenderQueueRow) => Number(row.channel === "main");
+
 /**
  * Thứ tự hàng đợi render: kênh phụ (đang ưu tiên) trước kênh gốc, cùng kênh theo hạng → video dở nhiều bước → id.
- * Video lịch sử không vào đây (dựng bằng `renderVideo` chung là sai pipeline).
+ * Video lịch sử và bóng đá không vào đây (dựng bằng `renderVideo` chung là sai pipeline).
  */
 export function sortRenderQueue<Row extends RenderQueueRow>(rows: Row[]): Row[] {
-  return rows
-    .filter((v) => !isHistoryStory(v))
-    .sort((a, b) => Number(a.channel === "main") - Number(b.channel === "main") || byRank(a, b) || byDoneSteps(a, b) || a.id - b.id);
+  const shared = sharedPipelineSeries(rows);
+  const ordered = shared.sort((a, b) => mainChannelRank(a) - mainChannelRank(b) || byRank(a, b) || byDoneSteps(a, b) || a.id - b.id);
+
+  return ordered;
 }
 
 /**
@@ -164,12 +169,21 @@ export function notDispatchedRecently(now: Date) {
   return sql`coalesce((${videos.meta}->>'renderDispatchedAt')::timestamptz, 'epoch'::timestamptz) < ${cutoff}::timestamptz`;
 }
 
-/** Video thường (không lịch sử, không tập hợp, không đang sửa tay) — điều kiện chung của hàng đợi render job riêng. */
-const regularVideo = (includeCompilations = false) => and(
-  sql`${series.genre} is distinct from ${HISTORY_GENRE}`,
-  includeCompilations ? undefined : sql`${videos.meta}->'compilation' is null`,
-  sql`${videos.meta}->'manualEditLease' is null`,
-);
+/** Bộ không thuộc kênh bóng đá (xét cả thể loại lẫn khoá kênh, như `isFootballStory`). */
+const notFootballSeries = sql`(${series.genre} is distinct from ${FOOTBALL_GENRE} and ${series.channel} is distinct from ${FOOTBALL_CHANNEL_KEY})`;
+
+/** Video thường (không lịch sử, không bóng đá, không tập hợp, không đang sửa tay) — điều kiện chung của hàng đợi render job riêng. */
+const regularVideo = (includeCompilations = false) => {
+  const singleOnly = includeCompilations ? undefined : sql`${videos.meta}->'compilation' is null`;
+  const condition = and(
+    sql`${series.genre} is distinct from ${HISTORY_GENRE}`,
+    notFootballSeries,
+    singleOnly,
+    sql`${videos.meta}->'manualEditLease' is null`,
+  );
+
+  return condition;
+};
 
 type RenderTransaction = ReturnType<typeof db>;
 
@@ -363,7 +377,7 @@ export async function claimRenderJob({ heldRevision, videoId, seriesId, channel,
       meta: metaWithoutKeysSql(["renderPauseKind", "renderDispatchedAt"]),
       uploadStatus: sql`case when ${videos.youtubeVideoId} is null then 'none' else ${videos.uploadStatus} end`,
       uploadError: sql`case when ${videos.youtubeVideoId} is not null then ${videos.uploadError} end`,
-    }).where(and(eq(videos.id, videoId), sameHeldRevision(heldRevision), sql`${videos.meta}->'manualEditLease' is null`, withoutRunningLegacyEdit(),
+    }).where(and(eq(videos.id, videoId), sameHeldRevision(heldRevision), sql`${videos.meta}->'manualEditLease' is null`, withoutRunningLegacyEdit(), notAwaitingUploadReconcile,
       or(eq(videos.status, "queued"), eq(videos.status, "failed"), and(eq(videos.status, "rendering"), lt(videos.updatedAt, staleBefore)))))
       .returning({ publishAt: videos.publishAt, youtubeId: videos.youtubeVideoId, reservedSlot: sql<string | null>`${videos.meta}->>'renderQueuePublishAt'` });
     if (!row) return { state: "unavailable" } as const;
