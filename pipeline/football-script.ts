@@ -1,6 +1,6 @@
 import type { RoutedTextProvider } from "@/lib/ai/types";
 import { MAX_STORIES, MIN_STORIES } from "@/lib/football/constants/news.constant";
-import { EDITION_NAMES } from "@/lib/football/constants/script.constant";
+import { EDITION_NAMES, FOOTBALL_SCRIPT_DEADLINE_MS } from "@/lib/football/constants/script.constant";
 import type { FootballPick } from "@/lib/football/editorial";
 import type { FootballAiStep } from "@/lib/football/enums/FootballAiStep.enum";
 import { FootballScriptStatus } from "@/lib/football/enums/FootballScriptStatus.enum";
@@ -23,6 +23,8 @@ import { writeBulletin, type Bulletin, type BulletinDraft } from "./football-scr
 export interface FootballScriptRequest extends BulletinContext, AiPermit {
   stories: FootballStory[];
   ai: RoutedTextProvider;
+  /** Hạn của cả khâu biên tập, viết và soát; bỏ trống là 25 phút. */
+  deadlineMs?: number;
 }
 
 /** Kết cục của khung; chỉ `ready` được dựng. `picks` chỉ gồm tin có đoạn đọc, theo thứ tự đọc. */
@@ -37,6 +39,8 @@ export interface FootballScriptOutcome extends EditorialOutcome {
   warnings: string[];
   calls: Record<FootballAiStep, number>;
 }
+
+const MS_PER_MINUTE = 60_000;
 
 function codeIssue(note: string): FactIssue {
   return { quote: "", verdict: "khong-co", note, fix: "" };
@@ -127,11 +131,33 @@ function rejectedDraft({ bulletin, editorial, draft }: { bulletin: Bulletin; edi
 }
 
 /**
- * Biên tập, viết và soát một bản tin trong trần 2 + 2 + 8 lượt AI.
+ * Biên tập, viết và soát một bản tin trong trần 2 + 2 + 8 lượt AI và hạn giờ của khâu này.
  *
- * @throws Error khi khung là tập hài, khoá prompt thiếu hay sai, bị huỷ, mất quyền hoặc AI lỗi.
+ * @throws Error khi khung là tập hài, khoá prompt thiếu hay sai, bị huỷ, quá hạn, mất quyền hoặc AI lỗi.
  */
 export async function produceFootballScript(request: FootballScriptRequest): Promise<FootballScriptOutcome> {
+  const { deadlineMs = FOOTBALL_SCRIPT_DEADLINE_MS, signal } = request;
+  const deadline = AbortSignal.timeout(deadlineMs);
+  const bounded = signal ? AbortSignal.any([signal, deadline]) : deadline;
+
+  try {
+    const outcome = await draftedBulletin({ ...request, signal: bounded });
+
+    deadline.throwIfAborted();
+
+    return outcome;
+  } catch (error) {
+    if (!deadline.aborted) {
+      throw error;
+    }
+
+    const minutes = deadlineMs / MS_PER_MINUTE;
+
+    throw new Error(`Quá hạn ${minutes} phút cho khâu viết và soát bản tin.`, { cause: error });
+  }
+}
+
+async function draftedBulletin(request: FootballScriptRequest): Promise<FootballScriptOutcome> {
   const { date, edition, results, upcoming, confirmed, ai, authorize, signal } = request;
   assertBulletinPrompts(edition);
   const gate = createAiGate({ authorize, signal });

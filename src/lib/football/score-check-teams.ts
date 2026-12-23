@@ -1,4 +1,5 @@
-import { detectFootballTeams } from "./teams";
+import { SCORE_CITY_ALIASES } from "./constants/match-scores.constant";
+import { locateFootballTeams } from "./teams";
 
 /** Một lần nhắc tên đội, kèm vị trí ký tự. */
 export interface TeamMention {
@@ -22,7 +23,8 @@ const MAX_NAME_WORDS = 4;
 
 function soleTeam(words: Word[]): string | null {
   const phrase = words.map((word) => word.text).join(" ");
-  const [team, other] = detectFootballTeams(phrase);
+  const spans = locateFootballTeams({ text: phrase, extra: SCORE_CITY_ALIASES });
+  const [team, other] = spans.map((span) => span.team);
   if (!team || other) {
     return null;
   }

@@ -29,6 +29,9 @@ const DASHES = /[\u2010-\u2015\u2212]/g;
 const UNVERIFIABLE = wordPattern(UNVERIFIABLE_WORDS);
 const FUTURE_LEAD = /(?<!\p{L})(?:sẽ|tối mai|ngày mai)(?!\p{L})/iu;
 const ADJACENT = /^\s*(?:(?:với|bằng)?\s*(?:tỷ|tỉ) số\s*)?$/iu;
+const TROPHY_CLAIM = /(?<!\p{L})(?:đoạt|giành|nâng)(?:\s+được)?\s+(?:chiếc\s+)?(?:siêu\s+)?(?:cúp|danh hiệu)(?!\p{L})/iu;
+const PURPOSE = /(?<!\p{L})để(?!\p{L})/iu;
+const WISHFUL = /(?<!\p{L})(?:muốn|cần|hy vọng|sẽ|mong|có thể|nếu|quyết)(?!\p{L})/iu;
 const CLOSE_PAIR = /^\s+(?:\p{Ll}+\s+){0,2}$/u;
 
 function teamGoals({ result, team }: { result: ScoreLine; team: string }): number | undefined {
@@ -203,11 +206,31 @@ function directionSupported(sentence: Sentence): boolean {
   return pairs.every(holds);
 }
 
+function trophyHolds({ text, teams, results }: Sentence): boolean {
+  const verb = TROPHY_CLAIM.exec(text);
+  const before = verb ? teams.filter((team) => team.end <= verb.index) : [];
+  const nearest = before.at(-1);
+  if (!verb || !nearest) {
+    return true;
+  }
+
+  const lead = text.slice(nearest.end, verb.index);
+  const subject = PURPOSE.test(lead) ? before[0] : nearest;
+  if (WISHFUL.test(text.slice(subject.end, verb.index))) {
+    return true;
+  }
+
+  const rivals = distinct(teams).filter((team) => team !== subject.team);
+  const lost = ({ goals, second }: Sides) => (goals.get(subject.team) ?? 0) < (goals.get(second) ?? 0);
+
+  return !rivals.some((rival) => sidesOf({ pair: [subject.team, rival], results }).some(lost));
+}
+
 function unsupported(sentence: Sentence): boolean {
   const { text, teams, mentions } = sentence;
   const goals = goalClaims({ sentence: text, teams });
   if (mentions.length + goals.length === 0) {
-    return !directionSupported(sentence);
+    return !directionSupported(sentence) || !trophyHolds(sentence);
   }
 
   const first = mentions[0]?.start ?? text.length;
@@ -252,9 +275,9 @@ function resultSentence(sentence: Sentence): string {
 }
 
 /**
- * Câu nêu tỉ số, số bàn hoặc đội thắng không khớp nguồn FPL cho đúng cặp đội và đúng chiều; `fix` là câu dựng từ FPL nếu dựng được.
+ * Câu nêu tỉ số, số bàn hoặc đội thắng không khớp danh sách kết quả cho đúng cặp đội và đúng chiều; `fix` là câu dựng từ danh sách đó nếu dựng được, rỗng thì nơi gọi phải hỏi lại.
  *
- * @remarks Cố ý chặt: tỉ số phải đứng cùng đủ hai đội có kết quả FPL; hiệp một, luân lưu, mùa trước là không kiểm được.
+ * @remarks Cố ý chặt: tỉ số phải đứng cùng đủ hai đội có kết quả; hiệp một, luân lưu, mùa trước là không kiểm được.
  */
 export function scoreIssues({ text, results }: { text: string; results: readonly ScoreLine[] }): FactIssue[] {
   const quotes = text.split(SENTENCE_BREAK).map((quote) => quote.trim());

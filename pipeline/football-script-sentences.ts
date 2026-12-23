@@ -1,3 +1,4 @@
+import { QuotaExhaustedError } from "@/lib/ai/gemini";
 import { REVIEW_BATCH_SENTENCES, REVIEW_CONCURRENCY, REVIEW_JOB, REVIEW_MAX_OUTPUT_TOKENS } from "@/lib/football/constants/script.constant";
 import type { FootballPick } from "@/lib/football/editorial";
 import { FootballAiStep } from "@/lib/football/enums/FootballAiStep.enum";
@@ -25,6 +26,11 @@ export interface SentenceReview {
 export interface SentenceFault extends Judgement {
   at: number;
   sentence: string;
+}
+
+interface Question extends Placed {
+  review: SentenceReview;
+  note: string;
 }
 
 interface Placed {
@@ -159,7 +165,7 @@ function blockText({ review, at, numbered }: Block): string {
   return text;
 }
 
-async function askAuditor({ review, numbered }: { review: SentenceReview; numbered: Numbered[] }): Promise<SentenceVerdict[]> {
+async function askAuditor({ review, numbered }: { review: SentenceReview; numbered: Numbered[] }): Promise<SentenceVerdict[] | null> {
   const { bulletin, blocks, targets } = review;
   const { context, picks, ai, gate } = bulletin;
   const scopeAt = (at: number) => scopeOf({ blocks, at, picks });
@@ -172,16 +178,57 @@ async function askAuditor({ review, numbered }: { review: SentenceReview; number
 
   await gate.enter(FootballAiStep.REVIEW);
 
-  const { sentences } = await ai.generateJson({
-    ...brief,
-    ...gate.cancellation,
-    schema: footballAuditSchema,
-    temperature: 0,
-    job: REVIEW_JOB,
-    maxOutputTokens: REVIEW_MAX_OUTPUT_TOKENS,
-  });
+  try {
+    const { sentences } = await ai.generateJson({
+      ...brief,
+      ...gate.cancellation,
+      schema: footballAuditSchema,
+      temperature: 0,
+      job: REVIEW_JOB,
+      maxOutputTokens: REVIEW_MAX_OUTPUT_TOKENS,
+    });
 
-  return sentences;
+    return sentences;
+  } catch (error) {
+    gate.signal?.throwIfAborted();
+    if (error instanceof QuotaExhaustedError) {
+      throw error;
+    }
+
+    console.warn("Một lô soát lỗi, hỏi lại ở lượt sau:", error);
+
+    return null;
+  }
+}
+
+function sentencesFrom({ blocks, at, from }: { blocks: ScriptSegment[]; at: number; from: number }): Placed[] {
+  const following = sentencesOf({ blocks, at }).slice(from);
+
+  return following.map((sentence) => ({ at, sentence }));
+}
+
+/** Một câu đổi thì câu đó và mọi câu đứng sau trong khối phải soát lại: đại từ có thể đã đổi người. */
+export function reopenFollowing({ review, patched }: { review: SentenceReview; patched: ScriptSegment[] }): void {
+  const { blocks, proven } = review;
+  for (const at of blocks.keys()) {
+    const before = sentencesOf({ blocks, at });
+    const after = sentencesOf({ blocks: patched, at });
+    const from = after.findIndex((sentence, index) => sentence !== before[index]);
+    if (from < 0) {
+      continue;
+    }
+
+    for (const entry of sentencesFrom({ blocks: patched, at, from })) {
+      proven.delete(keyOf(entry));
+    }
+  }
+}
+
+/** Câu code không tự vá được thì bỏ dấu đã đạt và hỏi lại kèm lý do. */
+export function questionSentence({ review, at, sentence, note }: Question): void {
+  const key = keyOf({ at, sentence });
+  review.proven.delete(key);
+  review.notes.set(key, note);
 }
 
 function isSolemn({ blocks, at, picks }: BlockScope): boolean {
@@ -232,6 +279,10 @@ export function reviewBatches(review: SentenceReview): number[][] {
 async function reviewBatch(review: SentenceReview): Promise<SentenceFault[]> {
   const numbered = numberedSentences(review);
   const verdicts = await askAuditor({ review, numbered });
+  if (!verdicts) {
+    return [];
+  }
+
   const results = numbered.map((entry) => judged({ review, entry, verdicts }));
   for (const result of results) {
     const key = keyOf(result);

@@ -38,6 +38,7 @@ interface ConfirmRequest {
   fixtures: PremierLeagueFixture[];
 }
 
+const PUNCTUATION = /[^\p{L}\p{N}]+/gu;
 const sameGoals = ({ first, second }: { first: GoalsByTeam; second: GoalsByTeam }): boolean => Object.entries(first).every(([team, goals]) => second[team] === goals);
 
 function agreed(tallies: GoalsByTeam[]): boolean {
@@ -49,7 +50,8 @@ function agreed(tallies: GoalsByTeam[]): boolean {
 function independentSources(claims: ScoreClaim[]): number {
   const keys = new Set<string>();
   const sentences = new Set<string>();
-  for (const { sourceKey, sentence } of claims) {
+  for (const { sourceKey, sentence: stated } of claims) {
+    const sentence = stated.normalize("NFC").toLowerCase().replace(PUNCTUATION, " ").trim();
     const repeated = keys.has(sourceKey) || sentences.has(sentence);
     if (!repeated) {
       keys.add(sourceKey);

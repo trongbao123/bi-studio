@@ -230,7 +230,7 @@ describe("AC-4 câu đùa: không đòi nguồn cho lời đùa, vẫn đòi cho
   it.each([
     "Hàng thủ Tottenham mà đóng cửa kiểu này thì trộm cũng ngại vào.",
     "Cả nhà pha ấm trà đi, chuyện này xem không nhanh được đâu.",
-    "Ricardo xách vali nhanh như đi chợ cuối phiên.",
+    "Xách vali nhanh như đi chợ cuối phiên.",
   ])("lời đùa thuần: %s", (text) => {
     expect(joke(text)).toBe(SentenceState.PROVEN);
   });
@@ -254,7 +254,13 @@ describe("AC-4 câu đùa: không đòi nguồn cho lời đùa, vẫn đòi cho
   it("dữ kiện trong câu đùa có nguồn thì đạt", () => {
     const text = "Ricardo gia nhập Trabzonspor nhanh hơn người ta trả lời tin nhắn.";
 
-    expect(state({ text, quotes: [JOIN], kind: SentenceKind.JOKE })).toBe(SentenceState.PROVEN);
+    const joined: [string, string] = ["b2", "Ricardo signed for Trabzonspor and joined the squad."];
+    const sources = [...SOURCES.filter(({ id }) => id !== "b2"), { id: "b2", text: `BBC, đăng 20:27 ngày 22/12: ${joined[1]}` }];
+    const verdict: SentenceVerdict = {
+      n: 1, kind: SentenceKind.JOKE, supported: true, nonsense: false, evidence: [{ source: "b2", quote: joined[1] }], fix: "", note: "",
+    };
+
+    expect(judgeSentence({ text, verdict, sources, preamble: PREAMBLE }).state).toBe(SentenceState.PROVEN);
   });
 
   it("tin toà án, chấn thương, cái chết thì câu đùa bị xoá", () => {

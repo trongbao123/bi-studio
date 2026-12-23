@@ -8,7 +8,7 @@ import { blockIssues } from "@/lib/football/script-checks";
 import { dropPick, fallbackHeadline, neutralHeadline, patchText, rebuiltOpening } from "@/lib/football/script-patch";
 import { scoredResults } from "@/lib/football/script-prompts";
 import type { FactIssue } from "@/lib/story/history-types";
-import { reviewBatches, reviewSentences, unprovenBlocks, type SentenceFault, type SentenceReview } from "./football-script-sentences";
+import { questionSentence, reopenFollowing, reviewBatches, reviewSentences, unprovenBlocks, type SentenceFault, type SentenceReview } from "./football-script-sentences";
 import type { Bulletin } from "./football-script-writer";
 
 /** Kịch bản sau vòng soát: mọi câu còn lại đều đã được soát đúng nguyên văn. */
@@ -68,13 +68,30 @@ function patchBlocks({ review, faults }: Patching): ScriptSegment[] {
   const coded = codeFindings({ bulletin, blocks });
   const patched: ScriptSegment[] = [];
   for (const [at, block] of blocks.entries()) {
+    const found = coded.get(at) ?? [];
+    const fixable = found.filter((issue) => !needsAnswer(issue));
     const audited = auditIssues({ faults, at });
-    const issues = [...audited, ...(coded.get(at) ?? [])];
+    const issues = [...audited, ...fixable];
     const mended = patchBlock({ block, issues, picks: bulletin.picks });
     patched.push(mended);
   }
 
+  reopenFollowing({ review, patched });
+  questionUnfixable({ review, coded });
+
   return patched;
+}
+
+function needsAnswer({ verdict, fix }: FactIssue): boolean {
+  return verdict === "mau-thuan" && fix === "";
+}
+
+function questionUnfixable({ review, coded }: { review: SentenceReview; coded: Map<number, FactIssue[]> }): void {
+  for (const [at, issues] of coded) {
+    for (const { quote, note } of issues.filter(needsAnswer)) {
+      questionSentence({ review, at, sentence: quote, note });
+    }
+  }
 }
 
 function brokenBlocks(review: SentenceReview): Set<number> {

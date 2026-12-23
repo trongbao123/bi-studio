@@ -1,9 +1,13 @@
 import { z } from "zod";
-import { ASSERTIVE_WORDS, CLAIMED_WORDS, EVENT_TIME, GUARDED_CLAIMS, MIN_EVIDENCE_WORDS } from "./constants/evidence.constant";
+import { UNSETTLED_WORDS } from "./constants/editorial.constant";
+import {
+  ASSERTIVE_WORDS, CLAIMED_WORDS, DONE_CLAIMS, EVENT_TIME, GUARDED_CLAIMS, MIN_BACKING_REPORTS, MIN_EVIDENCE_WORDS, OPEN_CLAIM_WORDS,
+  PENDING_QUOTE_WORDS, SENSITIVE_BANTER, TRANSITION_CUES,
+} from "./constants/evidence.constant";
 import { normalizeQuote, normalizeQuoteText } from "./editorial-text";
 import { SentenceKind } from "./enums/SentenceKind.enum";
 import { SentenceState } from "./enums/SentenceState.enum";
-import { anchorsOf, corpusOf, hasName, hasNumber, knownNames, spelledParts, type Anchors, type Corpus } from "./evidence-anchors";
+import { anchorsOf, corpusOf, hasName, hasNumber, knownNames, mentionedNames, personNames, spelledParts, type Anchors, type Corpus, type SpokenNumber } from "./evidence-anchors";
 import { wordPattern } from "./feed-text";
 import type { GuardedClaim } from "./interfaces/GuardedClaim.interface";
 import { sentenceSpans } from "./script-patch";
@@ -103,7 +107,12 @@ const ASSERTIVE = wordPattern(ASSERTIVE_WORDS);
 const CLAIMED = wordPattern(CLAIMED_WORDS);
 const MINUTE = /phút (?:thứ )?(\d{1,3})/giu;
 const MINUTE_PHRASE = /(?:\s*(?<!\p{L})(?:ở|tại|vào|đến))?(?<!\p{L})\s*phút (?:thứ )?\d{1,3}(?:,\s*)?/giu;
-const QUESTION =/\?["”’)]*\s*$/u;
+const QUESTION = /\?["”’)]*\s*$/u;
+const SCORE_PAIR = /(?<![\d/.,])\d{1,2}\s?-\s?\d{1,2}(?![\d/-]|[.,]\d)/g;
+const SENSITIVE = wordPattern(SENSITIVE_BANTER);
+const TRANSITION = wordPattern(TRANSITION_CUES);
+const OPEN_CLAIM = wordPattern(OPEN_CLAIM_WORDS);
+const PENDING_QUOTE = wordPattern([...UNSETTLED_WORDS, ...PENDING_QUOTE_WORDS]);
 const PROVEN: Judgement = { state: SentenceState.PROVEN, fix: "", note: "" };
 
 function doubt(note: string): Judgement {
@@ -160,11 +169,46 @@ function missingFacts({ anchors, proof, preamble }: Check): string {
   const corpus = corpusOf({ text: proof.cited, preamble });
   const names = anchors.names.filter((name) => !hasName({ name, corpus }));
   const teams = anchors.teams.filter((team) => !corpus.teams.has(team));
-  const numbers = anchors.numbers.filter((number) => !hasNumber({ number, corpus }));
-  const figures = numbers.map((number) => String(number.value));
-  const missing = [...names, ...teams, ...figures];
+  const missing = [...names, ...teams];
   const listed = missing.join(", ");
   const fault = `Bài được dẫn không có: ${listed}.`;
+
+  return listed && fault;
+}
+
+function scorelessNumbers(text: string): SpokenNumber[] {
+  const unscored = text.replace(SCORE_PAIR, " ");
+  const { numbers } = anchorsOf({ text: unscored, known: new Set() });
+
+  return numbers;
+}
+
+function unquotedNumbers({ text, anchors, proof, preamble }: Check): string {
+  const excerpt = proof.quotes.join("\n");
+  const quoted = corpusOf({ text: excerpt, preamble });
+  const { dates } = corpusOf({ text: proof.cited, preamble });
+  const corpus = { ...quoted, dates };
+  const claimed = anchors.teams.length >= 2 ? scorelessNumbers(text) : anchors.numbers;
+  const numbers = claimed.filter((number) => !hasNumber({ number, corpus }));
+  const listed = numbers.map((number) => number.value).join(", ");
+  const fault = `Câu trích không chứa số: ${listed}. Trích đúng đoạn nêu số đó.`;
+
+  return listed && fault;
+}
+
+function unfinishedClaim({ text, proof }: Check): string {
+  const proves = (wanted: RegExp) => proof.quotes.some((quote) => wanted.test(quote) && !PENDING_QUOTE.test(quote));
+  const asDone = (said: RegExp) => {
+    const found = said.exec(text);
+
+    const done = found !== null && !OPEN_CLAIM.test(text.slice(0, found.index));
+
+    return done;
+  };
+  const unproven = ({ said, proof: wanted }: GuardedClaim) => asDone(said) && !proves(wanted);
+  const labels = DONE_CLAIMS.filter(unproven).map((claim) => claim.label);
+  const listed = labels.join(", ");
+  const fault = `Câu nói "${listed}" đã xong nhưng câu trích không cho thấy việc đó đã xong.`;
 
   return listed && fault;
 }
@@ -211,7 +255,9 @@ function factNote(check: Check): string {
   const missing = missingFacts(check);
   const minute = misplacedMinute(check);
   const claim = unquotedClaim(check);
-  const faults = [missing, minute, claim].filter(Boolean);
+  const figures = unquotedNumbers(check);
+  const done = unfinishedClaim(check);
+  const faults = [missing, figures, minute, claim, done].filter(Boolean);
   const note = faults.join(" ");
 
   return note;
@@ -262,14 +308,16 @@ function quotedNote({ anchored, verdict, sources, preamble, reasked }: Quoted): 
 
 function evidenceNote({ text, verdict, sources, preamble, reasked }: Answered): string {
   const everything = sources.map((source) => source.text).join("\n");
-  const known = knownNames(everything);
-  const anchors = anchorsOf({ text, known });
   const { kind } = verdict;
-  if (kind === SentenceKind.LEAD) {
+  const known = kind === SentenceKind.FACT ? knownNames(everything) : mentionedNames(everything);
+  const anchors = anchorsOf({ text, known });
+  const impersonal = personNames({ names: anchors.names, preamble }).length === 0;
+  if (kind === SentenceKind.LEAD && impersonal) {
     return leadNote({ text, anchors });
   }
 
-  const banter = kind === SentenceKind.JOKE && !claimsSomething({ text, anchors });
+  const harmless = personNames({ names: anchors.names, preamble }).length === 0;
+  const banter = kind === SentenceKind.JOKE && harmless && !claimsSomething({ text, anchors });
   if (banter) {
     return inventedNote({ anchors, everything, preamble });
   }
@@ -309,8 +357,11 @@ function contestedMinute({ text, sources }: Pick<SentenceCase, "text" | "sources
     const agreeingIds = agreeing.map((line) => line.id);
     const backers = new Set(agreeingIds);
     const elsewhere = (line: (typeof holding)[number]) => !backers.has(line.id) && knownNames(line.span).size > 0;
+    const dissentingIds = holding.filter(elsewhere).map((line) => line.id);
+    const dissenting = new Set(dissentingIds);
+    const outvoted = backers.size >= MIN_BACKING_REPORTS && dissenting.size === 1;
 
-    return backers.size > 0 && holding.some(elsewhere);
+    return backers.size > 0 && dissenting.size > 0 && !outvoted;
   };
 
   return minutes.some(disputed);
@@ -326,10 +377,23 @@ function withoutMinute(text: string): string {
   return sentence;
 }
 
+function bannedNote({ verdict, solemn, text }: SentenceCase & { verdict: SentenceVerdict }): string {
+  const { kind } = verdict;
+  const joking = kind === SentenceKind.JOKE;
+  const unfit = joking && (solemn || SENSITIVE.test(text));
+  const filler = kind === SentenceKind.LEAD && solemn && !TRANSITION.test(text);
+  if (unfit || filler) {
+    return "Tin toà án, tin nặng hay chuyện chấn thương, cái chết không nhận câu đùa và câu thêm thắt.";
+  }
+
+  return "";
+}
+
 function overruled(sentenceCase: SentenceCase & { verdict: SentenceVerdict }): Judgement {
-  const { verdict, solemn, text } = sentenceCase;
-  if (verdict.kind === SentenceKind.JOKE && solemn) {
-    return { state: SentenceState.PATCH, fix: "", note: "Tin toà án hay tin nặng không được đùa." };
+  const { text } = sentenceCase;
+  const banned = bannedNote(sentenceCase);
+  if (banned) {
+    return { state: SentenceState.PATCH, fix: "", note: banned };
   }
 
   if (contestedMinute(sentenceCase)) {

@@ -99,9 +99,9 @@ function citations(prompt: string) {
 }
 
 function scoreCitation(prompt: string) {
-  const line = prompt.split("\n").find((candidate) => candidate.includes("Arsenal 2-1 Chelsea"));
+  const lines = prompt.split("\n").filter((candidate) => /\d-\d .*\(đá /.test(candidate));
 
-  return line ? [{ source: "fpl", quote: "Arsenal 2-1 Chelsea" + line.split("Arsenal 2-1 Chelsea")[1] }] : [];
+  return lines.map((line) => ({ source: "fpl", quote: line.replace(/^\[#\d+\] /, "") }));
 }
 
 function answerFor({ prompt, flags, skip, isJoke }: Reply) {
@@ -526,7 +526,7 @@ describe("AC-4 bài nhiều câu thì chia lượt soát", () => {
 });
 
 describe("review lát 4b", () => {
-  const follower = "Ông ấy đã thua năm trong sáu trận.";
+  const follower = "Ông ấy rất đáng để mắt theo dõi.";
 
   it("M1: vá một câu thì mọi câu đứng sau trong khối được soát lại", async () => {
     const extra = { 1: "Người thay là HLV mới." };

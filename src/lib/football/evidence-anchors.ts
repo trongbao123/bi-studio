@@ -1,5 +1,5 @@
 import {
-  APPROXIMATE_TOLERANCE, APPROXIMATORS, COUNTED_UNITS, ENGLISH_NUMBERS, GENERIC_CAPITALS, NAME_ALIASES, STARTER_WORDS,
+  APPROXIMATE_TOLERANCE, APPROXIMATORS, COUNTED_UNITS, ENGLISH_NUMBERS, GENERIC_CAPITALS, NAME_ALIASES, PLACE_WORDS, STARTER_WORDS,
 } from "./constants/evidence.constant";
 import { FOUR_ALIAS, NUMBER_WORDS } from "./constants/score-check.constant";
 import { wordPattern } from "./feed-text";
@@ -53,6 +53,10 @@ interface Placed {
 }
 
 const ALL_MATCHES = "giu";
+const YOUTH_SIDE = /(?<![\p{L}\p{N}])U[.\s-]?(\d{2})(?!\p{N})/gu;
+const YOUTH_TOKEN = /(?<![\p{L}\p{N}])U\d{2}(?!\p{N})/gu;
+const YOUTH_JOINED = "U$1";
+const ALIAS_WORDS = NAME_ALIASES.flatMap(([name]) => name.toLowerCase().split(" "));
 const TOKEN = /[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*/gu;
 const CAPITAL = /^\p{Lu}/u;
 const BREAK_BEFORE = /(?:^|[.!?…:;"“”])\s*$/u;
@@ -145,15 +149,33 @@ function isName(candidate: Candidate): boolean {
   return !token.initial || openingName(candidate);
 }
 
-/** Các phần của tên riêng viết giữa câu trong chữ nguồn, để nhận ra tên đứng đầu câu. */
-export function knownNames(text: string): Set<string> {
+function properTokens(text: string): Token[] {
   const tokens = tokensOf(text);
   const common = tokens.filter((token) => !CAPITAL.test(token.text)).map((token) => token.text);
   const ordinary = new Set(common);
-  const proper = tokens.filter((token) => !token.initial && CAPITAL.test(token.text) && !ordinary.has(token.text.toLowerCase()));
-  const parts = proper.flatMap((token) => spelledParts(token.text));
+
+  return tokens.filter(({ text: word }) => CAPITAL.test(word) && !ordinary.has(word.toLowerCase()));
+}
+
+function partsFrom(tokens: Token[]): Set<string> {
+  const parts = tokens.flatMap((token) => spelledParts(token.text));
 
   return new Set(parts);
+}
+
+/** Các phần của tên riêng viết giữa câu và không bao giờ viết thường trong chữ nguồn, để nhận ra tên đứng đầu câu. */
+export function knownNames(text: string): Set<string> {
+  const proper = properTokens(text);
+  const inside = proper.filter((token) => !token.initial);
+
+  return partsFrom(inside);
+}
+
+/** Như `knownNames` nhưng tính cả chữ đứng đầu câu nguồn: rộng hơn, chỉ dùng cho câu đùa và lời dẫn. */
+export function mentionedNames(text: string): Set<string> {
+  const proper = properTokens(text);
+
+  return partsFrom(proper);
 }
 
 function numbersIn(text: string): SpokenNumber[] {
@@ -171,14 +193,24 @@ function numbersIn(text: string): SpokenNumber[] {
 
 /** Tên riêng, đội và số mà một câu khẳng định. */
 export function anchorsOf({ text, known }: { text: string; known: Set<string> }): Anchors {
-  const teams = detectFootballTeams(text);
-  const rest = stripTeamNames(text);
+  const joined = text.replace(YOUTH_SIDE, YOUTH_JOINED);
+  const teams = detectFootballTeams(joined);
+  const rest = stripTeamNames(joined);
   const tokens = tokensOf(rest);
   const named = tokens.filter((token) => isName({ token, known }));
   const names = named.map((token) => token.text);
-  const numbers = numbersIn(text);
+  const unaged = joined.replace(YOUTH_TOKEN, " ");
+  const numbers = numbersIn(unaged);
 
   return { names, teams, numbers };
+}
+
+/** Tên có thể là người: bỏ tên đội trẻ, địa danh, nước, giải và tên báo trong lời mở hồ sơ. */
+export function personNames({ names, preamble }: { names: string[]; preamble: string }): string[] {
+  const known = new Set([...PLACE_WORDS, ...ALIAS_WORDS, ...spelledParts(preamble)]);
+  const isPlace = (name: string) => /\d/.test(name) || spelledParts(name).every((part) => known.has(part));
+
+  return names.filter((name) => !isPlace(name));
 }
 
 function sourceNumbers(text: string): number[] {
@@ -192,7 +224,8 @@ function sourceNumbers(text: string): number[] {
 }
 
 /** Gom tên, đội, số của chữ nguồn, kèm cách gọi tiếng Việt của tên tiếng Anh. */
-export function corpusOf({ text, preamble = "" }: { text: string; preamble?: string }): Corpus {
+export function corpusOf({ text: source, preamble = "" }: { text: string; preamble?: string }): Corpus {
+  const text = source.replace(YOUTH_SIDE, YOUTH_JOINED);
   const plain = folded(text);
   const aliases = NAME_ALIASES.filter(([, pattern]) => pattern.test(plain));
   const translated = aliases.map(([name]) => name);

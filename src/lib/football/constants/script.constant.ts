@@ -6,8 +6,8 @@ import { FootballRegion } from "../enums/FootballRegion.enum";
 export const VN_KICKOFF_FORMAT: Intl.DateTimeFormatOptions = {
   timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "numeric", day: "numeric", month: "numeric", hour12: false,
 };
-/** Trần lượt AI viết mỗi bản. */
-export const WRITER_MAX_CALLS = 2;
+/** Hạn của cả khâu biên tập, viết và soát một bản tin. */
+export const FOOTBALL_SCRIPT_DEADLINE_MS = 25 * 60_000;
 /** Chỗ cho kịch bản và phần suy nghĩ của model. */
 export const WRITER_MAX_OUTPUT_TOKENS = 32_000;
 /** Trần lượt gọi model cho khâu soát mỗi bản, tính cả các lô chia nhỏ và lượt dựng lại mở đầu. */

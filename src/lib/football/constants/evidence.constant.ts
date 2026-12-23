@@ -27,7 +27,36 @@ export const STARTER_WORDS: readonly string[] = [
   "thế", "vậy", "nhắc", "mình", "chúng", "cả", "chào", "chúc", "hẹn", "cảm", "một", "hai", "ba", "không", "chuyện", "lịch", "kết", "bàn", "phía",
 ];
 /** Chữ hay viết hoa trong cụm tiếng Việt mà bản thân không định danh ai. */
-export const GENERIC_CAPITALS: readonly string[] = ["cúp", "siêu", "giải", "chủ", "nhật", "thứ", "vàng", "liên", "đoàn", "bóng", "đá", "ngoại", "hạng", "tết"];
+export const GENERIC_CAPITALS: readonly string[] = ["cúp", "siêu", "giải", "chủ", "nhật", "thứ", "vàng", "liên", "đoàn", "bóng", "đá", "ngoại", "hạng", "tết", "đại", "dương", "tây"];
+/** Địa danh, sân, giải viết hoa: không phải tên người. Tên nước lấy thêm từ `NAME_ALIASES`. */
+export const PLACE_WORDS: readonly string[] = [
+  "việt", "nam", "đông", "á", "london", "manchester", "milan", "italy", "argentina", "brazil", "canada", "uruguay", "old", "trafford", "san", "siro",
+  "pleiku", "tô", "châu", "cup", "copa", "world", "premier", "league", "v-league", "v", "united", "city", "serie","champions", "fifa", "afc", "asean", "asian", "mls", "olimpia",
+];
+/** Từ khiến một câu đùa thành vô duyên: chấn thương, tòa án, cái chết, bệnh. */
+export const SENSITIVE_BANTER: readonly string[] = [
+  "chấn thương", "đau", "chết", "qua đời", "tử vong", "tòa", "toà", "kết án", "tuyên án", "bản án", "ngồi tù", "đi tù", "án tù", "phẫu thuật", "bệnh viện",
+  "ung thư", "xâm hại", "hành hung", "bạo lực", "tai nạn",
+];
+/** Cụm mở một câu chuyển đoạn hay chào hỏi; tin nặng chỉ nhận loại này khi không dẫn chứng. */
+export const TRANSITION_CUES: readonly string[] = [
+  "tin cuối", "tin tiếp", "tiếp theo", "chuyển sang", "sang", "qua", "còn", "ghé", "rời", "đến từ", "bây giờ", "giờ", "chào", "hẹn gặp", "cả nhà", "bản tin", "mở đầu",
+];
+/** Việc đã xong: cách câu nói ra và cách câu trích, Việt hay Anh, cho thấy đã xong. */
+export const DONE_CLAIMS: readonly GuardedClaim[] = [
+  { label: "sa thải", said: /(?<!\p{L})sa thải(?!\p{L})/iu, proof: /sa thải|\b(?:sacked|sacking|sacks|dismiss(?:ed|al|ing)?)\b/iu },
+  { label: "bổ nhiệm", said: /(?<!\p{L})bổ nhiệm(?!\p{L})/iu, proof: /bổ nhiệm|\b(?:appointed|appoints)\b/iu },
+  { label: "ký", said: /(?<!\p{L})ký(?!\p{L})/iu, proof: /(?<!\p{L})ký(?!\p{L})|theo bản hợp đồng|\b(?:signed|signs|re-signed|agreed an? [\w-]+(?: [\w-]+){0,4} deal)\b/iu },
+  { label: "gia nhập", said: /(?<!\p{L})gia nhập(?!\p{L})/iu, proof: /gia nhập|chiêu mộ|\b(?:joins|joined|signed|re-signed)\b/iu },
+];
+/** Cách nói trong câu kịch bản cho thấy việc chưa xong, nên không đòi bằng chứng đã xong. */
+export const OPEN_CLAIM_WORDS: readonly string[] = [
+  "cân nhắc", "đang", "sẽ", "muốn", "tin đồn", "đề xuất", "có thể", "chưa", "không", "sắp", "đàm phán", "dự kiến", "nếu", "đề nghị", "để",
+];
+/** Cách nói thêm trong câu trích cho thấy việc chưa xong. */
+export const PENDING_QUOTE_WORDS: readonly string[] = ["đề xuất", "close to", "closer to", "talks"];
+/** Từ ngần này bài cùng gắn mốc phút thì một bài kể khác không làm mất mốc. */
+export const MIN_BACKING_REPORTS = 3;
 /** Cách gọi tiếng Anh cho tên viết tiếng Việt; bài có vế phải thì câu được dùng vế trái. */
 export const NAME_ALIASES: readonly (readonly [string, RegExp])[] = [
   ["Anh", /\b(?:england|english|british|britain|uk|premier league|women's super league|wsl)\b/i],
@@ -69,6 +98,8 @@ export const GUARDED_CLAIMS: readonly GuardedClaim[] = [
   { label: "duy nhất", said: /(?<!\p{L})duy nhất/iu, proof: /duy nhất|\b(?:only|lone|sole|solitary|solely)\b/iu, anyone: true },
   { label: "lần đầu", said: /(?:lần đầu (?:tiên|kể từ)|(?:là|để|đây là) lần đầu)(?!\p{L})/iu, proof: /lần đầu|đầu tiên|\b(?:first|maiden|debut)\b/iu, anyone: true },
   { label: "kỷ lục", said: /(?<!\p{L})kỷ lục/iu, proof: /kỷ lục|\brecord\b/iu, anyone: true },
+  { label: "thừa nhận", said: /(?<!\p{L})thừa nhận/iu, proof: /thừa nhận|\b(?:admit(?:s|ted)?|confess(?:es|ed)?|concede[sd]?)\b/iu, anyone: true },
+  { label: "phủ nhận", said: /(?<!\p{L})(?:phủ nhận|bác bỏ)/iu, proof: /phủ nhận|bác bỏ|\b(?:den(?:y|ies|ied)|rejects?|rejected)\b/iu, anyone: true },
 ];
 /** Động từ và trợ từ khiến câu có tên riêng là một khẳng định, không còn là lời dẫn. */
 export const ASSERTIVE_WORDS: readonly string[] = [
