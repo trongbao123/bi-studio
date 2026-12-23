@@ -46,6 +46,12 @@ export const CHAPTERS_HEADING = "Mốc thời gian:";
 /** Đề mục nguồn báo. */
 export const SOURCES_HEADING = "Nguồn:";
 
+/** Số link nguồn tối đa của một tin. */
+export const MAX_LINKS_PER_STORY = 2;
+
+/** Mở đầu dòng ghi công các báo dùng để xác nhận tỉ số giải khác. */
+export const CONFIRMED_SOURCE_PREFIX = "Tỉ số giải khác theo:";
+
 /** Dòng nguồn tỉ số và lịch. */
 export const FIXTURES_SOURCE_LINE = "Tỉ số và lịch Ngoại hạng Anh: https://fantasy.premierleague.com";
 

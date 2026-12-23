@@ -1,8 +1,8 @@
 import type { VideoMeta } from "@/db/schema";
 import { tagCost, youtubeTagText } from "../youtube-tags";
 import {
-  CHAPTER_LABELS, CHAPTER_MIN_COUNT, CHAPTER_MIN_GAP_SECONDS, CHAPTERS_HEADING, EDITION_DESCRIPTION_NAMES, FIXTURES_SOURCE_LINE, FOOTBALL_AI_NOTE,
-  FOOTBALL_BASE_TAGS, RUMOUR_LABEL, SOURCES_HEADING, STORIES_HEADING, TRANSFER_TAG, UNCONFIRMED_LABEL, YOUTUBE_DESCRIPTION_MAX_BYTES,
+  CHAPTER_LABELS, CHAPTER_MIN_COUNT, CHAPTER_MIN_GAP_SECONDS, CHAPTERS_HEADING, CONFIRMED_SOURCE_PREFIX, EDITION_DESCRIPTION_NAMES, FIXTURES_SOURCE_LINE,
+  FOOTBALL_AI_NOTE, FOOTBALL_BASE_TAGS, MAX_LINKS_PER_STORY, RUMOUR_LABEL, SOURCES_HEADING, STORIES_HEADING, TRANSFER_TAG, UNCONFIRMED_LABEL, YOUTUBE_DESCRIPTION_MAX_BYTES,
   YOUTUBE_TAGS_MAX_CHARS, YOUTUBE_TITLE_MAX_CHARS,
 } from "./constants/youtube-meta.constant";
 import type { FootballBulletinPick, FootballBulletinSnapshot } from "./edition-bulletin";
@@ -98,13 +98,16 @@ function chapterLines({ bulletin, segmentStarts }: FootballMetaRequest): string[
   return lines;
 }
 
-function sourceLines({ picks, results, upcoming }: FootballBulletinSnapshot): string[] {
-  const links = picks.flatMap((pick) => pick.links ?? []);
-  const lines = links.map(({ outlet, url }) => `- ${outlet}: ${url}`);
-  const unique = [...new Set(lines)];
+function sourceLines({ picks, results, upcoming, confirmed }: FootballBulletinSnapshot) {
   const usesFixtures = results.length > 0 || upcoming.length > 0;
+  const fixtureLine = usesFixtures ? [`- ${FIXTURES_SOURCE_LINE}`] : [];
+  const outlets = (confirmed ?? []).flatMap((match) => match.sources);
+  const uniqueOutlets = [...new Set(outlets)];
+  const scoreLine = uniqueOutlets.length > 0 ? [`- ${CONFIRMED_SOURCE_PREFIX} ${uniqueOutlets.join(", ")}`] : [];
+  const linkLines = picks.map(({ links = [] }) => links.slice(0, MAX_LINKS_PER_STORY).map(({ outlet, url }) => plain(`- ${outlet}: ${url}`)));
+  const fixed = [...fixtureLine, ...scoreLine].map(plain);
 
-  return usesFixtures ? [...unique, `- ${FIXTURES_SOURCE_LINE}`] : unique;
+  return { fixed, linkLines };
 }
 
 const byteLength = (text: string) => Buffer.byteLength(text, "utf8");
@@ -114,22 +117,69 @@ interface Section {
   lines: string[];
 }
 
-function section({ heading, lines, budget }: Section & { budget: number }): string {
+function fitting({ lines, budget }: { lines: string[]; budget: number }) {
   const kept: string[] = [];
-  let used = byteLength(heading);
+  let used = 0;
   for (const line of lines) {
-    const cleaned = plain(line);
-    used += byteLength(cleaned) + 1;
-    if (used > budget) {
+    const cost = byteLength(line) + 1;
+    if (used + cost > budget) {
       break;
     }
 
-    kept.push(cleaned);
+    kept.push(line);
+    used += cost;
   }
 
-  const block = kept.length > 0 ? [heading, ...kept].join("\n") : "";
+  return { kept, used };
+}
 
-  return block;
+function block({ heading, lines }: Section): string {
+  if (lines.length === 0) {
+    return "";
+  }
+
+  const text = [heading, ...lines].join("\n");
+
+  return text;
+}
+
+function sectionBudget(available: number) {
+  let budget = available;
+  const separator = byteLength("\n\n");
+  const take = ({ heading, lines }: Section) => {
+    const headingCost = byteLength(heading) + separator;
+    const cleaned = lines.map(plain);
+    const { kept, used } = fitting({ lines: cleaned, budget: budget - headingCost });
+    budget -= kept.length > 0 ? headingCost + used : 0;
+
+    return kept;
+  };
+  const spare = (lines: string[]) => fitting({ lines, budget }).kept;
+
+  return { take, spare };
+}
+
+function fittedSections({ request, available }: { request: FootballMetaRequest; available: number }): string[] {
+  const { bulletin } = request;
+  const { take, spare } = sectionBudget(available);
+  const { fixed, linkLines } = sourceLines(bulletin);
+  const firstLinks = linkLines.flatMap((lines) => lines.slice(0, 1));
+  const reservedSources = take({ heading: SOURCES_HEADING, lines: [...fixed, ...firstLinks] });
+  const chapterList = chapterLines(request);
+  const chapters = take({ heading: CHAPTERS_HEADING, lines: chapterList });
+  const headlines = bulletin.picks.map((pick) => `• ${labelled(pick)}`);
+  const stories = take({ heading: STORIES_HEADING, lines: headlines });
+  const otherLinks = linkLines.flatMap((lines) => lines.slice(1));
+  const extraLinks = spare(otherLinks);
+  const listed = new Set([...reservedSources, ...extraLinks]);
+  const ordered = [...new Set([...fixed, ...linkLines.flat()])];
+  const sources = ordered.filter((line) => listed.has(line));
+  const sections = [
+    block({ heading: STORIES_HEADING, lines: stories }), block({ heading: CHAPTERS_HEADING, lines: chapters }),
+    block({ heading: SOURCES_HEADING, lines: sources }),
+  ];
+
+  return sections;
 }
 
 function description(request: FootballMetaRequest): string {
@@ -140,23 +190,12 @@ function description(request: FootballMetaRequest): string {
   const credit = plain(credits);
   const mandatory = [credit, FOOTBALL_AI_NOTE].filter(Boolean);
   const reserved = [intro, ...mandatory].join("\n\n");
-  let budget = YOUTUBE_DESCRIPTION_MAX_BYTES - byteLength(reserved);
-  const separator = byteLength("\n\n");
-  const take = (part: Section) => {
-    const block = section({ ...part, budget: budget - separator });
-    budget -= block ? byteLength(block) + separator : 0;
+  const available = YOUTUBE_DESCRIPTION_MAX_BYTES - byteLength(reserved);
+  const sections = fittedSections({ request, available });
+  const blocks = [intro, ...sections, ...mandatory].filter(Boolean);
+  const text = blocks.join("\n\n");
 
-    return block;
-  };
-  const links = sourceLines(bulletin);
-  const sources = take({ heading: SOURCES_HEADING, lines: links });
-  const chapterList = chapterLines(request);
-  const chapters = take({ heading: CHAPTERS_HEADING, lines: chapterList });
-  const headlines = bulletin.picks.map((pick) => `• ${labelled(pick)}`);
-  const stories = take({ heading: STORIES_HEADING, lines: headlines });
-  const blocks = [intro, stories, chapters, sources, ...mandatory].filter(Boolean);
-
-  return blocks.join("\n\n");
+  return text;
 }
 
 /**

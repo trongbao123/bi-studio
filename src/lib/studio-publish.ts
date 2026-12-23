@@ -10,6 +10,7 @@ import { dispatchPublish } from "@/lib/story/videos";
 import { elderPublicationHeld } from "@/lib/story/life-elder-publication";
 import { LIFE_ELDER_REWRITE_QUEUE_LOCK } from "@/lib/story/constants/life-elder-rewrite.constant";
 import { notAwaitingUploadReconcile } from "@/lib/youtube-reconcile";
+import { YOUTUBE_UPLOAD_RESERVED_STATUS } from "@/lib/constants/youtube-upload.constant";
 import { videoOwnerColumns } from "@/lib/video-owner-columns";
 import { assertPublishable } from "@/../pipeline/football-publication";
 
@@ -24,7 +25,7 @@ function claimPublish(connection: ReturnType<typeof db>, { videoId, reviewedAsse
     sql`not ${elderPublicationHeld}`, sourceAssetMatches, notAwaitingUploadReconcile,
   );
   const claim = connection.update(videos)
-    .set({ uploadStatus: "uploading", uploadError: null })
+    .set({ uploadStatus: YOUTUBE_UPLOAD_RESERVED_STATUS, uploadError: null, updatedAt: new Date() })
     .where(reservationConditions)
     .returning({ id: videos.id });
 

@@ -85,6 +85,7 @@ async function settleFailure({ claim, error }: { claim: FootballClaim; error: un
   const hopeless = error instanceof FootballPlanError;
   const status = hopeless ? FootballEditionStatus.SKIPPED : FootballEditionStatus.FAILED;
   const videoId = await settleEditionVideo({ claim, edition: { status, reason }, video: { status: ChapterVideoStatus.Failed, error: reason } });
+
   if (!(error instanceof FootballQcError)) {
     throw error;
   }

@@ -20,11 +20,12 @@ jobs:
       actions: read
       contents: read
     outputs:
-      series: ${{ inputs.series_id && format('[{0}]', inputs.series_id) || steps.due.outputs.series || '[]' }}
+      series: ${{ inputs.series_id && format('[{0}]', inputs.series_id) || (steps.window.outputs.yield != 'true' && steps.due.outputs.series) || '[]' }}
       manual: ${{ inputs.series_id && 'manual' || '' }}
     steps:
       # Giờ VN: khung sáng 06:00, tối 18:00 (làm tiếp tới 10:30, 22:30), dọn sau hạn dựng 12:00 và 24:00, nhắc và gỡ
-      # quanh hạn đăng 16:00 và 10:00. Nhịp tự động nhường lượt chạy tay đang chờ để nó không bị thay trong hàng đợi.
+      # quanh hạn đăng 16:00 và 10:00. Còn lượt chạy tay dưới 60 phút chưa xong thì nhịp tự động vẫn dọn và báo nhưng không
+      # xếp job dựng, để lượt tay không bị thay trong hàng đợi.
       - id: window
         env:
           GH_TOKEN: ${{ github.token }}
@@ -35,13 +36,15 @@ jobs:
           for span in 0000-0100 0600-1100 1200-1300 1500-1700 1800-2230; do
             if [ "$now" -ge $((10#${span%-*})) ] && [ "$now" -le $((10#${span#*-})) ]; then open=true; fi
           done
+          yield=false
           if [ -n "$MANUAL_SERIES" ]; then
             open=true
           elif [ "$open" = true ]; then
-            waiting=$(gh run list -R "$GITHUB_REPOSITORY" -w football.yml -L 30 --json displayTitle,status -q '[.[] | select(.displayTitle == "football-manual" and .status != "completed")] | length' || echo 0)
-            if [ "${waiting:-0}" != 0 ]; then open=false; fi
+            waiting=$(gh run list -R "$GITHUB_REPOSITORY" -w football.yml -L 30 --json displayTitle,status,createdAt -q '[.[] | select(.displayTitle == "football-manual" and .status != "completed" and (.createdAt | fromdateiso8601) > (now - 3600))] | length' || echo 0)
+            if [ "${waiting:-0}" != 0 ]; then yield=true; fi
           fi
           echo "open=$open" >> "$GITHUB_OUTPUT"
+          echo "yield=$yield" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         if: steps.window.outputs.open == 'true'
       - uses: pnpm/action-setup@v4
@@ -73,7 +76,6 @@ jobs:
       group: football-${{ matrix.series_id }}
       cancel-in-progress: false
     permissions:
-      actions: write
       contents: write
     runs-on: ${{ vars.RUNNER_LABEL || 'ubuntu-latest' }}
     timeout-minutes: 180 # viết ~30 phút + dựng ≤ 90 phút + cài đặt; khung có hạn dựng 6 giờ kể từ lúc mở
@@ -119,7 +121,8 @@ jobs:
       - run: node scripts/migrate.mjs || (sleep 15 && node scripts/migrate.mjs)
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-      # Cache cảnh chỉ của video đang dở: giọng và cảnh đã xong không phải làm lại, không cộng dồn video khác.
+      # Cache cảnh chỉ của video đang dở: giọng và cảnh đã xong không phải làm lại, không cộng dồn video khác. Không xoá chủ
+      # động (sẽ phải cấp thêm quyền ghi Actions); khung đã xong không còn ai đọc cache của nó nên GitHub tự bỏ sau 7 ngày.
       - id: pending
         run: pnpm exec tsx pipeline/football-due.ts pending "$SERIES_ARG"
         env:
@@ -166,12 +169,3 @@ jobs:
         with:
           path: .render/football
           key: football-${{ matrix.series_id }}-video-${{ steps.left.outputs.video }}-${{ github.run_id }}
-      - name: Xoá cache cảnh cũ của bộ
-        if: always() && steps.produce.outcome != 'skipped'
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh cache list -R "$GITHUB_REPOSITORY" --key "football-$SERIES_ARG-video-" --json id,key \
-            -q ".[] | select(.key | endswith(\"-$GITHUB_RUN_ID\") | not) | .id" |
-            while read -r cache_id; do gh cache delete "$cache_id" -R "$GITHUB_REPOSITORY"; done

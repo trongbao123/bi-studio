@@ -96,6 +96,7 @@ async function writeOutput(line: string): Promise<void> {
 async function main(): Promise<void> {
   const [command, seriesArgument] = process.argv.slice(2);
   await loadSecrets(true);
+
   if (command === FOOTBALL_PENDING_COMMAND) {
     const videoId = await pendingFootballVideo(Number(seriesArgument));
     await writeOutput(`${FOOTBALL_PENDING_OUTPUT}=${videoId ?? ""}`);

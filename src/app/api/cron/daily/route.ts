@@ -89,11 +89,11 @@ export async function GET(req: Request) {
     headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "Content-Type": "application/json" },
     body: JSON.stringify({ ref: "main", inputs }),
     signal: AbortSignal.timeout(20_000),
+  }).finally(async () => {
+    if (!maintenanceOnly) {
+      await dispatchFootball(token);
+    }
   });
-
-  if (!maintenanceOnly) {
-    await dispatchFootball(token);
-  }
 
   // GitHub trả 204 khi nhận lệnh.
   if (!res.ok) return Response.json({ error: `GitHub ${res.status}`, detail: (await res.text()).slice(0, 300) }, { status: 502 });

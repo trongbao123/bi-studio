@@ -44,6 +44,15 @@ export const FOOTBALL_PENDING_COMMAND = "pending";
 /** Tên đầu ra của lệnh hỏi video đang dở. */
 export const FOOTBALL_PENDING_OUTPUT = "video";
 
+/** Giữ chỗ đăng quá ngần này mà chưa lượt nào gửi file thì coi là lượt đăng không chạy. */
+export const UPLOAD_STALL_MS = 1_800_000;
+
+/** Lý do ghi lên video được nhả khỏi lượt đăng không chạy. */
+export const UPLOAD_STALLED_REASON = "Lượt đăng không chạy: quá 30 phút chưa gửi file. Bấm “Đăng lại”.";
+
+/** Đuôi khoá tin báo lượt đăng không chạy. */
+export const FOOTBALL_STALLED_SUFFIX = ":stalled";
+
 /** Lý do ghi lên video mà job dựng bỏ dở. */
 export const EDITION_ABANDONED_REASON = "Job dựng dừng giữa chừng và khung đã đóng.";
 

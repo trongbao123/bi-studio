@@ -656,7 +656,7 @@ describe.skipIf(!TEST_DATABASE_URL)("FOOTBALL-CHANNEL lát 6a: điều phối, d
     await setClock(instant);
     await footballDueSeries();
   };
-  const publishLate = (video: { id: number; assets: Record<string, number> }) =>
+  const publishLate = (video: Awaited<ReturnType<typeof onlyVideo>>) =>
     publishToYoutube(video.id, { long: import.meta.filename, longAssetId: video.assets["long.mp4"], ownerPublication: true });
 
   it("N1 đã duyệt mà lượt đăng không chạy, quá hạn: gỡ, báo một lần, lượt đến muộn tự dừng", async () => {
