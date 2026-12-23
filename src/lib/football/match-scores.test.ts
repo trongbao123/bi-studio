@@ -24,10 +24,10 @@ const report = ({ outlet, body, title = "Vòng đấu V-League", at = "2026-12-2
 
   return { id: `b${serial}`, sourceId: outlet.toLowerCase(), outlet, lang, title, summary: "", body, url: `https://example.vn/${serial}`, publishedAt: new Date(at) };
 };
-const confirm = (articles: IdentifiedArticle[], fixtures: PremierLeagueFixture[] = []) => confirmFootballResults({ articles, window: WINDOW, fixtures });
-const lines = (articles: IdentifiedArticle[], fixtures: PremierLeagueFixture[] = []) =>
-  confirm(articles, fixtures).map(({ home, homeScore, awayScore, away }) => `${home} ${homeScore}-${awayScore} ${away}`);
-const pairOfReports = (first: string, second: string) => [report({ outlet: "Một", body: first }), report({ outlet: "Hai", body: second })];
+const confirm = (articles: IdentifiedArticle[]) => confirmFootballResults({ articles, window: WINDOW, fixtures: [] });
+const linesOf = (results: ReturnType<typeof confirm>) => results.map(({ home, homeScore, awayScore, away }) => `${home} ${homeScore}-${awayScore} ${away}`);
+const lines = (articles: IdentifiedArticle[]) => linesOf(confirm(articles));
+const pairOfReports = (...bodies: [string, string]) => bodies.map((body, index) => report({ outlet: ["Một", "Hai"][index], body }));
 
 const HAGL_A = "Tối 22/12, HAGL thắng Hà Tĩnh 1-0 ở vòng 13.";
 const HAGL_B = "Chiều nay, trên sân nhà, CLB Hoàng Anh Gia Lai (HAGL) có chiến thắng 1-0 trước CLB Hà Tĩnh.";
@@ -47,11 +47,10 @@ describe("hai báo khớp", () => {
         venueKnown: true,
         penalties: null,
         day: "22/12",
-        competition: "V-League",
-        sources: [
-          { outlet: "Một", articleId: first.id },
-          { outlet: "Hai", articleId: second.id },
-        ],
+        kickoff: new Date("2026-12-22T05:00:00Z"),
+        league: "V-League",
+        sources: ["Một", "Hai"],
+        articleIds: [first.id, second.id],
       },
     ]);
   });
@@ -64,7 +63,7 @@ describe("hai báo khớp", () => {
     ["với tỉ số", HAGL_A, "Tối 22.12, HAGL đánh bại CLB Hà Tĩnh với tỷ số 1-0."],
     ["tít liền", HAGL_A, "HAGL 1-0 Hà Tĩnh."],
     ["tiếng Anh", HAGL_A, "HAGL beat Ha Tinh and HAGL 1-0 Hà Tĩnh."],
-  ])("đọc được mẫu: %s", (_name, first, second) => {
+  ])("đọc được mẫu: %s", (...[, first, second]) => {
     expect(lines(pairOfReports(first, second))).toEqual([HAGL_LINE]);
   });
 
@@ -72,7 +71,7 @@ describe("hai báo khớp", () => {
     const espn = report({ outlet: "ESPN", lang: NewsLang.EN, title: "Lazio win Super Cup over Inter Milan", body: "Lazio beat Inter Milan 2-1 to win the Italian Super Cup on Tuesday.", at: "2026-12-22T22:50:00Z" });
     const guardian = report({ outlet: "The Guardian", lang: NewsLang.EN, title: "Lazio edge Inter", body: "Inter 1-2 Lazio (Spence 76; Isaksen 29, 56)", at: "2026-12-22T22:20:00Z" });
 
-    expect(confirm([espn, guardian])).toMatchObject([{ home: "Inter Milan", away: "Lazio", homeScore: 1, awayScore: 2, venueKnown: true, day: "22/12", competition: "Siêu cúp Italy" }]);
+    expect(confirm([espn, guardian])).toMatchObject([{ home: "Inter Milan", away: "Lazio", homeScore: 1, awayScore: 2, venueKnown: true, day: "22/12", league: "Siêu cúp Italy" }]);
   });
 
   it("không có manh mối sân thì đánh dấu không rõ, đội thắng đứng trước", () => {
@@ -85,6 +84,19 @@ describe("hai báo khớp", () => {
     const reports = pairOfReports("Tối 22/12, chủ nhà HAGL thắng Hà Tĩnh 1-0.", "Tối 22/12, HAGL thắng chủ nhà Hà Tĩnh 1-0.");
 
     expect(confirm(reports)).toMatchObject([{ homeScore: 1, awayScore: 0, venueKnown: false }]);
+  });
+
+  it("đọc cả sapo khi thân bài không nhắc lại tỉ số", () => {
+    const reports = pairOfReports(HAGL_A, "Đội bóng phố núi có 13 điểm.");
+    reports[1].summary = "Chiều nay, HAGL thắng Hà Tĩnh 1-0.";
+
+    expect(lines(reports)).toEqual([HAGL_LINE]);
+  });
+
+  it("sân nhà nói sau đội thua vẫn là sân của đội đứng đầu câu", () => {
+    const body = "Tối 22/12, HAGL thắng Hà Tĩnh 1-0 trên sân nhà.";
+
+    expect(confirm(pairOfReports(body, HAGL_B))).toMatchObject([{ home: "Hoàng Anh Gia Lai", venueKnown: true }]);
   });
 
   it("trận đêm khuya được lệch một ngày", () => {
@@ -102,7 +114,7 @@ describe("hai báo khớp", () => {
 
   it("luân lưu lưu riêng, tỉ số trận là tỉ số hòa", () => {
     const reports = pairOfReports("Tối 22/12, HAGL thắng Hà Tĩnh 4-2 ở loạt luân lưu sau khi hòa 1-1.", "Tối 22/12, HAGL hòa Hà Tĩnh 1-1 rồi thắng luân lưu 4-2.");
-    reports.push(report({ outlet: "Ba", body: "Tối 22/12, HAGL thắng Hà Tĩnh 4-2 ở loạt luân lưu sau khi hòa 1-1." }));
+    reports.push(report({ outlet: "Ba", body: "Tối 22/12, HAGL đánh bại Hà Tĩnh 4-2 ở loạt luân lưu, hai đội hòa 1-1." }));
 
     expect(confirm(reports)).toMatchObject([{ homeScore: 1, awayScore: 1, penalties: { home: 4, away: 2 } }]);
   });
@@ -114,7 +126,7 @@ describe("không nêu", () => {
     ["hai báo lệch", [HAGL_A, "Tối 22/12, HAGL thắng Hà Tĩnh 2-0."]],
     ["ba báo mà một lệch", [HAGL_A, HAGL_B, "Tối 22/12, HAGL hòa Hà Tĩnh 1-1."]],
     ["hai báo ngược đội thắng", [HAGL_A, "Tối 22/12, Hà Tĩnh thắng HAGL 1-0."]],
-  ])("%s", (_name, bodies) => {
+  ])("%s", (...[, bodies]) => {
     const reports = bodies.map((body, index) => report({ outlet: `Báo ${index}`, body }));
 
     expect(lines(reports)).toEqual([]);
@@ -145,7 +157,7 @@ describe("không nêu", () => {
     ["ngày tháng", "HAGL thắng Hà Tĩnh ngày 21-12."],
     ["đội khác chen giữa", "Tối 22/12, HAGL thắng đội khiến Hà Tĩnh thua 1-0."],
     ["thắng mà tỉ số hòa", "Tối 22/12, HAGL thắng Hà Tĩnh 1-1."],
-  ])("%s", (_name, body) => {
+  ])("%s", (...[, body]) => {
     expect(lines(pairOfReports(body, body.replace("HAGL", "Hoàng Anh Gia Lai")))).toEqual([]);
   });
 
@@ -170,7 +182,9 @@ describe("không nêu", () => {
     const fixture: PremierLeagueFixture = { id: 1, kickoff: new Date("2026-12-21T20:00:00Z"), finished: true, started: true, home: "Chelsea", away: "Aston Villa", homeScore: 0, awayScore: 2 };
     const body = "Rạng sáng 22/12, Aston Villa thắng Chelsea 2-0.";
 
-    expect(lines(pairOfReports(body, body), [fixture])).toEqual([]);
+    const articles = pairOfReports(body, body);
+
+    expect(confirmFootballResults({ articles, window: WINDOW, fixtures: [fixture] })).toEqual([]);
   });
 });
 
@@ -198,7 +212,7 @@ describe("tên đội", () => {
     ["Atalanta, Sevilla, RB Leipzig, Marseille", ["atalanta", "sevilla", "leipzig", "marseille"]],
     ["tuyển Thái Lan đấu đội tuyển Malaysia", ["thai-lan", "malaysia"]],
     ["David Villa đến thành phố Milan, du lịch Đà Nẵng và Thái Lan", []],
-  ])("%s", (text, teams) => {
+  ])("%s", (...[text, teams]) => {
     expect(detectFootballTeams(text)).toEqual(teams);
   });
 });
