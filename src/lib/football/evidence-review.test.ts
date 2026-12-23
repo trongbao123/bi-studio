@@ -106,6 +106,33 @@ describe("M3 số, việc đã xong, thừa nhận hay phủ nhận phải nằm
   });
 });
 
+describe("bắt nhầm lộ ra khi phát lại câu trả lời cũ", () => {
+  const source = {
+    id: "p1",
+    text: "Báo, đăng 09:00 ngày 23/12: Lazio hạ Inter tại Siêu cúp. Richarlison đã đồng ý điều khoản cá nhân. Theo bản hợp đồng có thời hạn 2,5 năm. "
+      + "Một số nhân vật cấp cao đề xuất sa thải Pochettino.",
+  };
+  const judged = ({ text, quote }: { text: string; quote: string }) => {
+    const evidence = [{ source: "p1", quote }];
+    const verdict: SentenceVerdict = { n: 1, kind: SentenceKind.FACT, supported: true, nonsense: false, evidence, fix: "", note: "" };
+
+    return judgeSentence({ text, verdict, sources: [source], preamble: PREAMBLE });
+  };
+
+  it.each<[string, string]>([
+    ["Lazio thắng Inter 2-1.", "Lazio hạ Inter tại Siêu cúp."],
+    ["Richarlison đã đồng ý điều khoản để gia nhập đội mới.", "Richarlison đã đồng ý điều khoản cá nhân."],
+    ["Pochettino ký hợp đồng 2,5 năm.", "Theo bản hợp đồng có thời hạn 2,5 năm."],
+    ["Một số người đã đề xuất, sau nhiều trận thua, sa thải Pochettino.", "Một số nhân vật cấp cao đề xuất sa thải Pochettino."],
+  ])("%s", (text, quote) => {
+    expect(judged({ text, quote })).toMatchObject({ state: SentenceState.PROVEN, note: "" });
+  });
+
+  it.each(["Rời sân cỏ V-League một chút nhé.", "Chuyện United chưa hết đâu."])("tên giải và chữ trong tên đội không phải tên người: %s", (text) => {
+    expect(state({ text, kind: SentenceKind.LEAD })).toBe(SentenceState.PROVEN);
+  });
+});
+
 describe("minor tỉ số và bản vá", () => {
   const results = [
     { home: "CLB Hà Nội", away: "Thép Xanh Nam Định", homeScore: 1, awayScore: 3 },
