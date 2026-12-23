@@ -20,14 +20,14 @@ afterEach(() => vi.unstubAllEnvs());
 
 describe("AC-1 AC-6 khung giờ theo giờ VN khi máy chạy UTC", () => {
   it.each([
-    ["2026-12-23T07:59:59", [], FootballSlotReason.BEFORE_SLOT],
-    ["2026-12-23T08:00:00", ["2026-12-23/sang"], null],
+    ["2026-12-23T05:59:59", [], FootballSlotReason.BEFORE_SLOT],
+    ["2026-12-23T06:00:00", ["2026-12-23/sang"], null],
     ["2026-12-23T10:00:00", ["2026-12-23/sang"], null],
     ["2026-12-23T10:00:01", [], FootballSlotReason.TOO_LATE],
     ["2026-12-23T11:50:00", [], FootballSlotReason.TOO_LATE],
     ["2026-12-23T12:00:00", [], FootballSlotReason.SLOT_EXPIRED],
-    ["2026-12-23T19:59:59", [], FootballSlotReason.SLOT_EXPIRED],
-    ["2026-12-23T20:00:00", ["2026-12-23/toi"], null],
+    ["2026-12-23T17:59:59", [], FootballSlotReason.SLOT_EXPIRED],
+    ["2026-12-23T18:00:00", ["2026-12-23/toi"], null],
     ["2026-12-23T22:00:00", ["2026-12-23/toi"], null],
     ["2026-12-23T22:00:01", [], FootballSlotReason.TOO_LATE],
     ["2026-12-24T00:00:00", [], FootballSlotReason.BEFORE_SLOT],
@@ -49,7 +49,7 @@ describe("AC-1 AC-6 khung giờ theo giờ VN khi máy chạy UTC", () => {
   it.each([
     [FootballEdition.MORNING, "2026-12-22T12:00:00", "2026-12-22T16:00:00"],
     [FootballEdition.EVENING, "2026-12-23T00:00:00", "2026-12-23T10:00:00"],
-    [FootballEdition.COMEDY, "2026-12-25T20:00:00", "2026-12-26T20:00:00"],
+    [FootballEdition.COMEDY, "2026-12-25T18:00:00", "2026-12-26T18:00:00"],
   ])("M3 %s: hạn dựng và hạn đăng tách nhau", (edition, buildBy, publishBy) => {
     const slot = footballSlot({ date: "2026-12-22", edition });
     expect([slot.buildBy, slot.publishBy]).toEqual([vn(buildBy), vn(publishBy)]);
@@ -68,12 +68,12 @@ describe("AC-1 AC-6 khung giờ theo giờ VN khi máy chạy UTC", () => {
 
   it("hài tắt bằng hằng; bật thì có thứ Ba, thứ Sáu và còn mở trong 72 giờ", () => {
     expect(FOOTBALL_COMEDY_ENABLED).toBe(false);
-    expect(names("2026-12-22T20:00:00")).toEqual(["2026-12-22/toi"]);
-    expect(comedyNames("2026-12-22T20:00:00")).toEqual(["2026-12-22/toi", "2026-12-22/hai"]);
+    expect(names("2026-12-22T18:00:00")).toEqual(["2026-12-22/toi"]);
+    expect(comedyNames("2026-12-22T18:00:00")).toEqual(["2026-12-22/toi", "2026-12-22/hai"]);
     expect(comedyNames("2026-12-23T09:00:00")).toEqual(["2026-12-23/sang", "2026-12-22/hai"]);
-    expect(comedyNames("2026-12-25T18:00:00")).toEqual(["2026-12-22/hai"]);
-    expect(comedyNames("2026-12-25T18:00:01")).toEqual([]);
-    expect(comedyNames("2026-12-24T20:00:00")).toEqual(["2026-12-24/toi", "2026-12-22/hai"]);
+    expect(comedyNames("2026-12-25T16:00:00")).toEqual(["2026-12-22/hai"]);
+    expect(comedyNames("2026-12-25T16:00:01")).toEqual([]);
+    expect(comedyNames("2026-12-24T18:00:00")).toEqual(["2026-12-24/toi", "2026-12-22/hai"]);
   });
 
   it("lease dài hơn nhiều nhịp tim", () => {

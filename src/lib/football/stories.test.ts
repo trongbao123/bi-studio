@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { SLOT_HOURS } from "./constants/script.constant";
 import { FootballEdition } from "./enums/FootballEdition.enum";
 import { NewsLang } from "./enums/NewsLang.enum";
 import type { FootballArticle } from "./feed";
@@ -98,20 +99,28 @@ describe("AC-2 cửa sổ tin", () => {
   it("bản sáng và tối lùi 14 giờ từ mốc giờ VN", () => {
     const date = "2026-12-22";
 
-    expect(iso(footballNewsWindow({ date, edition: FootballEdition.MORNING }))).toEqual(["2026-12-21T11:00:00.000Z", "2026-12-22T01:00:00.000Z"]);
-    expect(iso(footballNewsWindow({ date, edition: FootballEdition.EVENING }))).toEqual(["2026-12-21T23:00:00.000Z", "2026-12-22T13:00:00.000Z"]);
+    expect(iso(footballNewsWindow({ date, edition: FootballEdition.MORNING }))).toEqual(["2026-12-21T09:00:00.000Z", "2026-12-21T23:00:00.000Z"]);
+    expect(iso(footballNewsWindow({ date, edition: FootballEdition.EVENING }))).toEqual(["2026-12-21T21:00:00.000Z", "2026-12-22T11:00:00.000Z"]);
   });
 
   it("khung trước bị bỏ thì nối từ bản gần nhất, tối đa 26 giờ", () => {
     const since = (last: string) => iso(footballNewsWindow({ date: "2026-12-22", edition: FootballEdition.MORNING, lastEditionAt: new Date(last) }))[0];
 
     expect(since("2026-12-21T01:00:00Z")).toBe("2026-12-21T01:00:00.000Z");
-    expect(since("2026-12-18T01:00:00Z")).toBe("2026-12-20T23:00:00.000Z");
-    expect(since("2026-12-21T13:00:00Z")).toBe("2026-12-21T11:00:00.000Z");
+    expect(since("2026-12-18T01:00:00Z")).toBe("2026-12-20T21:00:00.000Z");
+    expect(since("2026-12-21T13:00:00Z")).toBe("2026-12-21T09:00:00.000Z");
   });
 
   it("tập hài lấy 4 ngày", () => {
-    expect(iso(footballNewsWindow({ date: "2026-12-22", edition: FootballEdition.COMEDY }))[0]).toBe("2026-12-18T13:00:00.000Z");
+    expect(iso(footballNewsWindow({ date: "2026-12-22", edition: FootballEdition.COMEDY }))[0]).toBe("2026-12-18T11:00:00.000Z");
+  });
+
+  it("giờ phát ghi trong prompt khớp mốc khung", () => {
+    for (const edition of Object.values(FootballEdition)) {
+      const { end } = footballNewsWindow({ date: "2026-12-22", edition });
+
+      expect(new Date(`2026-12-22T${SLOT_HOURS[edition]}:00+07:00`)).toEqual(end);
+    }
   });
 
   it("ngày sai định dạng thì báo lỗi", () => {
