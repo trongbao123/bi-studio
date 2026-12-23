@@ -12,10 +12,10 @@ vi.mock("@/app/login/actions", () => ({ logoutAction: vi.fn() }));
 const OPTIONS = [{ key: "chuyen-doi", name: "Chuyện Đời Lắng Đọng" }, { key: "lich-su", name: "Sử Ký Kể Chuyện" }];
 const COUNTS = { all: 38, byChannel: { "chuyen-doi": 23, "lich-su": 15 } };
 
-it("AC-9: danh sách chọn kênh có 'Cả hai kênh' đầu tiên, mỗi kênh kèm số việc, mục đang chọn aria-checked", () => {
+it("AC-9: danh sách chọn kênh có 'Tất cả kênh' đầu tiên, mỗi kênh kèm số việc, mục đang chọn aria-checked", () => {
   const html = renderToStaticMarkup(React.createElement(ChannelMenuList, { options: OPTIONS, current: "lich-su", counts: COUNTS, onPick: vi.fn() }));
   expect(html.match(/role="menuitemradio"/g)).toHaveLength(3);
-  expect(html.indexOf("Cả hai kênh")).toBeLessThan(html.indexOf("Chuyện Đời Lắng Đọng"));
+  expect(html.indexOf("Tất cả kênh")).toBeLessThan(html.indexOf("Chuyện Đời Lắng Đọng"));
   expect(html).toContain(">38<");
   expect(html).toContain(">23<");
   expect(html).toContain(">15<");
@@ -23,9 +23,9 @@ it("AC-9: danh sách chọn kênh có 'Cả hai kênh' đầu tiên, mỗi kênh
   expect(html).toMatch(/aria-checked="true"[^>]*>[\s\S]*Sử Ký Kể Chuyện/);
 });
 
-it("AC-9: chưa chọn kênh (null) thì 'Cả hai kênh' được chọn", () => {
+it("AC-9: chưa chọn kênh (null) thì 'Tất cả kênh' được chọn", () => {
   const html = renderToStaticMarkup(React.createElement(ChannelMenuList, { options: OPTIONS, current: null, counts: COUNTS, onPick: vi.fn() }));
-  expect(html).toMatch(/aria-checked="true"[^>]*>[\s\S]*?Cả hai kênh/);
+  expect(html).toMatch(/aria-checked="true"[^>]*>[\s\S]*?Tất cả kênh/);
 });
 
 it("AC-19: ô máy rảnh khi không dựng và không hàng chờ", () => {

@@ -4,6 +4,9 @@ import type { SQL } from "drizzle-orm";
 import { chapters, series, videos } from "@/db/schema";
 import { createSeriesAction, rerenderAction, writeChapterAction } from "@/app/actions";
 import { saveWorkflowSettings } from "@/app/studio/workflow/actions";
+import { returnVideo } from "@/app/studio/actions";
+import { availableVideoTools, canQuickRerender, chapterApprovalMessage } from "@/lib/flow/video-tools";
+import { ALL_CHANNELS_HINT, ALL_CHANNELS_LABEL } from "@/components/shell/constants/shell.constant";
 import { channelProfile } from "@/lib/channel-profile";
 import { readChapterWriteUsage } from "@/lib/ai/chapter-write-quota";
 import { channelName } from "@/lib/channel-filter";
@@ -16,7 +19,7 @@ import { FOOTBALL_CHANNEL_KEY, FOOTBALL_GENRE, hasDedicatedPipeline, isFootballS
 const mocks = vi.hoisted(() => ({
   owner: { channel: "bong-da", genre: "Bóng đá" } as Record<string, unknown>,
   existing: [] as { id: number }[],
-  inserted: vi.fn(), updated: vi.fn(), conflict: vi.fn(), ai: vi.fn(), fetch: vi.fn(),
+  inserted: vi.fn(), updated: vi.fn(), conflict: vi.fn(), ai: vi.fn(), fetch: vi.fn(), columns: vi.fn(), lookup: vi.fn(),
 }));
 
 function chain(rows: unknown[]): unknown {
@@ -29,9 +32,14 @@ vi.mock("@/db", () => ({
   db: () => ({
     select: (columns?: Record<string, unknown>) => ({
       from: (table: unknown) => {
+        mocks.columns(columns);
         const onlyId = columns && Object.keys(columns).length === 1;
-        if (table === videos && onlyId) return chain(mocks.existing);
-        if (table === videos) return chain([{ status: "failed", uploadStatus: "none", slimRewriting: false, genre: mocks.owner.genre }]);
+        if (table === videos && onlyId) return { where: async (condition: unknown) => {
+          mocks.lookup(condition);
+
+          return mocks.existing;
+        } };
+        if (table === videos) return chain([{ status: "failed", uploadStatus: "none", slimRewriting: false, qc: null, assets: { "long.mp4": 17 }, meta: {}, ...mocks.owner }]);
         if (table === series) return chain([{ id: 1, title: "t", ...mocks.owner }]);
         if (table === chapters) return chain([{ id: 5, seriesId: 1, number: 1, status: "outline", content: "", ...mocks.owner }]);
 
@@ -104,7 +112,51 @@ describe("nhận diện kênh bóng đá", () => {
     for (const [key, value] of Object.entries(fields)) form.set(key, value);
     await expect(saveWorkflowSettings({}, form)).resolves.toEqual({ ok: "Đã lưu quy trình." });
     const conflict = new PgDialect().sqlToQuery(mocks.conflict.mock.calls[0][0].set.value as SQL);
-    expect(conflict.sql).toBe('"app_settings"."value" || excluded.value');
+    expect(conflict.sql).toBe('case when jsonb_typeof("app_settings"."value") = \'object\' then "app_settings"."value" || excluded.value else excluded.value end');
+  });
+
+  it("câu duyệt chương bóng đá không nói đang render", () => {
+    const base = { approved: true, openingStatus: undefined };
+    expect(chapterApprovalMessage({ ...base, genre: "Bóng đá", channel: "bong-da" })).toBe("Đã duyệt — kênh bóng đá chưa có đường dựng, video đang chờ.");
+    expect(chapterApprovalMessage({ ...base, genre: "Chuyện đời", channel: "chuyen-doi" })).toBe("Đã duyệt — đang render video.");
+    expect(chapterApprovalMessage({ ...base, approved: false, genre: "Bóng đá", channel: "bong-da" })).toBe("Đã bỏ duyệt.");
+    expect(chapterApprovalMessage({ approved: true, openingStatus: "blocked", genre: "Chuyện đời", channel: "chuyen-doi" })).toBe("Đã duyệt tay — bỏ qua cổng mở đầu/kịch bản trượt luật, đang render video.");
+  });
+
+  it("công cụ video: bóng đá không có nút dựng lại, kênh khác giữ nguyên", () => {
+    const video = { status: "ready" as const, uploadStatus: "none" as const, youtubeVideoId: null, slimRewriting: false, life: false, hasExport: true };
+    expect(availableVideoTools({ ...video, genre: "Bóng đá", channel: "bong-da" })).toEqual(["requc"]);
+    expect(availableVideoTools({ ...video, genre: "Tiên hiệp", channel: "bong-da" })).toEqual(["requc"]);
+    expect(availableVideoTools({ ...video, genre: "Tiên hiệp", channel: "main" })).toEqual(["requc", "rerender"]);
+    expect(canQuickRerender({ status: "failed", slimRewriting: false, genre: "Bóng đá" }, true)).toBe(false);
+    expect(canQuickRerender({ status: "failed", slimRewriting: false, genre: "Chuyện đời" }, false)).toBe(true);
+  });
+
+  it("tên lựa chọn gộp không còn nói hai kênh", () => {
+    expect([ALL_CHANNELS_LABEL, ALL_CHANNELS_HINT]).toEqual(["Tất cả kênh", "Các kênh chủ lực"]);
+  });
+
+  it("Trả lại video bóng đá bị từ chối, không đưa về hàng đợi", async () => {
+    await expect(returnVideo(7, "sửa lại mở đầu", 17)).resolves.toEqual({ error: expect.stringContaining("pipeline riêng") });
+    expect(mocks.updated).not.toHaveBeenCalled();
+  });
+
+  it("Render lại từ chối bộ thể loại khác trên kênh bóng đá, đọc đúng cột thể loại và kênh", async () => {
+    mocks.owner = { channel: "bong-da", genre: "Tiên hiệp" };
+    await expect(rerenderAction(7)).resolves.toEqual({ error: expect.stringContaining("pipeline riêng") });
+    const columns = mocks.columns.mock.calls[0][0];
+    const read = [columns.genre, columns.channel].map((column) => new PgDialect().sqlToQuery(column as SQL).sql);
+    expect(read).toEqual([
+      '(select s.genre from chapters c join series s on s.id = c.series_id where c.id = "videos".chapter_id)',
+      '(select s.channel from chapters c join series s on s.id = c.series_id where c.id = "videos".chapter_id)',
+    ]);
+    expect(mocks.updated).not.toHaveBeenCalled();
+  });
+
+  it("duyệt chương bóng đá tìm video đúng theo chương", async () => {
+    await queueVideo(5, { ownerApproval: true });
+    const lookup = mocks.lookup.mock.calls[0][0];
+    expect(new PgDialect().sqlToQuery(lookup as SQL)).toMatchObject({ sql: '"videos"."chapter_id" = $1', params: [5] });
   });
 });
 

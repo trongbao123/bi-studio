@@ -4,15 +4,18 @@ import type { SQL } from "drizzle-orm";
 import { aiUsage, chapters, series, videos } from "@/db/schema";
 import { compileSeries } from "./compile";
 import { runDaily } from "./daily";
-import { newSeries, seriesCommand } from "./new-series";
-import { renderVideo } from "./render";
+import { firstPerson, newHistorySeries, newLifeSeries, newSeries, seriesCommand } from "./new-series";
+import { applySystem } from "./he-thong";
+import { buildHistoryVideo, historyAuto, recheckHistoryScript, writeHistoryScript } from "./history-script";
+import { rethumb } from "./rethumb";
+import { renderVideo, rerenderNow } from "./render";
 import { reserveRenderJobs, sortRenderQueue } from "./render-dispatch";
 import { requeueStuck } from "./render-liveness";
 
 const mocks = vi.hoisted(() => ({
   seriesRows: [] as Record<string, unknown>[],
   videoRows: [] as Record<string, unknown>[],
-  where: vi.fn(), inserted: vi.fn(), updated: vi.fn(), compileState: vi.fn(), draft: vi.fn(),
+  where: vi.fn(), columns: vi.fn(), inserted: vi.fn(), updated: vi.fn(), compileState: vi.fn(), draft: vi.fn(),
 }));
 
 function chain(rows: unknown[]): unknown {
@@ -31,10 +34,11 @@ function chain(rows: unknown[]): unknown {
 
 vi.mock("@/db", () => ({
   db: () => ({
-    select: () => ({ from: (table: unknown) => {
+    select: (columns?: Record<string, unknown>) => ({ from: (table: unknown) => {
+      mocks.columns(columns);
       if (table === series) return chain(mocks.seriesRows);
       if (table === videos) return chain(mocks.videoRows);
-      if (table === chapters) return chain([{ id: 5, seriesId: 1, number: 1 }]);
+      if (table === chapters) return chain([{ id: 5, seriesId: 1, number: 1, content: "x", status: "draft" }]);
       if (table === aiUsage) return chain([]);
 
       return chain([]);
@@ -112,7 +116,7 @@ describe("vòng chung bỏ qua bóng đá", () => {
   it("gộp tay theo id cũng không gộp bộ bóng đá", async () => {
     mocks.seriesRows = [football];
     await compileSeries(1);
-    expect(mocks.compileState).not.toHaveBeenCalled();
+    expect(vi.mocked(console.log).mock.calls).toEqual([["⏭ Bộ bóng đá: Kênh bóng đá có pipeline riêng — luồng truyện chung không viết hay dựng cho kênh này."]]);
     expect(mocks.inserted).not.toHaveBeenCalled();
   });
 
@@ -144,6 +148,66 @@ describe("vòng chung bỏ qua bóng đá", () => {
     mocks.seriesRows = [football];
     await expect(renderVideo(7)).rejects.toThrow("bóng đá");
     expect(mocks.updated).not.toHaveBeenCalled();
+  });
+});
+
+const historyOnFootballChannel = { ...football, genre: "Lịch sử", targetWords: 7000 };
+const idCommands: [string, () => Promise<unknown>][] = [
+  ["rerender:", () => rerenderNow(7)],
+  ["historyvideo:", () => buildHistoryVideo(7)],
+  ["historyscript:", () => writeHistoryScript(1)],
+  ["historyauto:", () => historyAuto(1)],
+  ["factcheck:", () => recheckHistoryScript("5")],
+  ["pov:", () => firstPerson([1])],
+  ["hethong:", () => applySystem(1)],
+  ["thumbs:", () => rethumb(7)],
+  ["newlife:bong-da", () => newLifeSeries("bong-da")],
+  ["newhistory:bong-da", () => newHistorySeries("bong-da")],
+];
+
+describe("lệnh theo ID từ chối bóng đá trước mọi lệnh ghi", () => {
+  it.each(idCommands)("%s", async (_, run) => {
+    mocks.seriesRows = [historyOnFootballChannel];
+    mocks.videoRows = [{ id: 7, chapterId: 5, status: "ready", uploadStatus: "none", meta: { title: "t" }, youtubeVideoId: null, ...historyOnFootballChannel }];
+    if (_ === "thumbs:") mocks.videoRows = [{ ...mocks.videoRows[0], id: 7, youtubeVideoId: "yt" }];
+    if (_.startsWith("new")) mocks.seriesRows = [];
+    await expect(run()).rejects.toThrow("pipeline riêng");
+    expect(mocks.updated).not.toHaveBeenCalled();
+    expect(mocks.inserted).not.toHaveBeenCalled();
+  });
+});
+
+describe("câu SQL và tham số của các bộ lọc bóng đá", () => {
+  const text = (value: unknown) => dialect.sqlToQuery(value as SQL);
+  const queries = () => mocks.where.mock.calls.flatMap(([condition]) => condition ? [text(condition)] : []);
+
+  it("hàng dựng và trần dựng", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-23T00:00:00Z") });
+    await reserveRenderJobs();
+    vi.useRealTimers();
+    const notFootball = '(("series"."genre" is distinct from $1 and ("series"."genre" is distinct from $2 and "series"."channel" is distinct from $3) and "videos"."meta"->\'manualEditLease\' is null) and ';
+    const queued = `${notFootball}"series"."autopilot" = $4 and "videos"."status" = $5 and not exists (
+    select 1 from "crew_jobs"
+    where "crew_jobs"."video_id" = "videos"."id" and "crew_jobs"."run_url" = "videos"."run_url"
+      and "crew_jobs"."role" = 'film-editor' and "crew_jobs"."model" = 'người' and "crew_jobs"."status" = 'running'
+  ) and "videos"."meta"->>'slimRewriting' is distinct from 'true' and true and coalesce(("videos"."meta"->>'renderDispatchedAt')::timestamptz, 'epoch'::timestamptz) < $6::timestamptz)`;
+    const inFlight = `${notFootball}(("videos"."status" = $4 and "videos"."meta"->'compilation' is null) or ("videos"."status" = $5 and not (coalesce(("videos"."meta"->>'renderDispatchedAt')::timestamptz, 'epoch'::timestamptz) < $6::timestamptz))))`;
+    const cutoff = "2026-12-22T23:30:00.000Z";
+    const renderQueries = queries().filter((query) => query.sql.includes('"series"'));
+    expect(renderQueries).toEqual([
+      { sql: queued, params: ["Lịch sử", "Bóng đá", "bong-da", true, "queued", cutoff] },
+      { sql: inFlight, params: ["Lịch sử", "Bóng đá", "bong-da", "rendering", "queued", cutoff] },
+    ]);
+  });
+
+  it("kiểm trùng newfootball", async () => {
+    await seriesCommand("newfootball");
+    expect(queries()).toEqual([{ sql: '("series"."genre" = $1 or "series"."channel" = $2)', params: ["Bóng đá", "bong-da"] }]);
+  });
+
+  it("requeueStuck đọc cả thể loại và kênh của bộ", async () => {
+    await requeueStuck();
+    expect(Object.keys(mocks.columns.mock.calls[0][0])).toEqual(["id", "updatedAt", "runUrl", "genre", "channel"]);
   });
 });
 

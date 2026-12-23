@@ -116,7 +116,7 @@ describe("duyệt video bóng đá thì công khai ngay, không Short", () => {
     expect(mocks.slot).not.toHaveBeenCalled();
     expect(mocks.bodies.map((body) => JSON.parse(body).status.privacyStatus)).toEqual(["public", "public"]);
     expect(mocks.bodies.some((body) => body.includes("publishAt"))).toBe(false);
-    expect(uploaded()).toMatchObject({ youtubeVideoId: "yt-1", publishAt: null });
+    expect(uploaded()).toMatchObject({ youtubeVideoId: "yt-1", publishAt: expect.any(Date) });
     expect(uploaded()).not.toHaveProperty("meta");
     expect(patches().some((patch) => patch.uploadStatus === "failed")).toBe(false);
   });
@@ -128,6 +128,20 @@ describe("duyệt video bóng đá thì công khai ngay, không Short", () => {
     expect(mocks.slot).toHaveBeenCalledWith(null, "chuyen-doi");
     expect(JSON.parse(mocks.bodies[0]).status).toMatchObject({ privacyStatus: "private", publishAt: "2027-01-01T12:00:00.000Z" });
     expect(uploaded()).toHaveProperty("meta");
+  });
+
+  it("bộ thể loại khác trên kênh bóng đá cũng công khai ngay, không Short", async () => {
+    mocks.genre = "Tiên hiệp";
+    await publishToYoutube(1, { long: file, longAssetId: 17 });
+    expect(mocks.slot).not.toHaveBeenCalled();
+    expect(JSON.parse(mocks.bodies[0]).status.privacyStatus).toBe("public");
+    expect(uploaded()).not.toHaveProperty("meta");
+  });
+
+  it("NOT EXISTS của Short nối đúng chương của video và xét cả kênh lẫn thể loại", () => {
+    const resume = dialect.sqlToQuery(resumableCompanion as SQL);
+    expect(resume.sql.replace(/\s+/g, " ")).toContain('NOT EXISTS (SELECT 1 FROM "chapters" JOIN "series" ON "series"."id" = "chapters"."series_id" WHERE "chapters"."id" = "videos"."chapter_id" AND ("series"."channel" = $1 OR "series"."genre" = $2))');
+    expect(resume.params.slice(0, 2)).toEqual(["bong-da", "Bóng đá"]);
   });
 
   it("cron Short và lượt claim đều loại bộ bóng đá trong SQL", async () => {
