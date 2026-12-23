@@ -3,6 +3,7 @@ import { and, eq, lte, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { chapters, series, videos } from "@/db/schema";
 import { confirmedTerminalManualRun, withoutRunningLegacyEdit } from "@/lib/crew/manual-edit-lease";
+import { isFootballStory } from "@/lib/football/football-story";
 import { isHistoryStory } from "@/lib/story/history";
 
 const MINUTES_PER_HOUR = 60;
@@ -73,22 +74,25 @@ export function stillDeadAtWrite(video: DeadCandidate, now: Date) {
  * Video kẹt "đang render" (job bị huỷ/hết giờ giữa chừng): run GitHub đã kết thúc → trả về hàng đợi ngay; không rõ
  * run thì render đang chạy có nhịp tim mỗi phút, im lặng quá ngưỡng là chắc chắn kẹt → render lại (phần đã làm nằm
  * trong cache .render). Video lịch sử dựng tới 4,5 giờ nên chờ lâu hơn hẳn (xem `isRenderStuck`).
+ * Video bóng đá không vào đây: pipeline riêng tự nhận lại bằng khoá khung, hàng đợi chung không dựng được.
  */
 export async function requeueStuck() {
   const rendering = await db()
-    .select({ id: videos.id, updatedAt: videos.updatedAt, runUrl: videos.runUrl, genre: series.genre })
+    .select({ id: videos.id, updatedAt: videos.updatedAt, runUrl: videos.runUrl, genre: series.genre, channel: series.channel })
     .from(videos)
     .innerJoin(chapters, eq(chapters.id, videos.chapterId))
     .innerJoin(series, eq(series.id, chapters.seriesId))
     .where(and(eq(videos.status, "rendering"), sql`${videos.meta}->'compilation' is null`, sql`${videos.meta}->>'historyFinishPending' is distinct from 'true'`, sql`${videos.meta}->'manualEditLease' is null`, withoutRunningLegacyEdit()));
   const now = new Date();
-  const judged = await Promise.all(rendering.map(async (video) => ({
+  const sharedRenders = rendering.filter((video) => !isFootballStory(video));
+  const judgements = sharedRenders.map(async (video) => ({
     id: video.id,
     runUrl: video.runUrl,
     updatedAt: video.updatedAt,
     history: isHistoryStory(video),
     runTerminated: runEndCountsAsDead({ runTerminated: await renderRunTerminated(video.runUrl), updatedAt: video.updatedAt, now }),
-  })));
+  }));
+  const judged = await Promise.all(judgements);
   const deadRows = judged.filter((video) => isRenderDead({ ...video, now }));
   if (!deadRows.length) return;
   // Kiểm lại lúc ghi phòng worker vừa gia hạn nhịp tim hoặc vừa nhận video sau lượt quét.

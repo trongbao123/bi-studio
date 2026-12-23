@@ -5,7 +5,7 @@ import { studioAiPaused } from "@/lib/ai/studio-pause";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { withoutRunningLegacyEdit } from "@/lib/crew/manual-edit-lease";
 import { db } from "@/db";
-import { chapters, series, videos, type OpeningGateState, type Series } from "@/db/schema";
+import { aiUsage, chapters, series, videos, type OpeningGateState, type Series } from "@/db/schema";
 import { LIFE_GENRE } from "@/lib/story/life";
 import { setWriteProgressCommand } from "@/lib/story/write-progress";
 import { QuotaExhaustedError, textProvider } from "@/lib/ai";
@@ -17,10 +17,10 @@ import { escapeHtml, notify, WEB_URL } from "@/lib/notify";
 import { hasUnresolvedOpeningGate, notifyUnresolvedOpeningGateOnce, planChapters, writeChapterStep } from "@/lib/story/service";
 import { maxContinues } from "@/lib/story/prompts";
 import { quotaDay } from "@/lib/ai/usage";
-import { aiUsage } from "@/db/schema";
 import { isLifeStory } from "@/lib/story/life";
 import { MAX_PENDING_DRAFT_CHAPTERS } from "@/lib/story/constants/chapter-writing.constant";
 import { HISTORY_GENRE, isHistoryStory } from "@/lib/story/history";
+import { hasDedicatedPipeline, sharedPipelineSeries } from "@/lib/football/football-story";
 import { FactCheckFailedError } from "@/lib/story/fact-check";
 import { loadSecrets } from "@/lib/secrets";
 import { loadPromptPack } from "@/lib/prompts/store";
@@ -225,10 +225,12 @@ async function dispatchCompile(seriesId: number) {
 /** Đủ chương đã render chưa nằm trong bản gộp nào thì kích hoạt gộp. Lỗi dispatch chỉ báo (1 lần/ngày), không làm hỏng job. */
 async function dispatchCompilations() {
   if (await automaticAiPaused()) return;
+
   for (const s of await db().select().from(series).where(eq(series.autopilot, true))) {
     // Chuyện đời: mỗi truyện đăng riêng — gộp 5 truyện khác nhau thành 1 video là vô nghĩa.
     // Lịch sử: mỗi video đã trọn một sự kiện, tự đăng qua historyAuto — gộp bằng renderVideo chung là sai pipeline.
-    if (isLifeStory(s) || isHistoryStory(s)) continue;
+    if (isLifeStory(s) || hasDedicatedPipeline(s)) continue;
+
     const { active, recentFailed, batch } = await compileState(s);
     if (!batch) continue;
     if (active || recentFailed) {
@@ -360,7 +362,7 @@ const BUFFER = 3;
  * Trả `quotaLeft` mới (false = các lượt gọi `writeSeries` sau trong cùng lượt daily cũng nên dừng).
  */
 async function writeSeries(list: Series[], failures: string[], quotaLeft: boolean): Promise<boolean> {
-  for (const s of list) {
+  for (const s of sharedPipelineSeries(list)) {
     if (!quotaLeft || await automaticAiPaused()) break;
     console.log(`▶ ${s.title}`);
     try {

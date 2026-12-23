@@ -8,10 +8,11 @@ export const ALL_CHANNELS_BRAND: ChannelBrand = { mark: "BI", tone: ChannelTone.
 export const CHANNEL_BRANDS: Record<string, ChannelBrand> = {
   "chuyen-doi": { mark: "CĐ", tone: ChannelTone.A },
   "lich-su": { mark: "SK", tone: ChannelTone.B },
+  "bong-da": { mark: "BĐ", tone: ChannelTone.Brand },
 };
 
 /** Tên ngắn của kênh cho màn hẹp, để nút lọc không bị cắt. */
-export const CHANNEL_SHORT_NAMES: Record<string, string> = { "chuyen-doi": "Chuyện Đời", "lich-su": "Sử Ký" };
+export const CHANNEL_SHORT_NAMES: Record<string, string> = { "chuyen-doi": "Chuyện Đời", "lich-su": "Sử Ký", "bong-da": "Bóng Đá" };
 
 /** Chữ lựa chọn "cả hai kênh". */
 export const ALL_CHANNELS_LABEL = "Cả hai kênh";

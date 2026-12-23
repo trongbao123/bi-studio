@@ -1,4 +1,7 @@
 import type { Video } from "@/db/schema";
+import { FOOTBALL_PIPELINE_MESSAGE, isFootballStory } from "@/lib/football/football-story";
+
+export { assertCommonWriting } from "@/lib/football/football-story";
 import type { StatusView } from "@/lib/settings-status";
 
 export type VideoToolId = "requc" | "rerender" | "lifethumbs" | "retitle" | "doctorscore";
@@ -45,6 +48,35 @@ function canRedoLifeAssets({ status, life }: VideoToolInput): boolean {
 
 /** Lý do không dựng lại được video đang bị khoá viết lại (`meta.slimRewriting`); dùng cho cả nút và server action. */
 export const REWRITE_HOLD_MESSAGE = "Video đang chờ viết lại — chưa dựng lại được. Chờ truyện viết xong.";
+
+const PUBLISHED_STATUS = "published" satisfies Video["status"];
+
+const UPLOADING_STATUS = "uploading" satisfies Video["uploadStatus"];
+
+/** Trạng thái video server cần xét trước khi nhận lệnh dựng lại. */
+export type RerenderCandidate = Pick<VideoToolInput, "status" | "uploadStatus" | "slimRewriting"> & {
+  /** Thể loại bộ truyện của video. */
+  genre?: string | null;
+};
+
+/**
+ * Lý do server từ chối dựng lại một video; nhận thì null.
+ * @param video - trạng thái video và thể loại bộ của nó
+ * @returns câu báo cho chủ kênh hoặc null
+ */
+export function rerenderBlockedReason({ status, uploadStatus, slimRewriting, genre }: RerenderCandidate): string | null {
+  const footballStory = isFootballStory({ genre });
+  const rules: [boolean, string][] = [
+    [slimRewriting, REWRITE_HOLD_MESSAGE],
+    [footballStory, FOOTBALL_PIPELINE_MESSAGE],
+    [status === PUBLISHED_STATUS, "Video đã đăng — không render lại."],
+    [uploadStatus === UPLOADING_STATUS, "Đang upload YouTube — chờ xong rồi hãy render lại."],
+  ];
+  const blocked = rules.find(([applies]) => applies);
+  const reason = blocked?.[1] ?? null;
+
+  return reason;
+}
 
 const QUICK_RERENDER_STATUSES: readonly Video["status"][] = ["failed", "ready", "queued"];
 

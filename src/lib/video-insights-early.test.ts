@@ -116,7 +116,7 @@ describe("syncHealthHistory", () => {
   it("AC-22: ghi lịch sử cho nhóm gộp và từng kênh chủ lực", async () => {
     await syncHealthHistory(new Date());
 
-    expect(Object.keys(m.saved.yt_channel_health_history as object).sort()).toEqual(["all", "chuyen-doi", "lich-su"]);
+    expect(Object.keys(m.saved.yt_channel_health_history as object).sort()).toEqual(["all", "bong-da", "chuyen-doi", "lich-su"]);
   });
 });
 

@@ -17,6 +17,7 @@ import { thumbnail } from "./render";
 import { buildEpisodeContent, makeOutro, type ThumbVariant } from "./episode";
 import { episodeBacklog } from "./episode-plan";
 import { nextPublishSlot } from "./schedule";
+import { FOOTBALL_PIPELINE_MESSAGE, isFootballStory } from "@/lib/football/football-story";
 import { downloadReleaseAsset, ensureRelease, uploadAsset } from "./release";
 import { judgeQc, measureQc, QcFailedError } from "./qc";
 import { bindExportQc } from "@/lib/crew/qc-provenance";
@@ -195,6 +196,10 @@ export async function compileSeries(seriesId: number) { // clean-scan-allow: hà
   if (await studioAiPaused()) return;
   const [s] = await db().select().from(series).where(eq(series.id, seriesId));
   if (!s) throw new Error(`Không có bộ truyện #${seriesId}`);
+  if (isFootballStory(s)) {
+    return console.log(`⏭ ${s.title}: ${FOOTBALL_PIPELINE_MESSAGE}`);
+  }
+
   const episode = s.episodeChapters > 0;
   const size = episode ? s.episodeChapters : COMPILE_SIZE;
   const state = await compileState(s);

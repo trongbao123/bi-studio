@@ -8,6 +8,7 @@ import { studioAiPaused } from "@/lib/ai/studio-pause";
 import { db } from "@/db";
 import { chapters, series, videos } from "@/db/schema";
 import { newVideoFormat } from "./visual-format";
+import { isFootballStory } from "@/lib/football/football-story";
 import { withReservedTransaction } from "@/db/transaction";
 import { metaWithoutKeysSql } from "@/../pipeline/video-meta";
 
@@ -43,13 +44,17 @@ export async function queueVideo(chapterId: number, approval?: QueueVideoApprova
   }
 
   const heldVideo = await releaseHeldRewrite(chapterId);
-  const videoId = heldVideo ?? await insertQueuedVideo(chapterId);
-  if (!(await studioAiPaused().catch(() => true))) await dispatchRender(videoId);
-  return videoId;
+  const queued = heldVideo === null ? await insertQueuedVideo(chapterId) : { videoId: heldVideo, dispatchRequired: true };
+  if (queued.dispatchRequired && !(await studioAiPaused().catch(() => true))) await dispatchRender(queued.videoId);
+
+  return queued.videoId;
 }
 
-/** Select the visual format from the series at the time the chapter enters the render queue. */
-async function insertQueuedVideo(chapterId: number, connection = db()): Promise<number> {
+/**
+ * Chọn định dạng hình theo bộ truyện lúc chương vào hàng dựng.
+ * Chương bóng đá chỉ giữ một video và không bao giờ gọi bộ dựng chung.
+ */
+async function insertQueuedVideo(chapterId: number, connection = db()): Promise<QueuedVideo> {
   const [owner] = await connection.select({ channel: series.channel, genre: series.genre, elderHeld: sql<boolean>`exists (select 1 from videos held where held.chapter_id=${chapterId} and held.meta->>'slimRewriting'='true' and held.meta->>'elderRewriteState' in ('pending','generating','awaiting_approval','conflict','failed'))` })
     .from(chapters).innerJoin(series, eq(chapters.seriesId, series.id)).where(eq(chapters.id, chapterId));
   if (!owner) {
@@ -60,9 +65,16 @@ async function insertQueuedVideo(chapterId: number, connection = db()): Promise<
     throw new Error("Truyện đang chờ viết lại hoặc chờ chủ kênh duyệt bản tuổi già.");
   }
 
+  const football = isFootballStory(owner);
+  const [existing] = football ? await connection.select({ id: videos.id }).from(videos).where(eq(videos.chapterId, chapterId)) : [];
+  if (existing) {
+    return { videoId: existing.id, dispatchRequired: false };
+  }
+
   const visualFormat = newVideoFormat(owner);
   const [v] = await connection.insert(videos).values({ chapterId, visualFormat }).returning({ id: videos.id });
-  return v.id;
+
+  return { videoId: v.id, dispatchRequired: !football };
 }
 
 export function dispatchRender(videoId: number) {
@@ -98,16 +110,16 @@ async function dispatch(workflow: string, videoId: number | string) {
 }
 
 
-/** Owner approval creates a replacement exactly once and retains every old release namespace. */
-interface OwnerApprovedElderVideo {
-  /** New video ID, or the replacement already created by an earlier approval. */
+/** Video ở hàng dựng; bản thay thế tuổi già chỉ tạo một lần và giữ nguyên mọi release cũ. */
+interface QueuedVideo {
+  /** Video mới, hoặc video lượt duyệt trước đã tạo. */
   videoId: number;
-  /** New and retried replacements require a render dispatch. */
+  /** Video mới hoặc dựng lại của bộ dựng chung thì phải gọi render. */
   dispatchRequired: boolean;
 }
 
 /** Serialize chapter approval with feedback rewrites and preserve frozen elder video evidence. */
-async function queueOwnerApprovedChapter(chapterId: number): Promise<OwnerApprovedElderVideo> {
+async function queueOwnerApprovedChapter(chapterId: number): Promise<QueuedVideo> {
   return withReservedTransaction(async connection => {
     await connection.execute(sql`select pg_advisory_xact_lock(${LIFE_ELDER_REWRITE_QUEUE_LOCK})`);
     await connection.execute(sql`select id from chapters where id=${chapterId} for update`);
@@ -123,8 +135,9 @@ async function queueOwnerApprovedChapter(chapterId: number): Promise<OwnerApprov
     if (!jobs.length) {
       await connection.update(chapters).set({ status: "approved", updatedAt: new Date() }).where(eq(chapters.id, chapterId));
       const legacyVideo = await releaseHeldRewrite(chapterId, connection);
-      const videoId = legacyVideo ?? await insertQueuedVideo(chapterId, connection);
-      return { videoId, dispatchRequired: true };
+      const queued = legacyVideo === null ? await insertQueuedVideo(chapterId, connection) : { videoId: legacyVideo, dispatchRequired: true };
+
+      return queued;
     }
 
     const job = jobs[0];

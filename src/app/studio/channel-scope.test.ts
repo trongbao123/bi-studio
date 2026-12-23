@@ -87,13 +87,13 @@ function publishedEpisodesStatement() {
 }
 
 describe("Studio channel scope", () => {
-  it.each(["lich-su", "chuyen-doi", "all", "main"])("trang Kênh luôn đọc đúng 2 kênh đang chạy, không theo cookie kênh %s", async (channel) => {
+  it.each(["lich-su", "chuyen-doi", "all", "main"])("trang Kênh luôn đọc đúng các kênh đang chạy, không theo cookie kênh %s", async (channel) => {
     cookie.mockReturnValue({ value: channel });
     await renderRoute(await AnalyticsPage());
     const statement = publishedEpisodesStatement();
 
-    expect(statement?.sql).toContain('"series"."channel" in ($1, $2)');
+    expect(statement?.sql).toContain('"series"."channel" in ($1, $2, $3)');
     expect(statement?.sql).toContain('"videos"."youtube_video_id" is not null');
-    expect(statement?.params).toEqual(["chuyen-doi", "lich-su"]);
+    expect(statement?.params).toEqual(["chuyen-doi", "lich-su", "bong-da"]);
   });
 });

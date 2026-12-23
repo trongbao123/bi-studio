@@ -13,7 +13,7 @@ import { SERIES_TAG, TRENDS_TAG } from "@/lib/cache-tags";
 import { appSettings, chapters, series, videos } from "@/db/schema";
 import { layoutKey, mergeLayout, pickSubPositions, type Orientation, type Pos } from "@/lib/flow/layout";
 import { draftBible, planChapters, writeChapterStep, type WriteMode } from "@/lib/story/service";
-import { REWRITE_HOLD_MESSAGE } from "@/lib/flow/video-tools";
+import { assertCommonWriting, rerenderBlockedReason } from "@/lib/flow/video-tools";
 import { dispatchRender, dispatchTrends, queueVideo } from "@/lib/story/videos";
 import { manualRequeueValues } from "@/../pipeline/voice-fail-streak";
 import { isChannelKey, saveYoutubeAuth, updateYoutubeSnippet } from "@/lib/youtube";
@@ -60,6 +60,7 @@ export async function createSeriesAction(_: ActionState, form: FormData): Promis
 
   let id = 0;
   const state = await attempt(async () => {
+    assertCommonWriting({ channel, genre });
     const draft = await draftBible(idea, genre);
     const [row] = await db()
       .insert(series)
@@ -190,11 +191,13 @@ export async function retryHeldChapterAction(source: Pick<HeldChapterEdit, "vide
 export async function rerenderAction(videoId: number): Promise<ActionState> {
   return attempt(async () => {
     if (await studioAiPaused()) throw new Error(PAUSED_AI_MESSAGE);
-    const [v] = await db().select({ status: videos.status, uploadStatus: videos.uploadStatus, slimRewriting: sql<boolean>`coalesce(${videos.meta}->>'slimRewriting' = 'true', false)` }).from(videos).where(eq(videos.id, videoId));
+
+    const [v] = await db().select({ status: videos.status, uploadStatus: videos.uploadStatus, slimRewriting: sql<boolean>`coalesce(${videos.meta}->>'slimRewriting' = 'true', false)`, genre: sql<string>`(select s.genre from chapters c join series s on s.id = c.series_id where c.id = ${videos}.chapter_id)` }).from(videos).where(eq(videos.id, videoId));
     if (!v) throw new Error("Không có video.");
-    if (v.slimRewriting) throw new Error(REWRITE_HOLD_MESSAGE);
-    if (v.status === "published") throw new Error("Video đã đăng — không render lại.");
-    if (v.uploadStatus === "uploading") throw new Error("Đang upload YouTube — chờ xong rồi hãy render lại.");
+
+    const blockedReason = rerenderBlockedReason(v);
+    if (blockedReason) throw new Error(blockedReason);
+
 
     const [queued] = await db().update(videos)
       .set(manualRequeueValues())

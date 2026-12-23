@@ -86,6 +86,7 @@ import { castChunkFile, dropStaleTts, fileSafe, MAX_TTS_CHARS, markTts, ttsChunk
 import { kaggleTtsEngine, prefetchKaggleTts, ttsHost, whisperAlignEnabled, withAlignedCues } from "./tts-kaggle";
 import { imageCount, isEpisodeOpener, planChapterScenes, planShots } from "./episode-plan";
 import { HISTORY_IVOI_VOICE, isHistoryStory } from "@/lib/story/history";
+import { FOOTBALL_PIPELINE_MESSAGE, isFootballStory } from "@/lib/football/football-story";
 import { isLifeStory, LIFE_IMAGE_SECONDS, lifeLengthVariant, LIFE_MAX_IMAGES, LIFE_TTS_VOICE_FEMALE } from "@/lib/story/life";
 import { OPENER_CLIPS, OPENER_SEGMENT_BUDGET } from "./i2v-plan";
 import { ensureRelease, fitForRelease, restoreImages, restoreTts, savePlanCache, saveTts, uploadAsset } from "./release";
@@ -2157,6 +2158,10 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
   }
 
   const [s] = await db().select().from(series).where(eq(series.id, c.seriesId));
+  if (isFootballStory(s)) {
+    throw new Error(`Video #${videoId}: ${FOOTBALL_PIPELINE_MESSAGE}`);
+  }
+
   if (isLifeStory(s)) {
     const evidenceIssues = renderBlockingIssues(c, videoId, v.meta?.editorialApproval);
     if (evidenceIssues.length) {
@@ -3008,8 +3013,14 @@ if (process.argv[1]?.endsWith("render.ts")) {
     if (arg.startsWith("storyboard:")) return storyboardForVideo(parseStoryboardArg(arg));
     if (arg === "lifereference" || arg.startsWith("lifereference:")) return import("./life-reference").then((x) => x.collectLifeReferences(arg));
     if (arg === "trends") return import("./trends").then((x) => Promise.all([x.scanTrends("chuyen-doi"), x.scanTrends("lich-su")]));
+
     // Lệnh về bộ truyện: newseries:, newlife[:kênh], newhistory[:kênh], historyscript:<id>, historyauto:<id>, pov:, series — xem new-series.ts.
-    if (/^(newseries:|newlife(:|$)|newhistory(:|$)|historyscript:|factcheck:|historyvideo:|historyauto:|pov:|series$)/.test(arg)) return import("./new-series").then((x) => x.seriesCommand(arg));
+    if (/^(newseries:|newlife(:|$)|newhistory(:|$)|newfootball$|historyscript:|factcheck:|historyvideo:|historyauto:|pov:|series$)/.test(arg)) {
+      const command = import("./new-series").then((x) => x.seriesCommand(arg));
+
+      return command;
+    }
+
     // architectdry:<chapterId|latest> = chạy thử thật Story Architect + Script Doctor trên truyện có sẵn, chỉ đọc DB.
     if (arg.startsWith("architectdry:")) return import("./architect-dryrun").then((x) => x.architectDryRun(arg.slice(13)));
     if (arg.startsWith("doctorscore:")) return import("./architect-dryrun").then((x) => x.doctorScore(arg));

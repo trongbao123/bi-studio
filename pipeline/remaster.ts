@@ -18,6 +18,7 @@ import { reviewFinalExport, videoQcFromRevision } from "./crew/revision";
 import { duration, ffmpeg } from "./ffmpeg";
 import { metadataHold } from "./life-meta-hold";
 import { canonicalLongAssetName, downloadReleaseAsset, ensureRelease, uploadAsset } from "./release";
+import { FOOTBALL_CHANNEL_KEY, isFootballStory } from "@/lib/football/football-story";
 
 const LONG_ASSET = "long.mp4";
 const DURATION_TOLERANCE_SECONDS = 0.5;
@@ -39,6 +40,7 @@ export async function remasterVideo(videoId: number): Promise<void> {
   const [c] = await db().select().from(chapters).where(eq(chapters.id, v.chapterId));
   const [s] = await db().select().from(series).where(eq(series.id, c.seriesId));
   const channel = s.channel === "lich-su" ? "lich-su" : "chuyen-doi";
+  const policyChannel = isFootballStory(s) ? FOOTBALL_CHANNEL_KEY : channel;
 
   const dir = await mkdtemp(path.join(tmpdir(), `remaster-${videoId}-`));
   try {
@@ -50,10 +52,12 @@ export async function remasterVideo(videoId: number): Promise<void> {
     const seconds = await duration(out);
     if (Math.abs(seconds - before) > DURATION_TOLERANCE_SECONDS) throw new Error(`Remaster làm lệch độ dài: ${before.toFixed(1)}s → ${seconds.toFixed(1)}s.`);
 
+    const title = v.meta?.title ?? c.title;
+    const context = `Kiểm tra lại bản xuất "${title}" sau khi chặn đỉnh tiếng (hình giữ nguyên).`;
     const review = await reviewFinalExport({
       videoId, file: out, channel, cues: [], seconds,
-      context: `Kiểm tra lại bản xuất "${v.meta?.title ?? c.title}" sau khi chặn đỉnh tiếng (hình giữ nguyên).`,
-      policy: await publishPolicy(channel), thresholds: await loadQcThresholds(),
+      context,
+      policy: await publishPolicy(policyChannel), thresholds: await loadQcThresholds(),
     });
     const releaseId = await ensureRelease(videoId, false);
     // Bản dài có thể đang cất dưới tên edit-export-*/owner-revision-* (cùng id với long.mp4): thay đúng khoá đó, rồi trỏ long.mp4 sang id mới.

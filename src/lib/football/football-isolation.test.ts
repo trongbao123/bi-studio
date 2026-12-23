@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { PgDialect } from "drizzle-orm/pg-core";
+import type { SQL } from "drizzle-orm";
 import { chapters, series, videos } from "@/db/schema";
 import { createSeriesAction, rerenderAction, writeChapterAction } from "@/app/actions";
 import { saveWorkflowSettings } from "@/app/studio/workflow/actions";
 import { channelProfile } from "@/lib/channel-profile";
+import { readChapterWriteUsage } from "@/lib/ai/chapter-write-quota";
 import { channelName } from "@/lib/channel-filter";
 import { normalizePublishPolicies } from "@/lib/crew/publish-policy";
 import { ACTIVE_CHANNELS } from "@/lib/story-flow/channels";
@@ -13,7 +16,7 @@ import { FOOTBALL_CHANNEL_KEY, FOOTBALL_GENRE, hasDedicatedPipeline, isFootballS
 const mocks = vi.hoisted(() => ({
   owner: { channel: "bong-da", genre: "Bóng đá" } as Record<string, unknown>,
   existing: [] as { id: number }[],
-  inserted: vi.fn(), updated: vi.fn(), reserve: vi.fn(), ai: vi.fn(), fetch: vi.fn(),
+  inserted: vi.fn(), updated: vi.fn(), conflict: vi.fn(), ai: vi.fn(), fetch: vi.fn(),
 }));
 
 function chain(rows: unknown[]): unknown {
@@ -38,13 +41,14 @@ vi.mock("@/db", () => ({
     insert: (table: unknown) => ({ values: (values: unknown) => {
       mocks.inserted(table, values);
 
-      return chain([{ id: 41 }]);
+      return { returning: async () => [{ id: 41 }], onConflictDoUpdate: async (clause: unknown) => mocks.conflict(clause) };
     } }),
     update: () => ({ set: (patch: unknown) => {
       mocks.updated(patch);
 
       return chain([]);
     } }),
+    execute: async () => [],
   }),
 }));
 vi.mock("@/db/transaction", async () => {
@@ -53,7 +57,6 @@ vi.mock("@/db/transaction", async () => {
   return { withReservedTransaction: (work: (tx: unknown) => unknown) => work({ ...db(), execute: async () => [] }) };
 });
 vi.mock("@/lib/ai/studio-pause", async (original) => ({ ...(await original<object>()), studioAiPaused: async () => false }));
-vi.mock("@/lib/ai/chapter-write-quota", async (original) => ({ ...(await original<object>()), tryReserveChapterWrite: mocks.reserve }));
 vi.mock("@/lib/ai", async (original) => ({ ...(await original<object>()), textProvider: mocks.ai }));
 vi.mock("@/lib/prompts/store", async (original) => ({ ...(await original<object>()), ensurePromptPack: async () => undefined }));
 vi.mock("@/lib/studio-auth", () => ({ isStudioAuthorized: async () => true }));
@@ -95,13 +98,13 @@ describe("nhận diện kênh bóng đá", () => {
     expect(normalizePublishPolicies({ "bong-da": "approve", "chuyen-doi": "auto", la: "auto" })).toEqual({ "bong-da": "approve", "chuyen-doi": "auto" });
   });
 
-  it("lưu quy trình ghi cả chính sách kênh bóng đá", async () => {
+  it("lưu quy trình gộp vào giá trị cũ, không làm rơi chính sách kênh bóng đá đã lưu", async () => {
     const form = new FormData();
-    const fields = { pass: "90", light: "80", revise: "60", historyPolicy: "auto", lifePolicy: "hybrid", footballPolicy: "approve" };
+    const fields = { pass: "90", light: "80", revise: "60", historyPolicy: "auto", lifePolicy: "hybrid" };
     for (const [key, value] of Object.entries(fields)) form.set(key, value);
     await expect(saveWorkflowSettings({}, form)).resolves.toEqual({ ok: "Đã lưu quy trình." });
-    const [, rows] = mocks.inserted.mock.calls[0];
-    expect(rows[1].value).toEqual({ "lich-su": "auto", "chuyen-doi": "hybrid", "bong-da": "approve" });
+    const conflict = new PgDialect().sqlToQuery(mocks.conflict.mock.calls[0][0].set.value as SQL);
+    expect(conflict.sql).toBe('"app_settings"."value" || excluded.value');
   });
 });
 
@@ -122,16 +125,10 @@ describe("web không viết hay tạo video sai pipeline cho bóng đá", () => 
     expect(mocks.fetch).toHaveBeenCalledTimes(1);
   });
 
-  it("nút viết chương từ chối trước khi giữ suất", async () => {
+  it("nút viết chương báo lỗi và hoàn suất, không tiêu suất của kênh khác", async () => {
     await expect(writeChapterAction(5, "start")).resolves.toEqual({ error: expect.stringContaining("pipeline riêng") });
-    expect(mocks.reserve).not.toHaveBeenCalled();
-  });
-
-  it("phản ví dụ: chuyện đời vẫn giữ suất viết", async () => {
-    mocks.owner = life;
-    mocks.reserve.mockResolvedValue(null);
-    await writeChapterAction(5, "start");
-    expect(mocks.reserve).toHaveBeenCalledWith(5);
+    expect((await readChapterWriteUsage()).used).toBe(0);
+    expect(mocks.ai).not.toHaveBeenCalled();
   });
 
   it("lên dàn ý và viết chương ở tầng service đều từ chối, không gọi AI", async () => {
@@ -144,7 +141,7 @@ describe("web không viết hay tạo video sai pipeline cho bóng đá", () => 
     const form = new FormData();
     form.set("channel", "bong-da");
     form.set("idea", "Một ý tưởng đủ dài để qua kiểm tra");
-    await expect(createSeriesAction({}, form)).resolves.toEqual({ error: expect.stringContaining("bóng đá") });
+    await expect(createSeriesAction({}, form)).resolves.toEqual({ error: expect.stringContaining("pipeline riêng") });
     expect(mocks.ai).not.toHaveBeenCalled();
     expect(mocks.inserted).not.toHaveBeenCalled();
   });

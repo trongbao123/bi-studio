@@ -8,6 +8,7 @@
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { appSettings } from "@/db/schema";
+import { FOOTBALL_CHANNEL_KEY } from "@/lib/football/football-story";
 import type { ChannelId } from "./channel-style";
 import { PUBLISH_POLICIES, type PublishPolicy } from "./qc-score";
 
@@ -15,10 +16,15 @@ export const PUBLISH_POLICY_KEY = "publish_policy";
 
 export const DEFAULT_PUBLISH_POLICY: PublishPolicy = "hybrid";
 
+/** Kênh có chính sách đăng riêng: hai kênh dựng bằng đoàn phim và kênh bóng đá (không vào EDL). */
+export type PublishPolicyChannel = ChannelId | typeof FOOTBALL_CHANNEL_KEY;
+
 /** Giá trị lưu ở `app_settings["publish_policy"]`: chính sách riêng từng kênh, thiếu kênh = dùng mặc định. */
-export type PublishPolicyByChannel = Partial<Record<ChannelId, PublishPolicy>>;
+export type PublishPolicyByChannel = Partial<Record<PublishPolicyChannel, PublishPolicy>>;
 
 const POLICY_SET = new Set<string>(PUBLISH_POLICIES);
+
+const POLICY_CHANNELS: ReadonlySet<string> = new Set<PublishPolicyChannel>(["lich-su", "chuyen-doi", FOOTBALL_CHANNEL_KEY]);
 
 const CACHE_MS = 60_000;
 let cache: { at: number; value: PublishPolicyByChannel } | null = null;
@@ -28,7 +34,7 @@ let cache: { at: number; value: PublishPolicyByChannel } | null = null;
  * `DEFAULT_PUBLISH_POLICY`. Đọc lỗi (mất kết nối…) trả cache cũ nếu có (giống `loadQcThresholds`), để lần sau
  * thử đọc lại thật khi DB hồi phục, không "dính" mặc định mãi.
  */
-export async function publishPolicy(channel: ChannelId, fresh = false): Promise<PublishPolicy> {
+export async function publishPolicy(channel: PublishPolicyChannel, fresh = false): Promise<PublishPolicy> {
   const byChannel = await loadPublishPolicies(fresh);
   return byChannel[channel] ?? DEFAULT_PUBLISH_POLICY;
 }
@@ -52,8 +58,9 @@ export function normalizePublishPolicies(raw: unknown): PublishPolicyByChannel {
   const src = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
   const policies: PublishPolicyByChannel = {};
   for (const [channel, policy] of Object.entries(src)) {
-    if ((channel === "lich-su" || channel === "chuyen-doi") && typeof policy === "string" && POLICY_SET.has(policy)) {
-      policies[channel] = policy as PublishPolicy;
+    const isKnownPolicy = typeof policy === "string" && POLICY_SET.has(policy);
+    if (isKnownPolicy && POLICY_CHANNELS.has(channel)) {
+      policies[channel as PublishPolicyChannel] = policy as PublishPolicy;
     }
   }
   return policies;

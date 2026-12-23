@@ -21,6 +21,7 @@ import { Tracker } from "./progress";
 import { isLifeStory } from "@/lib/story/life";
 import { METADATA_HOLD_REASON } from "@/lib/story/metadata-hold";
 import { keepOrNextSlot } from "./schedule";
+import { isFootballStory } from "@/lib/football/football-story";
 import { DEFAULT_THUMB, pickBestThumb, type ThumbId, type ThumbScores } from "./thumb-plan";
 import { scoreThumbnail } from "./vidiq";
 
@@ -188,8 +189,8 @@ async function retainUploadReservation({ video: v, ownerPublication }: ReservedU
 }
 
 /**
- * Đăng video đã render lên YouTube theo lịch. Người gọi đã "giữ chỗ" (`uploadStatus = uploading`):
- * render sau khi `autoPublishEligible`, hoặc nút "Đăng lại". Mọi lỗi → `failed` + báo Telegram, video vẫn `ready` để đăng tay.
+ * Đăng video đã render lên YouTube theo lịch (bóng đá: công khai ngay, không khung giờ, không Short).
+ * Người gọi đã "giữ chỗ" (`uploadStatus = uploading`): render sau khi `autoPublishEligible`, hoặc nút "Đăng lại". Mọi lỗi → `failed` + báo Telegram, video vẫn `ready` để đăng tay.
  */
 export async function publishToYoutube(videoId: number, files: YoutubePublicationFiles) {
   const [v] = await db().select().from(videos).where(eq(videos.id, videoId));
@@ -218,17 +219,18 @@ export async function publishToYoutube(videoId: number, files: YoutubePublicatio
     const auth = await getYoutubeAuth(channel);
     if (!auth) throw new YoutubeAuthError(`Chưa kết nối YouTube${channel === "main" ? "" : ` cho kênh "${channel}"`} — bấm “Kết nối YouTube” trên node Đăng YouTube.`);
     const token = await accessToken(auth.refreshToken);
-    const publishAt = await keepOrNextSlot(v.publishAt, channel);
     const meta = v.meta;
+    const [ser] = await db().select({ genre: series.genre, channel: series.channel }).from(videos).innerJoin(chapters, eq(chapters.id, videos.chapterId)).innerJoin(series, eq(series.id, chapters.seriesId)).where(eq(videos.id, videoId));
+    const publishAt = isFootballStory(ser) ? null : await keepOrNextSlot(v.publishAt, channel);
 
     track.log("youtube", "Upload video dài");
-    const [ser] = await db().select({ genre: series.genre }).from(videos).innerJoin(chapters, eq(chapters.id, videos.chapterId)).innerJoin(series, eq(series.id, chapters.seriesId)).where(eq(videos.id, videoId));
     const life = isLifeStory(ser);
     const publicationChannel = meta.lifeMetadataVersion ? auth.channel : undefined;
     const tags = cleanTags(meta.tags, life, publicationChannel);
     const id = await uploadVideo(token, { file: files.long, title: noAngle(meta.title), description: noAngle(meta.description), tags, publishAt });
     // Lưu id ngay: lỗi ở bước sau cũng không upload trùng lần nữa.
-    await db().update(videos).set({ youtubeVideoId: id, youtubeUrl: `https://youtu.be/${id}`, publishAt, meta: companionMeta(queueCompanion(files.longAssetId, id, tags)) }).where(eq(videos.id, videoId));
+    const companion = publishAt ? { meta: companionMeta(queueCompanion(files.longAssetId, id, tags)) } : {};
+    await db().update(videos).set({ youtubeVideoId: id, youtubeUrl: `https://youtu.be/${id}`, publishAt, ...companion }).where(eq(videos.id, videoId));
     track.tick("youtube", "long", `Video dài: youtu.be/${id}`);
 
     // Video chương tự vào danh sách phát của bộ truyện (bản gộp 5 chương cũ thì không — tránh lặp nội dung; tập ngày thì có).
@@ -265,9 +267,12 @@ export async function publishToYoutube(videoId: number, files: YoutubePublicatio
     track.finish("youtube");
     await track.flush();
     await db().update(videos).set({ status: "published", uploadStatus: "scheduled", updatedAt: new Date() }).where(eq(videos.id, videoId));
-    await job.done({ summary: `Đã lên lịch đăng: youtu.be/${id}` });
+    const headline = publishAt ? "Đã lên lịch đăng" : "Đã đăng công khai";
+    const when = publishAt ? `📅 ${slot(publishAt)}\n` : "";
+
+    await job.done({ summary: `${headline}: youtu.be/${id}` });
     await notify(
-      `📺 <b>Đã lên lịch đăng YouTube</b>\n${escapeHtml(meta.title)}\n📅 ${slot(publishAt)}\n` +
+      `📺 <b>${headline} YouTube</b>\n${escapeHtml(meta.title)}\n${when}` +
         `https://youtu.be/${id}\n👉 ${WEB_URL}/videos/${videoId}`,
     );
   } catch (e) {
