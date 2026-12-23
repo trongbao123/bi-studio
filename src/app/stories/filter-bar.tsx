@@ -63,7 +63,7 @@ function ChannelTabs(props: FilterBarProps) {
   const totalNeeds = [...needsByChannel.values()].reduce((sum, count) => sum + count, 0);
 
   return (
-    <nav aria-label="Lọc theo kênh" className="flex gap-1 rounded-xl border border-border bg-[var(--ui-panel)] p-1">
+    <nav aria-label="Lọc theo kênh" className="flex flex-wrap gap-1 rounded-xl border border-border bg-[var(--ui-panel)] p-1">
       <ChannelChip query={query} channel={null} label="Cả 2 kênh" count={totalNeeds} />
       {ACTIVE_CHANNELS.map((channel) => (
         <ChannelChip key={channel} query={query} channel={channel} label={channelName(channel)} count={needsByChannel.get(channel) ?? 0} />

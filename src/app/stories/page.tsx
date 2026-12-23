@@ -107,7 +107,7 @@ function PageTop(props: { title: string; query: StoriesQuery; seriesCount: numbe
 
   return (
     <header className="flex flex-wrap items-end gap-4">
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 max-sm:basis-full">
         <h1 className="text-[30px] leading-tight font-bold">{title}</h1>
         <p className="text-[13.5px] text-muted">{`${seriesCount} bộ · ${needCount} chương cần bạn`}</p>
       </div>

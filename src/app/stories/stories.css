@@ -30,7 +30,7 @@
 .st-poster-link { align-self: start; }
 .st-poster { position: relative; display: grid; align-content: end; width: 128px; aspect-ratio: 2 / 3; overflow: hidden; border-radius: var(--ui-r-card); background: linear-gradient(160deg, var(--ui-tile-a), var(--ui-tile-d)); color: var(--ui-tile-fg); }
 .st-poster img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.st-poster-text { position: absolute; inset: var(--ui-s3) var(--ui-s3) auto; font-weight: 900; font-size: 26px; line-height: .98; text-transform: uppercase; }
+.st-poster-text { position: absolute; inset: var(--ui-s3) var(--ui-s3) auto; font-weight: 900; font-size: 22px; line-height: 1.05; text-transform: uppercase; }
 .st-poster-count { position: relative; padding: var(--ui-s2) var(--ui-s3); background: rgba(0, 0, 0, .65); font-weight: 700; font-size: var(--ui-t4); }
 .st-info { display: flex; flex-direction: column; gap: var(--ui-s4); min-width: 0; }
 .st-name { margin: 0; font-size: 26px; font-weight: 800; line-height: 1.12; }
@@ -72,7 +72,7 @@
   .st-shelf { grid-template-columns: minmax(0, 1fr); }
   .st-book { grid-template-columns: 96px minmax(0, 1fr); padding: var(--ui-s4); gap: var(--ui-s4); }
   .st-poster { width: 96px; }
-  .st-poster-text { font-size: 20px; }
+  .st-poster-text { font-size: 16px; }
   .st-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .st-fact:last-child { grid-column: 1 / -1; }
   .st-name { font-size: 22px; }
