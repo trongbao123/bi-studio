@@ -64,17 +64,23 @@ async function tryWriteVideo(write: VideoWrite): Promise<boolean> {
   }
 }
 
-function reconcileMarker(detail: string) {
+interface ReconcileMark {
+  videoId: number;
+  detail: string;
+}
+
+async function markForReconcile({ videoId, detail }: ReconcileMark): Promise<string> {
   const marker = `${YOUTUBE_UPLOAD_RECONCILE_PREFIX} ${detail}`;
   const patch = { uploadError: marker.slice(0, UPLOAD_ERROR_LIMIT) };
+  const settled = await tryWriteVideo({ videoId, patch });
 
-  return patch;
+  return settled ? "" : "đợi 10 phút rồi ";
 }
 
 async function settleUnknownUpload({ videoId, message }: PublicationFailure): Promise<PublicationSettlement> {
-  await tryWriteVideo({ videoId, patch: reconcileMarker(message) });
+  const wait = await markForReconcile({ videoId, detail: message });
   const command = reconcileCommand({ videoId, youtubeId: YOUTUBE_RECONCILE_UNKNOWN_ID });
-  const advice = `Chưa rõ YouTube đã nhận video hay chưa — KHÔNG đăng lại. Kiểm YouTube Studio rồi chạy workflow render với video_id = ${command}`;
+  const advice = `Chưa rõ YouTube đã nhận video hay chưa — KHÔNG đăng lại. Kiểm YouTube Studio, ${wait}chạy workflow render với video_id = ${command}`;
 
   return { advice };
 }
@@ -106,9 +112,9 @@ async function settleUploadedVideo({ videoId, receipt, message, uploaded }: Uplo
     return { advice: `Video ĐÃ lên ${link} — KHÔNG đăng lại, chỉ kiểm danh sách phát và thumbnail` };
   }
 
-  await tryWriteVideo({ videoId, patch: reconcileMarker(`${link} (${uploadError})`) });
+  const wait = await markForReconcile({ videoId, detail: `${link} (${uploadError})` });
   const command = reconcileCommand({ videoId, youtubeId: uploaded.youtubeVideoId });
-  const advice = `Video ĐÃ lên ${link} nhưng chưa lưu được vào hệ thống — KHÔNG đăng lại, cần đối soát: chạy workflow render với video_id = ${command}`;
+  const advice = `Video ĐÃ lên ${link} nhưng chưa lưu được vào hệ thống — KHÔNG đăng lại, cần đối soát: ${wait}chạy workflow render với video_id = ${command}`;
 
   return { advice };
 }
