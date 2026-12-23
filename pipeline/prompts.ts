@@ -9,6 +9,8 @@ import { lifeSummaryHookProblem } from "@/lib/story/life-seo";
 import { z } from "zod";
 import type { Chapter, Series, VideoMeta } from "@/db/schema";
 import { textProvider } from "@/lib/ai";
+import type { RoutedTextProvider } from "@/lib/ai/types";
+import { WebTextPendingError } from "@/lib/web-text/web-text-pending-error";
 import { lessonsFor, withCrewLessons } from "@/lib/crew/lessons";
 import { PipelinePromptKey } from "@/lib/prompts/enums/PipelinePromptKey.enum";
 import { promptText } from "@/lib/prompts/store";
@@ -98,6 +100,8 @@ interface VideoMetadataRequest {
   trends?: SeoTrendHints | null;
   /** Bản học, kênh và mốc công khai. */
   publication?: LifePublicationContext;
+  /** Bộ AI thay bộ định tuyến, dùng khi phát lại câu trả lời lấy từ browser. */
+  ai?: RoutedTextProvider;
 }
 
 /** System + prompt gửi AI — tách ra để màn flow hiện lại đúng thứ đã gửi; xu hướng ngách (vidIQ) chỉ để tham khảo, không bắt chước nguyên văn. */
@@ -278,7 +282,8 @@ async function unlessUsableAttempt<T>(call: Promise<T>, hasUsableAttempt: boolea
   try {
     return await call;
   } catch (error) {
-    if (!hasUsableAttempt || error instanceof QuotaExhaustedError) {
+    const mustPropagate = error instanceof QuotaExhaustedError || error instanceof WebTextPendingError;
+    if (!hasUsableAttempt || mustPropagate) {
       throw error;
     }
 
@@ -297,13 +302,16 @@ type MetaGeneration<T> = {
   schema: z.ZodType<T>;
   /** Prompt gửi lần này (gốc hoặc kèm lưu ý sinh lại). */
   prompt: string;
+  /** Bộ AI thay bộ định tuyến. */
+  ai?: RoutedTextProvider;
 };
 
 /** Một lượt AI sinh meta: tiêu đề/mô tả quyết định lượt bấm nên dùng model tốt (Gemini: danh sách quality, không phải flash-lite). */
 function generateMeta<T>(o: MetaGeneration<T>): Promise<T> {
   const system = withCrewLessons({ text: o.request.system, lessons: o.lessons });
 
-  const meta = textProvider().generateJson({ ...o.request, prompt: o.prompt, system, schema: o.schema, temperature: 0.8, tier: "quality", job: "seo" });
+  const ai = o.ai ?? textProvider();
+  const meta = ai.generateJson({ ...o.request, prompt: o.prompt, system, schema: o.schema, temperature: 0.8, tier: "quality", job: "seo" });
 
   return meta;
 }
@@ -415,7 +423,7 @@ async function lifeMeta({ chapter, generation: gen, context }: LifeMetaGeneratio
     const auditDraft = lifePublicationCopyOf({ draft: { ...draft, timestampLabels }, fields: auditFields });
     const previousFinalCopy = lifePublicationCopyOf({ draft, fields });
     attemptedCopies.push(previousFinalCopy);
-    const auditIssues = await unlessUsableAttempt(auditFilledFields({ story, draft: auditDraft, fields: auditFields }), mayKeepBest && attempts.length > 0);
+    const auditIssues = await unlessUsableAttempt(auditFilledFields({ story, draft: auditDraft, fields: auditFields, ai: gen.ai }), mayKeepBest && attempts.length > 0);
     if (!auditIssues) {
       break;
     }
@@ -468,7 +476,7 @@ export async function videoMeta(source: VideoMetadataRequest): Promise<z.infer<R
   if (isLifeStory(s)) {
     const context = source.publication ?? await loadLifePublicationContext(s.channel);
     const request = metaRequest({ ...source, publication: context });
-    return lifeMeta({ chapter: c, generation: { request, lessons }, context });
+    return lifeMeta({ chapter: c, generation: { request, lessons, ai: source.ai }, context });
   }
   const request = metaRequest(source);
 

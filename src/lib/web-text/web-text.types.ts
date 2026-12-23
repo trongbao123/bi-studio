@@ -1,0 +1,150 @@
+import type { z } from "zod";
+import type { Chapter, VideoMeta } from "@/db/schema";
+import type { WebTextFallbackReason } from "./enums/WebTextFallbackReason.enum";
+import type { WebTextStatus } from "./enums/WebTextStatus.enum";
+
+/** Một lời gọi AI mà browser phải làm. */
+export interface WebTextStep {
+  /** Vị trí trong chuỗi phát lại, từ 0. */
+  index: number;
+  /** Job AI (`seo`, `fact-check`). */
+  job: string;
+  /** System prompt. */
+  system: string;
+  /** Prompt người dùng. */
+  prompt: string;
+  /** Khuôn câu trả lời. */
+  schema: z.ZodType;
+}
+
+/** Kết quả một lượt phát lại: hoặc còn bước phải làm, hoặc đã có metadata. */
+export interface WebTextReplay {
+  /** Bước còn thiếu câu trả lời. */
+  step?: WebTextStep;
+  /** Metadata đã dựng xong. */
+  result?: object;
+}
+
+/** Video đang xếp hàng có thể cần metadata làm trên browser. */
+export interface WebTextCandidate {
+  /** Video. */
+  videoId: number;
+  /** Trạng thái video. */
+  status: string;
+  /** Mã YouTube nếu đã đăng. */
+  youtubeVideoId: string | null;
+  /** Thời lượng bản đã xuất, null khi chưa xuất lần nào. */
+  durationSec: number | null;
+  /** Metadata đang lưu. */
+  meta: VideoMeta | null;
+  /** Chương. */
+  chapterId: number;
+  /** Tên chương. */
+  chapterTitle: string;
+  /** Lời kể. */
+  content: string;
+  /** Hồ sơ người kể. */
+  elderProfile: Chapter["elderProfile"];
+  /** Lần sửa chương gần nhất. */
+  chapterUpdatedAt: Date;
+  /** Kênh. */
+  channel: string;
+  /** Thể loại bộ truyện. */
+  genre: string;
+  /** Số chương gộp một tập. */
+  episodeChapters: number;
+}
+
+/** Bản ghi việc metadata của một video trong `app_settings`. */
+export interface WebTextRecord {
+  /** Video. */
+  videoId: number;
+  /** Dấu nội dung truyện mà các câu trả lời thuộc về. */
+  storyHash: string;
+  /** Số lần ghi, để hai lượt ghi song song không đè nhau. */
+  revision: number;
+  /** Chỉ `pending` mới chặn render; `spent` sẽ được làm lại. */
+  status: WebTextStatus;
+  /** Câu trả lời đã đạt khuôn, theo thứ tự bước. */
+  answers: unknown[];
+  /** Số câu đã nhận, tính cả câu sai. */
+  answerCount: number;
+  /** Số câu sai liên tiếp của bước hiện tại. */
+  badAnswers: number;
+  /** Mã lượt đang chờ; rỗng khi chưa giao. */
+  turnId: string;
+  /** Mã lượt vừa xử lý, để nhận ra gửi trùng. */
+  lastTurnId: string;
+  /** Số thứ tự bước đang chờ, từ 1. */
+  step: number;
+  /** Job AI của bước đang chờ. */
+  job: string;
+  /** Lúc bắt đầu chờ. */
+  createdAt: string;
+  /** Đã bắn render sau khi xong. */
+  dispatched: boolean;
+  /** Lỗi gần nhất extension báo. */
+  lastError: string;
+  /** Metadata đã dựng. */
+  result?: { metadataIssues?: string[] };
+  /** Vì sao lùi dòng lệnh. */
+  fallbackReason?: WebTextFallbackReason;
+}
+
+/** Nơi lưu việc chữ. */
+export interface WebTextStore {
+  /** Công tắc metadata qua browser. */
+  isEnabled(): Promise<boolean>;
+  /** Video chuyện đời đang xếp hàng. */
+  listCandidates(videoIds?: number[]): Promise<WebTextCandidate[]>;
+  /** Bản ghi việc. */
+  listRecords(videoIds?: number[]): Promise<WebTextRecord[]>;
+  /** Một bản ghi. */
+  findRecord(videoId: number): Promise<WebTextRecord | null>;
+  /** Tạo bản ghi nếu chưa có. */
+  insertRecord(record: WebTextRecord): Promise<void>;
+  /** Ghi đè nếu bản ghi còn đúng `expectedRevision`. */
+  replaceRecord(record: WebTextRecord, expectedRevision: number): Promise<boolean>;
+  /** Xoá bản ghi. */
+  deleteRecord(videoId: number): Promise<void>;
+  /** Giữ chỗ cho một extension. */
+  claimLease(videoId: number, now: Date): Promise<boolean>;
+  /** Gia hạn giữ chỗ. */
+  refreshLease(videoId: number, now: Date): Promise<void>;
+  /** Nhả giữ chỗ. */
+  releaseLease(videoId: number): Promise<void>;
+}
+
+/** Phụ thuộc của phần bản ghi. */
+export interface WebTextRecordDeps {
+  /** Nơi lưu. */
+  store: WebTextStore;
+  /** Đồng hồ. */
+  now: () => Date;
+}
+
+/** Việc giao cho extension. */
+export interface WebTextJob {
+  /** Video. */
+  videoId: number;
+  /** Mã lượt. */
+  turnId: string;
+  /** Tên chương để hiện trên popup. */
+  title: string;
+  /** Số thứ tự bước, từ 1. */
+  step: number;
+  /** Nguyên văn gửi vào ô chat. */
+  prompt: string;
+  /** true = gửi tiếp trong khung chat đang mở (lượt sửa). */
+  sameChat: boolean;
+}
+
+/** Studio trả lời sau mỗi câu trả lời. */
+export interface WebTextReply {
+  /** Hết việc cho video này. */
+  done: boolean;
+  /** Lượt kế. */
+  job?: WebTextJob;
+  /** Đã lùi về AI dòng lệnh. */
+  fallback?: boolean;
+}
