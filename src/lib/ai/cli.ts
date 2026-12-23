@@ -9,12 +9,14 @@ import path from "node:path";
 import { CODEX_CLI_KIND, type CodexAccount } from "@/lib/constants/codex-account.constant";
 import { recordCodexLimits } from "./codex-limits";
 import { withCodexAccountAuth } from "./codex-lease";
+import { generateWithClaudeAccounts } from "./claude-accounts";
 import { classify, classifyRun, lastJson } from "./cli-output";
 import { classifyCodexJsonFailure, extractCliUsage, reportCliUsage } from "./cli-usage";
 import { QuotaExhaustedError } from "./gemini";
 import type { JsonRequest, TextProvider, TextRequest } from "./types";
 import { recordUsage } from "./usage";
 
+export { claudeCredentials } from "./claude-accounts";
 export { classify, lastJson } from "./cli-output";
 
 /**
@@ -258,9 +260,6 @@ export function extractJson(text: string): unknown {
   }
 }
 
-/** Tài khoản Claude đã báo hết lượt trong tiến trình này — không thử lại cho tới lượt chạy sau. */
-const exhaustedClaudeCreds = new Set<string>();
-
 /** Tên CLI Gemini trong `CliKind`. */
 const GEMINI_CLI_KIND = "gemini";
 
@@ -280,21 +279,6 @@ export function isGeminiExhausted(model: string): boolean {
 /** Xoá trạng thái hết lượt Gemini (test). */
 export function resetExhaustedGemini(): void {
   exhaustedGeminiModels.clear();
-}
-
-/** Biến môi trường của các acc Claude phụ, theo thứ tự dùng. */
-const EXTRA_CLAUDE_TOKEN_ENVS = ["CLAUDE_CODE_OAUTH_TOKEN_2", "CLAUDE_CODE_OAUTH_TOKEN_3"] as const;
-
-/**
- * Token gói Claude theo thứ tự dùng: acc phụ (`_2`, `_3`) trước, tài khoản chính cuối cùng.
- * Acc phụ là acc sắp huỷ nên dùng hết lượt trước; hết lượt thì router chuyển sang token kế tiếp. Bỏ token rỗng và trùng.
- */
-export function claudeCredentials(primary: string, env: Record<string, string | undefined> = process.env): string[] {
-  const ordered = [...EXTRA_CLAUDE_TOKEN_ENVS.map((name) => env[name]?.trim() ?? ""), primary];
-  const present = ordered.filter(Boolean);
-  const unique = new Set(present);
-
-  return [...unique];
 }
 
 export class CliProvider implements TextProvider {
@@ -323,21 +307,8 @@ export class CliProvider implements TextProvider {
       throw new QuotaExhaustedError(`gemini (gói) ${this.model || "mặc định"} đã hết lượt trong lượt chạy này — bỏ qua, không thử lại.`);
     }
     if (this.kind !== "claude") return this.generateTextWith(this.cred, req, files);
-    // Gói Claude có thể có 2 tài khoản: tài khoản đang dùng hết lượt (giới hạn phiên/tuần) → chuyển sang tài khoản kế,
-    // nhớ tài khoản đã hết trong suốt tiến trình để các lượt sau đi thẳng tài khoản còn lượt.
-    const creds = claudeCredentials(this.cred).filter((cred) => !exhaustedClaudeCreds.has(cred));
-    let last: unknown = new QuotaExhaustedError("claude (gói) hết lượt ở mọi tài khoản");
-    for (const [index, cred] of creds.entries()) {
-      try {
-        return await this.generateTextWith(cred, req, files);
-      } catch (e) {
-        if (!(e instanceof QuotaExhaustedError)) throw e;
-        exhaustedClaudeCreds.add(cred);
-        last = e;
-        if (index < creds.length - 1) console.warn(`  ↪ Claude tài khoản ${index + 1} hết lượt — chuyển sang tài khoản ${index + 2}`);
-      }
-    }
-    throw last;
+
+    return generateWithClaudeAccounts(this.cred, (account) => this.generateTextWith(account, req, files));
   }
 
   /** Việc chữ của acc Codex có lease: token trong env mới hơn token lúc dựng provider (đường vẽ ảnh có thể đã xoay), nên lấy token qua cổng của tài khoản. */

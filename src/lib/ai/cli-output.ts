@@ -21,7 +21,15 @@ export function lastJson(text: string): Record<string, unknown> | null {
 }
 
 const QUOTA = /usage limit|rate.?limit|quota|\b429\b|resource.?exhausted|limit reached|hit your (?:(?:session|weekly|monthly|plan) )?limit|too many requests|out of credits/i;
-const AUTH = /\b401\b|unauthori[sz]ed|not logged in|please log ?in|invalid.{0,20}(token|credential|grant)|expired|authenticat/i;
+
+/** Dấu hiệu tài khoản hết đăng nhập, cần đăng nhập lại. */
+const AUTH = /\b401\b|unauthori[sz]ed|not logged in|please log ?in|invalid.{0,20}(token|credential|grant)|expired|authenticat|token was revoked|sign in again/i;
+
+/** Gói bị tổ chức tắt quyền dùng CLI: đăng nhập lại cũng không dùng được. */
+const ACCESS_DISABLED = /has disabled .{0,40}subscription access/i;
+
+/** Tài khoản này không dùng được (hết đăng nhập hoặc bị tắt quyền), tài khoản khác vẫn có thể trả lời. */
+export class AccountUnavailableError extends Error {}
 
 /** Dấu hiệu CLI báo đầu ra vượt giới hạn token. */
 const OUTPUT_LIMIT = /output.{0,20}(token|limit|maximum)|max.?output|max_tokens|response.{0,30}(too long|exceeded)|truncated|length limit/i;
@@ -40,6 +48,9 @@ const MS_PER_SECOND = 1000;
 
 /** Số ký tự cuối log dùng để nhận diện lỗi đầu ra vượt giới hạn (đầu log hay lặp prompt). */
 const DIAGNOSTIC_TAIL_CHARS = 600;
+
+/** Dòng stderr nêu lỗi thật; CLI in cảnh báo và banner trước dòng này. */
+const ERROR_LINE = /^error\b/i;
 
 /** Token/khoá bí mật thường gặp trong log: khoá `sk-…`, `Bearer …`, JWT và chuỗi base64 dài. */
 const SECRET = /sk-[\w-]{8,}|Bearer\s+\S+|eyJ[\w-]+\.[\w-]+\.[\w-]+|[A-Za-z0-9_+/=-]{40,}/g;
@@ -62,11 +73,18 @@ export type CliRunFailure = {
   prompt: string;
 };
 
-/** 1–2 dòng đầu stderr, bỏ dòng lặp prompt, che secret, cắt ngắn. */
-function stderrHead(stderr: string, prompt: string): string {
+/**
+ * Tối đa 2 dòng stderr nêu lý do, bỏ dòng lặp prompt, che secret, cắt ngắn.
+ * @param stderr - Stderr đã thu.
+ * @param prompt - Prompt đã gửi.
+ * @returns Các dòng báo lỗi nếu có, ngược lại là các dòng đầu log.
+ */
+function stderrReason(stderr: string, prompt: string): string {
   const lines = stderr.split("\n").map((line) => line.trim()).filter(Boolean);
   const own = lines.filter((line) => line.length < PROMPT_ECHO_MIN_CHARS || !prompt.includes(line));
-  const head = own.slice(0, STDERR_LINES).map((line) => line.replace(SECRET, "***").slice(0, STDERR_LINE_CHARS));
+  const errorLines = own.filter((line) => ERROR_LINE.test(line));
+  const reasonLines = errorLines.length ? errorLines : own;
+  const head = reasonLines.slice(0, STDERR_LINES).map((line) => line.replace(SECRET, "***").slice(0, STDERR_LINE_CHARS));
 
   return head.join(" ⏎ ");
 }
@@ -78,24 +96,30 @@ function stderrHead(stderr: string, prompt: string): string {
 export function classifyRun(kind: CliKind, run: CliRunFailure): Error {
   const text = `${run.stderr}\n${run.stdout}`;
   const decisive = classify(kind, text);
-  if (decisive instanceof QuotaExhaustedError || AUTH.test(decisive.message)) return decisive;
+  if (decisive instanceof QuotaExhaustedError || decisive instanceof AccountUnavailableError) return decisive;
 
   const seconds = Math.round(run.elapsedMs / MS_PER_SECOND);
   const facts = `exit ${run.code ?? "—"}${run.signal ? `, signal ${run.signal}` : ""}, chạy ${seconds}s`;
-  const head = stderrHead(run.stderr, run.prompt);
-  const detail = head ? `; stderr: ${head}` : "";
+  const reason = stderrReason(run.stderr, run.prompt);
+  const detail = reason ? `; stderr: ${reason}` : "";
   if (run.timedOut) return new Error(`${kind} (gói) quá thời gian (${facts})${detail}`);
   if (OUTPUT_LIMIT.test(text.slice(-DIAGNOSTIC_TAIL_CHARS))) return new Error(`${kind} (gói) vượt giới hạn đầu ra (${facts})${detail}`);
 
   return new Error(`${kind} (gói) lỗi (${facts})${detail}`);
 }
 
-/** Phân loại lỗi CLI: hết lượt gói → QuotaExhaustedError; hết đăng nhập → lỗi kèm cách đăng nhập lại; còn lại lỗi thường. */
+/**
+ * Phân loại lỗi CLI: hết lượt gói → QuotaExhaustedError; hết đăng nhập hoặc bị tắt quyền → AccountUnavailableError; còn lại lỗi thường.
+ * @param kind - CLI đã chạy.
+ * @param message - Log hoặc câu lỗi của CLI.
+ * @returns Lỗi đã phân loại, chỉ giữ phần cuối log.
+ */
 export function classify(kind: CliKind, message: string): Error {
   // Lý do lỗi thường ở CUỐI log (đầu log là prompt lặp lại) → giữ 300 ký tự cuối (#89: thông báo chỉ còn prompt, mất lý do).
   const msg = message.replace(/^\s*at .+$/gm, "").replace(/\s+/g, " ").trim().slice(-300) || "lỗi không rõ";
   if (QUOTA.test(msg)) return new QuotaExhaustedError(`${kind} (gói) hết lượt: ${msg}`);
-  if (AUTH.test(msg)) return new Error(`${kind} (gói) đăng nhập hết hạn — chạy lại "node scripts/ai-login.mjs ${kind}" rồi dán vào Cài đặt AI. (${msg})`);
+  if (ACCESS_DISABLED.test(msg)) return new AccountUnavailableError(`${kind} (gói) lỗi: ${msg}`);
+  if (AUTH.test(msg)) return new AccountUnavailableError(`${kind} (gói) đăng nhập hết hạn — chạy lại "node scripts/ai-login.mjs ${kind}" rồi dán vào Cài đặt AI. (${msg})`);
   return new Error(`${kind} (gói) lỗi: ${msg}`);
 }
 
