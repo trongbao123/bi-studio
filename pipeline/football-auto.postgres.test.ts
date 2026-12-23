@@ -26,6 +26,7 @@ import { footballAuto } from "./football-auto";
 import { footballDueSeries, pendingFootballVideo } from "./football-due";
 import { FootballQcError } from "./football-qc-error";
 import { canonicalThumbnailAssetName } from "./release";
+import { readFootballReviews } from "./football-review";
 import { autoPublishEligible, publishToYoutube } from "./youtube";
 import { markUploadInFlight } from "./youtube-upload-state";
 
@@ -567,6 +568,26 @@ describe.skipIf(!TEST_DATABASE_URL)("FOOTBALL-CHANNEL lát 6a: điều phối, d
     await publishToYoutube(videoId, { long: import.meta.filename, longAssetId: 17, ownerPublication: true });
 
     expect(fetch).toHaveBeenCalled();
+  });
+
+  it("A3 đọc hạn đăng và cảnh báo biên tập của bản tin; quá hạn thì đánh dấu", async () => {
+    fake.produce.mockImplementation(async () => ({ ...outcome(), warnings: ["cảnh báo một"] }));
+    const video = await produceVideo();
+
+    const open = (await readFootballReviews([video.id])).get(video.id);
+    expect(open).toMatchObject({ expired: false, warnings: ["cảnh báo một"], publishBy: morning.publishBy });
+    await setClock(morning.publishBy);
+    expect((await readFootballReviews([video.id])).get(video.id)).toMatchObject({ expired: true });
+    expect(await readFootballReviews([video.id + 1])).toEqual(new Map());
+  });
+
+  it.each(["awaiting_approval", "held", "failed"])("L-0001 Bỏ bản tin này: server nhận ở trạng thái %s, cả sau hạn đăng", async (status) => {
+    const video = await produceVideo();
+    const error = status === "failed" ? "QC: approval — chờ" : null;
+    await client`update videos set status = ${status}, error = ${error} where id = ${video.id}`;
+    await setClock(morning.publishBy);
+
+    await expect(returnVideo(video.id, "không dùng bản này", video.assets["long.mp4"])).resolves.toMatchObject({ ok: expect.stringContaining("bỏ") });
   });
 
   const texts = (part: string) => sentTexts().filter((text) => text.includes(part));
