@@ -33,7 +33,7 @@ const sectionIds = (tab: HubTab, isExpanded = false) => listOf(tab, isExpanded).
 describe("nhóm video", () => {
   it("AC-1: mặc định xếp Chờ bạn, Máy đang dựng, Đã đăng; kênh đang chạy không bị giấu", () => {
     expect(sectionIds(HubTab.Todo)).toEqual([
-      [HubGroup.Waiting, [1, 3, 10]],
+      [HubGroup.Waiting, [3, 1, 10]],
       [HubGroup.Running, [2]],
       [HubGroup.Published, [5, 4]],
     ]);

@@ -263,6 +263,60 @@ export async function videoCards(
   return rows.map(toVideoCard);
 }
 
+/** Thẻ video của trang Video: thêm những gì cần để gập truyện đã dừng, ghi tiêu đề đã duyệt và ô chữ dự phòng. */
+export type HubCard = VideoCard & {
+  /** Bộ truyện. */
+  seriesId: number;
+  /** Truyện còn được máy tự viết. */
+  isAutopilot: boolean;
+  /** `meta.title` — tiêu đề video đã duyệt. */
+  publishTitle: string | null;
+  /** Chữ trên thumbnail. */
+  thumbText: string | null;
+  /** Đã có bản xuất long.mp4. */
+  hasExport: boolean;
+  /** Chưa đăng và còn lỗi tiêu đề/mô tả/thẻ. */
+  metadataPending: boolean;
+};
+
+/**
+ * @param opts - bộ lọc dùng chung với danh sách video và trần số dòng
+ * @returns thẻ cho trang Video, một truy vấn, không kéo nội dung truyện
+ */
+export async function videoHubCards(opts: { limit: number } & VideoFilter): Promise<HubCard[]> {
+  const rows = await db()
+    .select({
+      id: videos.id, status: videos.status, uploadStatus: videos.uploadStatus, error: videos.error,
+      durationSec: videos.durationSec, publishAt: videos.publishAt, assets: videos.assets,
+      youtubeVideoId: videos.youtubeVideoId, youtubeShortId: videos.youtubeShortId,
+      meta: sql<VideoCardMeta | null>`case when ${videos.meta} is null then null else jsonb_build_object(
+        'title', ${videos.meta}->'title', 'shortTitle', ${videos.meta}->'shortTitle',
+        'yt', ${videos.meta}->'yt', 'compilation', ${videos.meta}->'compilation', 'shortClip', ${videos.meta}->'shortClip') end`,
+      progress: sql<VideoProgress | null>`case when ${videos.status} = 'rendering' then ${videos.progress} else null end`,
+      chapterNo: chapters.number, chapterTitle: chapters.title, seriesTitle: series.title, episodeChapters: series.episodeChapters, channel: series.channel,
+      seriesId: series.id, isAutopilot: series.autopilot,
+      publishTitle: sql<string | null>`${videos.meta}->>'title'`,
+      thumbText: sql<string | null>`${videos.meta}->>'thumbnailText'`,
+      hasMetadataIssues: sql<boolean>`jsonb_array_length(coalesce(${videos.meta}->'metadataIssues', '[]'::jsonb)) > 0`,
+    })
+    .from(videos)
+    .innerJoin(chapters, eq(chapters.id, videos.chapterId))
+    .innerJoin(series, eq(series.id, chapters.seriesId))
+    .where(videoWhere(opts))
+    .orderBy(desc(videos.id))
+    .limit(opts.limit);
+
+  return rows.map(({ seriesId, isAutopilot, publishTitle, thumbText, hasMetadataIssues, ...row }) => ({
+    ...toVideoCard(row),
+    seriesId,
+    isAutopilot,
+    publishTitle,
+    thumbText,
+    hasExport: Boolean(row.assets["long.mp4"]),
+    metadataPending: hasMetadataIssues && !row.youtubeVideoId,
+  }));
+}
+
 /** Phần `meta` mà thẻ video thật sự dùng — xem jsonb_build_object trong videoCards. */
 export type VideoCardMeta = Pick<VideoMeta, "title" | "shortTitle" | "yt" | "compilation" | "shortClip">;
 
