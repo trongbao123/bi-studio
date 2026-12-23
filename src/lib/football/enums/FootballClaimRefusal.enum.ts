@@ -6,6 +6,12 @@ export enum FootballClaimRefusal {
   BUSY = "busy",
   /** Khung đã xong, đã bỏ hoặc đã hết hạn. */
   FINISHED = "finished",
-  /** Đã dùng hết số lần thử. */
+  /** Đã dùng hết số lần thử của bước đang cần. */
   ATTEMPTS_EXHAUSTED = "attempts_exhausted",
+  /** Bản ghi của khung bị hỏng. */
+  CORRUPT = "corrupt",
+  /** Bộ không thuộc kênh bong-da. */
+  NOT_FOOTBALL = "not_football",
+  /** Bộ đang tắt tự chạy. */
+  AUTOPILOT_OFF = "autopilot_off",
 }

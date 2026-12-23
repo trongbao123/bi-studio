@@ -1,29 +1,29 @@
-import { eq, sql } from "drizzle-orm";
+import { inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { chapters, series } from "@/db/schema";
-import { EDITION_KEY_PREFIX, EDITION_NOTICE_NAMES } from "@/lib/football/constants/edition.constant";
-import { footballEditionAt } from "@/lib/football/edition";
-import { footballHistory, parseFootballEdition, type FootballEditionRecord, type FootballHistory } from "@/lib/football/edition-record";
-import type { FootballClaimRefusal } from "@/lib/football/enums/FootballClaimRefusal.enum";
-import type { FootballEdition } from "@/lib/football/enums/FootballEdition.enum";
+import { videos } from "@/db/schema";
+import { EDITION_KEY_PREFIX, FOOTBALL_COMEDY_ENABLED } from "@/lib/football/constants/edition.constant";
+import { footballEditionAt, footballSlot, type FootballSlot } from "@/lib/football/edition";
+import { footballHistory, parseFootballEdition, type FootballHistory, type FootballVideoState } from "@/lib/football/edition-record";
+import { FootballClaimRefusal } from "@/lib/football/enums/FootballClaimRefusal.enum";
+import { FootballEdition } from "@/lib/football/enums/FootballEdition.enum";
 import { FootballEditionStatus } from "@/lib/football/enums/FootballEditionStatus.enum";
 import type { FootballSlotReason } from "@/lib/football/enums/FootballSlotReason.enum";
-import { isFootballStory } from "@/lib/football/football-story";
-import { escapeHtml, notify as notifyOwner } from "@/lib/notify";
-import { dbNowMs } from "./football-edition-sql";
-import {
-  claimFootballEdition, listFootballEditions, readDatabaseNow, writeFootballEdition, type FootballClaim,
-} from "./football-edition-store";
-import { closeExhaustedEditions, expireFootballEditions, releaseFootballNotice, takeFootballNotices } from "./football-edition-sweep";
+import { FOOTBALL_CHANNEL_KEY, isFootballStory } from "@/lib/football/football-story";
+import { notifyDelivered } from "@/lib/notify";
+import { clearFootballEnabledSince, listFootballEditions, readFootballEnabledSince, readFootballSeries } from "./football-edition-ledger";
+import { announceFootballNotices, type FootballNotify } from "./football-edition-notices";
+import { dbNowMs, footballEditionKey } from "./football-edition-sql";
+import { claimFootballEdition, readDatabaseNow, writeFootballEdition, type FootballClaim, type FootballClaimResult } from "./football-edition-store";
+import { closeExhaustedEditions, expireFootballEditions, pruneFootballEditions } from "./football-edition-sweep";
 
-/** Nơi nhận tin báo; trả true khi tin đã tới. */
-export type FootballNotify = (text: string) => Promise<boolean>;
+export type { FootballNotify };
 
-/** Một nhịp chạy của bộ bóng đá. */
+/** Một nhịp chạy của bộ bóng đá; `manual` cho phép chạy tay khi bộ đang tắt tự chạy. */
 export interface FootballTick {
   seriesId: number;
   notify?: FootballNotify;
   comedy?: boolean;
+  manual?: boolean;
 }
 
 /** Khung giữ được, hoặc lý do không có việc. */
@@ -33,70 +33,109 @@ export interface FootballTickResult {
   slotReason: FootballSlotReason | null;
 }
 
-function noticeText({ key, record }: { key: string; record: FootballEditionRecord }): string {
-  const [date, edition] = key.split(":").slice(-2);
-  const name = EDITION_NOTICE_NAMES[edition as FootballEdition];
-  const reason = escapeHtml(record.reason ?? "không rõ");
-  const skipped = record.status === FootballEditionStatus.SKIPPED;
-  const headline = skipped ? "⚽ Bỏ" : "⚠ Đã hết lượt thử cho";
-
-  return `${headline} ${name} ${date}: ${reason}`;
+interface ClaimRound {
+  seriesId: number;
+  slots: FootballSlot[];
+  corruptKeys: ReadonlySet<string>;
 }
 
-async function deliver({ notify, text }: { notify: FootballNotify; text: string }): Promise<boolean> {
-  try {
-    return await notify(text);
-  } catch (error) {
-    console.warn("⚠ Không gửi được tin báo bóng đá", error);
-
-    return false;
+async function claimSlot({ seriesId, slot, corruptKeys }: { seriesId: number; slot: FootballSlot; corruptKeys: ReadonlySet<string> }): Promise<FootballClaimResult> {
+  const key = footballEditionKey({ seriesId, slot });
+  if (corruptKeys.has(key)) {
+    return { claim: null, refusal: FootballClaimRefusal.CORRUPT };
   }
+
+  return claimFootballEdition({ seriesId, slot });
 }
 
-async function sendFootballNotices({ seriesId, notify }: { seriesId: number; notify: FootballNotify }): Promise<void> {
-  const notices = await takeFootballNotices(seriesId);
-  for (const row of notices) {
-    const key = String(row.key);
-    const record = parseFootballEdition({ key, value: row.value });
-    const text = noticeText({ key, record });
-    const delivered = await deliver({ notify, text });
-    if (!delivered) {
-      await releaseFootballNotice(key);
-    }
-  }
-}
-
-/**
- * Mở đầu một nhịp: đọc kiểm mọi khung, đóng khung hết lượt và quá hạn, gửi tin còn nợ, rồi giữ khung đang mở.
- * Giờ lấy từ DB. Giữ được một khung là dừng, để không lượt giữ nào nằm chờ mà thiếu nhịp tim.
- * @param tick - bộ, nơi nhận tin và cờ tập hài
- * @returns quyền ghi, hoặc lý do bị từ chối, hoặc lý do không có khung
- */
-export async function beginFootballEdition({ seriesId, notify = notifyOwner, comedy }: FootballTick): Promise<FootballTickResult> {
-  await listFootballEditions(seriesId);
-  await closeExhaustedEditions(seriesId);
-  await expireFootballEditions(seriesId);
-  await sendFootballNotices({ seriesId, notify });
-  const now = await readDatabaseNow();
-  const { slots, reason } = footballEditionAt({ now, comedy });
+async function claimFirst({ seriesId, slots, corruptKeys }: ClaimRound): Promise<FootballClaimResult> {
   let refusal: FootballClaimRefusal | null = null;
   for (const slot of slots) {
-    const result = await claimFootballEdition({ seriesId, slot });
-    if (result.claim) {
-      return { claim: result.claim, refusal: null, slotReason: null };
+    const attempt = await claimSlot({ seriesId, slot, corruptKeys });
+    if (attempt.claim) {
+      return attempt;
     }
 
-    refusal ??= result.refusal;
+    const notable = attempt.refusal === FootballClaimRefusal.NOT_OPEN ? null : attempt.refusal;
+    refusal ??= notable;
   }
 
-  return { claim: null, refusal, slotReason: reason };
+  return { claim: null, refusal };
+}
+
+interface Settlement {
+  seriesId: number;
+  notify: FootballNotify;
+  comedy: boolean;
+  autopilot: boolean;
+}
+
+async function settleEditions({ seriesId, notify, comedy, autopilot }: Settlement) {
+  const now = await readDatabaseNow();
+  const nowMs = now.getTime();
+  const sinceMs = autopilot ? await readFootballEnabledSince(seriesId) : null;
+
+  await pruneFootballEditions({ seriesId, nowMs });
+  await closeExhaustedEditions(seriesId);
+  await expireFootballEditions(seriesId);
+  const stored = await listFootballEditions({ seriesId, nowMs });
+  await announceFootballNotices({ seriesId, stored, nowMs, sinceMs, comedy, notify });
+
+  return { now, corruptKeys: stored.corruptKeys };
+}
+
+const refused = (refusal: FootballClaimRefusal): FootballTickResult => ({ claim: null, refusal, slotReason: null });
+
+/**
+ * Mở đầu một nhịp: kiểm bộ, dọn và đóng khung quá hạn, gửi tin còn nợ, rồi giữ khung đang mở. Giờ lấy từ DB. Giữ được
+ * một khung là dừng, để không lượt giữ nào nằm chờ mà thiếu nhịp tim.
+ * @param tick - bộ, nơi nhận tin, cờ tập hài và cờ chạy tay
+ * @returns quyền ghi, hoặc lý do bị từ chối, hoặc lý do không có khung
+ */
+export async function beginFootballEdition({ seriesId, notify = notifyDelivered, comedy = FOOTBALL_COMEDY_ENABLED, manual = false }: FootballTick): Promise<FootballTickResult> {
+  const owner = await readFootballSeries(seriesId);
+  if (owner?.channel !== FOOTBALL_CHANNEL_KEY) {
+    return refused(FootballClaimRefusal.NOT_FOOTBALL);
+  }
+
+  const { autopilot } = owner;
+  if (!autopilot) {
+    await clearFootballEnabledSince(seriesId);
+  }
+
+  if (!autopilot && !manual) {
+    return refused(FootballClaimRefusal.AUTOPILOT_OFF);
+  }
+
+  const { now, corruptKeys } = await settleEditions({ seriesId, notify, comedy, autopilot });
+  const { resumable, reason } = footballEditionAt({ now, comedy });
+  const { claim, refusal } = await claimFirst({ seriesId, slots: resumable, corruptKeys });
+  const slotReason = claim ? null : reason;
+
+  return { claim, refusal, slotReason };
 }
 
 /** Bỏ khung vì thiếu tin và báo chủ kênh đúng một lần. */
-export async function skipFootballEdition({ claim, reason, notify = notifyOwner }: { claim: FootballClaim; reason: string; notify?: FootballNotify }): Promise<void> {
-  const patch = { status: FootballEditionStatus.SKIPPED, token: null, reason };
+export async function skipFootballEdition({ claim, reason, notify = notifyDelivered }: { claim: FootballClaim; reason: string; notify?: FootballNotify }): Promise<void> {
+  const { seriesId, slot } = claim;
+  const patch = { status: FootballEditionStatus.SKIPPED, reason };
   await writeFootballEdition({ claim, patch, scripted: false });
-  await sendFootballNotices({ seriesId: claim.seriesId, notify });
+  const now = await readDatabaseNow();
+  const nowMs = now.getTime();
+  const stored = await listFootballEditions({ seriesId, nowMs });
+  const comedy = slot.edition === FootballEdition.COMEDY;
+  await announceFootballNotices({ seriesId, stored, nowMs, sinceMs: null, comedy, notify });
+}
+
+async function readVideoStates(videoIds: number[]): Promise<Map<number, FootballVideoState>> {
+  if (videoIds.length === 0) {
+    return new Map();
+  }
+
+  const rows = await db().select({ id: videos.id, youtubeVideoId: videos.youtubeVideoId }).from(videos).where(inArray(videos.id, videoIds));
+  const states = rows.map((row) => [row.id, { published: row.youtubeVideoId !== null }] as const);
+
+  return new Map(states);
 }
 
 /**
@@ -105,24 +144,41 @@ export async function skipFootballEdition({ claim, reason, notify = notifyOwner 
  * @returns tin đã dùng, id trận đã đưa và mốc bản gần nhất
  */
 export async function readFootballHistory({ seriesId, slot }: Pick<FootballClaim, "seriesId" | "slot">): Promise<FootballHistory> {
-  const entries = await listFootballEditions(seriesId);
+  const now = await readDatabaseNow();
+  const nowMs = now.getTime();
+  const { entries } = await listFootballEditions({ seriesId, nowMs });
+  const storedIds = entries.map((entry) => entry.record.videoId);
+  const videoIds = storedIds.filter((videoId) => videoId !== null);
+  const states = await readVideoStates(videoIds);
 
-  return footballHistory({ entries, slot });
+  return footballHistory({ entries, slot, nowMs, videos: states });
 }
 
 async function belongsToFootball(chapterId: number): Promise<boolean> {
-  const [owner] = await db()
-    .select({ genre: series.genre, channel: series.channel })
-    .from(chapters)
-    .innerJoin(series, eq(chapters.seriesId, series.id))
-    .where(eq(chapters.id, chapterId));
+  const rows = await db().execute(sql`select s.genre, s.channel from chapters c join series s on s.id = c.series_id where c.id = ${chapterId}`);
+  const [owner] = rows;
 
   return isFootballStory(owner);
 }
 
+function isOverdue({ key, value, nowMs }: { key: string; value: unknown; nowMs: number }): boolean {
+  const [date, editionText] = key.split(":").slice(2);
+  try {
+    const { publishBy } = footballSlot({ date, edition: editionText as FootballEdition });
+    const { status } = parseFootballEdition({ key, value });
+
+    return status === FootballEditionStatus.EXPIRED || nowMs >= publishBy.getTime();
+  } catch (error) {
+    console.warn(`⚠ Bản ghi khung hỏng, coi như quá hạn đăng: ${key}`, error);
+
+    return true;
+  }
+}
+
 /**
- * Bản tin hoặc tập hài của chương đã quá hạn, dù dựng xong hay chưa. Chương bóng đá không còn bản ghi khung cũng tính
- * là quá hạn vì không chứng minh được còn mới; chương của kênh khác luôn trả false.
+ * Bản tin hoặc tập hài của chương không còn được duyệt hay đăng: quá hạn đăng, hoặc quá hạn dựng mà chưa xong.
+ * Chương bóng đá không còn bản ghi khung cũng tính là quá hạn vì không chứng minh được còn mới; chương kênh khác luôn
+ * trả false.
  * @param target - video hoặc bất kỳ đối tượng nào mang `chapterId`
  * @returns true thì không được duyệt hay đăng
  */
@@ -137,8 +193,7 @@ export async function isFootballEditionExpired({ chapterId }: { chapterId: numbe
   }
 
   const key = String(row.key);
-  const record = parseFootballEdition({ key, value: row.value });
-  const overdue = Number(row.now_ms) >= record.expiresAtMs;
+  const nowMs = Number(row.now_ms);
 
-  return overdue || record.status === FootballEditionStatus.EXPIRED;
+  return isOverdue({ key, value: row.value, nowMs });
 }

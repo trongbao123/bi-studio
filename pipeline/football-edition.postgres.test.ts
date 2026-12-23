@@ -156,8 +156,7 @@ describe.skipIf(!TEST_DATABASE_URL)("FOOTBALL-CHANNEL lát 3: khung trên Postgr
     for (const { at, reason } of cases) {
       expect(await tick(at)).toEqual({ claim: null, refusal: null, slotReason: reason });
     }
-    expect((await editionKeys()).filter((key) => key === keyOf(morning))).toHaveLength(1);
-    expect(await record(keyOf(morning))).toMatchObject({ status: "expired", writeAttempts: 0, chapterId: null });
+    expect(await editionKeys()).toEqual([]);
   });
 
   it("AC-6 sau nửa đêm: khung tối hôm trước expired, không tạo khung mới", async () => {
@@ -359,6 +358,7 @@ describe.skipIf(!TEST_DATABASE_URL)("FOOTBALL-CHANNEL lát 3: khung trên Postgr
     await client`update series set autopilot = false`;
     await tick(pastBuild(100));
     await client`update series set autopilot = true`;
+    await tick(opened({ slot: evening, minutes: -60 }));
     await tick(after({ instant: evening.buildBy, ms: MINUTE }));
     expect(sentTexts()).toEqual([expect.stringContaining("Lỡ")]);
     expect(sentTexts()[0]).toContain("tối");

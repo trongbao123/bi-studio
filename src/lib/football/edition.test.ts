@@ -214,7 +214,10 @@ describe("M6 tin báo theo khung", () => {
 
   it("chỉ xét khung đã mở và quá hạn dựng chưa lâu", () => {
     const nowMs = footballSlot({ date: "2026-12-23", edition: FootballEdition.EVENING }).startsAt.getTime();
-    const slots = footballNoticeSlots({ nowMs, comedy: false });
-    expect(slotNames(slots).toSorted()).toEqual(["2026-12-21/toi", "2026-12-22/sang", "2026-12-22/toi", "2026-12-23/sang", "2026-12-23/toi"]);
+    const listed = slotNames(footballNoticeSlots({ nowMs, comedy: false }));
+    expect(listed).toEqual(expect.arrayContaining(["2026-12-16/toi", "2026-12-23/sang", "2026-12-23/toi"]));
+    expect(listed).not.toContain("2026-12-16/sang");
+    expect(listed).not.toContain("2026-12-24/sang");
+    expect(listed).toHaveLength(15);
   });
 });

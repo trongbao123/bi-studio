@@ -4,15 +4,13 @@ export enum FootballEditionStatus {
   CLAIMED = "claimed",
   /** Đã gom và lưu tin. */
   COLLECTED = "collected",
-  /** Đã có một chương và một video. */
+  /** Đã có một chương và một video; job đang hoặc chờ dựng. */
   SCRIPTED = "scripted",
-  /** Video đã giao cho bước dựng. */
-  QUEUED = "queued",
   /** Dựng xong. */
   DONE = "done",
   /** Bỏ khung, thường vì thiếu tin. */
   SKIPPED = "skipped",
-  /** Quá hạn mà chưa dựng xong. */
+  /** Quá hạn dựng mà chưa xong. */
   EXPIRED = "expired",
   /** Lượt vừa rồi hỏng; còn lượt thì được giữ lại ngay. */
   FAILED = "failed",

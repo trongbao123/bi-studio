@@ -1,54 +1,66 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
-import { EDITION_LEASE_MS, EDITION_MAX_ATTEMPTS, EDITION_NOTICE_RETRY_MS, EDITION_STALLED_REASON } from "@/lib/football/constants/edition.constant";
+import {
+  EDITION_CLOSED_STATUSES, EDITION_LEASE_MS, EDITION_MAX_ATTEMPTS, EDITION_NOTICE_SEND_LEASE_MS, EDITION_NOTICE_SUFFIX, EDITION_RETENTION_MS,
+  EDITION_STALLED_REASON, EDITION_STOPPED_STATUSES,
+} from "@/lib/football/constants/edition.constant";
+import { vietnamDate } from "@/lib/football/edition";
 import { FootballEditionStatus } from "@/lib/football/enums/FootballEditionStatus.enum";
-import { closedStatuses, dbNowMs, seriesPrefix } from "./football-edition-sql";
+import { dbNowMs, seriesPrefix, statusList } from "./football-edition-sql";
 
-/** Đóng khung mà lượt thử cuối đã im quá lease. */
+/** Đóng khung mà lượt cuối của bước đang làm đã im quá lease. */
 export async function closeExhaustedEditions(seriesId: number): Promise<void> {
   const patchJson = JSON.stringify({ status: FootballEditionStatus.FAILED, token: null, reason: EDITION_STALLED_REASON });
   const prefix = seriesPrefix(seriesId);
-  const closed = closedStatuses();
+  const stopped = statusList(EDITION_STOPPED_STATUSES);
+  const counter = sql`(case when value->>'chapterId' is null then 'writeAttempts' else 'renderAttempts' end)`;
   await db().execute(sql`
     update app_settings set updated_at = now(), value = value || ${patchJson}::jsonb
-    where starts_with(key, ${prefix}) and value->>'status' not in (${closed}, ${FootballEditionStatus.FAILED}) and (value->>'attempts')::int >= ${EDITION_MAX_ATTEMPTS}
-      and (value->>'heartbeatAtMs')::bigint <= ${dbNowMs} - ${EDITION_LEASE_MS}::bigint
-    returning key`);
+    where starts_with(key, ${prefix}) and value->>'status' not in (${stopped})
+      and case when jsonb_typeof(value->${counter}) = 'number' then (value->>${counter})::int >= ${EDITION_MAX_ATTEMPTS} else false end
+      and case when jsonb_typeof(value->'heartbeatAtMs') = 'number' then (value->>'heartbeatAtMs')::bigint <= ${dbNowMs} - ${EDITION_LEASE_MS}::bigint else false end`);
 }
 
-/** Đánh dấu expired mọi khung quá hạn chưa dựng xong; khung hết lượt còn chờ báo thì để báo trước. */
+/** Đánh dấu expired mọi khung quá hạn dựng mà chưa xong. */
 export async function expireFootballEditions(seriesId: number): Promise<void> {
   const patchJson = JSON.stringify({ status: FootballEditionStatus.EXPIRED, token: null });
   const prefix = seriesPrefix(seriesId);
-  const closed = closedStatuses();
+  const closed = statusList(EDITION_CLOSED_STATUSES);
   await db().execute(sql`
     update app_settings set updated_at = now(), value = value || ${patchJson}::jsonb
-    where starts_with(key, ${prefix}) and value->>'status' not in (${closed}) and (value->>'expiresAtMs')::bigint <= ${dbNowMs}
-      and not (value->>'status' = ${FootballEditionStatus.FAILED} and (value->>'attempts')::int >= ${EDITION_MAX_ATTEMPTS} and value->>'notified' = 'false'
-        and (value->>'expiresAtMs')::bigint > ${dbNowMs} - ${EDITION_NOTICE_RETRY_MS}::bigint)
-    returning key`);
+    where starts_with(key, ${prefix}) and value->>'status' not in (${closed})
+      and case when jsonb_typeof(value->'expiresAtMs') = 'number' then (value->>'expiresAtMs')::bigint <= ${dbNowMs} else false end`);
+}
+
+/** Dọn khoá khung và khoá tin báo cũ của đúng một bộ. */
+export async function pruneFootballEditions({ seriesId, nowMs }: { seriesId: number; nowMs: number }): Promise<void> {
+  const prefix = seriesPrefix(seriesId);
+  const cutoffMs = nowMs - EDITION_RETENTION_MS;
+  const cutoff = vietnamDate(cutoffMs);
+  const oldest = `${prefix}${cutoff}`;
+  await db().execute(sql`delete from app_settings where starts_with(key, ${prefix}) and key collate "C" < ${oldest}`);
 }
 
 /**
- * Giành mọi tin chưa báo (bỏ khung, hết lượt) bằng một câu UPDATE, nên nhiều nhịp chạy cùng lúc vẫn chỉ một nơi gửi.
- * @param seriesId - bộ bóng đá
- * @returns các khung nơi này phải gửi tin
+ * Giành quyền gửi tin của một khung bằng một câu upsert: chưa gửi và không ai đang gửi còn hạn.
+ * @param key - khoá khung
+ * @returns true thì nơi này phải gửi
  */
-export async function takeFootballNotices(seriesId: number) {
-  const patchJson = JSON.stringify({ notified: true });
-  const prefix = seriesPrefix(seriesId);
+export async function takeFootballNotice(key: string): Promise<boolean> {
+  const noticeKey = `${key}${EDITION_NOTICE_SUFFIX}`;
   const rows = await db().execute(sql`
-    update app_settings set updated_at = now(), value = value || ${patchJson}::jsonb
-    where starts_with(key, ${prefix}) and value->>'notified' = 'false'
-      and (value->>'status' = ${FootballEditionStatus.SKIPPED} or (value->>'status' = ${FootballEditionStatus.FAILED} and (value->>'attempts')::int >= ${EDITION_MAX_ATTEMPTS}))
-      and (value->>'expiresAtMs')::bigint > ${dbNowMs} - ${EDITION_NOTICE_RETRY_MS}::bigint
-    returning key, value`);
+    insert into app_settings (key, value, updated_at)
+    values (${noticeKey}, jsonb_build_object('sendingUntilMs', ${dbNowMs} + ${EDITION_NOTICE_SEND_LEASE_MS}::bigint), now())
+    on conflict (key) do update set value = excluded.value, updated_at = now()
+    where app_settings.value->>'sentAtMs' is null and coalesce((app_settings.value->>'sendingUntilMs')::bigint, 0) <= ${dbNowMs}
+    returning key`);
 
-  return [...rows];
+  return rows.length > 0;
 }
 
-/** Trả tin về hàng chờ khi gửi không tới, để nhịp sau gửi lại. */
-export async function releaseFootballNotice(key: string): Promise<void> {
-  const patchJson = JSON.stringify({ notified: false });
-  await db().execute(sql`update app_settings set updated_at = now(), value = value || ${patchJson}::jsonb where key = ${key}`);
+/** Ghi kết quả gửi: tới nơi thì không gửi nữa, hỏng thì nhịp sau gửi lại. */
+export async function settleFootballNotice({ key, delivered }: { key: string; delivered: boolean }): Promise<void> {
+  const noticeKey = `${key}${EDITION_NOTICE_SUFFIX}`;
+  const state = delivered ? sql`jsonb_build_object('sentAtMs', ${dbNowMs})` : sql`'{}'::jsonb`;
+  await db().execute(sql`update app_settings set updated_at = now(), value = ${state} where key = ${noticeKey}`);
 }
