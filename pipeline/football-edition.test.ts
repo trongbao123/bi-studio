@@ -84,7 +84,7 @@ describe("AC-1 nguyên câu SQL (CI bỏ qua Postgres)", () => {
     expect(sentQuery(0).sql).toBe(squash(`
       update app_settings set updated_at = now(), value = value || $1::jsonb
       where starts_with(key, $2) and value->>'status' not in ($3, $4, $5)
-        and case when jsonb_typeof(value->'expiresAtMs') = 'number' then (value->>'expiresAtMs')::bigint <= ${NOW} else false end`));
+        and case when jsonb_typeof(value->'expiresAtMs') = 'number' then (value->>'expiresAtMs')::numeric <= ${NOW} else false end`));
     expect(sentQuery(1).sql).toBe('delete from app_settings where starts_with(key, $1) and key collate "C" < $2');
     expect(sentQuery(1).params).toEqual(["football_edition:7:", "football_edition:7:2026-11-23"]);
   });
@@ -168,6 +168,27 @@ describe("M2 nhịp tim", () => {
     await vi.advanceTimersByTimeAsync(EDITION_HEARTBEAT_MS);
     await expect(outcome).resolves.toEqual({ error: expect.stringContaining(claim.key) });
     expect(warn).toHaveBeenCalled();
+  });
+
+  it("đồng hồ nhảy quá lease nhưng nhịp thử vẫn được nhận thì không abort", async () => {
+    answer({ beat: () => [{ value: {} }] });
+    const { outcome, signal } = await run({ ms: EDITION_HEARTBEAT_MS * 2 });
+    await vi.advanceTimersByTimeAsync(1);
+    vi.setSystemTime(Date.now() + EDITION_LEASE_MS * 2);
+    await vi.advanceTimersByTimeAsync(EDITION_HEARTBEAT_MS * 2);
+    await expect(outcome).resolves.toEqual({ value: "ok" });
+    expect(signal().aborted).toBe(false);
+  });
+
+  it("truy vấn nhịp tim bị treo quá lease thì abort và không chờ nó mãi", async () => {
+    let hung = false;
+    answer({ beat: () => (hung ? (new Promise<never>(() => undefined) as unknown as unknown[]) : [{ value: {} }]) });
+    const { outcome, signal } = await run({ ms: EDITION_LEASE_MS + EDITION_HEARTBEAT_MS });
+    await vi.advanceTimersByTimeAsync(1);
+    hung = true;
+    await vi.advanceTimersByTimeAsync(EDITION_LEASE_MS + EDITION_HEARTBEAT_MS);
+    expect(signal().aborted).toBe(true);
+    await expect(outcome).resolves.toEqual({ error: expect.stringContaining(claim.key) });
   });
 
   it("việc tự đóng khung (done) thì nhịp bị từ chối không tính là mất chỗ", async () => {

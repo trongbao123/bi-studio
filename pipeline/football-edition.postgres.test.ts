@@ -1,8 +1,10 @@
 import { readFile } from "node:fs/promises";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as schema from "@/db/schema";
+import { YOUTUBE_UPLOAD_RECONCILE_PREFIX } from "@/lib/constants/youtube-upload.constant";
 import { EDITION_LEASE_MS, EDITION_NOTICE_SEND_LEASE_MS, EDITION_RENDER_MS, EDITION_WRITE_MS } from "@/lib/football/constants/edition.constant";
 import { footballSlot, type FootballSlot } from "@/lib/football/edition";
 import { FootballClaimRefusal } from "@/lib/football/enums/FootballClaimRefusal.enum";
@@ -405,15 +407,83 @@ describe.skipIf(!TEST_DATABASE_URL)("FOOTBALL-CHANNEL lát 3: khung trên Postgr
     expect(manual.claim?.key).toBe(keyOf(morning));
   });
 
-  it("minor 5 chương bị xoá thì báo lỗi rõ, không trả id chết", async () => {
+  it("chương bị xoá: đóng khung ngay, báo một lần, không đốt lượt dựng, khung khác vẫn được giữ trong cùng nhịp", async () => {
     const claim = await claimAt(atMorning());
     await saveFootballScript(script({ claim, title: "a" }));
     await client`delete from chapters`;
     await expect(saveFootballScript(script({ claim, title: "b" }))).rejects.toThrow("đã bị xoá");
     await failFootballEdition({ claim, reason: "x" });
     await setClock(atMorning(1));
-    await expect(begin()).rejects.toThrow("đã bị xoá");
-    expect(await record(claim.key)).toMatchObject({ status: "failed", reason: expect.stringContaining("đã bị xoá") });
+    const next = await beginFootballEdition({ seriesId, notify, comedy: true });
+    expect(next.claim?.slot.edition).toBe(FootballEdition.COMEDY);
+    expect(await record(claim.key)).toMatchObject({ status: "skipped", renderAttempts: 1, reason: expect.stringContaining("đã bị xoá") });
+    await beginFootballEdition({ seriesId, notify, comedy: true });
+    expect(sentTexts().filter((text) => text.includes("đã bị xoá"))).toHaveLength(1);
+  });
+
+  it("bản ghi có số lẻ hoặc quá lớn không làm nhịp ném lỗi SQL", async () => {
+    const base = { status: "claimed", chapterId: null, videoId: null };
+    const stored = [
+      { ...base, writeAttempts: 1.5, heartbeatAtMs: 1.5, expiresAtMs: 1e30 },
+      { ...base, writeAttempts: 1e30, heartbeatAtMs: 1e30, expiresAtMs: 1.5 },
+    ];
+    await insertRecord({ key: keyOf(lastEvening), stored: stored[0] });
+    await insertRecord({ key: keyOf(footballSlot({ date: "2026-12-22", edition: FootballEdition.MORNING })), stored: stored[1] });
+    expect((await claimAt(atMorning())).key).toBe(keyOf(morning));
+  });
+
+  it("khung expired giữ lại video còn queued chưa có file; video đã có file hoặc chờ duyệt không bị đụng", async () => {
+    const saved = [];
+    for (const slot of [lastEvening, morning, evening]) {
+      const claim = await claimAt(opened({ slot }));
+      saved.push(await saveFootballScript(script({ claim, title: slot.edition })));
+    }
+    const [bare, filed, waiting] = saved;
+    await client`update videos set status = 'queued', error = null where id = ${bare.videoId}`;
+    await client`update videos set status = 'queued', error = null, assets = '{"v.mp4":1}'::jsonb where id = ${filed.videoId}`;
+    await client`update videos set status = 'awaiting_approval' where id = ${waiting.videoId}`;
+    await tick(after({ instant: evening.buildBy, ms: MINUTE }));
+    const rows = await client`select id, status, error from videos order by id`;
+    expect(rows.map((row) => row.status)).toEqual(["held", "queued", "awaiting_approval"]);
+    expect(rows[0].error).toContain("quá hạn");
+    expect(bare.videoId).toBe(rows[0].id);
+  });
+
+  it("nghỉ hơn một ngày không có nhịp: báo gộp đúng một tin, gửi hỏng thì gửi lại", async () => {
+    await tick(atMorning(-60));
+    const back = after({ instant: morning.buildBy, ms: 8 * 24 * 60 * MINUTE });
+    notify.mockResolvedValueOnce(false);
+    await tick(back);
+    await tick(after({ instant: back, ms: 30 * MINUTE }));
+    await tick(after({ instant: back, ms: 60 * MINUTE }));
+    expect(notify).toHaveBeenCalledTimes(2);
+    expect(new Set(sentTexts()).size).toBe(1);
+    expect(sentTexts()[0]).toContain("không có nhịp nào chạy kịp giờ");
+    expect(sentTexts()[0]).toContain(morning.date);
+    expect(sentTexts()[0]).toContain("2026-12-31");
+  });
+
+  it("lần đầu bật tập hài không báo lỡ các tập trước đó", async () => {
+    const stored = { sinceMs: after({ instant: morning.startsAt, ms: -7 * 24 * 60 * MINUTE }).getTime(), lastTickMs: atMorning(-60).getTime() };
+    await insertRecord({ key: `football_since:${seriesId}`, stored });
+    await setClock(atMorning());
+    await beginFootballEdition({ seriesId, notify, comedy: true });
+    expect(sentTexts().filter((text) => text.includes("tập hài"))).toEqual([]);
+    expect(sentTexts().length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ["đang upload", { uploadStatus: "uploading" as const }],
+    ["chờ đối soát", { uploadStatus: "failed" as const, uploadError: `${YOUTUBE_UPLOAD_RECONCILE_PREFIX} mất phản hồi` }],
+  ])("video %s tính là tin đã dùng dù quá hạn đăng", async (_name, patch) => {
+    const yesterday = await claimAt(opened({ slot: lastEvening }));
+    await saveFootballCollection({ claim: yesterday, usedStories: [story("a")], resultIds: [1] });
+    const saved = await saveFootballScript(script({ claim: yesterday, title: "a" }));
+    await completeFootballEdition(yesterday);
+    const tonight = await claimAt(opened({ slot: evening }));
+    expect((await readFootballHistory(tonight)).used).toEqual([]);
+    await database.update(schema.videos).set(patch).where(eq(schema.videos.id, saved.videoId));
+    expect((await readFootballHistory(tonight)).used).toEqual([story("a")]);
   });
 
   it("minor 1 quá hạn trong lúc chờ khoá thì không lưu (đồng hồ thật)", async () => {

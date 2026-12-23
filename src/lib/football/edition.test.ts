@@ -200,7 +200,7 @@ describe("M6 tin báo theo khung", () => {
     expect(notice({ patch: { status: FootballEditionStatus.SKIPPED, reason: "3 <tin>" } })).toContain("3 &lt;tin&gt;");
     expect(notice({ patch: { status: FootballEditionStatus.EXPIRED } })).toContain("2026-12-23");
     expect(notice({ patch: { status: FootballEditionStatus.FAILED, writeAttempts: 3 }, nowMs: sinceMs + 2 })).toContain("hết lượt");
-    expect(notice({ patch: null })).toContain("Lỡ");
+    expect(notice({ patch: null })).toContain("Lỡ bản tin sáng 2026-12-23: không có nhịp nào chạy kịp giờ");
     expect(notice({ patch: { status: FootballEditionStatus.DONE } })).toBeNull();
     expect(notice({ patch: { heartbeatAtMs: afterBuild } })).toBeNull();
     expect(notice({ patch: null, nowMs: afterBuild - 1 })).toBeNull();
