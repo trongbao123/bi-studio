@@ -45,8 +45,11 @@ function representativeAccountError(errors: readonly Error[]): Error {
  */
 export async function generateWithClaudeAccounts(primary: string, generate: (account: string) => Promise<string>): Promise<string> {
   const accounts = claudeCredentials(primary);
-  const usableAccounts = accounts.filter((account) => !unavailableClaudeAccounts.has(account));
-  for (const account of usableAccounts) {
+  for (const [index, account] of accounts.entries()) {
+    if (unavailableClaudeAccounts.has(account)) {
+      continue;
+    }
+
     try {
       return await generate(account);
     } catch (error) {
@@ -56,8 +59,8 @@ export async function generateWithClaudeAccounts(primary: string, generate: (acc
       }
 
       unavailableClaudeAccounts.set(account, error);
-      const position = accounts.indexOf(account) + 1;
-      console.warn(`  ↪ Claude tài khoản ${position}/${accounts.length} không dùng được: ${error.message}`);
+      const reason = error instanceof QuotaExhaustedError ? "hết lượt" : "hết đăng nhập hoặc bị tắt quyền";
+      console.warn(`  ↪ Claude tài khoản ${index + 1}/${accounts.length} ${reason}`);
     }
   }
 

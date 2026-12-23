@@ -1,3 +1,4 @@
+import { ACCESS_DISABLED } from "./constants/cli-access.constant";
 import { QuotaExhaustedError } from "./gemini";
 import type { CliKind } from "./cli";
 
@@ -23,10 +24,7 @@ export function lastJson(text: string): Record<string, unknown> | null {
 const QUOTA = /usage limit|rate.?limit|quota|\b429\b|resource.?exhausted|limit reached|hit your (?:(?:session|weekly|monthly|plan) )?limit|too many requests|out of credits/i;
 
 /** Dấu hiệu tài khoản hết đăng nhập, cần đăng nhập lại. */
-const AUTH = /\b401\b|unauthori[sz]ed|not logged in|please log ?in|invalid.{0,20}(token|credential|grant)|expired|authenticat|token was revoked|sign in again/i;
-
-/** Gói bị tổ chức tắt quyền dùng CLI: đăng nhập lại cũng không dùng được. */
-const ACCESS_DISABLED = /has disabled .{0,40}subscription access/i;
+const AUTH = /\b401\b|unauthori[sz]ed|not logged in|please log ?in|invalid.{0,20}(token|credential|grant)|(token|session|credential|login).{0,30}(expired|revoked)|(failed to|not) authenticate|authentication.?(error|failed|required)|please run \/login|sign in again/i;
 
 /** Tài khoản này không dùng được (hết đăng nhập hoặc bị tắt quyền), tài khoản khác vẫn có thể trả lời. */
 export class AccountUnavailableError extends Error {}
@@ -51,6 +49,9 @@ const DIAGNOSTIC_TAIL_CHARS = 600;
 
 /** Dòng stderr nêu lỗi thật; CLI in cảnh báo và banner trước dòng này. */
 const ERROR_LINE = /^error\b/i;
+
+/** Dòng báo đang nối lại; CLI lặp nhiều lần trước khi nêu lý do cuối. */
+const RECONNECT_LINE = /^error:?\s*reconnecting/i;
 
 /** Token/khoá bí mật thường gặp trong log: khoá `sk-…`, `Bearer …`, JWT và chuỗi base64 dài. */
 const SECRET = /sk-[\w-]{8,}|Bearer\s+\S+|eyJ[\w-]+\.[\w-]+\.[\w-]+|[A-Za-z0-9_+/=-]{40,}/g;
@@ -82,7 +83,7 @@ export type CliRunFailure = {
 function stderrReason(stderr: string, prompt: string): string {
   const lines = stderr.split("\n").map((line) => line.trim()).filter(Boolean);
   const own = lines.filter((line) => line.length < PROMPT_ECHO_MIN_CHARS || !prompt.includes(line));
-  const errorLines = own.filter((line) => ERROR_LINE.test(line));
+  const errorLines = own.filter((line) => ERROR_LINE.test(line) && !RECONNECT_LINE.test(line));
   const reasonLines = errorLines.length ? errorLines : own;
   const head = reasonLines.slice(0, STDERR_LINES).map((line) => line.replace(SECRET, "***").slice(0, STDERR_LINE_CHARS));
 
