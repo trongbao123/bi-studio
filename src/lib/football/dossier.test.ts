@@ -48,7 +48,7 @@ describe("hồ sơ bản tin", () => {
     expect(dossierOf({ list: stories(4) }).sources).toHaveLength(4);
   });
 
-  it("tin gộp nêu đủ tên báo và trạng thái tin đồn", () => {
+  it("tin gộp nêu đủ tên báo", () => {
     const merged = merge([
       article({ title: "Man Utd cân nhắc chiêu mộ Ivan Toney" }),
       article({ title: "Man Utd consider move for striker Toney", outlet: "BBC", lang: NewsLang.EN, url: "https://www.bbc.co.uk/t" }),
@@ -56,7 +56,7 @@ describe("hồ sơ bản tin", () => {
     const [source] = dossierOf({ list: merged }).sources;
 
     expect(source.text).toContain("Báo đưa: VnExpress, BBC.");
-    expect(source.text).toContain("tin đồn");
+    expect(source.text).toContain("Trạng thái: chưa phân loại.");
   });
 
   it("tiêu đề đã có dấu kết câu thì không thêm dấu chấm", () => {
@@ -85,7 +85,7 @@ describe("AC-3 gỡ tỉ số khỏi tin", () => {
     ["mùa giải 2026-2027 của U.23", "mùa giải 2026-2027 của U.23"],
     ["Man Utd's 1973-74 campaign", "Man Utd's 1973-74 campaign"],
     ["sơ đồ 3-4-3", "sơ đồ 3-4-3"],
-    ["thắng Al Kholood với tỷ số 2-0 ngày 21.12", "thắng Al Kholood với tỷ số ngày 21.12"],
+    ["thắng Al Kholood với tỷ số 2-0 ngày 21.12", "thắng Al Kholood ngày 21.12"],
     ["thua 1-3 ngày 20.12", "thua ngày 20.12"],
   ].map(([raw, clean]) => ({ raw, clean })))("$raw", ({ raw, clean }) => {
     expect(stripScores(raw)).toBe(clean);

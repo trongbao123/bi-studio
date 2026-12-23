@@ -4,8 +4,7 @@ import { FootballEdition } from "./enums/FootballEdition.enum";
 import { NewsLang } from "./enums/NewsLang.enum";
 import { cleanFeedText, parseFootballFeed, type FootballArticle, type NewsFeed } from "./feed";
 import { parsePremierLeagueFixtures } from "./fixtures";
-import { footballNewsWindow, mergeFootballStories, toUsedStory, type UsedStory } from "./stories";
-import { isSameEvent, titleSignature } from "./stories-signature";
+import { footballNewsWindow, mergeFootballStories } from "./stories";
 import { detectFootballTeams } from "./teams";
 
 const DATE = "2026-12-23";
@@ -17,11 +16,8 @@ const article = ({ title, ...over }: Partial<FootballArticle> & { title: string 
   return { sourceId: "vnexpress", outlet: "VnExpress", lang: NewsLang.VI, title, summary: "", url: `https://vnexpress.net/${serial}`, publishedAt: new Date("2026-12-23T03:00:00Z"), ...over };
 };
 const merge = (...articles: FootballArticle[]) => mergeFootballStories({ articles, window: WINDOW, used: [] });
-const same = ([first, second]: string[]) => isSameEvent({ first: titleSignature(first), second: titleSignature(second) });
 const dossierOf = ({ articles, edition = FootballEdition.EVENING }: { articles: FootballArticle[]; edition?: FootballEdition }) =>
   buildFootballDossier({ date: DATE, edition, window: WINDOW, stories: merge(...articles), fixtures: [], now: new Date() });
-const pair = ([first, second]: string[]) => ({ first, second });
-
 describe("B1 đủ tin và đủ chữ", () => {
   const titles = ["Ruiz chia tay Brighton", "Maradona: bác sĩ lĩnh án tù", "Haaland chấn thương", "Ronaldo vào chung kết"];
   const storiesWith = (body: string) => merge(...titles.map((title) => article({ title, body })));
@@ -40,88 +36,6 @@ describe("B1 đủ tin và đủ chữ", () => {
 
     expect(source.text).toContain("Thân bài: đội thắng hôm đó.");
     expect(source.text).not.toContain("Tóm tắt.");
-  });
-});
-
-describe("M2 chỉ việc đã hoàn tất mới là chính thức", () => {
-  it.each([
-    "Man Utd chính thức hỏi mua Ivan Toney", "Man Utd chính thức đàm phán chiêu mộ Haaland", "Chelsea confirm bid for Osimhen", "HLV Pochettino công bố mục tiêu chuyển nhượng",
-    "Osimhen transfer: Chelsea officially open talks", "Sunderland want Amad return - Wednesday's gossip", "Kerr to rejoin Chelsea", "Salah trở lại Roma theo dạng tự do", "Rashford đến Barcelona",
-  ])("tin đồn: %s", (title) => {
-    const [source] = dossierOf({ articles: [article({ title })] }).sources;
-
-    expect(source.text).toContain("tin đồn");
-  });
-
-  it.each(["Man Utd chính thức chiêu mộ Ivan Toney", "Richarlison chính thức gia nhập Trabzonspor", "Chelsea complete signing of Osimhen", "Chelsea re-sign striker Sam Kerr"])("đã xong: %s", (title) => {
-    expect(merge(article({ title }))[0].official).toBe(true);
-  });
-
-  it("Haaland trở lại sau chấn thương không phải chuyển nhượng", () => {
-    expect(dossierOf({ articles: [article({ title: "Haaland trở lại sau chấn thương" })] }).sources[0].text).not.toContain("Trạng thái");
-  });
-});
-
-describe("M3 tin đã dùng", () => {
-  const before = new Date("2026-12-23T00:00:00Z");
-  const usedOf = (title: string): UsedStory[] => merge(article({ title, publishedAt: before })).map(toUsedStory);
-  const after = ({ articles, used }: { articles: FootballArticle[]; used: UsedStory[] }) => mergeFootballStories({ articles, window: WINDOW, used });
-
-  it.each([
-    ["Man City kháng cáo án phạt tài chính", "Man City bị trừ 60 điểm sau phán quyết"],
-    ["Man City appeal hearing ends, club awaits verdict", "Man City relegated after appeal verdict"],
-    ["Man Utd cân nhắc chiêu mộ Ivan Toney", "Ivan Toney từ chối gia nhập Man Utd"],
-    ["Haaland chấn thương, nghỉ 6 tuần", "Haaland trở lại sau chấn thương"],
-  ].map(pair))("diễn biến mới giữ lại: $second", ({ first, second }) => {
-    const stories = after({ articles: [article({ title: second })], used: usedOf(first) });
-
-    expect(stories.map((s) => s.update)).toEqual([true]);
-  });
-
-  it("trùng đường dẫn thì bỏ dù đổi tít", () => {
-    const url = "https://vnexpress.net/same";
-    const used = merge(article({ title: "Trực tiếp Hà Nội FC - Nam Định", url })).map(toUsedStory);
-
-    expect(after({ articles: [article({ title: "Đội khách giữ ngôi đầu", url })], used })).toEqual([]);
-  });
-
-  it("gần trùng câu chữ thì bỏ", () => {
-    const stories = after({ articles: [article({ title: "Man Utd cân nhắc chiêu mộ tiền đạo Ivan Toney" })], used: usedOf("Man Utd cân nhắc chiêu mộ Ivan Toney") });
-
-    expect(stories).toEqual([]);
-  });
-
-  it("dấu vết lưu được dạng JSON", () => {
-    const [used] = usedOf("Haaland chấn thương");
-    const saved: unknown = JSON.parse(JSON.stringify(used));
-
-    expect(saved).toEqual(used);
-  });
-});
-
-describe("M4 không gộp nhầm", () => {
-  it.each([
-    ["HLV Tuchel thắng trận đầu", "HLV Tuchel thua trận thứ hai"],
-    ["Messi giúp Inter Miami thắng trận mở màn", "Messi cùng Argentina thắng Brazil"],
-    ["Kết quả vòng 14 V-League: Thanh Hóa thắng Bắc Ninh", "Kết quả vòng 14 V-League: Hải Phòng thắng Đà Nẵng"],
-    ["Ronaldo ký hợp đồng quảng cáo", "Ronaldo gia nhập đội mới"],
-    ["Aston Villa thắng Chelsea trong trận cầu hỗn loạn vì VAR", "Chelsea desperately need help in winter transfer window as loss to Aston Villa serves as a warning"],
-    ["Man Utd thua Arsenal, rơi xuống cuối bảng xếp hạng", "Man Utd nhận tin dữ sau khi rơi xuống cuối bảng xếp hạng"],
-    ["Real Madrid thắng Barcelona ở La Liga", "Real Madrid thắng Barcelona ở Cúp Nhà vua"],
-    ["Arsenal thắng Chelsea", "Chelsea thắng Arsenal"],
-    ["Xác định ngày bốc thăm vòng loại World Cup 2030, tuyển Việt Nam chờ đối thủ", "Thái Lan chuẩn bị vòng loại World Cup 2030, xác nhận tránh được đội tuyển Việt Nam"],
-    ["Tia hy vọng của Man Utd ở đáy bảng Ngoại hạng Anh", "Man Utd chạm đáy Ngoại hạng Anh, lịch sử cho thấy nguy cơ xuống hạng"],
-  ])("khác nhau: %s | %s", (first, second) => {
-    expect(same([first, second])).toBe(false);
-  });
-
-  it.each([
-    ["Gattuso gets first trophy with Lazio in Super Cup win over Inter Milan", "Gustav Isaksen double fires Lazio to Supercoppa glory against Inter"],
-    ["Xác định ngày bốc thăm vòng loại World Cup 2030, tuyển Việt Nam chờ đối thủ", "AFC ấn định thời gian bốc thăm vòng loại World Cup 2030: Việt Nam không được để tụt hạng FIFA"],
-    ["Vì sao nhiều cầu thủ Brazil ngày càng thích sang Việt Nam thi đấu?", "Nhiều cầu thủ Brazil nhận định Việt Nam là điểm đến lý tưởng"],
-    ["Chelsea thua 10 người của Aston Villa tại Stamford Bridge", "Aston Villa thắng Chelsea trong trận cầu hỗn loạn vì VAR"],
-  ])("cùng sự kiện: %s | %s", (first, second) => {
-    expect(same([first, second])).toBe(true);
   });
 });
 

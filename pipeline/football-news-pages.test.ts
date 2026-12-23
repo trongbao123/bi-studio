@@ -55,6 +55,36 @@ describe("B1 M1 tải trang bài", () => {
     expect(espn.map((article) => [article.title, article.publishedAt.toISOString()])).toEqual([["Rovers sign fresh", "2026-12-23T02:00:00.000Z"]]);
   });
 
+  it("429 thì chờ rồi thử lại đúng một lần", async () => {
+    const limited = () => new Response("chậm lại", { status: 429, headers: { "retry-after": "0" } });
+    const once = vi.fn(async () => new Response("ok")).mockResolvedValueOnce(limited());
+
+    expect(await fetchNewsText({ url: "https://vnexpress.net/a", fetchImpl: once })).toBe("ok");
+
+    const always = vi.fn(async () => limited());
+
+    await expect(fetchNewsText({ url: "https://vnexpress.net/a", fetchImpl: always })).rejects.toThrow(/429/);
+    expect(always).toHaveBeenCalledTimes(2);
+  });
+
+  it("tải trang bài không quá hai request một lúc cho một tên miền", async () => {
+    let running = 0;
+    let peak = 0;
+    const slow = vi.fn(async (input: Parameters<typeof fetch>[0]) => {
+      const url = String(input);
+      if (!url.endsWith(".html")) return respond(url);
+      running += 1;
+      peak = Math.max(peak, running);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      running -= 1;
+
+      return respond(url);
+    });
+    await collectFootballNews({ ...REQUEST, fetchImpl: slow });
+
+    expect(peak).toBe(2);
+  });
+
   it("trần dung lượng theo loại request", async () => {
     const fetchImpl = vi.fn(async () => new Response("x".repeat(2_000_000)));
 
