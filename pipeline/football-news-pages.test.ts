@@ -55,6 +55,21 @@ describe("B1 M1 tải trang bài", () => {
     expect(espn.map((article) => [article.title, article.publishedAt.toISOString()])).toEqual([["Rovers sign fresh", "2026-12-23T02:00:00.000Z"]]);
   });
 
+  it("ngày đấu chỉ có trong thân bài thì trần cặp đội áp sau khi tải", async () => {
+    const titles = ["HAGL thoát nhóm cuối bảng", "Pleiku mở hội cùng HAGL", "Jacintho giúp HAGL đổi vận"];
+    const items = titles.map((title, index) => item({ title, link: ["https://vnexpress.net/h", index, ".html"].join("") }).replace("</title>", "</title><description>Trận gặp Hà Tĩnh.</description>"));
+    const dated = () => new Response('<article class="fck_detail"><p>Tối 22/12, sân Pleiku kín chỗ.</p></article>');
+    const fetchImpl = vi.fn(async (input: Parameters<typeof fetch>[0]) => {
+      const url = String(input);
+      if (url === "https://vnexpress.net/rss/the-thao.rss") return new Response(feedOf(items));
+
+      return url.startsWith("https://vnexpress.net/h") ? dated() : respond(url);
+    });
+    const news = await collectFootballNews({ ...REQUEST, fetchImpl });
+
+    expect(news.stories.filter((story) => story.title.includes("HAGL"))).toHaveLength(2);
+  });
+
   it("429 thì chờ rồi thử lại đúng một lần", async () => {
     const limited = () => new Response("chậm lại", { status: 429, headers: { "retry-after": "0" } });
     const once = vi.fn(async () => new Response("ok")).mockResolvedValueOnce(limited());
