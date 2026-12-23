@@ -66,6 +66,12 @@ describe("AC-2 gộp tin", () => {
     expect(stories).toHaveLength(1);
   });
 
+  it("feed lặp cùng một đường dẫn chỉ tính một bài", () => {
+    const [story] = merge(article({ title: "Kerr rejoins Chelsea", url: "https://www.bbc.co.uk/k" }), article({ title: "Kerr rejoins Chelsea", url: "https://www.bbc.co.uk/k" }));
+
+    expect(story.articles).toHaveLength(1);
+  });
+
   it("xếp tin nhiều báo lên trước, rồi tin mới hơn", () => {
     const stories = merge(
       article({ title: "Ruiz chia tay Brighton", publishedAt: new Date("2026-12-23T01:00:00Z") }),
