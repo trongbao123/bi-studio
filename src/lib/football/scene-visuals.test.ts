@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { scriptInput, timingsOf } from "../../../tests/fixtures/football-scene";
+import { REGION_THEMES, TEAM_KITS } from "./constants/team-kits.constant";
 import { FootballSceneKind } from "./enums/FootballSceneKind.enum";
+import { themeColors } from "./scene-colors";
 import { sceneFacts, transferMove } from "./scene-facts";
 import type { FootballSceneStory } from "./scene-input";
 import { planFootballScenes, type FootballScene } from "./scenes";
@@ -106,6 +108,62 @@ describe("hình không bịa đội, số, hướng chuyển nhượng", () => {
   });
 });
 
+describe("hình bám đúng câu đang đọc", () => {
+  const injuryElsewhere = [
+    "Đội bóng ký lại hợp đồng với cô.",
+    "Mới sáu tháng cô đã quay về.",
+    "Hàng công đang vắng người do chấn thương.",
+  ].join(" ");
+
+  it("chủ đề ở câu khác không kéo hình sang câu này", () => {
+    const pick = story({ headline: "Sam Kerr trở lại Chelsea", transfer: "da-xong" });
+    const scenes = planStory({ text: injuryElsewhere, seconds: 24, pick });
+    const early = scenes.filter((scene) => scene.end <= 16);
+
+    expect(early.map((scene) => scene.kind)).not.toContain(FootballSceneKind.MEDICAL);
+    expect(early.map((scene) => scene.art.icon)).not.toContain(FootballSceneKind.MEDICAL);
+  });
+
+  it("hình ở cảnh tít chỉ theo tít: không lấy búa, lịch hay số từ thân đoạn", () => {
+    const pick = story({ headline: "Tuyển Việt Nam tăng điểm FIFA", region: "viet-nam" });
+    const text = "Phán quyết của liên đoàn giúp ích. Họ đá lại ngày 10 tháng 1. Đội được 24 điểm.";
+    const headline = planStory({ text, seconds: 24, pick }).find((scene) => scene.kind === FootballSceneKind.HEADLINE);
+
+    expect(headline?.art.icon).toBe(FootballSceneKind.SHIRTS);
+    expect(headline?.art.teams).toEqual(["viet-nam"]);
+  });
+
+  it("không có số liệu thứ hạng thì không dựng biểu đồ", () => {
+    const scenes = planStory({ text: "Đội đang đứng thứ ba. Bảng xếp hạng còn biến động. Họ lên hạng nhanh.", seconds: 24 });
+
+    expect(scenes.filter((scene) => scene.kind === FootballSceneKind.RANK || scene.art.icon === FootballSceneKind.RANK)).toEqual([]);
+  });
+
+  it("con số giữ cụm chữ cho biết nó đếm gì", () => {
+    expect(sceneFacts("Đội đã 10 trận liền không biết thắng.").figure).toEqual({ value: "10", unit: "trận liền không biết thắng" });
+    expect(sceneFacts("Họ hơn đối thủ 4 điểm cách biệt.").figure).toEqual({ value: "4", unit: "điểm cách biệt" });
+  });
+});
+
+describe("màu nền đủ tương phản với chữ trắng", () => {
+  const luminance = (hex: string) => {
+    const [red, green, blue] = [1, 3, 5].map((at) => {
+      const channel = Number.parseInt(hex.slice(at, at + 2), 16) / 255;
+
+      return channel <= 0.039_28 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+    });
+
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+  };
+
+  it("mọi màu đội và màu mảng đều cho nền tương phản từ 6:1", () => {
+    const themes = [...Object.values(TEAM_KITS).map((kit) => kit.primary), ...Object.values(REGION_THEMES)];
+    const faint = themes.filter((theme) => 1.05 / (luminance(themeColors(theme).bottom) + 0.05) < 6);
+
+    expect(faint).toEqual([]);
+  });
+});
+
 describe("chữ và nhịp hình", () => {
   it("không còn cảnh chép lời đọc: ngoài tít tối đa 12 từ mỗi cảnh", () => {
     for (const scene of planStory({ text: RICH })) {
@@ -145,7 +203,7 @@ describe("chữ và nhịp hình", () => {
     const scenes = planStory({ text: "Tòa án đã kết tội sáu người. Họ vẫn có quyền kháng cáo.", seconds: 14, pick: court });
     const club = planStory({ text: "Chelsea ra sân tối nay.", seconds: 8, pick: story({ headline: "Chelsea ra sân" }) });
 
-    expect(scenes.some((scene) => scene.kind === FootballSceneKind.GAVEL)).toBe(true);
+    expect(scenes.some((scene) => scene.kind === FootballSceneKind.GAVEL || scene.art.icon === FootballSceneKind.GAVEL)).toBe(true);
     expect(club.at(-1)?.theme).not.toBe(scenes.at(-1)?.theme);
   });
 });
