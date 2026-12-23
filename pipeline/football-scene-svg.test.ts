@@ -1,5 +1,8 @@
+import path from "node:path";
+import { Resvg } from "@resvg/resvg-js";
 import { describe, expect, it } from "vitest";
 import { FRAME_WIDTH, SAFE_BOTTOM } from "@/lib/football/constants/scene.constant";
+import { SCENE_FONT_FILES } from "@/lib/football/constants/scene-style.constant";
 import { planFootballScenes } from "@/lib/football/scenes";
 import { match, scriptInput, season, timingsOf } from "../tests/fixtures/football-scene";
 import { measureText } from "./football-scene-draw";
@@ -45,6 +48,21 @@ describe("AC-8 hình bản tin", () => {
         layer.texts.forEach((text) => expect(measureText(text)).toBeLessThanOrEqual(text.maxWidth + 1));
       }
     }
+  });
+
+  it("dấu tiếng Việt không bị cắt: nét vẽ của mỗi lớp nằm trong khung lớp", () => {
+    const fontFiles = SCENE_FONT_FILES.map((file) => path.resolve(file));
+    const font = { fontFiles, loadSystemFonts: false };
+    const clipped = allScenes().scenes.flatMap(sceneLayers).filter(({ body, box }) => {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080">${body}</svg>`;
+      const ink = new Resvg(svg, { font }).getBBox();
+      const above = ink !== undefined && ink.y < box.y - 1;
+      const below = ink !== undefined && ink.y + ink.height > box.y + box.height + 1;
+
+      return above || below;
+    });
+
+    expect(clipped.map((layer) => layer.texts.map((text) => text.text).join(" | "))).toEqual([]);
   });
 
   it("không ảnh, không logo ngoài: SVG không nhúng image hay URL", () => {
