@@ -1,12 +1,10 @@
 name: football
-# Khung bản tin mở 06:00 và 18:00 giờ VN, còn bắt đầu/làm tiếp được tới 10:30 và 22:30 (UTC dưới đây).
-# Cron GitHub hay trễ hàng giờ nên route Vercel cron cũng dispatch workflow này. Nhịp không có việc thoát ở job check.
+run-name: ${{ inputs.series_id && 'football-manual' || 'football' }}
+# Cron chạy cả ngày vì cron GitHub trễ 3-6 giờ (đo các lượt daily); bước "window" xem giờ VN THẬT lúc chạy và thoát trong
+# vài giây khi không có việc. Repo public nên không tốn phút. Route Vercel cron cũng dispatch workflow này.
 on:
   schedule:
-    - cron: "*/10 23,0-2,11-14 * * *"
-    - cron: "0,10,20,30 3,15 * * *"
-    # Dọn và báo sau hạn dựng (12:00, 24:00 VN) và hạn đăng sáng (16:00 VN); hạn đăng tối 10:00 nằm trong nhịp 03:00 UTC.
-    - cron: "5 5,9,17 * * *"
+    - cron: "7,27,47 * * * *"
   workflow_dispatch:
     inputs:
       series_id:
@@ -18,16 +16,43 @@ jobs:
   check:
     runs-on: ${{ vars.RUNNER_LABEL || 'ubuntu-latest' }}
     timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
     outputs:
-      series: ${{ inputs.series_id && format('["{0}:manual"]', inputs.series_id) || steps.due.outputs.series }}
+      series: ${{ inputs.series_id && format('[{0}]', inputs.series_id) || steps.due.outputs.series || '[]' }}
+      manual: ${{ inputs.series_id && 'manual' || '' }}
     steps:
+      # Giờ VN: khung sáng 06:00, tối 18:00 (làm tiếp tới 10:30, 22:30), dọn sau hạn dựng 12:00 và 24:00, nhắc và gỡ
+      # quanh hạn đăng 16:00 và 10:00. Nhịp tự động nhường lượt chạy tay đang chờ để nó không bị thay trong hàng đợi.
+      - id: window
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MANUAL_SERIES: ${{ inputs.series_id }}
+        run: |
+          now=$((10#${NOW_HHMM:-$(TZ=Asia/Ho_Chi_Minh date +%H%M)}))
+          open=false
+          for span in 0000-0100 0600-1100 1200-1300 1500-1700 1800-2230; do
+            if [ "$now" -ge $((10#${span%-*})) ] && [ "$now" -le $((10#${span#*-})) ]; then open=true; fi
+          done
+          if [ -n "$MANUAL_SERIES" ]; then
+            open=true
+          elif [ "$open" = true ]; then
+            waiting=$(gh run list -R "$GITHUB_REPOSITORY" -w football.yml -L 30 --json displayTitle,status -q '[.[] | select(.displayTitle == "football-manual" and .status != "completed")] | length' || echo 0)
+            if [ "${waiting:-0}" != 0 ]; then open=false; fi
+          fi
+          echo "open=$open" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
+        if: steps.window.outputs.open == 'true'
       - uses: pnpm/action-setup@v4
+        if: steps.window.outputs.open == 'true'
       - uses: actions/setup-node@v4
+        if: steps.window.outputs.open == 'true'
         with: { node-version: 24, cache: pnpm }
       - run: pnpm install --frozen-lockfile
+        if: steps.window.outputs.open == 'true'
       - id: due
-        if: ${{ !inputs.series_id }}
+        if: steps.window.outputs.open == 'true' && !inputs.series_id
         run: pnpm exec tsx pipeline/football-due.ts
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
@@ -39,7 +64,7 @@ jobs:
           VAPID_SUBJECT: ${{ secrets.VAPID_SUBJECT }}
   produce:
     needs: check
-    if: needs.check.outputs.series != '[]' && needs.check.outputs.series != ''
+    if: needs.check.outputs.series != '[]'
     strategy:
       fail-fast: false
       matrix:
@@ -48,9 +73,12 @@ jobs:
       group: football-${{ matrix.series_id }}
       cancel-in-progress: false
     permissions:
+      actions: write
       contents: write
     runs-on: ${{ vars.RUNNER_LABEL || 'ubuntu-latest' }}
     timeout-minutes: 180 # viết ~30 phút + dựng ≤ 90 phút + cài đặt; khung có hạn dựng 6 giờ kể từ lúc mở
+    env:
+      SERIES_ARG: ${{ matrix.series_id }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -88,19 +116,26 @@ jobs:
           printf '%s' "$AGY_OAUTH_TOKEN" > ~/.gemini/antigravity-cli/antigravity-oauth-token
           chmod 600 ~/.gemini/antigravity-cli/antigravity-oauth-token
           echo "MATON_AGY_BIN=$HOME/.local/bin/agy" >> "$GITHUB_ENV"
-      # Giữ giọng và cảnh đã xong để job chạy lại không làm lại từ đầu.
-      - uses: actions/cache/restore@v4
-        with:
-          path: .render
-          key: football-${{ matrix.series_id }}-${{ github.run_id }}
-          restore-keys: football-${{ matrix.series_id }}-
       - run: node scripts/migrate.mjs || (sleep 15 && node scripts/migrate.mjs)
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-      - timeout-minutes: 150
-        run: pnpm exec tsx pipeline/render.ts "footballauto:$SERIES_ARG"
+      # Cache cảnh chỉ của video đang dở: giọng và cảnh đã xong không phải làm lại, không cộng dồn video khác.
+      - id: pending
+        run: pnpm exec tsx pipeline/football-due.ts pending "$SERIES_ARG"
         env:
-          SERIES_ARG: ${{ matrix.series_id }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SECRETS_KEY: ${{ secrets.SECRETS_KEY }}
+      - if: steps.pending.outputs.video != ''
+        uses: actions/cache/restore@v4
+        with:
+          path: .render/football
+          key: football-${{ matrix.series_id }}-video-${{ steps.pending.outputs.video }}-${{ github.run_id }}
+          restore-keys: football-${{ matrix.series_id }}-video-${{ steps.pending.outputs.video }}-
+      - id: produce
+        timeout-minutes: 150
+        run: pnpm exec tsx pipeline/render.ts "footballauto:$SERIES_ARG${MANUAL:+:$MANUAL}"
+        env:
+          MANUAL: ${{ needs.check.outputs.manual }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           SECRETS_KEY: ${{ secrets.SECRETS_KEY }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -122,8 +157,21 @@ jobs:
           VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
           VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
           VAPID_SUBJECT: ${{ secrets.VAPID_SUBJECT }}
-      - if: always()
+      # Job dựng xong thì tự xoá thư mục, nên còn thư mục nghĩa là khung còn dở.
+      - id: left
+        if: always() && steps.produce.outcome != 'skipped'
+        run: echo "video=$(ls .render/football 2>/dev/null | head -n 1)" >> "$GITHUB_OUTPUT"
+      - if: always() && steps.left.outputs.video != ''
         uses: actions/cache/save@v4
         with:
-          path: .render
-          key: football-${{ matrix.series_id }}-${{ github.run_id }}
+          path: .render/football
+          key: football-${{ matrix.series_id }}-video-${{ steps.left.outputs.video }}-${{ github.run_id }}
+      - name: Xoá cache cảnh cũ của bộ
+        if: always() && steps.produce.outcome != 'skipped'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh cache list -R "$GITHUB_REPOSITORY" --key "football-$SERIES_ARG-video-" --json id,key \
+            -q ".[] | select(.key | endswith(\"-$GITHUB_RUN_ID\") | not) | .id" |
+            while read -r cache_id; do gh cache delete "$cache_id" -R "$GITHUB_REPOSITORY"; done

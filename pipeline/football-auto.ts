@@ -2,10 +2,12 @@ import { studioAiPaused } from "@/lib/ai/studio-pause";
 import { FootballAutoOutcome } from "@/lib/football/enums/FootballAutoOutcome.enum";
 import { FootballEditionStatus } from "@/lib/football/enums/FootballEditionStatus.enum";
 import { FOOTBALL_CHANNEL_KEY } from "@/lib/football/football-story";
-import { escapeHtml, notify } from "@/lib/notify";
+import { escapeHtml, notify, notifyDelivered } from "@/lib/notify";
 import { loadSecrets } from "@/lib/secrets";
 import { ChapterVideoStatus } from "@/lib/story/enums/ChapterVideoStatus.enum";
-import { renderFootballEpisode } from "./football-auto-render";
+import { FootballPlanError, renderFootballEpisode } from "./football-auto-render";
+import { sendFootballNoticeOnce } from "./football-edition-notices";
+import { discardFootballRenderDir } from "./football-render-cache";
 import { settleEditionVideo, type FootballJob } from "./football-auto-state";
 import { writeFootballEpisode } from "./football-auto-write";
 import { missingFootballPrompts } from "./football-due";
@@ -80,14 +82,25 @@ async function settleFailure({ claim, error }: { claim: FootballClaim; error: un
 
   const message = error instanceof Error ? error.message : String(error);
   const reason = message.slice(0, REASON_MAX_CHARS);
-  const edition = { status: FootballEditionStatus.FAILED, reason };
-  await settleEditionVideo({ claim, edition, video: { status: ChapterVideoStatus.Failed, error: reason } });
+  const hopeless = error instanceof FootballPlanError;
+  const status = hopeless ? FootballEditionStatus.SKIPPED : FootballEditionStatus.FAILED;
+  const videoId = await settleEditionVideo({ claim, edition: { status, reason }, video: { status: ChapterVideoStatus.Failed, error: reason } });
   if (!(error instanceof FootballQcError)) {
     throw error;
   }
 
   const detail = escapeHtml(reason);
-  await notify(`⚠️ Video bóng đá trượt kiểm tra, không vào hàng duyệt (${claim.slot.date}):\n${detail}`);
+  const text = `⚠️ Video bóng đá trượt kiểm tra, không vào hàng duyệt (${claim.slot.date}):\n${detail}`;
+  if (!hopeless) {
+    await notify(text);
+
+    return FootballAutoOutcome.QC_FAILED;
+  }
+
+  await sendFootballNoticeOnce({ key: claim.key, text, notify: notifyDelivered });
+  if (videoId) {
+    await discardFootballRenderDir(videoId);
+  }
 
   return FootballAutoOutcome.QC_FAILED;
 }

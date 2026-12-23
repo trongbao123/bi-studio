@@ -26,7 +26,7 @@ export const EDITION_DESCRIPTION_NAMES: Readonly<Record<FootballEdition, string>
 /** Tên mốc chương của đoạn không thuộc một tin. */
 export const CHAPTER_LABELS: Readonly<Partial<Record<ScriptSegmentKind, string>>> = {
   [ScriptSegmentKind.OPENING]: "Mở đầu",
-  [ScriptSegmentKind.RESULTS]: "Kết quả Ngoại hạng Anh",
+  [ScriptSegmentKind.RESULTS]: "Kết quả trận đấu",
   [ScriptSegmentKind.FIXTURES]: "Lịch Ngoại hạng Anh",
   [ScriptSegmentKind.CLOSING]: "Lời kết",
 };

@@ -83,10 +83,6 @@ export async function GET(req: Request) {
   if (!url || !token) return Response.json({ error: "thiếu GH_TOKEN hoặc GITHUB_REPOSITORY" }, { status: 503 });
 
   const maintenanceOnly = await studioAiPaused().catch(() => true);
-  if (!maintenanceOnly) {
-    await dispatchFootball(token);
-  }
-
   const inputs = maintenanceOnly ? { maintenance_only: true } : undefined;
   const res = await fetch(url, {
     method: "POST",
@@ -94,6 +90,11 @@ export async function GET(req: Request) {
     body: JSON.stringify({ ref: "main", inputs }),
     signal: AbortSignal.timeout(20_000),
   });
+
+  if (!maintenanceOnly) {
+    await dispatchFootball(token);
+  }
+
   // GitHub trả 204 khi nhận lệnh.
   if (!res.ok) return Response.json({ error: `GitHub ${res.status}`, detail: (await res.text()).slice(0, 300) }, { status: 502 });
 

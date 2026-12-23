@@ -19,8 +19,9 @@ import { announceFootballNotices, type FootballNotify } from "./football-edition
 import { dbNowMs, footballEditionKey } from "./football-edition-sql";
 import { claimFootballEdition, readDatabaseNow, writeFootballEdition, type FootballClaim, type FootballClaimResult } from "./football-edition-store";
 import {
-  closeExhaustedEditions, expireFootballEditions, failAbandonedRenders, holdExpiredVideos, pruneFootballEditions, retireOverdueFootballVideos,
+  closeExhaustedEditions, expireFootballEditions, failAbandonedRenders, holdExpiredVideos, pruneFootballEditions,
 } from "./football-edition-sweep";
+import { announceFootballDeadlines } from "./football-edition-deadline";
 
 export type { FootballNotify };
 
@@ -96,7 +97,7 @@ async function settleEditions({ seriesId, notify, comedy, autopilot }: Settlemen
   await holdExpiredVideos(seriesId);
   await failAbandonedRenders(seriesId);
   const stored = await listFootballEditions({ seriesId, nowMs });
-  await retireOverdueFootballVideos({ entries: stored.entries, nowMs });
+  await announceFootballDeadlines({ entries: stored.entries, nowMs, notify });
   await announceFootballNotices({ seriesId, stored, nowMs, tick, comedy, notify });
 
   return { now, entries: stored.entries, corruptKeys: stored.corruptKeys };
@@ -130,11 +131,14 @@ export async function hasFootballWork({ seriesId, notify = notifyDelivered, come
   const { autopilot } = owner;
   if (!autopilot) {
     await clearFootballEnabledSince(seriesId);
-
-    return false;
   }
 
   const { now, entries, corruptKeys } = await settleEditions({ seriesId, notify, comedy, autopilot });
+
+  if (!autopilot) {
+    return false;
+  }
+
   const nowMs = now.getTime();
   const { resumable } = footballEditionAt({ now, comedy });
 

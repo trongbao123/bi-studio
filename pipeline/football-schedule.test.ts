@@ -23,13 +23,13 @@ const vietnamClock = (instant: Date) => new Date(instant.getTime() + 7 * HOUR).t
 const gate = async ({ now, manual = "", waiting = "0" }: { now: string; manual?: string; waiting?: string }) => {
   const output = path.join(binaries, `output-${Math.random().toString(36).slice(2)}`);
   await writeFile(output, "");
-  const env = { PATH: `${binaries}:/usr/bin:/bin`, NOW_HHMM: now, MANUAL_SERIES: manual, WAITING: waiting, GITHUB_OUTPUT: output, GITHUB_REPOSITORY: "a/b" };
+  const env = { NODE_ENV: "test" as const, PATH: `${binaries}:/usr/bin:/bin`, NOW_HHMM: now, MANUAL_SERIES: manual, WAITING: waiting, GITHUB_OUTPUT: output, GITHUB_REPOSITORY: "a/b" };
   await run("bash", ["-eo", "pipefail", "-c", windowScript], { env });
 
   return (await readFile(output, "utf8")).trim();
 };
 
-const section = (name: string) => workflow.split(`\n  ${name}:\n`)[1] ?? "";
+const section = (name: string) => (workflow.split(`\n  ${name}:\n`)[1] ?? "").split(/\n {2}\w+:\n/)[0];
 
 beforeAll(async () => {
   workflow = await readFile(".github/workflows/football.yml", "utf8");
@@ -84,7 +84,7 @@ describe("football.yml: bước xem giờ", () => {
 
     expect(check.indexOf("id: window")).toBeGreaterThan(-1);
     expect(check.indexOf("id: window")).toBeLessThan(check.indexOf("actions/checkout"));
-    const later = check.slice(check.indexOf("- uses: actions/checkout")).split("\n").filter((line) => /^ {6}- /.test(line));
+    const later = check.slice(check.indexOf("      - uses: actions/checkout")).split("\n").filter((line) => /^ {6}- /.test(line));
     expect(check.match(/steps\.window\.outputs\.open == 'true'/g)).toHaveLength(later.length);
   });
 });

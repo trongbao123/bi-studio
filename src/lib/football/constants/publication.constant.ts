@@ -20,6 +20,30 @@ export const FOOTBALL_DROP_REFUSED_MESSAGE = "Không bỏ được: video không
 /** Lý do ghi lên video bị gỡ khỏi hàng duyệt vì quá hạn đăng. */
 export const EDITION_OVERDUE_REASON = "Bản tin quá hạn đăng, đã gỡ khỏi hàng duyệt.";
 
+/** Nhắc chủ kênh khi còn ngần này là hết hạn đăng. */
+export const EDITION_REMINDER_MS = 3_600_000;
+
+/** Đuôi khoá tin báo quá hạn đăng của một khung. */
+export const FOOTBALL_OVERDUE_SUFFIX = ":overdue";
+
+/** Đuôi khoá tin nhắc trước hạn đăng của một khung. */
+export const FOOTBALL_REMINDER_SUFFIX = ":reminder";
+
+/** Thư mục dựng của kênh bóng đá; mỗi video một thư mục con theo mã. */
+export const FOOTBALL_RENDER_ROOT = ".render/football";
+
+/** Số cảnh báo biên tập chép vào tin chờ duyệt. */
+export const FOOTBALL_WARNING_LIMIT = 3;
+
+/** Độ dài tối đa của một cảnh báo trong tin. */
+export const FOOTBALL_WARNING_CHARS = 160;
+
+/** Lệnh con của football-due.ts hỏi video đang dở. */
+export const FOOTBALL_PENDING_COMMAND = "pending";
+
+/** Tên đầu ra của lệnh hỏi video đang dở. */
+export const FOOTBALL_PENDING_OUTPUT = "video";
+
 /** Lý do ghi lên video mà job dựng bỏ dở. */
 export const EDITION_ABANDONED_REASON = "Job dựng dừng giữa chừng và khung đã đóng.";
 

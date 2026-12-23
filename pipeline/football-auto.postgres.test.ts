@@ -295,7 +295,15 @@ describe.skipIf(!TEST_DATABASE_URL)("FOOTBALL-CHANNEL lát 6a: điều phối, d
     expect(input.stories).toHaveLength(4);
   });
 
+  const tellingTheMatch = async () => {
+    const done = outcome();
+    const told = { kind: ScriptSegmentKind.RESULTS, storyIds: [], text: "Inter Milan thắng AC Milan một không." };
+
+    return { ...done, segments: [...done.segments, told] };
+  };
+
   it("tỉ số giải ngoài FPL: vào khâu viết, lưu trong bản tin để dựng lại, bản tối được báo là đã nêu", async () => {
+    fake.produce.mockImplementation(tellingTheMatch);
     fake.render.mockRejectedValueOnce(new Error("ffmpeg lỗi"));
     await expect(run()).rejects.toThrow("ffmpeg lỗi");
     await run();
@@ -692,12 +700,7 @@ describe.skipIf(!TEST_DATABASE_URL)("FOOTBALL-CHANNEL lát 6a: điều phối, d
     await client`delete from app_settings`;
     await client`delete from series`;
     seriesId = await addSeries();
-    fake.produce.mockImplementation(async () => {
-      const done = outcome();
-      const told = { kind: ScriptSegmentKind.RESULTS, storyIds: [], text: "Inter Milan thắng AC Milan một không." };
-
-      return { ...done, segments: [...done.segments, told] };
-    });
+    fake.produce.mockImplementation(tellingTheMatch);
 
     await run();
 

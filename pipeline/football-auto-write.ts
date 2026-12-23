@@ -6,6 +6,7 @@ import { FootballEditionStatus } from "@/lib/football/enums/FootballEditionStatu
 import { FootballScriptStatus } from "@/lib/football/enums/FootballScriptStatus.enum";
 import { confirmedMatchKey } from "@/lib/football/match-scores";
 import { toUsedStory, type FootballStory } from "@/lib/football/stories";
+import { detectFootballTeams } from "@/lib/football/teams";
 import type { FootballJob } from "./football-auto-state";
 import { readFootballHistory, skipFootballEdition } from "./football-edition";
 import { saveFootballScript } from "./football-edition-script";
@@ -75,18 +76,31 @@ function toldStories({ news, script }: Omit<Written, "job">) {
   return told.map(toUsedStory);
 }
 
+function toldMatchKeys({ news, script }: Omit<Written, "job">): string[] {
+  const teamsBySegment = script.segments.map((segment) => new Set(detectFootballTeams(segment.text)));
+  const isTold = ({ home, away }: FootballNews["confirmedResults"][number]) => {
+    const pair = detectFootballTeams(`${home} . ${away}`);
+    const namesBoth = (teams: Set<string>) => pair.every((team) => teams.has(team));
+
+    return pair.length > 1 && teamsBySegment.some(namesBoth);
+  };
+  const told = news.confirmedResults.filter(isTold);
+
+  return told.map(confirmedMatchKey);
+}
+
 async function saveScript({ job, news, script }: Written): Promise<FootballEpisodeWrite> {
   const { claim } = job;
   const { date, edition } = claim.slot;
   const { resultIds, dossier, fixtures, confirmedResults: confirmed } = news;
   const usedStories = toldStories({ news, script });
-  const matchKeys = confirmed.map(confirmedMatchKey);
+  const matchKeys = toldMatchKeys({ news, script });
   await saveFootballCollection({ claim, usedStories, resultIds, matchKeys });
 
-  const { title, outline, content, segments } = script;
+  const { title, outline, content, segments, warnings } = script;
   const picks = bulletinPicks({ news, script });
   const { results, upcoming } = footballScriptInputs(news);
-  const bulletin: FootballBulletinSnapshot = { version: BULLETIN_VERSION, date, edition, title, segments, picks, results, upcoming, fixtures, confirmed };
+  const bulletin: FootballBulletinSnapshot = { version: BULLETIN_VERSION, date, edition, title, segments, picks, results, upcoming, fixtures, confirmed, warnings };
   const { videoId } = await saveFootballScript({ claim, title, outline, content, dossier, bulletin });
 
   return { outcome: null, videoId };
@@ -96,8 +110,7 @@ async function scriptFor({ job, news }: Omit<Written, "script">): Promise<Footba
   const { claim, signal } = job;
   const { date, edition } = claim.slot;
   const collected = news.stories.map(toUsedStory);
-  const matchKeys = news.confirmedResults.map(confirmedMatchKey);
-  await saveFootballCollection({ claim, usedStories: collected, resultIds: news.resultIds, matchKeys });
+  await saveFootballCollection({ claim, usedStories: collected, resultIds: news.resultIds });
 
   const request = { date, edition, ...footballScriptInputs(news) };
   const authorize = () => assertFootballClaim(claim);

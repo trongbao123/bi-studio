@@ -34,15 +34,11 @@ function claimPublish(connection: ReturnType<typeof db>, { videoId, reviewedAsse
 /** Reserve the video once before dispatching its publishing workflow. */
 export async function reserveVideoPublish({ videoId, reviewedAssetId }: PublishReservation): Promise<string> {
   const passScore = (await loadQcThresholds()).pass;
-  const claimed = await withReservedTransaction(async (connection) => {
+  const { claimed, target } = await withReservedTransaction(async (connection) => {
     await connection.execute(sql`select pg_advisory_xact_lock(${LIFE_ELDER_REWRITE_QUEUE_LOCK})`);
     // Draft writers lock the video row before writing. Read the draft after acquiring that lock.
     const columns = { assets: videos.assets, qc: videos.qc, chapterId: videos.chapterId, ...videoOwnerColumns };
     const [video] = await connection.select(columns).from(videos).where(eq(videos.id, videoId)).for("update");
-    if (video) {
-      await assertPublishable(video);
-    }
-
     const assetId = video?.assets["long.mp4"];
     if (!passesPublicationReview({ qc: video?.qc, assetId, passScore })) throw new Error(PUBLICATION_REVIEW_REQUIRED);
     const [setting] = await connection.select({ value: appSettings.value }).from(appSettings)
@@ -51,7 +47,10 @@ export async function reserveVideoPublish({ videoId, reviewedAssetId }: PublishR
     if (draft.success && draft.data.sourceAssetId === assetId && draft.data.ops.length > 0) {
       throw new Error("Dựng lại hoặc hoàn tác nháp trước khi đăng bản đang xem.");
     }
-    return claimPublish(connection, { videoId, reviewedAssetId });
+
+    const reserved = await claimPublish(connection, { videoId, reviewedAssetId });
+
+    return { claimed: reserved, target: video };
   });
   if (!claimed.length) {
     const reason = reviewedAssetId === undefined
@@ -61,6 +60,10 @@ export async function reserveVideoPublish({ videoId, reviewedAssetId }: PublishR
   }
   const fail = (msg: string) => db().update(videos).set({ uploadStatus: "failed", uploadError: msg }).where(eq(videos.id, videoId));
   try {
+    if (target) {
+      await assertPublishable(target);
+    }
+
     if (!(await dispatchPublish(videoId))) {
       await fail("Chưa cấu hình GH_TOKEN/GH_REPO trên Vercel — không gọi được GitHub Actions.");
       throw new Error("Chưa cấu hình GH_TOKEN/GH_REPO trên Vercel.");

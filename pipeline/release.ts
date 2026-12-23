@@ -102,7 +102,7 @@ export function canonicalLongAssetName(assets: Readonly<Record<string, number>>)
 /** Resolve the release filename for the asset ID selected by the history finisher. */
 export function canonicalThumbnailAssetName(assets: Readonly<Record<string, number>>): string {
   const id = assets["thumbnail.jpg"];
-  return Object.keys(assets).find((name) => /^history-thumbnail-[0-9a-f-]+\.jpg$/.test(name) && assets[name] === id) ?? "thumbnail.jpg";
+  return Object.keys(assets).find((name) => /^(?:history|football)-thumbnail-[0-9a-f-]+\.jpg$/.test(name) && assets[name] === id) ?? "thumbnail.jpg";
 }
 
 /** Stream the selected immutable release asset into a caller-owned staging file. */

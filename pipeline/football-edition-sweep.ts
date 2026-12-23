@@ -1,16 +1,12 @@
-import { and, inArray, isNull, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { db } from "@/db";
-import { videos } from "@/db/schema";
-import { YOUTUBE_UPLOAD_FAILED_STATUS, YOUTUBE_UPLOAD_UNRESERVED_STATUS } from "@/lib/constants/youtube-upload.constant";
-import { EDITION_ABANDONED_REASON, EDITION_OVERDUE_REASON } from "@/lib/football/constants/publication.constant";
-import type { FootballEditionEntry } from "@/lib/football/edition-record";
-import { notAwaitingUploadReconcile } from "@/lib/youtube-reconcile";
+import { EDITION_ABANDONED_REASON } from "@/lib/football/constants/publication.constant";
 import { ChapterVideoStatus } from "@/lib/story/enums/ChapterVideoStatus.enum";
 import {
   EDITION_CLOSED_STATUSES, EDITION_EXPIRED_VIDEO_REASON, EDITION_LEASE_MS, EDITION_MAX_ATTEMPTS, EDITION_NOTICE_SEND_LEASE_MS, EDITION_NOTICE_SUFFIX, EDITION_RETENTION_MS,
   EDITION_STALLED_REASON, EDITION_STOPPED_STATUSES,
 } from "@/lib/football/constants/edition.constant";
-import { footballSlot, vietnamDate } from "@/lib/football/edition";
+import { vietnamDate } from "@/lib/football/edition";
 import { FootballEditionStatus } from "@/lib/football/enums/FootballEditionStatus.enum";
 import { dbNowMs, seriesPrefix, statusList } from "./football-edition-sql";
 
@@ -48,9 +44,6 @@ export async function holdExpiredVideos(seriesId: number): Promise<void> {
       where starts_with(key, ${prefix}) and value->>'status' = ${FootballEditionStatus.EXPIRED})`);
 }
 
-const UNPUBLISHED_UPLOADS = [YOUTUBE_UPLOAD_UNRESERVED_STATUS, YOUTUBE_UPLOAD_FAILED_STATUS] as const;
-const APPROVAL_QUEUE_STATUSES = [ChapterVideoStatus.AwaitingApproval, ChapterVideoStatus.Held, ChapterVideoStatus.Ready] as const;
-
 /** Video đang dựng của khung đã đóng (quá hạn, hoặc hết lượt vì job chết) không còn job nào làm tiếp. */
 export async function failAbandonedRenders(seriesId: number): Promise<void> {
   const prefix = seriesPrefix(seriesId);
@@ -60,25 +53,6 @@ export async function failAbandonedRenders(seriesId: number): Promise<void> {
       select case when jsonb_typeof(value->'videoId') = 'number' then (value->>'videoId')::numeric end from app_settings
       where starts_with(key, ${prefix}) and (value->>'status' = ${FootballEditionStatus.EXPIRED}
         or (value->>'status' = ${FootballEditionStatus.FAILED} and value->>'token' is null)))`);
-}
-
-/**
- * Gỡ khỏi hàng duyệt video của các khung đã quá hạn đăng, để không còn nút duyệt nào server luôn từ chối.
- * @param query - các khung đã lưu và giờ DB
- */
-export async function retireOverdueFootballVideos({ entries, nowMs }: { entries: FootballEditionEntry[]; nowMs: number }): Promise<void> {
-  const overdue = entries.filter(({ date, edition }) => footballSlot({ date, edition }).publishBy.getTime() <= nowMs);
-  const storedIds = overdue.map(({ record }) => record.videoId);
-  const videoIds = storedIds.filter((videoId) => videoId !== null);
-  if (videoIds.length === 0) {
-    return;
-  }
-
-  const retired = and(
-    inArray(videos.id, videoIds), isNull(videos.youtubeVideoId), inArray(videos.uploadStatus, [...UNPUBLISHED_UPLOADS]),
-    inArray(videos.status, [...APPROVAL_QUEUE_STATUSES]), notAwaitingUploadReconcile, sql`${videos.assets}->>'long.mp4' is not null`,
-  );
-  await db().update(videos).set({ status: ChapterVideoStatus.Failed, error: EDITION_OVERDUE_REASON, updatedAt: new Date() }).where(retired);
 }
 
 /** Dọn khoá khung và khoá tin báo cũ của đúng một bộ. */

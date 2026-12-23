@@ -20,10 +20,11 @@ import { isLifeStory } from "@/lib/story/life";
 import { METADATA_HOLD_REASON } from "@/lib/story/metadata-hold";
 import { keepOrNextSlot } from "./schedule";
 import { isFootballStory, type StoryOwner } from "@/lib/football/football-story";
-import { FOOTBALL_OWNER_ONLY_MESSAGE } from "@/lib/football/constants/publication.constant";
+import { FOOTBALL_OWNER_ONLY_MESSAGE, FOOTBALL_PUBLISH_EXPIRED_MESSAGE } from "@/lib/football/constants/publication.constant";
 import { footballTags } from "@/lib/football/youtube-meta";
 import { videoOwnerColumns } from "@/lib/video-owner-columns";
-import { assertPublishable } from "./football-publication";
+import { publicationBlockReason } from "./football-publication";
+import { announceFootballOverdue } from "./football-edition-deadline";
 import { isAwaitingUploadReconcile } from "@/lib/youtube-reconcile";
 import { recordPublicationFailure, type UploadReceipt } from "./youtube-publication-failure";
 import { PublicationStateUnrecorded } from "./youtube-publication-unrecorded";
@@ -249,7 +250,14 @@ async function assertContentPublishable({ video, ownerPublication }: ReservedUpl
     return;
   }
 
-  await assertPublishable({ chapterId: video.chapterId, ...owner });
+  const blockReason = await publicationBlockReason({ chapterId: video.chapterId, ...owner });
+  if (blockReason === FOOTBALL_PUBLISH_EXPIRED_MESSAGE) {
+    await announceFootballOverdue({ chapterId: video.chapterId, videoId: video.id });
+  }
+
+  if (blockReason) {
+    throw new Error(blockReason);
+  }
 
   if (!ownerPublication && isFootballStory(owner)) {
     throw new Error(FOOTBALL_OWNER_ONLY_MESSAGE);

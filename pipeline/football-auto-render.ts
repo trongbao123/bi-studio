@@ -1,7 +1,13 @@
 import { mkdir } from "node:fs/promises";
-import path from "node:path";
-import type { VideoQc } from "@/db/schema";
+import { sql } from "drizzle-orm";
+import { videos, type VideoQc } from "@/db/schema";
 import { QC_CRITERIA } from "@/lib/crew/qc-types";
+import { FOOTBALL_WARNING_CHARS, FOOTBALL_WARNING_LIMIT } from "@/lib/football/constants/publication.constant";
+import { footballSceneIssues } from "@/lib/football/scene-checks";
+import { planFootballScenes, spokenSegments } from "@/lib/football/scenes";
+import type { SegmentTiming } from "@/lib/football/scene-input";
+import { FootballQcError } from "./football-qc-error";
+import { discardFootballRenderDir, footballRenderDir, pruneFootballRenderDirs } from "./football-render-cache";
 import type { FootballBulletinSnapshot } from "@/lib/football/edition-bulletin";
 import { FootballAutoOutcome } from "@/lib/football/enums/FootballAutoOutcome.enum";
 import { FootballEditionStatus } from "@/lib/football/enums/FootballEditionStatus.enum";
@@ -24,27 +30,49 @@ interface RenderJob extends FootballJob {
   videoId: number;
 }
 
+/** QC trượt do kế hoạch cảnh: chạy lại cho đúng kết quả cũ nên khung đóng ngay. */
+export class FootballPlanError extends FootballQcError {}
+
 function timedSpeech() {
-  const segmentStarts: number[] = [];
-  let spokenSeconds = 0;
+  const timings: SegmentTiming[] = [];
 
   const speak: FootballSpeak = async (request) => {
     const part = await vieneuSpeak(request);
+    const start = timings.at(-1)?.end ?? 0;
+    const cues = part.cues.map((cue) => ({ ...cue, start: start + cue.start, end: start + cue.end }));
 
-    segmentStarts.push(spokenSeconds);
-    spokenSeconds += part.seconds;
+    timings.push({ start, end: start + part.seconds, cues });
 
     return part;
   };
 
-  return { speak, segmentStarts };
+  return { speak, timings };
 }
 
-function sceneInput({ date, edition, title, segments, picks, results, upcoming, fixtures }: FootballBulletinSnapshot): FootballScriptInput {
-  return { date, edition, title, segments, stories: picks, results, upcoming, fixtures };
+interface RenderFailure {
+  error: unknown;
+  input: FootballScriptInput;
+  timings: SegmentTiming[];
 }
 
-async function storeFiles({ claim, videoId, video }: RenderJob & { video: FootballVideo }): Promise<number> {
+function planFault({ error, input, timings }: RenderFailure): unknown {
+  const narrated = timings.length === spokenSegments(input.segments).length;
+  if (!(error instanceof FootballQcError) || !narrated) {
+    return error;
+  }
+
+  const scenes = planFootballScenes({ input, timings });
+  const planned = footballSceneIssues({ scenes, input });
+
+  return planned.length > 0 ? new FootballPlanError(error.problems) : error;
+}
+
+/** Đầu vào dựng hình từ bản tin đã lưu, gồm cả tỉ số giải khác đã xác nhận. */
+export function sceneInput({ date, edition, title, segments, picks, results, upcoming, fixtures, confirmed }: FootballBulletinSnapshot): FootballScriptInput {
+  return { date, edition, title, segments, stories: picks, results, upcoming, fixtures, confirmedResults: confirmed };
+}
+
+async function storeFiles({ claim, videoId, video }: RenderJob & { video: FootballVideo }) {
   await assertFootballClaim(claim);
   const releaseId = await ensureRelease(videoId, false);
   if (!releaseId) {
@@ -52,15 +80,31 @@ async function storeFiles({ claim, videoId, video }: RenderJob & { video: Footba
   }
 
   await assertFootballClaim(claim);
-  const longAssetId = await uploadAsset(videoId, releaseId, video.file, LONG_ASSET);
+  const longName = `football-long-${claim.token}.mp4`;
+  const longAssetId = await uploadAsset(videoId, releaseId, video.file, longName);
 
   await assertFootballClaim(claim);
-  const thumbnailId = await uploadAsset(videoId, releaseId, video.thumbnail, THUMBNAIL_ASSET);
+  const thumbnailName = `football-thumbnail-${claim.token}.jpg`;
+  const thumbnailId = await uploadAsset(videoId, releaseId, video.thumbnail, thumbnailName);
   if (!longAssetId || !thumbnailId) {
     throw new Error("Chưa cất được video hoặc thumbnail lên release.");
   }
 
-  return longAssetId;
+  const chosen = JSON.stringify({ [LONG_ASSET]: longAssetId, [THUMBNAIL_ASSET]: thumbnailId });
+  const assets = sql`(${videos.assets} - ${longName}::text) || ${chosen}::jsonb`;
+
+  return { longAssetId, assets };
+}
+
+function pendingText({ title, videoId, warnings }: { title: string; videoId: number; warnings: string[] }): string {
+  const headline = escapeHtml(title);
+  const shown = warnings.slice(0, FOOTBALL_WARNING_LIMIT);
+  const lines = shown.map((warning) => `• ${escapeHtml(warning.slice(0, FOOTBALL_WARNING_CHARS))}`);
+  const header = `⚠ ${warnings.length} cảnh báo biên tập:`;
+  const block = warnings.length > 0 ? [header, ...lines] : [];
+  const parts = ["⚽ <b>Video bóng đá chờ duyệt</b>", headline, ...block, `👉 ${WEB_URL}/videos/${videoId}`];
+
+  return parts.join("\n");
 }
 
 function ownerApprovalQc(sourceAssetId: number): VideoQc {
@@ -85,24 +129,31 @@ export async function renderFootballEpisode(job: RenderJob): Promise<FootballAut
   const run = runUrl() ?? null;
   const started = { status: ChapterVideoStatus.Rendering, error: null, runUrl: run };
   await settleEditionVideo({ claim, edition: {}, video: started });
-  const dir = path.resolve(".render", `football-${videoId}`);
+  const dir = footballRenderDir(videoId);
   await mkdir(dir, { recursive: true });
+  await pruneFootballRenderDirs(videoId);
   await assertFootballClaim(claim);
 
   const scriptInput = sceneInput(bulletin);
-  const { speak, segmentStarts } = timedSpeech();
-  const video = await renderFootballVideo({ input: scriptInput, dir, signal, speak });
-  const longAssetId = await storeFiles({ ...job, video });
+  const { speak, timings } = timedSpeech();
+  const rendering = renderFootballVideo({ input: scriptInput, dir, signal, speak });
+  const video = await rendering.catch((error: unknown) => {
+    throw planFault({ error, input: scriptInput, timings });
+  });
+  const { longAssetId, assets } = await storeFiles({ ...job, video });
+  const segmentStarts = timings.map((timing) => timing.start);
   const meta = footballVideoMeta({ bulletin, segmentStarts, credits: video.credits });
   const qc = ownerApprovalQc(longAssetId);
   const durationSec = Math.round(video.seconds);
 
   signal.throwIfAborted();
 
-  const finished = { status: ChapterVideoStatus.AwaitingApproval, meta, qc, durationSec, error: null };
+  const finished = { status: ChapterVideoStatus.AwaitingApproval, meta, qc, durationSec, assets, error: null };
   await settleEditionVideo({ claim, edition: { status: FootballEditionStatus.DONE }, video: finished });
-  const headline = escapeHtml(meta.title);
-  await notify(`⚽ <b>Video bóng đá chờ duyệt</b>\n${headline}\n👉 ${WEB_URL}/videos/${videoId}`);
+  await discardFootballRenderDir(videoId);
+  const warnings = bulletin.warnings ?? [];
+  const text = pendingText({ title: meta.title, videoId, warnings });
+  await notify(text);
 
   return FootballAutoOutcome.AWAITING_APPROVAL;
 }

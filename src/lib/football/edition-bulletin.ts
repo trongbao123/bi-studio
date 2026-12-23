@@ -8,8 +8,8 @@ import { ScriptSegmentKind } from "./enums/ScriptSegmentKind.enum";
 import { SensitivityLevel } from "./enums/SensitivityLevel.enum";
 import { TransferState } from "./enums/TransferState.enum";
 import type { PremierLeagueFixture, PremierLeagueResult } from "./fixtures";
-import type { ConfirmedResult } from "./interfaces/confirmed-result.interface";
 import type { ScriptSegment } from "./script";
+import type { ListedResult } from "./script-prompts";
 
 /** Bài báo nguồn của một tin, để mô tả video ghi công kèm link. */
 export interface FootballSourceLink {
@@ -40,7 +40,9 @@ export interface FootballBulletinSnapshot {
   upcoming: PremierLeagueFixture[];
   fixtures?: PremierLeagueFixture[];
   /** Tỉ số giải ngoài Ngoại hạng Anh; `kickoff` chỉ đúng ngày, không in giờ. */
-  confirmed?: ConfirmedResult[];
+  confirmed?: ListedResult[];
+  /** Cảnh báo biên tập của bản này, để chủ kênh đọc trước khi duyệt. */
+  warnings?: string[];
 }
 
 const instant = z.iso.datetime().transform((text) => new Date(text));
@@ -50,6 +52,7 @@ const result = z.object({ ...fixtureShape, homeScore: z.int(), awayScore: z.int(
 
 const confirmedResult = z.object({
   home: z.string(), away: z.string(), homeScore: z.int(), awayScore: z.int(), kickoff: instant, league: z.string(), sources: z.array(z.string()),
+  venueKnown: z.boolean().optional(), penalties: z.object({ home: z.int(), away: z.int() }).nullable().optional(),
 });
 
 const segment = z.object({ kind: z.enum(ScriptSegmentKind), storyIds: z.array(z.string()), text: z.string() });
@@ -78,6 +81,7 @@ const bulletinSchema = z.object({
   upcoming: z.array(fixture),
   fixtures: z.array(fixture).optional(),
   confirmed: z.array(confirmedResult).optional(),
+  warnings: z.array(z.string()).optional(),
 });
 
 /**

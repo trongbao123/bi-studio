@@ -148,12 +148,12 @@ function description(request: FootballMetaRequest): string {
 
     return block;
   };
+  const links = sourceLines(bulletin);
+  const sources = take({ heading: SOURCES_HEADING, lines: links });
   const chapterList = chapterLines(request);
   const chapters = take({ heading: CHAPTERS_HEADING, lines: chapterList });
   const headlines = bulletin.picks.map((pick) => `• ${labelled(pick)}`);
   const stories = take({ heading: STORIES_HEADING, lines: headlines });
-  const links = sourceLines(bulletin);
-  const sources = take({ heading: SOURCES_HEADING, lines: links });
   const blocks = [intro, stories, chapters, sources, ...mandatory].filter(Boolean);
 
   return blocks.join("\n\n");

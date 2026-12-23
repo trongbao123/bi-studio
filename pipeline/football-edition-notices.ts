@@ -66,6 +66,17 @@ async function deliver({ notify, text }: { notify: FootballNotify; text: string 
   }
 }
 
+/**
+ * Gửi một tin đúng một lần theo khoá; gửi hỏng thì lượt sau gửi lại.
+ * @param notice - khoá, nội dung và nơi nhận
+ */
+export async function sendFootballNoticeOnce({ key, text, notify }: FootballNotice & { notify: FootballNotify }): Promise<void> {
+  if (await takeFootballNotice(key)) {
+    const delivered = await deliver({ notify, text });
+    await settleFootballNotice({ key, delivered });
+  }
+}
+
 /** Gửi mọi tin còn nợ, mỗi khung một lần dù nhiều nhịp chạy cùng lúc. */
 export async function announceFootballNotices(announcement: Announcement): Promise<void> {
   const { nowMs, comedy, notify } = announcement;
@@ -73,9 +84,8 @@ export async function announceFootballNotices(announcement: Announcement): Promi
   const slotNotices = slots.map((slot) => noticeFor({ announcement, slot }));
   const owed = [outageNotice(announcement), ...slotNotices];
   for (const notice of owed) {
-    if (notice && (await takeFootballNotice(notice.key))) {
-      const delivered = await deliver({ notify, text: notice.text });
-      await settleFootballNotice({ key: notice.key, delivered });
+    if (notice) {
+      await sendFootballNoticeOnce({ ...notice, notify });
     }
   }
 }
