@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
 import { readFileSync } from "node:fs";
-import * as lib from "./lib.mjs";
+import * as core from "./lib.mjs";
+import * as textLib from "./text-lib.mjs";
 
 const read = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
 
@@ -32,12 +33,12 @@ function fakePage({ limit, canAttach }) {
   };
   let clock = 0;
   const context = vm.createContext({
-    document, console, HTMLTextAreaElement: Area, Event: class {}, KeyboardEvent: class {},
+    chrome: { runtime: { onMessage: { addListener: () => {} } } }, document, console, HTMLTextAreaElement: Area, Event: class {}, KeyboardEvent: class {},
     Date: { now: () => (clock += 4000) }, setTimeout: (run) => queueMicrotask(run), clearInterval: () => {}, setInterval: () => 0,
     File: class { constructor(parts, name) { this.name = name; this.content = parts.join(""); } },
     DataTransfer: class { constructor() { this.files = []; this.items = { add: (file) => this.files.push(file) }; } },
   });
-  vm.runInContext(`${read("content-common.js")}\n${read("content-text.js")}\nlibPromise = Promise.resolve(injectedLib); this.ask = askTextOnPage;`, Object.assign(context, { injectedLib: lib }));
+  vm.runInContext(`${read("content-common.js")}\n${read("chatgpt.js")}\nlibPromise = Promise.resolve(injectedLib); textLibPromise = libPromise; this.ask = askTextOnPage;`, Object.assign(context, { injectedLib: { ...core, ...textLib } }));
 
   return { page, ask: (job) => context.ask(job, { name: "ChatGPT", composer: "#composer", send: "#send", busy: "#busy" }) };
 }

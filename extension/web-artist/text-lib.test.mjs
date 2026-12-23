@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { envelopeJson, interpretTextResult, isComposerComplete, planAfterTextOutcome, replyAfterSentinel, textVerdict } from "./lib.mjs";
+import { envelopeJson, interpretTextResult, isComposerComplete, planAfterTextOutcome, replyAfterSentinel, textVerdict } from "./text-lib.mjs";
 
 test("AC-7 đủ độ dài và đoạn cuối mới tính là đã nhập", () => {
   const prompt = `${"truyện dài ".repeat(12_000)}HẾT YÊU CẦU abc`;

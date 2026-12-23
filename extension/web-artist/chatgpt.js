@@ -195,7 +195,188 @@ const CHATGPT_WRITE = {
   onTick: clickContinueGenerating,
 };
 
+/*
+ * Việc chữ (tiêu đề, mô tả): nhập prompt, đối chiếu đã đủ, thiếu thì gửi dạng tệp đính kèm, chờ JSON đúng mã lượt.
+ * Đường nhập của viết truyện và vẽ ảnh không đổi.
+ */
+
+/** Hạn chờ một câu trả lời chữ; ngắn hơn hạn giữ chỗ 15 phút của Studio. */
+const WAIT_TEXT_MS = 12 * 60_000;
+
+/** Hạn chờ tệp đính kèm hiện ra và nút gửi sáng. */
+const WAIT_UPLOAD_MS = 60_000;
+
+/** Ô chọn tệp của trang. */
+const FILE_INPUT = 'input[type="file"]';
+
+/** Hàm thuần của việc chữ, nạp khi cần. */
+let textLibPromise = null;
+function loadTextLib() {
+  if (!textLibPromise) {
+    textLibPromise = import(chrome.runtime.getURL("text-lib.mjs"));
+  }
+
+  return textLibPromise;
+}
+
+/**
+ * @param selector - selector ô soạn
+ * @returns chữ đang có trong ô soạn
+ */
+function composerText(selector) {
+  const composer = firstMatch(selector);
+  if (composer instanceof HTMLTextAreaElement) {
+    return composer.value;
+  }
+
+  return composer?.textContent ?? "";
+}
+
+/**
+ * Nhập chữ rồi đối chiếu đủ độ dài và đoạn cuối.
+ * @param site - selector của web AI
+ * @param prompt - nội dung
+ * @param lib - hàm thuần
+ * @returns true nếu ô soạn đã nhận đủ
+ */
+function typeCompletely(site, prompt, lib) {
+  typeIntoComposer(site.composer, prompt);
+
+  return lib.isComposerComplete(prompt, composerText(site.composer));
+}
+
+/**
+ * Đính kèm nội dung thành tệp .txt và chờ tên tệp hiện cạnh ô soạn.
+ * @param site - selector của web AI
+ * @param content - nội dung tệp
+ * @param fileName - tên tệp
+ * @returns true nếu trang đã nhận tệp
+ */
+async function attachTextFile(site, content, fileName) {
+  const fileInput = firstMatch(FILE_INPUT);
+  if (!fileInput) {
+    return false;
+  }
+
+  const transfer = new DataTransfer();
+  transfer.items.add(new File([content], fileName, { type: "text/plain" }));
+  fileInput.files = transfer.files;
+  fileInput.dispatchEvent(new Event("change", { bubbles: true }));
+  const isShown = () => {
+    const composer = firstMatch(site.composer);
+    const area = composer?.closest("form") ?? document.body;
+
+    return area.textContent.includes(fileName);
+  };
+
+  const shown = await waitFor(isShown, WAIT_UPLOAD_MS);
+
+  return Boolean(shown);
+}
+
+/**
+ * Gửi prompt dài bằng tệp đính kèm kèm một lời dặn ngắn. Không bấm Enter thay nút: tệp chưa tải xong sẽ bị gửi thiếu.
+ * @param job - { prompt, turnId }
+ * @param site - selector của web AI
+ * @param lib - hàm thuần
+ * @returns true nếu đã gửi đủ cả tệp lẫn lời dặn
+ */
+async function sendAsFile({ prompt, turnId }, site, lib) {
+  const fileName = `yeu-cau-${turnId}.txt`;
+
+  typeIntoComposer(site.composer, "");
+  const attached = await attachTextFile(site, prompt, fileName);
+  if (!attached) {
+    return false;
+  }
+
+  const note = [
+    `Toàn bộ yêu cầu nằm trong tệp đính kèm ${fileName}. Đọc hết tệp tới dòng cuối rồi làm đúng yêu cầu trong đó,`,
+    `trả lời theo ĐỊNH DẠNG TRẢ VỀ ghi ở cuối tệp với mã lượt ${turnId}.`,
+    `HẾT YÊU CẦU ${turnId}`,
+  ].join("\n");
+  if (!typeCompletely(site, note, lib)) {
+    return false;
+  }
+
+  const button = await waitFor(() => {
+    const candidate = firstMatch(site.send);
+
+    return candidate && !candidate.disabled ? candidate : null;
+  }, WAIT_UPLOAD_MS);
+  button?.click();
+
+  return Boolean(button);
+}
+
+/**
+ * Chờ JSON đúng mã lượt đứng yên, báo hết lượt, hoặc chữ thường (để Studio từ chối).
+ * @param waiting - { baseline, turnId, site, lib }
+ * @returns { ok: true, answer } | { ok: false, kind, message }
+ */
+async function waitForAnswer({ baseline, turnId, site, lib }) {
+  const deadline = Date.now() + WAIT_TEXT_MS;
+  let tracker = null;
+  while (Date.now() < deadline) {
+    await sleep(POLL_MS);
+    clickContinueGenerating();
+    const current = pageText();
+    const now = Date.now();
+    const json = lib.envelopeJson(current, turnId);
+    const tail = lib.replyAfterSentinel(baseline, current, turnId);
+    const observed = json ? `json:${json.length}` : `tail:${tail}`;
+    tracker = lib.trackStable(tracker, observed, now);
+    const isBusy = Boolean(firstMatch(site.busy));
+    const verdict = lib.textVerdict({ json, tail, stableMs: now - tracker.since, isBusy });
+    if (verdict === "json") {
+      return { ok: true, answer: json };
+    }
+
+    if (verdict === "limit") {
+      const notice = tail.trim().slice(-300);
+
+      return { ok: false, kind: "limit", message: notice };
+    }
+
+    if (verdict === "plain") {
+      return { ok: true, answer: tail };
+    }
+  }
+
+  return { ok: false, kind: "failed", message: `Hết hạn chờ ${site.name} trả lời` };
+}
+
+/**
+ * Một lượt chữ: không bao giờ gửi bản cụt.
+ * @param job - { prompt, turnId }
+ * @param site - { name, composer, send, busy }
+ * @returns { ok: true, answer } | { ok: false, kind, message }
+ */
+async function askTextOnPage(job, site) {
+  const lib = { ...(await loadLib()), ...(await loadTextLib()) };
+  const composerReady = await waitFor(() => firstMatch(site.composer), WAIT_COMPOSER_MS);
+  if (!composerReady) {
+    return { ok: false, kind: "failed", message: `Không thấy ô chat của ${site.name} (chưa đăng nhập hoặc DOM đổi)` };
+  }
+
+  const baseline = pageText();
+  const isTyped = typeCompletely(site, job.prompt, lib);
+  if (isTyped) {
+    await submitComposer(site.send, site.composer);
+  }
+
+  const isSent = isTyped || (await sendAsFile(job, site, lib));
+  if (!isSent) {
+    typeIntoComposer(site.composer, "");
+
+    return { ok: false, kind: "failed", message: `${site.name} không nhận đủ prompt ${job.prompt.length} ký tự, đính kèm tệp cũng không được — chưa gửi` };
+  }
+
+  return waitForAnswer({ baseline, turnId: job.turnId, site, lib });
+}
+
 registerRunHandlers({
   draw: drawOnce,
   write: (job) => writeOnPage(job, CHATGPT_WRITE),
+  text: (job) => askTextOnPage(job, CHATGPT_WRITE),
 });

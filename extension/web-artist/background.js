@@ -7,6 +7,8 @@ import {
   openFreshChat, patchState, readActive, readSettings, readState, studioCall, writeActive,
 } from "./core.js";
 import { resumeWrite, writeStory } from "./write-flow.js";
+import { resumeText, runTextJob } from "./text-flow.js";
+import { planAfterTextOutcome, shouldAskText } from "./text-lib.mjs";
 
 const WAIT_DRAW_MS = 8 * 60_000;
 const POLL_STATUS_MS = 5_000;
@@ -140,7 +142,7 @@ async function uploadImage(job, base64) {
 
 async function stopWith(status, message) {
   const lastError = message ?? "";
-  await patchState({ status, lastError, work: null, write: null });
+  await patchState({ status, lastError, work: null, write: null, text: null });
   await chrome.alarms.clear(TICK_ALARM);
 }
 
@@ -216,6 +218,59 @@ async function finishItem(job, outcome) {
 }
 
 /**
+ * Hỏi Studio việc chữ (tiêu đề, mô tả): đi trước mọi việc vì video đang chờ nó mới dựng được.
+ * @returns kết quả hiểu trả lời, hoặc "idle" khi đang tạm ngưng
+ */
+async function fetchTextReply() {
+  const state = await readState();
+  if (!shouldAskText(state, Date.now())) {
+    return { kind: "idle" };
+  }
+
+  const { status, data } = await studioCall("/api/web-text/next");
+
+  return interpretWriteNextReply(status, data);
+}
+
+/**
+ * Chọn việc kế tiếp: việc chữ trước; không có thì theo thứ tự viết rồi vẽ như cũ.
+ * @returns việc, kèm `warning` khi việc chữ lỗi mà việc khác vẫn chạy được
+ */
+async function chooseNextWork() {
+  const textReply = await fetchTextReply();
+  if (textReply.kind === "job") {
+    return { kind: "text", job: textReply.job };
+  }
+
+  const work = await chooseWork();
+  if (textReply.kind !== "error") {
+    return work;
+  }
+
+  return { ...work, warning: work.warning ?? `(tiêu đề, mô tả) ${textReply.message}` };
+}
+
+/**
+ * Xong việc chữ: ghi kết quả theo planAfterTextOutcome.
+ * @param outcome - kết quả của runTextJob/resumeText
+ * @returns true để vòng lặp chạy tiếp
+ */
+async function finishText(outcome) {
+  const state = await readState();
+  const plan = planAfterTextOutcome({ outcome, state, now: Date.now() });
+  await patchState(plan.patch);
+  if (plan.stopMessage) {
+    throw new StopLoop(plan.stopMessage);
+  }
+
+  if (plan.retryAfterMs > 0) {
+    await keepAwakeSleep(plan.retryAfterMs);
+  }
+
+  return true;
+}
+
+/**
  * Hỏi Studio việc kế tiếp: việc viết trước (trừ khi đang tạm ngưng vì hết lượt), chỉ hỏi việc vẽ khi không có việc viết.
  * @returns kết quả của routeWork
  */
@@ -261,6 +316,12 @@ async function finishWrite(outcome) {
 
 /** Tiếp tục việc đang chạy dở (vẽ hoặc viết) lưu trong storage khi worker mới dậy. @returns true để vòng lặp chạy tiếp */
 async function resumeActive(active) {
+  if (activeKindOf(active) === "text") {
+    const answered = await resumeText(active);
+
+    return finishText(answered);
+  }
+
   if (activeKindOf(active) === "write") {
     const resumed = await resumeWrite(active);
 
@@ -279,7 +340,7 @@ async function runOneItem() {
     return resumeActive(active);
   }
 
-  const work = await chooseWork();
+  const work = await chooseNextWork();
   trackNextErrorStreak(work);
   if (work.warning) {
     await patchState({ lastError: `Việc viết lỗi: ${work.warning}` });
@@ -296,6 +357,12 @@ async function runOneItem() {
     await stopWith("idle", idleNotice);
 
     return false;
+  }
+
+  if (work.kind === "text") {
+    const answered = await runTextJob(work.job);
+
+    return finishText(answered);
   }
 
   if (work.kind === "write") {
@@ -354,6 +421,10 @@ function notify(message) {
  */
 async function start(isManual = false) {
   await patchState(startPatch({ isManual }));
+  if (isManual) {
+    await patchState({ textPausedUntil: 0 });
+  }
+
   await chrome.alarms.create(TICK_ALARM, { periodInMinutes: 0.5 });
   loop().catch((error) => console.warn("BI Studio Web loop:", error));
 }

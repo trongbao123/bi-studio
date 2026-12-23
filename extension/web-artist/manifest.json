@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "BI Studio Web",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Vẽ ảnh cho video chờ vẽ và viết truyện chuyện đời bằng ChatGPT/Gemini trên trình duyệt đã đăng nhập, rồi gửi về Studio.",
   "permissions": ["storage", "tabs", "scripting", "alarms", "notifications"],
   "host_permissions": [
@@ -28,7 +28,7 @@
     }
   ],
   "web_accessible_resources": [
-    { "resources": ["lib.mjs"], "matches": ["https://chatgpt.com/*", "https://gemini.google.com/*"] }
+    { "resources": ["lib.mjs", "text-lib.mjs"], "matches": ["https://chatgpt.com/*", "https://gemini.google.com/*"] }
   ],
   "action": { "default_popup": "popup.html", "default_title": "BI Studio Web" },
   "options_page": "options.html"
