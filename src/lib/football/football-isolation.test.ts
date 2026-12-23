@@ -143,6 +143,8 @@ describe("nhận diện kênh bóng đá", () => {
 
     expect(mocks.updated).toHaveBeenCalledWith(expect.objectContaining({ status: "failed", uploadStatus: "none" }));
     expect(mocks.updated).not.toHaveBeenCalledWith(expect.objectContaining({ status: "queued" }));
+    const [[patch]] = mocks.updated.mock.calls as [[{ meta: SQL }]];
+    expect(new PgDialect().sqlToQuery(patch.meta).params).toContain('{"footballDropped":"sửa lại mở đầu"}');
   });
 
   it("Render lại từ chối bộ thể loại khác trên kênh bóng đá, đọc đúng cột thể loại và kênh", async () => {

@@ -1,88 +1,142 @@
-import { readFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { chmod, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { promisify } from "node:util";
 import { beforeAll, describe, expect, it } from "vitest";
 import { EDITION_RENDER_MS } from "@/lib/football/constants/edition.constant";
 import { footballSlot, latestFootballStart } from "@/lib/football/edition";
 import { FootballEdition } from "@/lib/football/enums/FootballEdition.enum";
 
 const MINUTE = 60_000;
-const MINUTES_PER_DAY = 1440;
-const MAX_GAP_MINUTES = 15;
+const HOUR = 60 * MINUTE;
 const DATE = "2026-12-23";
+const run = promisify(execFile);
+const NEWS = [FootballEdition.MORNING, FootballEdition.EVENING];
 
 let workflow = "";
+let windowScript = "";
+let binaries = "";
 
-const range = ({ field, max }: { field: string; max: number }): number[] => {
-  const all = Array.from({ length: max }, (_, value) => value);
+const vietnamClock = (instant: Date) => new Date(instant.getTime() + 7 * HOUR).toISOString().slice(11, 16).replace(":", "");
 
-  return field.split(",").flatMap((part) => {
-    const [span, step = "1"] = part.split("/");
-    const [from, to = from] = span === "*" ? ["0", String(max - 1)] : span.split("-");
+const gate = async ({ now, manual = "", waiting = "0" }: { now: string; manual?: string; waiting?: string }) => {
+  const output = path.join(binaries, `output-${Math.random().toString(36).slice(2)}`);
+  await writeFile(output, "");
+  const env = { PATH: `${binaries}:/usr/bin:/bin`, NOW_HHMM: now, MANUAL_SERIES: manual, WAITING: waiting, GITHUB_OUTPUT: output, GITHUB_REPOSITORY: "a/b" };
+  await run("bash", ["-eo", "pipefail", "-c", windowScript], { env });
 
-    return all.filter((value) => value >= Number(from) && value <= Number(to) && (value - Number(from)) % Number(step) === 0);
-  });
+  return (await readFile(output, "utf8")).trim();
 };
 
-const beats = () => {
-  const crons = [...workflow.matchAll(/cron: "([^"]+)"/g)].map(([, cron]) => cron.split(" "));
-  const minutes = crons.flatMap(([minute, hour]) => range({ field: hour, max: 24 }).flatMap((h) => range({ field: minute, max: 60 }).map((m) => h * 60 + m)));
-
-  return [...new Set(minutes)].toSorted((left, right) => left - right);
-};
-
-const utcMinute = (instant: Date) => (instant.getTime() / MINUTE) % MINUTES_PER_DAY;
+const section = (name: string) => workflow.split(`\n  ${name}:\n`)[1] ?? "";
 
 beforeAll(async () => {
   workflow = await readFile(".github/workflows/football.yml", "utf8");
+  const block = /- id: window\n[\s\S]*?run: \|\n((?: {10}.*\n|\n)+)/.exec(workflow)?.[1] ?? "exit 1";
+  windowScript = block.replace(/^ {10}/gm, "");
+  binaries = await mkdtemp(path.join(tmpdir(), "football-gate-"));
+  const fakeGh = path.join(binaries, "gh");
+  await writeFile(fakeGh, "#!/bin/sh\necho \"$WAITING\"\n");
+  await chmod(fakeGh, 0o755);
 });
 
-describe("football.yml", () => {
-  it.each([FootballEdition.MORNING, FootballEdition.EVENING])("cron khớp giờ khung %s: từ lúc mở tới hạn bắt đầu muộn nhất, không hở quá 15 phút", (edition) => {
-    const slot = footballSlot({ date: DATE, edition });
-    const opens = utcMinute(slot.startsAt);
-    const sinceOpen = (minute: number) => (minute - opens + MINUTES_PER_DAY) % MINUTES_PER_DAY;
-    const closes = sinceOpen(utcMinute(latestFootballStart({ slot, scripted: true })));
-    const offsets = beats().map(sinceOpen).toSorted((left, right) => left - right);
-    const inWindow = offsets.filter((offset) => offset <= closes);
+describe("football.yml: bước xem giờ", () => {
+  it("cron cả ngày, ba nhịp mỗi giờ; không tự gọi nhịp kế", () => {
+    const crons = [...workflow.matchAll(/cron: "([^"]+)"/g)].map(([, cron]) => cron);
 
-    expect(inWindow[0]).toBe(0);
-    expect(inWindow.at(-1)).toBe(closes);
-    const gaps = inWindow.slice(1).map((offset, index) => offset - inWindow[index]);
-    expect(Math.max(...gaps)).toBeLessThanOrEqual(MAX_GAP_MINUTES);
+    expect(crons).toEqual(["7,27,47 * * * *"]);
+    expect(workflow).not.toMatch(/gh workflow run|dispatches/);
   });
 
-  it.each([FootballEdition.MORNING, FootballEdition.EVENING])("có nhịp dọn sau hạn dựng và hạn đăng của khung %s", (edition) => {
+  it.each(NEWS)("khung %s: mở từ mốc khung tới hạn bắt đầu muộn nhất", async (edition) => {
     const slot = footballSlot({ date: DATE, edition });
-    for (const deadline of [slot.buildBy, slot.publishBy]) {
-      const after = beats().map((beat) => (beat - utcMinute(deadline) + MINUTES_PER_DAY) % MINUTES_PER_DAY);
+    const latest = latestFootballStart({ slot, scripted: true });
+    for (const instant of [slot.startsAt, new Date(slot.startsAt.getTime() + HOUR), latest]) {
+      await expect(gate({ now: vietnamClock(instant) })).resolves.toBe("open=true");
+    }
 
-      expect(Math.min(...after)).toBeLessThanOrEqual(MAX_GAP_MINUTES);
+    await expect(gate({ now: vietnamClock(new Date(slot.startsAt.getTime() - MINUTE)) })).resolves.toBe("open=false");
+  });
+
+  it.each(NEWS)("khung %s: mở để dọn sau hạn dựng, nhắc trước hạn đăng và gỡ sau hạn đăng", async (edition) => {
+    const slot = footballSlot({ date: DATE, edition });
+    const moments = [slot.buildBy, new Date(slot.publishBy.getTime() - HOUR), slot.publishBy];
+    for (const instant of moments) {
+      for (const offset of [0, 30, 55]) {
+        await expect(gate({ now: vietnamClock(new Date(instant.getTime() + offset * MINUTE)) })).resolves.toBe("open=true");
+      }
     }
   });
 
-  it("concurrency theo bộ, không huỷ job đang chạy, hạn job dài hơn hạn dựng", () => {
+  it.each(["0130", "0300", "0559", "1330", "1430", "1730", "2300"])("%s giờ VN không có việc thì đóng", async (now) => {
+    await expect(gate({ now })).resolves.toBe("open=false");
+  });
+
+  it("chạy tay luôn mở; nhịp tự động nhường khi còn lượt chạy tay chưa xong", async () => {
+    await expect(gate({ now: "0300", manual: "2" })).resolves.toBe("open=true");
+    await expect(gate({ now: "0700", waiting: "1" })).resolves.toBe("open=false");
+    await expect(gate({ now: "0700", manual: "2", waiting: "1" })).resolves.toBe("open=true");
+  });
+
+  it("chạy trước checkout và pnpm install; mọi bước sau đều chờ nó", () => {
+    const check = section("check");
+
+    expect(check.indexOf("id: window")).toBeGreaterThan(-1);
+    expect(check.indexOf("id: window")).toBeLessThan(check.indexOf("actions/checkout"));
+    const later = check.slice(check.indexOf("- uses: actions/checkout")).split("\n").filter((line) => /^ {6}- /.test(line));
+    expect(check.match(/steps\.window\.outputs\.open == 'true'/g)).toHaveLength(later.length);
+  });
+});
+
+describe("football.yml: job dựng", () => {
+  it("chạy tay và tự động chung một nhóm theo bộ, không huỷ job đang chạy", () => {
+    expect(workflow).toMatch(/run-name: \$\{\{ inputs\.series_id && 'football-manual' \|\| 'football' \}\}/);
     expect(workflow).toMatch(/group: football-\$\{\{ matrix\.series_id \}\}/);
-    expect(workflow).not.toMatch(/cancel-in-progress: true/);
+    expect(workflow).toMatch(/format\('\[\{0\}\]', inputs\.series_id\)/);
+    expect(workflow).not.toMatch(/cancel-in-progress: true|:manual"\]/);
     const timeouts = [...workflow.matchAll(/timeout-minutes: (\d+)/g)].map(([, value]) => Number(value));
     expect(Math.max(...timeouts) * MINUTE).toBeGreaterThan(EDITION_RENDER_MS);
   });
 
   it("nhịp không có việc thoát trước khi cài VieNeu, Chrome, ffmpeg", () => {
-    const [check, produce] = workflow.split("\n  produce:\n");
+    const check = workflow.split("\n  produce:\n")[0];
 
     expect(check).toContain("football-due.ts");
     expect(check).not.toMatch(/setup-vieneu|setup-ffmpeg|playwright|claude-code/);
-    expect(produce).toMatch(/needs: check/);
-    expect(produce).toMatch(/if: needs\.check\.outputs\.series != '\[\]'/);
+    expect(section("produce")).toMatch(/needs: check/);
     for (const tool of ["setup-vieneu", "setup-ffmpeg", "playwright-core install chromium", "footballauto:"]) {
-      expect(produce).toContain(tool);
+      expect(section("produce")).toContain(tool);
     }
   });
 
-  it("quyền tối thiểu: chỉ ghi nội dung (release)", () => {
+  it("cache cảnh: khôi phục đúng video đang dở, chỉ lưu khi còn dở, xoá bản cũ", () => {
+    const produce = section("produce");
+
+    expect(produce).toContain('football-due.ts pending "$SERIES_ARG"');
+    expect(produce).toMatch(/restore-keys: football-\$\{\{ matrix\.series_id \}\}-video-\$\{\{ steps\.pending\.outputs\.video \}\}-/);
+    expect(produce).toMatch(/if: steps\.pending\.outputs\.video != ''/);
+    expect(produce).toMatch(/if: always\(\) && steps\.left\.outputs\.video != ''/);
+    expect(produce.match(/path: \.render\/football\n/g)).toHaveLength(2);
+    expect(produce).not.toMatch(/path: \.render\n/);
+    expect(produce).toContain("gh cache delete");
+  });
+
+  it("model và gói cài dùng đúng khoá cache của render.yml", async () => {
+    const render = await readFile(".github/workflows/render.yml", "utf8");
+    const keys = [...workflow.matchAll(/ {10}key: (.+)/g)].map(([, key]) => key).filter((key) => !key.startsWith("football-"));
+
+    expect(keys.length).toBeGreaterThan(0);
+    for (const key of keys) {
+      expect(render).toContain(`key: ${key}`);
+    }
+  });
+
+  it("quyền tối thiểu: mặc định chỉ đọc; job dựng ghi release và xoá cache", () => {
     const permissions = /\npermissions:\n((?: {2}.+\n)+)/.exec(workflow)?.[1];
 
     expect(permissions?.trim()).toBe("contents: read");
-    expect(workflow).toMatch(/ {4}permissions:\n {6}contents: write/);
-    expect(workflow).not.toMatch(/actions: write/);
+    expect(section("check")).toMatch(/permissions:\n {6}actions: read\n {6}contents: read\n/);
+    expect(section("produce")).toMatch(/permissions:\n {6}actions: write\n {6}contents: write\n/);
   });
 });

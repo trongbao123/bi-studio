@@ -103,6 +103,14 @@ describe("cron gọi thêm football.yml", () => {
     expect(urls(dispatch).filter((url) => url.includes("daily.yml"))).toHaveLength(1);
   });
 
+  it("gọi daily trước, football sau; daily lỗi thì football vẫn được gọi", async () => {
+    const dispatch = vi.fn<typeof fetch>(async (url) => new Response(null, { status: String(url).includes("daily.yml") ? 500 : 204 }));
+    arrange({ paused: false, dispatch });
+
+    expect((await GET(request())).status).toBe(502);
+    expect(urls(dispatch).map((url) => url.split("/workflows/")[1])).toEqual(["daily.yml/dispatches", "football.yml/dispatches"]);
+  });
+
   it.each(["http", "mạng"])("football.yml lỗi %s không làm hỏng việc cũ", async (kind) => {
     const dispatch = vi.fn<typeof fetch>(async (url) => {
       if (!String(url).includes("football.yml")) return new Response(null, { status: 204 });

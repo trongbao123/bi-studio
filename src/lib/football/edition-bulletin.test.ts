@@ -42,6 +42,13 @@ describe("bản tin lưu cùng chương", () => {
     expect(parse(stored()).confirmed).toBeUndefined();
   });
 
+  it("giữ sân nhà chưa rõ, luân lưu và cảnh báo biên tập", () => {
+    const confirmed = [{ home: "Inter", away: "Milan", homeScore: 1, awayScore: 1, kickoff, league: "Cúp", sources: ["BBC"], venueKnown: false, penalties: { home: 4, away: 2 } }];
+    const value = JSON.parse(JSON.stringify({ ...bulletin, confirmed, warnings: ["một"] }));
+
+    expect(parse(value)).toMatchObject({ confirmed, warnings: ["một"] });
+  });
+
   it("bỏ trường thừa của tin biên tập để không lưu cả bài báo", () => {
     const fat = { ...stored(), picks: [{ ...pick, stories: [{ body: "x" }], evidence: [], notes: [] }] };
     expect(parse(fat).picks).toEqual([pick]);

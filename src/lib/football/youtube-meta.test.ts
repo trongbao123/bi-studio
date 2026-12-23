@@ -71,6 +71,29 @@ describe("footballVideoMeta", () => {
     expect(cost).toBeLessThanOrEqual(501);
   });
 
+  it("minor3 danh sách tin dài không lấy mất chỗ của nguồn và ghi công", () => {
+    const headline = "Câu lạc bộ chuẩn bị chiêu mộ tiền đạo người Bồ Đào Nha trong tháng Một với mức phí kỷ lục của đội";
+    const picks = Array.from({ length: 12 }, (_, index) => pick({
+      id: `p${index}`, headline: `${headline} ${index}`,
+      links: ["vnexpress.net", "www.bbc.co.uk"].map((host) => ({ outlet: host, url: `https://${host}/bong-da/bai-viet-rat-dai-ve-chuyen-nhuong-mua-dong-${index}.html` })),
+    }));
+    const starts = [0, ...picks.map((_, index) => 30 + index * 40), 600];
+    const long = footballVideoMeta({ bulletin: bulletin({ picks }), segmentStarts: starts, credits: "Nhạc nền: bài thử" });
+
+    expect(long.description.match(/^- .+: https:/gm)).toHaveLength(24);
+    expect(long.description).toContain("Nhạc nền: bài thử");
+    expect(Buffer.byteLength(long.description, "utf8")).toBeLessThanOrEqual(5000);
+  });
+
+  it("minor3 mốc kết quả không gán mọi trận cho Ngoại hạng Anh", () => {
+    const base = bulletin({ picks: stories });
+    const segments = [...base.segments.slice(0, -1), { kind: ScriptSegmentKind.RESULTS, storyIds: [], text: "Kết quả." }];
+    const { description } = footballVideoMeta({ bulletin: { ...base, segments }, segmentStarts, credits: "" });
+
+    expect(description).toContain("Kết quả trận đấu");
+    expect(description).not.toContain("Kết quả Ngoại hạng Anh");
+  });
+
   it("tag bóng đá, không lẫn tag truyện", () => {
     expect(meta.tags).toContain("bóng đá");
     expect(meta.tags).toContain("arsenal");

@@ -1,4 +1,6 @@
-import { readFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, readFile } from "node:fs/promises";
+import path from "node:path";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,12 +16,14 @@ import { NewsLang } from "@/lib/football/enums/NewsLang.enum";
 import { ScriptSegmentKind } from "@/lib/football/enums/ScriptSegmentKind.enum";
 import { SensitivityLevel } from "@/lib/football/enums/SensitivityLevel.enum";
 import { TransferState } from "@/lib/football/enums/TransferState.enum";
+import { factDossier } from "@/lib/football/script-prompts";
 import { clearPromptPack, installPromptPack } from "@/lib/prompts/store";
 import { reserveVideoPublish } from "@/lib/studio-publish";
 import { buildFixturePack } from "../tests/fixtures/prompt-pack";
 import { footballAuto } from "./football-auto";
-import { footballDueSeries } from "./football-due";
+import { footballDueSeries, pendingFootballVideo } from "./football-due";
 import { FootballQcError } from "./football-qc-error";
+import { canonicalThumbnailAssetName } from "./release";
 import { autoPublishEligible, publishToYoutube } from "./youtube";
 
 const TEST_DATABASE_URL = process.env.FOOTBALL_TEST_DATABASE_URL;
@@ -41,7 +45,9 @@ const fake = vi.hoisted(() => ({
   auth: vi.fn(),
   transfer: vi.fn(),
   paused: vi.fn(),
+  sceneIssues: vi.fn(),
 }));
+vi.mock("@/lib/football/scene-checks", async (original) => ({ ...(await original<object>()), footballSceneIssues: fake.sceneIssues }));
 
 vi.mock("@/db", () => ({ db: () => fake.db }));
 vi.mock("./football-news", () => ({ collectFootballNews: fake.collect }));
@@ -79,6 +85,7 @@ const CONFIRMED = {
 let client: ReturnType<typeof postgres>;
 let database: ReturnType<typeof drizzle<typeof schema>>;
 let seriesId: number;
+let singleUrl: string;
 let assetCounter = 100;
 let aiTurns: number;
 
@@ -142,6 +149,16 @@ const storeAsset = async (...[videoId, , , name]: [number, number, string, strin
   return assetCounter;
 };
 
+interface RenderCall {
+  input: { segments: { text: string }[] };
+  speak: (request: { text: string }) => Promise<unknown>;
+}
+const speakAll = async ({ input, speak }: RenderCall) => {
+  for (const { text } of input.segments) {
+    await speak({ text });
+  }
+};
+
 const killCurrentJob = async () => {
   await client`update app_settings set value = value || jsonb_build_object('token', 'chet', 'heartbeatAtMs', 0) where key = ${key()}`;
 };
@@ -180,6 +197,7 @@ describe.skipIf(!TEST_DATABASE_URL)("FOOTBALL-CHANNEL lát 6a: điều phối, d
     await admin.end();
     address.pathname = `/${TEST_DATABASE}`;
     await migrateSchema(address.href);
+    singleUrl = address.href;
     client = postgres(address.href, { max: 12, prepare: false, connection: { search_path: "testclock,public,pg_catalog" }, onnotice: () => undefined });
     database = drizzle(client, { schema });
   }, 120_000);
@@ -204,10 +222,9 @@ describe.skipIf(!TEST_DATABASE_URL)("FOOTBALL-CHANNEL lát 6a: điều phối, d
     fake.paused.mockResolvedValue(false);
     fake.collect.mockImplementation(async () => news());
     fake.produce.mockImplementation(produceAs(FootballScriptStatus.READY));
-    fake.render.mockImplementation(async ({ input, speak }: { input: { segments: { text: string }[] }; speak: (request: { text: string }) => Promise<unknown> }) => {
-      for (const { text } of input.segments) {
-        await speak({ text });
-      }
+    fake.sceneIssues.mockReturnValue([]);
+    fake.render.mockImplementation(async ({ input, speak }: RenderCall) => {
+      await speakAll({ input, speak });
 
       return rendered();
     });
@@ -225,7 +242,9 @@ describe.skipIf(!TEST_DATABASE_URL)("FOOTBALL-CHANNEL lát 6a: điều phối, d
 
     const video = await onlyVideo();
     expect(video).toMatchObject({ status: "awaiting_approval", upload_status: "none", youtube_video_id: null, duration_sec: 480 });
-    expect(Object.keys(video.assets).toSorted()).toEqual(["long.mp4", "thumbnail.jpg"]);
+    const thumbnailFile = canonicalThumbnailAssetName(video.assets);
+    expect(thumbnailFile).toMatch(/^football-thumbnail-[0-9a-f-]+\.jpg$/);
+    expect(Object.keys(video.assets).toSorted()).toEqual([thumbnailFile, "long.mp4", "thumbnail.jpg"]);
     expect(video.qc).toMatchObject({ decision: "approval", sourceAssetId: video.assets["long.mp4"], machinePass: true });
     expect(video.meta.title).toBe("Bản tin sáng 23/12");
     expect(video.meta.description).toContain("https://www.bbc.co.uk/sport/s1");
@@ -537,6 +556,206 @@ describe.skipIf(!TEST_DATABASE_URL)("FOOTBALL-CHANNEL lát 6a: điều phối, d
     await publishToYoutube(videoId, { long: import.meta.filename, longAssetId: 17, ownerPublication: true });
 
     expect(fetch).toHaveBeenCalled();
+  });
+
+  const texts = (part: string) => sentTexts().filter((text) => text.includes(part));
+  const OVERDUE = "Quá hạn đăng";
+  const REMINDER = "còn dưới 1 giờ";
+  const beforeDeadline = (minutes: number) => new Date(morning.publishBy.getTime() - minutes * MINUTE);
+
+  it("M1 trận chỉ biết ngày không mang giờ đá giả vào hồ sơ soát, giữ luân lưu và sân nhà chưa rõ", async () => {
+    const unclear = { ...CONFIRMED, homeScore: 1, awayScore: 1, venueKnown: false, penalties: { home: 4, away: 2 } };
+    fake.collect.mockImplementation(async () => ({ ...news(), confirmedResults: [unclear] }));
+
+    await run();
+
+    const [request] = fake.produce.mock.calls[0];
+    const dossier = factDossier({ context: request, picks: [] });
+    expect(dossier).not.toContain("12:00");
+    expect(dossier).toContain("22/12");
+    expect(dossier).toContain("luân lưu 4-2");
+    expect(dossier).toContain("không rõ sân nhà");
+    const [{ bulletin }] = await client`select dossier->'bulletin' as bulletin from chapters`;
+    expect(bulletin.confirmed).toEqual([expect.objectContaining({ venueKnown: false, penalties: { home: 4, away: 2 } })]);
+  });
+
+  it("M2 quá hạn mà chưa duyệt: gỡ và báo đúng một lần", async () => {
+    await produceVideo();
+    await setClock(morning.publishBy);
+
+    await footballDueSeries();
+    await footballDueSeries();
+
+    expect(texts(OVERDUE)).toHaveLength(1);
+    expect((await onlyVideo()).status).toBe("failed");
+  });
+
+  it("M2 bấm duyệt trong hạn nhưng đăng sau hạn: publish từ chối và báo đúng một lần", async () => {
+    const video = await produceVideo();
+    await setClock(beforeDeadline(1));
+    await approveVideo(video.id, video.assets["long.mp4"]);
+    await setClock(new Date(morning.publishBy.getTime() + MINUTE));
+
+    await publishToYoutube(video.id, { long: import.meta.filename, longAssetId: video.assets["long.mp4"], ownerPublication: true });
+    expect(texts(OVERDUE)).toHaveLength(1);
+    await footballDueSeries();
+    await footballDueSeries();
+
+    expect(texts(OVERDUE)).toHaveLength(1);
+  });
+
+  it("M2 tin báo quá hạn gửi hỏng thì nhịp sau gửi lại", async () => {
+    await produceVideo();
+    await setClock(morning.publishBy);
+    fake.notify.mockResolvedValueOnce(false);
+
+    await footballDueSeries();
+    await footballDueSeries();
+    await footballDueSeries();
+
+    expect(texts(OVERDUE)).toHaveLength(2);
+  });
+
+  it("M2 nhắc một lần khi còn khoảng một giờ; đã duyệt thì không nhắc", async () => {
+    await produceVideo();
+    await setClock(beforeDeadline(90));
+    await footballDueSeries();
+    expect(texts(REMINDER)).toEqual([]);
+
+    await setClock(beforeDeadline(50));
+    await footballDueSeries();
+    await footballDueSeries();
+
+    expect(texts(REMINDER)).toHaveLength(1);
+    expect(texts(REMINDER)[0]).toContain("16:00");
+  });
+
+  it("M2 video đã duyệt thì không nhắc", async () => {
+    const video = await produceVideo();
+    await approveVideo(video.id, video.assets["long.mp4"]);
+    await setClock(beforeDeadline(50));
+
+    await footballDueSeries();
+
+    expect(texts(REMINDER)).toEqual([]);
+  });
+
+  it("M3 tắt tự chạy vẫn gỡ và báo khung đã có, không báo khung lỡ", async () => {
+    await produceVideo();
+    await client`update series set autopilot = false`;
+    await setClock(footballSlot({ date: "2026-12-24", edition: FootballEdition.MORNING }).buildBy);
+
+    expect(await footballDueSeries()).toEqual([]);
+
+    expect((await onlyVideo()).status).toBe("failed");
+    expect(texts(OVERDUE)).toHaveLength(1);
+    expect(texts("Lỡ")).toEqual([]);
+  });
+
+  it("M4 cảnh báo biên tập lưu trong bản tin và nằm trong tin chờ duyệt, đã escape", async () => {
+    const warnings = ["Chép gần nguyên câu <A>", "Tin s5 không được đọc.", "cảnh báo ba", "cảnh báo bốn"];
+    fake.produce.mockImplementation(async () => ({ ...outcome(), warnings }));
+
+    await run();
+
+    const [{ bulletin }] = await client`select dossier->'bulletin' as bulletin from chapters`;
+    expect(bulletin.warnings).toEqual(warnings);
+    const [pending] = texts("chờ duyệt");
+    expect(pending).toContain("4 cảnh báo");
+    expect(pending).toContain("Chép gần nguyên câu &lt;A&gt;");
+    expect(pending).not.toContain("cảnh báo bốn");
+  });
+
+  it("M5 thư mục dựng chỉ giữ video đang làm: dở thì còn, xong thì xoá", async () => {
+    const stale = path.resolve(".render", "football", "999999");
+    await mkdir(stale, { recursive: true });
+    fake.render.mockRejectedValueOnce(new Error("ffmpeg lỗi"));
+
+    await expect(run()).rejects.toThrow("ffmpeg lỗi");
+
+    const { id } = await onlyVideo();
+    const own = path.resolve(".render", "football", String(id));
+    expect(existsSync(stale)).toBe(false);
+    expect(existsSync(own)).toBe(true);
+    expect(await pendingFootballVideo(seriesId)).toBe(id);
+
+    await run();
+
+    expect(existsSync(own)).toBe(false);
+    expect(await pendingFootballVideo(seriesId)).toBeNull();
+  });
+
+  it("minor1 chỉ lưu khoá của trận thật sự được kể", async () => {
+    await run();
+    expect((await edition()).matchKeys ?? []).toEqual([]);
+
+    await client`delete from app_settings`;
+    await client`delete from series`;
+    seriesId = await addSeries();
+    fake.produce.mockImplementation(async () => {
+      const done = outcome();
+      const told = { kind: ScriptSegmentKind.RESULTS, storyIds: [], text: "Inter Milan thắng AC Milan một không." };
+
+      return { ...done, segments: [...done.segments, told] };
+    });
+
+    await run();
+
+    expect((await edition()).matchKeys).toEqual(["AC Milan|Inter Milan:22/12"]);
+  });
+
+  it("minor4 job cũ tải lên muộn không đè mã file của job đã xong", async () => {
+    let wake: () => void = () => undefined;
+    let started: () => void = () => undefined;
+    const hanging = new Promise<void>((resolve) => { started = resolve; });
+    fake.upload.mockImplementationOnce(async (...args: Parameters<typeof storeAsset>) => {
+      started();
+      await new Promise<void>((resolve) => { wake = resolve; });
+
+      return storeAsset(...args);
+    });
+    const first = run();
+    await hanging;
+    await setClock(at(16));
+    await expect(run()).resolves.toBe(FootballAutoOutcome.AWAITING_APPROVAL);
+    wake();
+    await expect(first).resolves.toBe(FootballAutoOutcome.LOST);
+
+    const video = await onlyVideo();
+    expect(video.assets["long.mp4"]).toBe(video.qc.sourceAssetId);
+    await expect(approveVideo(video.id, video.assets["long.mp4"])).resolves.toMatchObject({ ok: expect.any(String) });
+  });
+
+  it("minor5 đăng lại chạy được khi pool chỉ có một kết nối", async () => {
+    const video = await produceVideo();
+    await approveVideo(video.id, video.assets["long.mp4"]);
+    await client`update videos set upload_status = 'failed'`;
+    const single = postgres(singleUrl, { max: 1, prepare: false, connection: { search_path: "testclock,public,pg_catalog" }, onnotice: () => undefined });
+    fake.db = drizzle(single, { schema });
+    const waited = new Promise((resolve) => { setTimeout(() => resolve("treo"), 4000); });
+
+    const reserved = reserveVideoPublish({ videoId: video.id }).then(() => "xong");
+
+    await expect(Promise.race([reserved, waited])).resolves.toBe("xong");
+    fake.db = database;
+    await single.end({ timeout: 1 });
+  });
+
+  it("minor6 QC trượt vì kế hoạch cảnh: đóng khung ngay, một tin báo", async () => {
+    fake.sceneIssues.mockReturnValue(["tỉ số trên hình không có nguồn"]);
+    fake.render.mockImplementation(async ({ input, speak }: RenderCall) => {
+      await speakAll({ input, speak });
+      throw new FootballQcError(["tỉ số trên hình không có nguồn"]);
+    });
+
+    await expect(run()).resolves.toBe(FootballAutoOutcome.QC_FAILED);
+    await expect(run()).resolves.toBe(FootballAutoOutcome.IDLE);
+    await footballDueSeries();
+
+    expect(fake.render).toHaveBeenCalledOnce();
+    expect(await edition()).toMatchObject({ status: "skipped" });
+    expect(await onlyVideo()).toMatchObject({ status: "failed" });
+    expect(texts("không có nguồn")).toHaveLength(1);
   });
 
   it("job chết hẳn lúc dựng, nhịp sau đã quá hạn dựng: video không kẹt ở rendering", async () => {

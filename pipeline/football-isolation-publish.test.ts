@@ -122,6 +122,13 @@ describe("duyệt video bóng đá thì công khai ngay, không Short", () => {
     expect(patches().some((patch) => patch.uploadStatus === "failed")).toBe(false);
   });
 
+  it("không có lệnh đăng của chủ kênh thì video bóng đá không được gửi đi", async () => {
+    await publishToYoutube(1, { long: file, longAssetId: 17 });
+
+    expect(mocks.bodies).toEqual([]);
+    expect(patches()).toContainEqual({ uploadStatus: "none", uploadError: expect.stringContaining("chủ kênh bấm duyệt") });
+  });
+
   it("phản ví dụ: chuyện đời vẫn theo khung giờ và xếp companionShort", async () => {
     mocks.genre = "Chuyện đời";
     mocks.channel = "chuyen-doi";
