@@ -2226,7 +2226,6 @@ type LifeRenderInput = {
 };
 
 /** Nhánh truyện đời của `renderVideo`: claim, vẽ/gom ảnh chờ extension, dựng và đăng. */
-// eslint-disable-next-line sonarjs/cognitive-complexity -- hàm điều phối render có từ trước (complexity 254); tách là việc riêng
 async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRenderInput) { // clean-scan-allow: hàm điều phối render có từ trước (354 dòng); tách là việc riêng
   if (shouldDeferLifeClaim({ life: isLifeStory(s), startedAt: RENDER_PROCESS_STARTED_AT, now: Date.now() })) {
     console.log(`⏱ Video #${videoId}: job này đã hết ngân sách dựng — để nguyên hàng đợi, lượt kế (job riêng) dựng tiếp.`);
