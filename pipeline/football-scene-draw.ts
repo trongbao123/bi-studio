@@ -1,6 +1,7 @@
 import path from "node:path";
 import { Resvg, renderAsync } from "@resvg/resvg-js";
 import { FONT_BODY, SCENE_FONT_FILES } from "@/lib/football/constants/scene-style.constant";
+import type { SceneMotionType } from "@/lib/football/enums/SceneMotionType.enum";
 import { TextAnchor } from "@/lib/football/enums/TextAnchor.enum";
 
 const ASCENT_RATIO = 1.2;
@@ -43,6 +44,26 @@ export interface SceneLayer {
   texts: SceneText[];
   /** Giây bắt đầu hiện, tính từ đầu cảnh. */
   at: number;
+  /** Giây ẩn đi; bỏ trống thì ở lại tới hết cảnh. */
+  until?: number;
+  /** Chuyển động của lớp; bỏ trống thì chỉ hiện dần. */
+  motion?: LayerMotion;
+}
+
+/** Chuyển động của một lớp, tính từ lúc lớp hiện. */
+export interface LayerMotion {
+  /** Kiểu chuyển động. */
+  type: SceneMotionType;
+  /** Độ lệch ngang ban đầu (px). */
+  dx?: number;
+  /** Độ lệch dọc ban đầu (px). */
+  dy?: number;
+  /** Thời gian đi tới chỗ, hoặc chu kỳ lặp (giây). */
+  seconds?: number;
+  /** Biên độ: px cho nhấp nhô và cung, radian cho xoay. */
+  amount?: number;
+  /** Các điểm phải đi qua, là độ lệch so với vị trí lớp. */
+  points?: readonly { x: number; y: number }[];
 }
 
 /** Yêu cầu vẽ một khối chữ tự co và xuống dòng. */
@@ -220,6 +241,30 @@ export function textBlock(block: TextBlock): { body: string; texts: SceneText[] 
   const body = spans.join("");
 
   return { body, texts };
+}
+
+/** Hình chữ nhật SVG, bo góc và độ mờ tuỳ chọn. */
+export function rectSvg({ box, fill, radius = 0, opacity = 1 }: { box: Box; fill: string; radius?: number; opacity?: number }): string {
+  return `<rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" rx="${radius}" fill="${fill}" opacity="${opacity}"/>`;
+}
+
+interface Composition {
+  box: Box;
+  at?: number;
+  until?: number;
+  motion?: LayerMotion;
+  shapes?: string;
+  blocks?: TextBlock[];
+}
+
+/** Một lớp gồm hình và các khối chữ đã co vừa. */
+export function composeLayer({ box, at = 0, until, motion, shapes = "", blocks = [] }: Composition): SceneLayer {
+  const drawn = blocks.map(textBlock);
+  const words = drawn.map((block) => block.body);
+  const texts = drawn.flatMap((block) => block.texts);
+  const body = `${shapes}${words.join("")}`;
+
+  return { box, at, until, motion, body, texts };
 }
 
 /** Vẽ phần SVG trong `box` ra PNG, không chặn event loop. */

@@ -21,6 +21,14 @@ export interface FootballSceneStory {
   outlets: string[];
   /** Phân loại chuyển nhượng (`TransferState`). */
   transfer: string;
+  /** Mảng tin (`FootballRegion`). */
+  region?: string;
+  /** Tin tòa án, kỷ luật. */
+  court?: boolean;
+  /** Tin chưa được xác nhận. */
+  unconfirmed?: boolean;
+  /** Mức nhạy cảm (`SensitivityLevel`). */
+  sensitivity?: string;
 }
 
 /** Đầu vào của bước dựng một bản tin. */

@@ -48,7 +48,7 @@ describe("AC-8 planFootballScenes", () => {
     expect(scenes[0]).toMatchObject({ kind: FootballSceneKind.INTRO, title: "BẢN TIN SÁNG" });
     expect(scenes[0].note).toContain("23/12/2026");
     expect(kinds).toContain(FootballSceneKind.HEADLINE);
-    expect(kinds).toContain(FootballSceneKind.POINT);
+    expect(new Set(kinds).size).toBeGreaterThanOrEqual(4);
     expect(kinds.at(-1)).toBe(FootballSceneKind.OUTRO);
   });
 
@@ -124,20 +124,18 @@ describe("AC-8 planFootballScenes", () => {
     expect(longestRun(scenes)).toBeLessThanOrEqual(3);
   });
 
-  it("ý chính là câu trọn của lời đọc, không phải mảnh phụ đề", () => {
-    const sentence = "Tiền đạo trẻ sẽ còn được theo dõi trong kỳ chuyển nhượng mùa đông.";
+  it("số trong câu bị chia hai phụ đề vẫn đọc từ câu trọn", () => {
     const segments = [...scriptInput().segments];
-    segments[1] = { kind: "tin", storyIds: ["t1"], text: sentence };
+    segments[1] = { kind: "tin", storyIds: ["t1"], text: "Đội được cộng thêm 24 điểm sau phán quyết." };
     const timings = timingsOf({ seconds: [5, 20, 5] });
     timings[1].cues = [
-      { start: 5, end: 15, text: "Tiền đạo trẻ sẽ còn được theo dõi trong" },
-      { start: 15, end: 25, text: "kỳ chuyển nhượng mùa đông." },
+      { start: 5, end: 15, text: "Đội được cộng thêm 24" },
+      { start: 15, end: 25, text: "điểm sau phán quyết." },
     ];
     const scenes = planFootballScenes({ input: scriptInput({ segments }), timings });
-    const points = scenes.filter((scene) => scene.kind === FootballSceneKind.POINT);
+    const figures = scenes.flatMap((scene) => (scene.art.figure ? [scene.art.figure] : []));
 
-    expect(points.length).toBeGreaterThan(0);
-    points.forEach((scene) => expect(scene.body).toBe(sentence));
+    expect(figures).toContainEqual({ value: "24", unit: "điểm" });
   });
 
   it.each([12, 20, 40])("đoạn kết quả dài %i giây đưa đủ 8 trận lên hình", (length) => {

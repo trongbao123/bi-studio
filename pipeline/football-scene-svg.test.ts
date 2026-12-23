@@ -3,7 +3,9 @@ import { Resvg } from "@resvg/resvg-js";
 import { describe, expect, it } from "vitest";
 import { FRAME_WIDTH, SAFE_BOTTOM } from "@/lib/football/constants/scene.constant";
 import { SCENE_FONT_FILES } from "@/lib/football/constants/scene-style.constant";
+import { FootballSceneKind } from "@/lib/football/enums/FootballSceneKind.enum";
 import { planFootballScenes } from "@/lib/football/scenes";
+import { artLayers } from "./football-art";
 import { match, scriptInput, season, timingsOf } from "../tests/fixtures/football-scene";
 import { measureText } from "./football-scene-draw";
 import { sceneLayers, subtitleIssues } from "./football-scene-svg";
@@ -39,7 +41,7 @@ describe("AC-8 hình bản tin", () => {
     const { scenes } = allScenes();
     const kinds = new Set(scenes.map((scene) => scene.kind));
 
-    expect(kinds.size).toBe(8);
+    expect(kinds.size).toBeGreaterThanOrEqual(8);
     for (const scene of scenes) {
       for (const layer of sceneLayers(scene)) {
         expect(layer.box.x).toBeGreaterThanOrEqual(0);
@@ -63,6 +65,24 @@ describe("AC-8 hình bản tin", () => {
     });
 
     expect(clipped.map((layer) => layer.texts.map((text) => text.text).join(" | "))).toEqual([]);
+  });
+
+  it("mọi kiểu hình minh hoạ đều vẽ được trong khung, dấu không bị cắt", () => {
+    const art = { teams: ["chelsea", "viet-nam"], from: "tottenham", to: "chelsea", dashed: true, figure: { value: "38,83", unit: "điểm" }, date: { day: 28, month: 12, year: 2026 }, rank: { from: 107, to: 99 }, quote: "bàn tay đen" };
+    const box = { x: 180, y: 320, width: 1200, height: 420 };
+    const fontFiles = SCENE_FONT_FILES.map((file) => path.resolve(file));
+    const font = { fontFiles, loadSystemFonts: false };
+
+    for (const kind of Object.values(FootballSceneKind)) {
+      for (const layer of artLayers({ kind, frame: { art, box, accent: "#88bbff" } })) {
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080">${layer.body}</svg>`;
+        const ink = new Resvg(svg, { font }).getBBox();
+
+        expect(layer.box.y + layer.box.height).toBeLessThanOrEqual(SAFE_BOTTOM);
+        expect(layer.box.x).toBeGreaterThanOrEqual(0);
+        expect(ink === undefined || (ink.y >= layer.box.y - 2 && ink.y + ink.height <= layer.box.y + layer.box.height + 2), `${kind} ${layer.texts.map((text) => text.text).join(" ")}`).toBe(true);
+      }
+    }
   });
 
   it("không ảnh, không logo ngoài: SVG không nhúng image hay URL", () => {

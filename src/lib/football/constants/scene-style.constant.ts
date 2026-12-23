@@ -1,5 +1,3 @@
-import { FootballSceneKind } from "../enums/FootballSceneKind.enum";
-
 /** Font tiêu đề và con số. */
 export const FONT_HEADLINE = "Anton";
 /** Font chữ thường và phụ đề. */
@@ -9,26 +7,10 @@ export const SCENE_FONT_FILES = ["pipeline/fonts/Anton-Regular.ttf", "pipeline/f
 
 /** Bảng màu chung. */
 export const SCENE_COLORS = {
-  backgroundTop: "#172a63",
-  backgroundBottom: "#24428c",
-  subtitleBand: "#0d1838",
-  panel: "#0f1d47",
   text: "#ffffff",
   muted: "#c8d4f5",
   ink: "#10152b",
 } as const;
-
-/** Màu nhấn của từng loại cảnh. */
-export const KIND_ACCENTS: Readonly<Record<FootballSceneKind, string>> = {
-  [FootballSceneKind.INTRO]: "#ffd23f",
-  [FootballSceneKind.HEADLINE]: "#ffd23f",
-  [FootballSceneKind.POINT]: "#4fd1ff",
-  [FootballSceneKind.SCORE]: "#3ee08f",
-  [FootballSceneKind.FIXTURES]: "#4fd1ff",
-  [FootballSceneKind.RUMOUR]: "#ff9f43",
-  [FootballSceneKind.TABLE]: "#3ee08f",
-  [FootballSceneKind.OUTRO]: "#ffd23f",
-};
 
 /** Màu áo nhận diện theo tên đội FPL; chỉ dùng làm vạch màu, không dùng logo. */
 export const TEAM_COLORS: Readonly<Record<string, string>> = {
@@ -60,7 +42,7 @@ export const FALLBACK_TEAM_COLOR = "#8f9bc4";
 export const SUBTITLE_STYLE = { fontSize: 72, marginV: 40, marginH: 120, maxLines: 2 } as const;
 
 /** Tăng khi đổi cách vẽ để cảnh đã cất được dựng lại. */
-export const LAYOUT_VERSION = 1;
+export const LAYOUT_VERSION = 2;
 /** Số cảnh dựng cùng lúc. */
 export const SCENE_PARALLEL = 3;
 /** Số luồng x264 của mỗi cảnh. */

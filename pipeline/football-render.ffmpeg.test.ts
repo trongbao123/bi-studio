@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdtemp, readdir, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -6,11 +7,11 @@ import { describe, expect, it, vi } from "vitest";
 import { match, scriptInput } from "../tests/fixtures/football-scene";
 import type { FootballSpeak } from "./football-render-voice";
 
-const { ffmpeg, ffmpegLog } = await import("./ffmpeg");
-const filters = await ffmpegLog(["-filters"]);
-if (!filters.includes(" ass ")) {
-  process.env.BURN_TEXT = "0";
+const FULL_FFMPEG = "/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg";
+if (existsSync(FULL_FFMPEG)) {
+  process.env.FFMPEG = FULL_FFMPEG;
 }
+const { ffmpeg } = await import("./ffmpeg");
 const { renderFootballVideo } = await import("./football-render");
 
 const SECONDS = 6;

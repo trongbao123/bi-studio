@@ -2,19 +2,21 @@ import { createHash } from "node:crypto";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { FRAME_HEIGHT, FRAME_RATE, FRAME_WIDTH } from "@/lib/football/constants/scene.constant";
-import { KIND_ACCENTS, LAYOUT_VERSION, SCENE_THREADS, SUBTITLE_STYLE } from "@/lib/football/constants/scene-style.constant";
+import { LAYOUT_VERSION, SCENE_THREADS, SUBTITLE_STYLE } from "@/lib/football/constants/scene-style.constant";
+import { themeColors } from "@/lib/football/scene-colors";
 import type { SceneCue } from "@/lib/football/scene-input";
 import type { FootballScene } from "@/lib/football/scenes";
 import { once } from "./ffmpeg";
 import { runFootballFfmpeg } from "./football-ffmpeg";
 import { rasterize, type Box, type SceneLayer } from "./football-scene-draw";
+import { motionFilters } from "./football-scene-motion";
 import { backgroundSvg, PROGRESS_HEIGHT, progressSvg, sceneLayers, STRIPE_PERIOD, stripesSvg } from "./football-scene-svg";
 import { assBurnFilter, BURN_TEXT } from "./render";
 import { cuesForSegment, toAss } from "./text";
 
 const STRIPE_SPEED = 80;
 const FADE_SECONDS = 0.35;
-const SLIDE_PIXELS = 80;
+const BLINK_SECONDS = 0.01;
 const KEY_LENGTH = 20;
 const CRF = "22";
 const FIRST_LAYER_INPUT = 3;
@@ -68,11 +70,12 @@ async function writeStill({ file, body, box }: Still): Promise<void> {
 
 function layerFilter({ layer, at }: { layer: SceneLayer; at: number }): string[] {
   const source = at + FIRST_LAYER_INPUT;
-  const { x, y } = layer.box;
-  const fade = `fade=t=in:st=${layer.at}:d=${FADE_SECONDS}:alpha=1`;
-  const slide = `${x}-${SLIDE_PIXELS}*(1-min(1,max(0,t-${layer.at})/${FADE_SECONDS}))`;
-  const prepared = `[${source}:v]format=rgba,${LOOPED},${fade}[l${at}]`;
-  const placed = `[v${at}][l${at}]overlay=x='${slide}':y=${y}:eval=frame[v${at + 1}]`;
+  const { x, y, rotate, enable } = motionFilters(layer);
+  const brief = layer.until !== undefined && layer.until - layer.at < FADE_SECONDS;
+  const duration = brief ? BLINK_SECONDS : FADE_SECONDS;
+  const fade = `fade=t=in:st=${layer.at}:d=${duration}:alpha=1`;
+  const prepared = `[${source}:v]format=rgba,${LOOPED},${fade}${rotate}[l${at}]`;
+  const placed = `[v${at}][l${at}]overlay=x='${x}':y='${y}':eval=frame${enable}[v${at + 1}]`;
 
   return [prepared, placed];
 }
@@ -104,11 +107,12 @@ async function subtitleFilter({ scene, cues, base }: { scene: FootballScene; cue
 }
 
 function sceneStills({ scene, layers, base }: { scene: FootballScene; layers: SceneLayer[]; base: string }): Still[] {
-  const accent = KIND_ACCENTS[scene.kind];
+  const colors = themeColors(scene.theme);
+  const { accent } = colors;
   const full = frameBox({ width: FRAME_WIDTH, height: FRAME_HEIGHT });
   const wide = frameBox({ width: FRAME_WIDTH + STRIPE_PERIOD, height: FRAME_HEIGHT });
   const strip = frameBox({ width: FRAME_WIDTH, height: PROGRESS_HEIGHT });
-  const background = backgroundSvg(accent);
+  const background = backgroundSvg(colors);
   const stripes = stripesSvg();
   const runner = progressSvg(accent);
   const content = layers.map((layer, at) => ({ file: `${base}-${at}.png`, body: layer.body, box: layer.box }));

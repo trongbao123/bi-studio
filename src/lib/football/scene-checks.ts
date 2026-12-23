@@ -40,7 +40,8 @@ function tableIssues({ scene, input }: DrawnScene): string[] {
 }
 
 function textIssues({ scene }: DrawnScene): string[] {
-  const texts = [scene.stamp, scene.badge, scene.title, scene.body, scene.note];
+  const { figure, quote } = scene.art;
+  const texts = [scene.stamp, scene.badge, scene.title, scene.body, scene.note, figure?.value ?? "", quote ?? ""];
   const scored = texts.filter(hasScoreText);
 
   return scored.map((text) => `Chữ trên hình có tỉ số ngoài thẻ FPL: "${text}"`);

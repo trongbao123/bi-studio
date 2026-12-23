@@ -24,8 +24,12 @@ export const OPENING_HEADLINES = 3;
 export const MATCHES_PER_CARD = 5;
 /** Số hàng bảng xếp hạng trên một thẻ. */
 export const TABLE_ROWS_PER_CARD = 10;
-/** Số thẻ bảng liền nhau trước khi chen một cảnh ý chính. */
+/** Số thẻ bảng liền nhau trước khi chen một cảnh hình. */
 export const BOARDS_BEFORE_POINT = 2;
+/** Độ dài cảnh chuyển mảng (giây). */
+export const CHAPTER_SECONDS = 1.6;
+/** Đoạn ngắn hơn mức này thì không chen cảnh chuyển mảng. */
+export const CHAPTER_MIN_SEGMENT_SECONDS = 5;
 
 /** Số đội Ngoại hạng Anh. */
 export const LEAGUE_TEAMS = 20;
@@ -65,7 +69,7 @@ export const SCENE_LABELS = {
   transfer: "CHUYỂN NHƯỢNG",
   rumour: "TIN ĐỒN",
   unclear: "CHƯA XÁC NHẬN",
-  point: "Ý CHÍNH",
+  news: "BẢN TIN",
   results: "KẾT QUẢ",
   fixtures: "LỊCH ĐẤU",
   table: "BẢNG XẾP HẠNG",

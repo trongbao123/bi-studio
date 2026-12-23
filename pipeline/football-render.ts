@@ -19,12 +19,13 @@ import { subtitleIssues } from "./football-scene-svg";
 import { footballThumbnail } from "./football-thumbnail";
 import { historyAudioArgs } from "./history-audio";
 import { machineQc } from "./qc-machine";
-import { musicCredit } from "./render";
+import { BURN_TEXT, musicCredit } from "./render";
 
 const MS_PER_SECOND = 1000;
 const DAY_DIGITS = -2;
 const SCENES_FOLDER = "scenes";
 const VOICE_FOLDER = "voice";
+const CAPTIONS_OFF = "Phụ đề bị tắt (BURN_TEXT=0), video sẽ không có phụ đề";
 
 /** Yêu cầu dựng một video bản tin. */
 export interface FootballRenderRequest {
@@ -195,7 +196,8 @@ async function planChecked({ input, narration }: Narrated): Promise<{ scenes: Fo
   const drawingProblems = footballSceneIssues({ scenes, input });
   const captionProblems = subtitleIssues(cues);
   const soundProblems = await voiceProblems(audio);
-  assertPassed([...drawingProblems, ...captionProblems, ...soundProblems]);
+  const burnProblems = BURN_TEXT ? [] : [CAPTIONS_OFF];
+  assertPassed([...drawingProblems, ...captionProblems, ...burnProblems, ...soundProblems]);
 
   return { scenes, cues };
 }

@@ -32,6 +32,28 @@ function cutAtWord(text: string): string {
   return `${clipped}${ELLIPSIS}`;
 }
 
+const TITLE_CLAUSES = /\s*[,:;–—]\s*|\s+-\s+/;
+const SHORT_TITLE_MIN_WORDS = 3;
+const SHORT_TITLE_MAX_WORDS = 6;
+
+function isShortClause(clause: string): boolean {
+  const count = clause.split(/\s+/).filter(Boolean).length;
+
+  return count >= SHORT_TITLE_MIN_WORDS && count <= SHORT_TITLE_MAX_WORDS;
+}
+
+/**
+ * Tít thumbnail: vế đầu tiên dài 3 tới 6 từ của tít kịch bản.
+ *
+ * @remarks Chỉ lấy trọn một vế, không cắt giữa vế, để không đổi nghĩa; không có vế nào vừa thì giữ cả tít.
+ */
+export function shortTitle(title: string): string {
+  const clauses = withoutScores(title).split(TITLE_CLAUSES);
+  const short = clauses.find(isShortClause);
+
+  return short ?? withoutScores(title);
+}
+
 /** Các câu của một đoạn lời đọc. */
 export function narrationSentences(text: string): string[] {
   const parts = text.split(SENTENCE_END);
