@@ -78,8 +78,10 @@ import { episodeMuxArgs, SFX_GAIN, STILL_FPS, stillFrames, stillSegmentArgs, voi
 import { cleanupParallax, prepareParallax } from "./parallax";
 import { PARALLAX_BUDGET, parallaxFilterGraph, parallaxInputArgs, parallaxMotionFor, parallaxWorkDir, planParallax, type ParallaxFiles } from "./parallax-plan";
 import { freshInsights, loadTrends, seoHints } from "@/lib/trends";
-import { currentElderReviewCopy } from "@/lib/story/life-elder-review-copy";
 import { loadLifePublicationContext, metaRequest, scenePrompts, scenesRequest, videoMeta } from "./prompts";
+import { reviewedCopyOf, storyHashOf } from "@/lib/web-text/candidate";
+import { WEB_TEXT_MODEL } from "@/lib/web-text/constants/web-text.constant";
+import { isAwaitingWebText, preparedWebMeta, releaseWebTextAfterRender } from "@/lib/web-text/records";
 import { heroRef } from "./hero";
 import { chapterNarration } from "./narration";
 import { castChunkFile, dropStaleTts, fileSafe, MAX_TTS_CHARS, markTts, ttsChunkFile, ttsChunks } from "./tts-cache";
@@ -2207,6 +2209,10 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
     console.log(`🎨 Video #${videoId}: còn ảnh chờ extension vẽ — để nguyên hàng đợi, vẽ đủ sẽ tự dựng.`);
     return LIFE_CLAIM_DEFERRED;
   }
+  if (isLifeStory(s) && await isAwaitingWebText(videoId)) {
+    console.log(`✍ Video #${videoId}: còn chờ tiêu đề/mô tả từ browser — để nguyên hàng đợi.`);
+    return LIFE_CLAIM_DEFERRED;
+  }
   const runUrl = crewRunUrl() ?? null;
   const heldRevision = v.meta?.heldRevision;
   const claimed = await claimRenderJob({ heldRevision, videoId, seriesId: s.id, channel: s.channel, episodeChapters: s.episodeChapters, runUrl });
@@ -2329,8 +2335,8 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
     // ── AI Agent: tiêu đề, mô tả, kịch bản Short. Prompt ảnh làm sau khi có giọng đọc (chia cảnh theo thời gian).
     track.start("agent", { long: 2 });
     await startCrewJob("director");
-    const reviewEvidence = v.meta?.elderRewriteState === LifeElderRewriteState.Approved ? v.meta.elderReviewCopy : undefined;
-    const reviewedCopy = currentElderReviewCopy({ title: c.title, content: c.content, evidence: reviewEvidence });
+    const textSource = { content: c.content, chapterTitle: c.title, elderProfile: c.elderProfile, meta: v.meta };
+    const reviewedCopy = reviewedCopyOf(textSource);
     const publicationContext = life ? { ...await loadLifePublicationContext(s.channel), reviewedCopy } : undefined;
     const kaggleTts = life ? prefetchNarration({ engines, text: stripTags(longText), dir, groups: primaryGroups }) : null;
     // vidIQ (nếu có key): từ khóa thật cho tiêu đề/mô tả/tag. Cache để chạy lại không tốn credit.
@@ -2354,8 +2360,11 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
     track.set({ prompts: { meta: trackedMetaPrompt } });
     const pendingMetaFile = path.join(dir, PENDING_META_FILE);
     const metaSlots = { file: path.join(dir, `meta-v2${publicationTag}.json`), pending: pendingMetaFile, tag: publicationTag };
-    const m = await cachedMetadata(metaSlots, () => videoMeta(metadataSource));
-    track.model("agent", textProvider().lastModel);
+    const storyHash = storyHashOf(textSource);
+    const webMeta = life ? await preparedWebMeta(videoId, storyHash) as Awaited<ReturnType<typeof videoMeta>> | null : null;
+    const m = webMeta ?? await cachedMetadata(metaSlots, () => videoMeta(metadataSource));
+    const metaModel = webMeta ? WEB_TEXT_MODEL : textProvider().lastModel;
+    track.model("agent", metaModel); /* clean-scan-allow: khoá bước của Tracker, cả file gọi bằng chuỗi */
     const options = life ? lifeTitleOptions(m.title, m.titleAlternatives) : [m.title, ...(m.titleAlternatives ?? [])].filter(Boolean);
     const scoresName = life ? `vidiq-titles-${publicationTag}.json` : "vidiq-titles-v2.json";
     const scoreCache = path.join(dir, scoresName);
@@ -2822,6 +2831,7 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
     };
     await db().update(videos).set(completedExport).where(eq(videos.id, videoId));
     if (m.metadataIssues?.length) await forgetCached(pendingMetaFile);
+    await releaseWebTextAfterRender(videoId);
     // QC giữ lại (held/reject/approval) đã có cảnh báo riêng từ `runLifeRevision` (`qcHeldOrRejectWarning`) —
     // "Video sẵn sàng" chỉ đúng khi QC cho tự đăng (hoặc không đi đường QC mới).
     if (qcProblems.length === 0) {
@@ -2873,6 +2883,7 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
     await releaseWebArtistQueueAfterRender(videoId, status);
     const abandonedMetaFile = path.join(dir, PENDING_META_FILE);
     if (!retryable) await forgetCached(abandonedMetaFile);
+    if (!retryable) await releaseWebTextAfterRender(videoId);
     if (lifePass) await afterLifePass({ videoId, giveUp: lifePass.giveUp, chapterNumber: c.number, runUrl });
     else if (voiceFail?.notifyOwner) {
       await notify(`🔇 <b>Giọng đọc hỏng ${voiceFail.streak} lượt liên tiếp</b> — video #${videoId}, chương ${c.number}. Dừng chờ, cần xem VieNeu.\n${escapeHtml(msg.slice(0, 300))}\n${runUrl ?? ""}\n👉 ${WEB_URL}/videos/${videoId}`);
