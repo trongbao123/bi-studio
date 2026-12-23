@@ -465,8 +465,9 @@ describe("AC-4 soát theo từng câu", () => {
 describe("AC-4 giọng đùa và tỉ số đã xác nhận", () => {
   const joke = "Nghe mà muốn mở tiệc ăn mừng.";
 
-  it("tin toà án: câu lượt soát xếp là đùa bị xoá khỏi lời đọc", async () => {
-    const editorial = { picks: [pick(1), { ...pick(2), court: true }, pick(3), pick(4)], skipped: [] };
+  it("tin rất nhạy cảm: câu lượt soát xếp là đùa bị xoá khỏi lời đọc", async () => {
+    const grave = { ...pick(2), sensitivity: { level: SensitivityLevel.GRAVE, ...quoteOf(2) } };
+    const editorial = { picks: [pick(1), grave, pick(3), pick(4)], skipped: [] };
     const extra = { 2: joke };
     const fake = fakeAi({ editorial, writer: [draft({ extra })], isJoke: (sentence) => sentence === joke });
     const outcome = await run({ ai: fake.ai });

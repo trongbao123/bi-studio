@@ -7,6 +7,7 @@ import { articleText, footballDataBlock, vietnamStamp } from "./editorial-text";
 import { FootballEdition } from "./enums/FootballEdition.enum";
 import type { EvidenceSource } from "./evidence";
 import type { PremierLeagueFixture, PremierLeagueResult } from "./fixtures";
+import type { ConfirmedResult } from "./interfaces/confirmed-result.interface";
 import { scriptWordRange } from "./script";
 import type { FootballStory, IdentifiedArticle } from "./stories";
 
@@ -16,6 +17,13 @@ export interface BulletinContext {
   edition: FootballEdition;
   results: readonly PremierLeagueResult[];
   upcoming: readonly PremierLeagueFixture[];
+  /** Tỉ số giải khác đã được ít nhất hai báo xác nhận. */
+  confirmed?: readonly ConfirmedResult[];
+}
+
+/** Mọi trận được phép nêu tỉ số: FPL rồi tới danh sách đã xác nhận. */
+export function scoredResults({ results, confirmed = [] }: BulletinContext): (PremierLeagueResult | ConfirmedResult)[] {
+  return [...results, ...confirmed];
 }
 
 interface EditorialBrief {
@@ -66,13 +74,27 @@ export function bulletinHeader({ date, edition }: { date: string; edition: Footb
   return header;
 }
 
-function resultLine({ home, away, homeScore, awayScore, kickoff }: PremierLeagueResult): string {
-  const when = vietnamStamp(kickoff);
+function originOf(match: PremierLeagueResult | ConfirmedResult): string {
+  if (!("league" in match)) {
+    return "";
+  }
 
-  return `${home} ${homeScore}-${awayScore} ${away} (đá ${when}, đã kết thúc)`;
+  const outlets = match.sources.join(", ");
+  const origin = `, giải ${match.league}, theo ${outlets}`;
+
+  return origin;
 }
 
-function resultLines(results: readonly PremierLeagueResult[]): string {
+function resultLine(match: PremierLeagueResult | ConfirmedResult): string {
+  const { home, away, homeScore, awayScore, kickoff } = match;
+  const when = vietnamStamp(kickoff);
+  const origin = originOf(match);
+  const line = `${home} ${homeScore}-${awayScore} ${away} (đá ${when}, đã kết thúc${origin})`;
+
+  return line;
+}
+
+function resultLines(results: readonly (PremierLeagueResult | ConfirmedResult)[]): string {
   const lines = results.map(resultLine);
 
   return lines.join("\n") || NOTHING;
@@ -124,7 +146,7 @@ export function editorialPrompt({ date, edition, stories, feedback }: EditorialB
 
 /** Prompt của lượt viết. */
 export function writerPrompt({ context, picks, feedback }: { context: BulletinContext; picks: FootballPick[]; feedback: string }) {
-  const { date, edition, results, upcoming } = context;
+  const { date, edition, upcoming } = context;
   const range = scriptWordRange(picks.length);
   const emphasisKey = EMPHASIS_KEYS[edition] ?? FootballPromptKey.EmphasisMorning;
   const system = promptText(FootballPromptKey.WriterSystem);
@@ -132,7 +154,7 @@ export function writerPrompt({ context, picks, feedback }: { context: BulletinCo
   const rundownLines = picks.map((pick, index) => rundownLine({ pick, order: index + 1 }));
   const rundown = rundownLines.join("\n");
   const sources = sourceBlock({ context, picks });
-  const scores = resultLines(results);
+  const scores = resultLines(scoredResults(context));
   const fixtures = fixtureLines(upcoming);
   const minWords = String(range.minWords);
   const maxWords = String(range.maxWords);
@@ -146,7 +168,8 @@ export function writerPrompt({ context, picks, feedback }: { context: BulletinCo
 export function segmentPrompt({ context, picks, current, feedback }: SegmentBrief) {
   const system = promptText(FootballPromptKey.WriterSystem);
   const sources = sourceBlock({ context, picks });
-  const results = resultLines(context.results);
+  const scored = scoredResults(context);
+  const results = resultLines(scored);
   const fixtures = fixtureLines(context.upcoming);
   const prompt = promptText(FootballPromptKey.SegmentPrompt, { sources, results, fixtures, current, feedback });
 
@@ -156,10 +179,11 @@ export function segmentPrompt({ context, picks, current, feedback }: SegmentBrie
 /** Hồ sơ cho lượt soát: dữ liệu báo, kết quả và lịch FPL; không kèm nhãn do AI đặt. */
 export function factDossier({ context, picks }: { context: BulletinContext; picks: FootballPick[] }): string {
   const sources = sourceBlock({ context, picks });
-  const scores = resultLines(context.results);
+  const matches = scoredResults(context);
+  const scores = resultLines(matches);
   const fixtures = fixtureLines(context.upcoming);
 
-  const results = `Kết quả Ngoại hạng Anh (mã nguồn ${FPL_SOURCE_ID}):\n${scores}`;
+  const results = `Kết quả đã xác nhận (mã nguồn ${FPL_SOURCE_ID}):\n${scores}`;
   const dossier = `${sources}\n\n${results}\n\nLịch Ngoại hạng Anh (mã nguồn ${FPL_SOURCE_ID}):\n${fixtures}`;
 
   return dossier;
@@ -170,7 +194,8 @@ export function evidenceSources({ context, picks }: { context: BulletinContext; 
   const stories = picks.flatMap((pick) => pick.stories);
   const articles = stories.flatMap((story) => story.articles);
   const reports = articles.map(reportSource);
-  const scores = resultLines(context.results);
+  const matches = scoredResults(context);
+  const scores = resultLines(matches);
   const fixtures = fixtureLines(context.upcoming);
   const league = { id: FPL_SOURCE_ID, text: `${scores}\n${fixtures}` };
 

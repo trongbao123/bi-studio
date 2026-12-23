@@ -7,18 +7,21 @@ import { goalClaims, verbClaims, type GoalClaim, type VerbClaim } from "./score-
 import { scoreMentions, type ScoreMention } from "./score-check-mentions";
 import { teamMentions, type TeamMention } from "./score-check-teams";
 
+/** Phần của một kết quả mà việc đối chiếu cần; FPL và danh sách đã xác nhận đều dùng được. */
+export type ScoreLine = Pick<PremierLeagueResult, "home" | "away" | "homeScore" | "awayScore">;
+
 interface Sides {
   first: string;
   second: string;
   goals: Map<string, number>;
-  result: PremierLeagueResult;
+  result: ScoreLine;
 }
 
 interface Sentence {
   text: string;
   teams: TeamMention[];
   mentions: ScoreMention[];
-  results: readonly PremierLeagueResult[];
+  results: readonly ScoreLine[];
 }
 
 const SENTENCE_BREAK = /(?<=[.!?…]["”']?)(?<!\p{Lu}\.\p{Lu}\.)\s+(?=["“'(]?[\p{Lu}\p{N}])|\n+|(?<=;)\s*/u;
@@ -28,7 +31,7 @@ const FUTURE_LEAD = /(?<!\p{L})(?:sẽ|tối mai|ngày mai)(?!\p{L})/iu;
 const ADJACENT = /^\s*(?:(?:với|bằng)?\s*(?:tỷ|tỉ) số\s*)?$/iu;
 const CLOSE_PAIR = /^\s+(?:\p{Ll}+\s+){0,2}$/u;
 
-function teamGoals({ result, team }: { result: PremierLeagueResult; team: string }): number | undefined {
+function teamGoals({ result, team }: { result: ScoreLine; team: string }): number | undefined {
   const [homeTeam] = teamMentions(result.home);
   const [awayTeam] = teamMentions(result.away);
 
@@ -39,9 +42,9 @@ function teamGoals({ result, team }: { result: PremierLeagueResult; team: string
   return awayTeam?.team === team ? result.awayScore : undefined;
 }
 
-function sidesOf({ pair, results }: { pair: string[]; results: readonly PremierLeagueResult[] }): Sides[] {
+function sidesOf({ pair, results }: { pair: string[]; results: readonly ScoreLine[] }): Sides[] {
   const [first, second] = pair;
-  const toSides = (result: PremierLeagueResult): Sides[] => {
+  const toSides = (result: ScoreLine): Sides[] => {
     const firstGoals = teamGoals({ result, team: first });
     const secondGoals = teamGoals({ result, team: second });
     const played = firstGoals !== undefined && secondGoals !== undefined;
@@ -162,7 +165,7 @@ function goalSupported({ claim, sentence }: { claim: GoalClaim; sentence: Senten
   const names = distinct(teams);
   const subject = claim.team ?? names[0];
   const rival = names.find((name) => name !== subject);
-  const confirms = (result: PremierLeagueResult) => {
+  const confirms = (result: ScoreLine) => {
     const own = teamGoals({ result, team: subject });
     const strangers = rival !== undefined && teamGoals({ result, team: rival }) === undefined;
     if (own === undefined || strangers) {
@@ -218,7 +221,7 @@ function unsupported(sentence: Sentence): boolean {
   return wrongScore || goals.some((claim) => !goalSupported({ claim, sentence }));
 }
 
-function parseSentence({ quote, results }: { quote: string; results: readonly PremierLeagueResult[] }): Sentence {
+function parseSentence({ quote, results }: { quote: string; results: readonly ScoreLine[] }): Sentence {
   const text = quote.normalize("NFC").replace(DASHES, "-");
   const teams = teamMentions(text);
   const mentions = scoreMentions(text);
@@ -253,11 +256,11 @@ function resultSentence(sentence: Sentence): string {
  *
  * @remarks Cố ý chặt: tỉ số phải đứng cùng đủ hai đội có kết quả FPL; hiệp một, luân lưu, mùa trước là không kiểm được.
  */
-export function scoreIssues({ text, results }: { text: string; results: readonly PremierLeagueResult[] }): FactIssue[] {
+export function scoreIssues({ text, results }: { text: string; results: readonly ScoreLine[] }): FactIssue[] {
   const quotes = text.split(SENTENCE_BREAK).map((quote) => quote.trim());
   const sentences = quotes.map((quote) => ({ quote, sentence: parseSentence({ quote, results }) }));
   const wrong = sentences.filter(({ sentence }) => unsupported(sentence));
-  const note = "Tỉ số hoặc kết quả không khớp FPL cho đúng cặp đội và đúng chiều. Câu có tỉ số phải nêu đủ tên hai đội, đúng như danh sách kết quả.";
+  const note = "Tỉ số hoặc kết quả không khớp danh sách kết quả cho đúng cặp đội và đúng chiều. Câu có tỉ số phải nêu đủ tên hai đội, đúng như danh sách kết quả.";
 
   return wrong.map(({ quote, sentence }) => ({ quote, verdict: "mau-thuan" as const, note, fix: resultSentence(sentence) }));
 }

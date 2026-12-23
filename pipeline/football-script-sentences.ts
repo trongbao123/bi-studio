@@ -2,6 +2,7 @@ import { REVIEW_JOB, REVIEW_MAX_OUTPUT_TOKENS } from "@/lib/football/constants/s
 import type { FootballPick } from "@/lib/football/editorial";
 import { FootballAiStep } from "@/lib/football/enums/FootballAiStep.enum";
 import { ScriptSegmentKind } from "@/lib/football/enums/ScriptSegmentKind.enum";
+import { SensitivityLevel } from "@/lib/football/enums/SensitivityLevel.enum";
 import { SentenceState } from "@/lib/football/enums/SentenceState.enum";
 import { footballAuditSchema, judgeSentence, type Judgement, type SentenceVerdict } from "@/lib/football/evidence";
 import type { ScriptSegment } from "@/lib/football/script";
@@ -183,6 +184,14 @@ async function askAuditor({ review, numbered }: { review: SentenceReview; number
   return sentences;
 }
 
+function isSolemn({ blocks, at, picks }: BlockScope): boolean {
+  const { kind, storyIds } = blocks[at];
+  const leading = [ScriptSegmentKind.TITLE, ScriptSegmentKind.OPENING].includes(kind) ? picks.slice(0, 1) : [];
+  const owners = storyIds.length > 0 ? scopeOf({ blocks, at, picks }) : leading;
+
+  return owners.some((pick) => pick.court || pick.sensitivity !== SensitivityLevel.NORMAL);
+}
+
 function judged({ review, entry, verdicts }: Ruling): SentenceFault {
   const { bulletin, blocks } = review;
   const { context, picks } = bulletin;
@@ -191,7 +200,8 @@ function judged({ review, entry, verdicts }: Ruling): SentenceFault {
   const sources = evidenceSources({ context, picks: scoped });
   const preamble = auditPreamble({ context, picks: scoped });
   const verdict = verdicts.find((candidate) => candidate.n === entry.n);
-  const judgement = judgeSentence({ text: sentence, verdict, sources, preamble });
+  const solemn = isSolemn({ blocks, at, picks });
+  const judgement = judgeSentence({ text: sentence, verdict, sources, preamble, solemn });
 
   return { ...judgement, at, sentence };
 }

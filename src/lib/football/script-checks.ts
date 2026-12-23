@@ -8,8 +8,7 @@ import type { FootballPick } from "./editorial";
 import { articleText } from "./editorial-text";
 import { ScriptSegmentKind } from "./enums/ScriptSegmentKind.enum";
 import { TransferState } from "./enums/TransferState.enum";
-import type { PremierLeagueResult } from "./fixtures";
-import { scoreIssues } from "./score-check";
+import { scoreIssues, type ScoreLine } from "./score-check";
 import { countSpokenWords, scriptWordRange, type ScriptSegment } from "./script";
 import { attributed, hedged, mentionsPick, needsHedge } from "./script-mentions";
 import { hedgePrefix, sentenceSpans } from "./script-patch";
@@ -17,7 +16,7 @@ import { hedgePrefix, sentenceSpans } from "./script-patch";
 /** Những thứ để đối chiếu một kịch bản. */
 export interface ScriptFacts {
   picks: FootballPick[];
-  results: readonly PremierLeagueResult[];
+  results: readonly ScoreLine[];
   mentions: readonly string[];
 }
 

@@ -5,6 +5,7 @@ import { SentenceState } from "@/lib/football/enums/SentenceState.enum";
 import { headlineSegments, type ScriptSegment } from "@/lib/football/script";
 import { blockIssues } from "@/lib/football/script-checks";
 import { dropPick, fallbackHeadline, neutralHeadline, patchText, rebuiltOpening } from "@/lib/football/script-patch";
+import { scoredResults } from "@/lib/football/script-prompts";
 import type { FactIssue } from "@/lib/story/history-types";
 import { reviewSentences, unprovenBlocks, type SentenceFault, type SentenceReview } from "./football-script-sentences";
 import type { Bulletin } from "./football-script-writer";
@@ -34,7 +35,8 @@ interface BlockPatch {
 
 function codeFindings({ bulletin, blocks }: { bulletin: Bulletin; blocks: ScriptSegment[] }): Map<number, FactIssue[]> {
   const { picks, mentions, context } = bulletin;
-  const found = blocks.map((segment) => blockIssues({ segment, picks, mentions, results: context.results }));
+  const results = scoredResults(context);
+  const found = blocks.map((segment) => blockIssues({ segment, picks, mentions, results }));
   const entries = found.map((issues, at) => [at, issues] as const);
   const faulty = entries.filter(([, issues]) => issues.length > 0);
 

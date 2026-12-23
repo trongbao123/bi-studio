@@ -74,5 +74,12 @@ export const ASSERTIVE_WORDS: readonly string[] = [
   "chiêu mộ", "cho biết", "tuyên bố", "khẳng định", "thừa nhận", "tiết lộ", "hài lòng", "khen", "chỉ trích", "phản đối", "muốn", "quan tâm",
   "cân nhắc", "từ chối", "đồng ý", "trở lại", "ra đi", "chấn thương", "vô địch", "xuống hạng", "dẫn đầu", "giành", "khoác áo", "ký",
 ];
+/** Cảm xúc, phát ngôn, việc đã làm: gán cho người hay đội thật thì câu đùa cũng phải có nguồn. */
+export const CLAIMED_WORDS: readonly string[] = [
+  "hài lòng", "vui", "buồn", "khóc", "thất vọng", "tức giận", "lo lắng", "tự tin", "tự hào", "hạnh phúc", "hối hận", "mãn nguyện",
+  "nói", "bảo", "nghĩ", "cho biết", "tuyên bố", "khẳng định", "thừa nhận", "tiết lộ", "chia sẻ", "hứa", "khen", "chê", "chỉ trích", "than",
+  "muốn", "tin rằng", "thắng", "thua", "hòa", "hoà", "ghi bàn", "ký", "gia nhập", "chia tay", "sa thải", "bổ nhiệm", "chấn thương",
+  "vô địch", "xuống hạng", "dẫn đầu",
+];
 /** Mốc thời gian gắn với sự việc; "sáng nay" của lời chào không nằm ở đây. */
 export const EVENT_TIME = /(?<!\p{L})(?:(?:tối|đêm|chiều|sáng) qua|hôm qua|phút (?:thứ )?\d|(?:ngày|tháng) \d|năm ngoái|(?:mùa|tuần) trước|hôm (?:chủ nhật|thứ))/iu;

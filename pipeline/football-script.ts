@@ -8,7 +8,7 @@ import { ScriptSegmentKind } from "@/lib/football/enums/ScriptSegmentKind.enum";
 import { footballUpcoming, type PremierLeagueFixture, type PremierLeagueResult } from "@/lib/football/fixtures";
 import { countSpokenWords, joinSegments, type ScriptSegment } from "@/lib/football/script";
 import { blockIssues, copiedSentences, structureIssues, thresholdFaults } from "@/lib/football/script-checks";
-import { assertBulletinPrompts, type BulletinContext } from "@/lib/football/script-prompts";
+import { assertBulletinPrompts, scoredResults, type BulletinContext } from "@/lib/football/script-prompts";
 import type { FootballStory, NewsWindow } from "@/lib/football/stories";
 import { FootballPromptKey } from "@/lib/prompts/enums/FootballPromptKey.enum";
 import { promptList } from "@/lib/prompts/store";
@@ -73,7 +73,8 @@ function warningsOf({ segments, picks, told }: { segments: ScriptSegment[]; pick
 
 function remainingIssues({ bulletin, verdict, segments }: { bulletin: Bulletin; verdict: AuditVerdict; segments: ScriptSegment[] }): FactIssue[] {
   const { picks, mentions, context } = bulletin;
-  const coded = verdict.blocks.flatMap((segment) => blockIssues({ segment, picks: verdict.picks, mentions, results: context.results }));
+  const results = scoredResults(context);
+  const coded = verdict.blocks.flatMap((segment) => blockIssues({ segment, picks: verdict.picks, mentions, results }));
   const [lead] = verdict.picks;
   const structure = structureIssues({ segments: verdict.blocks, picks: verdict.picks });
   const hard = lead ? thresholdFaults({ segments, picks, lead }) : [];
@@ -130,7 +131,7 @@ function rejectedDraft({ bulletin, editorial, draft }: { bulletin: Bulletin; edi
  * @throws Error khi khung là tập hài, khoá prompt thiếu hay sai, bị huỷ, mất quyền hoặc AI lỗi.
  */
 export async function produceFootballScript(request: FootballScriptRequest): Promise<FootballScriptOutcome> {
-  const { date, edition, results, upcoming, ai, authorize, signal } = request;
+  const { date, edition, results, upcoming, confirmed, ai, authorize, signal } = request;
   assertBulletinPrompts(edition);
   const gate = createAiGate({ authorize, signal });
   const stories = request.stories.slice(0, MAX_STORIES);
@@ -139,7 +140,7 @@ export async function produceFootballScript(request: FootballScriptRequest): Pro
     return unfinished({ editorial, gate, status: FootballScriptStatus.NOT_ENOUGH_NEWS });
   }
 
-  const context = { date, edition, results, upcoming };
+  const context = { date, edition, results, upcoming, confirmed };
   const mentions = promptList(FootballPromptKey.BannedMentions);
   const bulletin = { context, picks: editorial.picks, mentions, ai, gate };
   const draft = await writeBulletin(bulletin);

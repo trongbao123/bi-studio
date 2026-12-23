@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ASSERTIVE_WORDS, EVENT_TIME, GUARDED_CLAIMS, MIN_EVIDENCE_WORDS } from "./constants/evidence.constant";
+import { ASSERTIVE_WORDS, CLAIMED_WORDS, EVENT_TIME, GUARDED_CLAIMS, MIN_EVIDENCE_WORDS } from "./constants/evidence.constant";
 import { normalizeQuote, normalizeQuoteText } from "./editorial-text";
 import { SentenceKind } from "./enums/SentenceKind.enum";
 import { SentenceState } from "./enums/SentenceState.enum";
@@ -42,6 +42,8 @@ export interface SentenceCase {
   sources: readonly EvidenceSource[];
   /** Ngày phát và tên báo, luôn được coi là đã biết. */
   preamble: string;
+  /** Câu thuộc tin không được đùa. */
+  solemn?: boolean;
 }
 
 /** Kết luận của code. */
@@ -86,8 +88,14 @@ interface Answered extends Cited {
   preamble: string;
 }
 
+interface Quoted extends Cited {
+  anchored: Pick<Check, "text" | "anchors">;
+  preamble: string;
+}
+
 const ELLIPSIS = /\.{3}|…/u;
 const ASSERTIVE = wordPattern(ASSERTIVE_WORDS);
+const CLAIMED = wordPattern(CLAIMED_WORDS);
 const MINUTE = /phút (?:thứ )?(\d{1,3})/giu;
 const PROVEN: Judgement = { state: SentenceState.PROVEN, fix: "", note: "" };
 
@@ -218,20 +226,48 @@ function leadNote({ text, anchors }: { text: string; anchors: Anchors }): string
   return "";
 }
 
-function evidenceNote({ text, verdict, sources, preamble }: Answered): string {
-  const everything = sources.map((source) => source.text).join("\n");
-  const known = knownNames(everything);
-  const anchors = anchorsOf({ text, known });
-  if (verdict.kind === SentenceKind.LEAD) {
-    return leadNote({ text, anchors });
-  }
+function claimsSomething({ text, anchors }: { text: string; anchors: Anchors }): boolean {
+  const dated = anchors.numbers.length > 0 || EVENT_TIME.test(text);
+  const attributed = !anonymous(anchors) && CLAIMED.test(text);
+  const guarded = GUARDED_CLAIMS.some(({ said }) => said.test(text));
 
+  return [dated, attributed, guarded].some(Boolean);
+}
+
+function inventedNote({ anchors, everything, preamble }: { anchors: Anchors; everything: string; preamble: string }): string {
+  const corpus = corpusOf({ text: everything, preamble });
+  const names = anchors.names.filter((name) => !hasName({ name, corpus }));
+  const teams = anchors.teams.filter((team) => !corpus.teams.has(team));
+  const listed = [...names, ...teams].join(", ");
+  const fault = `Câu đùa đưa vào tên không có trong hồ sơ: ${listed}.`;
+
+  return listed && fault;
+}
+
+function quotedNote({ anchored, verdict, sources, preamble }: Quoted): string {
   const proof = proofOf({ verdict, sources });
   if (!proof) {
     return "Câu trích không có thật trong bài đã nêu, hoặc quá ngắn.";
   }
 
-  return factNote({ text, anchors, proof, preamble });
+  return factNote({ ...anchored, proof, preamble });
+}
+
+function evidenceNote({ text, verdict, sources, preamble }: Answered): string {
+  const everything = sources.map((source) => source.text).join("\n");
+  const known = knownNames(everything);
+  const anchors = anchorsOf({ text, known });
+  const { kind } = verdict;
+  if (kind === SentenceKind.LEAD) {
+    return leadNote({ text, anchors });
+  }
+
+  const banter = kind === SentenceKind.JOKE && !claimsSomething({ text, anchors });
+  if (banter) {
+    return inventedNote({ anchors, everything, preamble });
+  }
+
+  return quotedNote({ anchored: { text, anchors }, verdict, sources, preamble });
 }
 
 /** Đối chiếu một câu: chưa có trả lời, khai thiếu nguồn, hay dẫn chứng không đứng vững đều không được đi tiếp. */
@@ -241,9 +277,13 @@ export function judgeSentence(sentenceCase: SentenceCase): Judgement {
     return doubt("Câu này chưa được soát.");
   }
 
-  const { supported, nonsense, fix, note } = verdict;
+  const { supported, nonsense, fix, note, kind } = verdict;
   if (nonsense || !supported) {
     return { state: SentenceState.PATCH, fix, note };
+  }
+
+  if (kind === SentenceKind.JOKE && sentenceCase.solemn) {
+    return { state: SentenceState.PATCH, fix: "", note: "Tin toà án hay tin nặng không được đùa." };
   }
 
   const fault = evidenceNote({ ...sentenceCase, verdict });
