@@ -34,15 +34,29 @@ function rate(story: FootballStory): RankedStory {
   return { story, local, score };
 }
 
+function pairOf(article: FootballStory["articles"][number]): string {
+  const inTitle = teamPairOf(article.title);
+  if (inTitle !== "" || matchDayOf(article) === "") {
+    return inTitle;
+  }
+
+  return teamPairOf(`${article.title} . ${article.summary}`);
+}
+
 function matchOf({ articles }: FootballStory): { pair: string; day: string } {
-  const pairs = articles.map((article) => teamPairOf(article.title));
+  const pairs = articles.map(pairOf);
   const days = articles.map(matchDayOf);
 
   return { pair: pairs.find((pair) => pair !== "") ?? "", day: days.find((day) => day !== "") ?? "" };
 }
 
-function capPerMatch(ordered: RankedStory[]): RankedStory[] {
-  const matches = ordered.map((entry) => ({ entry, ...matchOf(entry.story) }));
+/**
+ * Bỏ tin thứ ba trở đi của cùng một cặp đội trong một ngày đấu, giữ nguyên thứ tự.
+ *
+ * @remarks Gọi lại sau khi có thân bài, vì ngày đấu thường chỉ nằm trong thân.
+ */
+export function capStoriesPerMatch(ordered: FootballStory[]): FootballStory[] {
+  const matches = ordered.map((story) => ({ story, ...matchOf(story) }));
   const dated = matches.filter(({ day }) => day !== "").map(({ pair, day }) => [pair, day] as const);
   const knownDays = new Map(dated);
   const counts = new Map<string, number>();
@@ -56,14 +70,16 @@ function capPerMatch(ordered: RankedStory[]): RankedStory[] {
   };
   const kept = matches.filter(withinCap);
 
-  return kept.map(({ entry }) => entry);
+  return kept.map(({ story }) => story);
 }
 
 /** Xếp tin cho khán giả Việt, giới hạn số tin mỗi trận và giữ suất cho tin trong nước. */
 export function rankFootballStories(stories: FootballStory[]): FootballStory[] {
   const ranked = stories.map(rate);
   const byScore = ranked.toSorted((left, right) => right.score - left.score || right.story.publishedAt.getTime() - left.story.publishedAt.getTime());
-  const ordered = capPerMatch(byScore);
+  const scored = byScore.map((entry) => entry.story);
+  const allowed = new Set(capStoriesPerMatch(scored));
+  const ordered = byScore.filter((entry) => allowed.has(entry.story));
   const head = withLocalQuota(ordered);
   const kept = new Set(head);
   const tail = ordered.filter((entry) => !kept.has(entry));

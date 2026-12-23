@@ -1,5 +1,5 @@
 import {
-  ARTICLES_PER_STORY, FOOTBALL_FEEDS, FPL_BOOTSTRAP_URL, FPL_FIXTURES_URL, FUTURE_TOLERANCE_MS, MAX_STORIES, NEWS_FEED_MAX_BYTES,
+  ARTICLES_PER_STORY, FOOTBALL_FEEDS, FPL_BOOTSTRAP_URL, FPL_FIXTURES_URL, FUTURE_TOLERANCE_MS, MAX_STORIES, NEWS_FEED_MAX_BYTES, SPARE_STORIES,
 } from "@/lib/football/constants/news.constant";
 import { buildFootballDossier, footballUsefulWords, hasEnoughFootballNews, selectFootballStories } from "@/lib/football/dossier";
 import type { FootballEdition } from "@/lib/football/enums/FootballEdition.enum";
@@ -8,6 +8,7 @@ import { parseFootballFeed, type FootballArticle, type NewsFeed, type ParsedFeed
 import type { ArticlePage } from "@/lib/football/feed-page";
 import { footballResults, parsePremierLeagueFixtures, type PremierLeagueFixture } from "@/lib/football/fixtures";
 import { teamPairOf } from "@/lib/football/match-day";
+import { capStoriesPerMatch } from "@/lib/football/stories-rank";
 import { footballNewsWindow, mergeFootballStories, type FootballStory, type NewsWindow, type UsedStory } from "@/lib/football/stories";
 import { fetchNewsText } from "./football-news-fetch";
 import { loadArticlePages, type PageStats } from "./football-news-pages";
@@ -154,12 +155,13 @@ async function collectStories({ feeds, window, edition, used, now, fetchImpl }: 
   const dated = redated({ articles: stamped, pages: earlyPages, now });
   const merged = mergeFootballStories({ articles: [...trusted, ...dated], window, used });
   const selected = selectFootballStories({ stories: merged, edition });
-  const candidates = selected.slice(0, MAX_STORIES).flatMap(leadArticles);
+  const candidates = selected.slice(0, MAX_STORIES + SPARE_STORIES).flatMap(leadArticles);
   const unread = candidates.filter((article) => !earlyPages.has(article.url));
   const bodyPages = await loadArticlePages({ articles: unread, fetchImpl });
   const pages = new Map([...earlyPages, ...bodyPages]);
   const filled = selected.map((story) => withStoryBodies({ story, pages }));
-  const stories = selectFootballStories({ stories: filled, edition });
+  const allowed = selectFootballStories({ stories: filled, edition });
+  const stories = capStoriesPerMatch(allowed);
   const requested = [...early, ...unread];
   const stats = pageStats({ requested, pages });
 

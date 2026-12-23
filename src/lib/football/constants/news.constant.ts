@@ -43,6 +43,8 @@ export const PAGE_BUDGET_MS = 60_000;
 export const RETRY_DELAY_MS = 2000;
 /** Chờ tối đa dù máy chủ đòi lâu hơn. */
 export const RETRY_DELAY_MAX_MS = 5000;
+/** Tải thân bài dư ra ngần này tin, để tin lên thay sau khi áp trần vẫn có thân. */
+export const SPARE_STORIES = 10;
 /** Số tin tối đa của một cặp đội trong một ngày đấu. */
 export const MAX_STORIES_PER_MATCH = 2;
 /** Ngày đấu nêu trong bài chỉ tính khi cách lúc đăng không quá ngần này ngày. */
