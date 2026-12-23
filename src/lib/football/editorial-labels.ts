@@ -64,6 +64,7 @@ export function classifyPick(labels: PickLabels) {
   const unconfirmed = [...titles, ...quotes].some((text) => SPECULATION.test(text));
   const court = titles.some((title) => COURT.test(title));
   const notes = [...transferNote, ...sensitivityNote];
+  const downgraded = transfer !== labels.transfer;
 
-  return { transfer, sensitivity, unconfirmed, court, notes };
+  return { transfer, sensitivity, unconfirmed, downgraded, court, notes };
 }

@@ -12,7 +12,7 @@ import type { FactIssue } from "@/lib/story/history-types";
 import { factOf, quoteOf, result, story } from "../tests/fixtures/football-script";
 import { produceFootballScript } from "./football-script";
 
-const NAMES = ["", "Alpha", "Bravo", "Charlie", "Delta", "Echo"];
+const NAMES = ["", "Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot"];
 const STORIES = [1, 2, 3, 4, 5].map((n) => story(n));
 const RESULTS = [result({ home: "Arsenal", away: "Chelsea", homeScore: 2, awayScore: 1 })];
 const OPENING = "Xin chào các bạn đến với bản tin.";
@@ -274,10 +274,14 @@ describe("M3 ngưỡng cứng và viết lại", () => {
     expect(fake.count("writer")).toBe(1);
   });
 
-  it("kể dưới 75% số tin đã chọn không được dựng", async () => {
-    const fake = fakeAi({ editorial: editorialOf([1, 2, 3, 4, 5]), writer: [draft({ ids: [1, 2, 3], sentences: 20 })] });
+  it("kể dưới 75% số tin đã chọn không được dựng dù vẫn đủ 4 tin và đủ độ dài", async () => {
+    const numbers = [1, 2, 3, 4, 5, 6];
+    const stories = numbers.map((n) => story(n));
+    const fake = fakeAi({ editorial: editorialOf(numbers), writer: [draft({ ids: [1, 2, 3, 4], sentences: 20 })] });
+    const outcome = await run({ ai: fake.ai, stories });
 
-    expect((await run({ ai: fake.ai })).status).toBe(FootballScriptStatus.REJECTED);
+    expect(outcome.status).toBe(FootballScriptStatus.REJECTED);
+    expect(outcome.issues.map((item) => item.note)).toEqual(["Thiếu đoạn cho mã tin t5, t6."]);
   });
 
   it("thiếu tin mở đầu không được dựng", async () => {

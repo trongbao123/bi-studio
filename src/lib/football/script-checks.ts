@@ -11,7 +11,7 @@ import { TransferState } from "./enums/TransferState.enum";
 import type { PremierLeagueResult } from "./fixtures";
 import { scoreIssues } from "./score-check";
 import { countSpokenWords, scriptWordRange, type ScriptSegment } from "./script";
-import { attributed, hedged, mentionsPick } from "./script-mentions";
+import { attributed, hedged, mentionsPick, needsHedge } from "./script-mentions";
 import { sentenceSpans } from "./script-patch";
 
 /** Những thứ để đối chiếu một kịch bản. */
@@ -56,7 +56,7 @@ function storyAttribution({ segment, pick }: { segment: ScriptSegment; pick: Foo
 }
 
 function headingHedge({ segment, picks }: { segment: ScriptSegment; picks: FootballPick[] }): FactIssue[] {
-  const open = picks.filter(unconfirmed);
+  const open = picks.filter(needsHedge);
   const note = "Nhắc một tin chưa xác nhận thì phải có từ dè dặt.";
   const about = ({ text, pick }: { text: string; pick: FootballPick }) => segment.storyIds.includes(pick.id) || mentionsPick({ sentence: text, pick, picks });
   const unhedged = (text: string) => !hedged(text) && open.some((pick) => about({ text, pick }));

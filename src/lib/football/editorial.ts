@@ -56,6 +56,7 @@ export interface FootballPick {
   region: FootballRegion;
   court: boolean;
   unconfirmed: boolean;
+  downgraded: boolean;
   evidence: EvidenceQuote[];
   notes: string[];
 }

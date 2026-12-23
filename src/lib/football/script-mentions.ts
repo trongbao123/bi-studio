@@ -1,6 +1,7 @@
 import { NAME_STOPWORDS } from "./constants/news-keywords.constant";
 import { HEDGE_WORDS } from "./constants/script.constant";
 import type { FootballPick } from "./editorial";
+import { TransferState } from "./enums/TransferState.enum";
 import { wordPattern } from "./feed-text";
 import { stripTeamNames } from "./teams";
 
@@ -11,6 +12,11 @@ const HEDGE = wordPattern(HEDGE_WORDS);
 /** Câu (hay tiêu đề) có lời dè dặt. */
 export function hedged(sentence: string): boolean {
   return HEDGE.test(sentence);
+}
+
+/** Tiêu đề, tít và mở đầu chỉ phải dè dặt với tin đồn, chữ đang đồn đoán, hoặc khẳng định của AI đã bị code hạ. */
+export function needsHedge({ unconfirmed, downgraded, transfer }: FootballPick): boolean {
+  return unconfirmed || downgraded || transfer === TransferState.RUMOUR;
 }
 
 function properNames(pick: FootballPick): Set<string> {

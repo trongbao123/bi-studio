@@ -5,9 +5,8 @@ import { stripScores } from "./dossier-scores";
 import type { FootballPick } from "./editorial";
 import { NewsLang } from "./enums/NewsLang.enum";
 import { ScriptSegmentKind } from "./enums/ScriptSegmentKind.enum";
-import { TransferState } from "./enums/TransferState.enum";
 import type { ScriptSegment } from "./script";
-import { mentionsPick } from "./script-mentions";
+import { mentionsPick, needsHedge } from "./script-mentions";
 
 interface Span {
   start: number;
@@ -113,16 +112,12 @@ export function patchText({ text, issues }: { text: string; issues: FactIssue[] 
   return issues.reduce((current, issue) => patchOne({ text: current, issue }), text);
 }
 
-function awaitsConfirmation({ transfer, unconfirmed }: FootballPick): boolean {
-  return unconfirmed || transfer === TransferState.RUMOUR || transfer === TransferState.UNCLEAR;
-}
-
 /** Tít dự phòng khi tít của AI không qua soát: tít báo tiếng Việt đã gỡ tỉ số, không có thì tên mảng. */
 export function fallbackHeadline(pick: FootballPick): string {
   const vietnamese = pick.stories.find((story) => story.lang === NewsLang.VI);
   const headline = vietnamese ? stripScores(vietnamese.title) : `Tin ${REGION_NAMES[pick.region]}`;
 
-  return awaitsConfirmation(pick) ? `Tin chưa xác nhận: ${headline}` : headline;
+  return needsHedge(pick) ? `Tin chưa xác nhận: ${headline}` : headline;
 }
 
 /** Mở đầu dựng lại từ tít đã soát của tin đứng đầu mới. */
