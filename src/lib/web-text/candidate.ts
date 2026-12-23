@@ -5,6 +5,9 @@ import { currentElderReviewCopy } from "@/lib/story/life-elder-review-copy";
 import { LifeElderRewriteState } from "@/lib/story/enums/LifeElderRewriteState.enum";
 import type { WebTextCandidate, WebTextRecord } from "./web-text.types";
 
+/** Dạng viết dấu truyện; phải khớp `md5()` của Postgres. */
+const DIGEST_ENCODING = "hex";
+
 /** Phần nguồn quyết định metadata; lượt dựng đưa `content`, hàng việc đưa `contentDigest` tính ở DB. */
 type StorySource = Pick<WebTextCandidate, "content" | "chapterTitle" | "elderProfile" | "meta"> & Partial<Pick<WebTextCandidate, "contentDigest">>;
 
@@ -26,10 +29,10 @@ export function reviewedCopyOf({ content, chapterTitle, meta }: StorySource) {
 export function storyHashOf(source: StorySource): string {
   const reviewed = reviewedCopyOf(source) ?? null;
   const elder = source.elderProfile ?? null;
-  const digest = source.contentDigest ?? createHash("md5").update(source.content).digest("hex");
+  const digest = source.contentDigest ?? createHash("md5").update(source.content).digest(DIGEST_ENCODING);
   const parts = JSON.stringify([digest, source.chapterTitle, elder, reviewed]);
 
-  return createHash("sha256").update(parts).digest("hex");
+  return createHash("sha256").update(parts).digest(DIGEST_ENCODING);
 }
 
 /**
