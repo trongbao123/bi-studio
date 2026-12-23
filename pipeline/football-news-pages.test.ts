@@ -13,7 +13,7 @@ const vnItems = TITLES.map((title, index) => item({ title, link: ["https://vnexp
 const espnItems = ["fresh", "stale", "broken"].map((slug) => item({ title: "Rovers sign " + slug, link: "https://www.espn.com/soccer/" + slug }));
 const vnFeed = feedOf(vnItems);
 const espnFeed = feedOf(espnItems);
-const datedPage = (date: string) => `<script type="application/ld+json">{"datePublished":"${date}"}</script><div class="article-body"><p>${SENTENCE}</p></div>`;
+const datedPage = (date: string) => `<script type="application/ld+json">{"@type":"NewsArticle","datePublished":"${date}"}</script><div class="article-body"><p>${SENTENCE}</p></div>`;
 const responses: Record<string, () => Response> = {
   "https://vnexpress.net/rss/the-thao.rss": () => new Response(vnFeed),
   "https://www.espn.com/espn/rss/soccer/news": () => new Response(espnFeed),

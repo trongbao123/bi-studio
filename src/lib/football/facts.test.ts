@@ -88,7 +88,7 @@ describe("3 chỉ gộp khi chắc", () => {
 
   it("tối đa hai tin một cặp đội một ngày đấu trong 25 tin đầu", () => {
     const pair = ["Arsenal thắng Man Utd", "Keane trách Man Utd sau trận gặp Arsenal", "Arteta khen Arsenal trước Man Utd", "Haaland bất bình với Man Utd và Arsenal"]
-      .map((title) => article({ title, body: "Tối 22/12." }));
+      .map((title) => article({ title }));
     const surname = (index: number) => ["Zed", "abcdefghij"[index % 10], "klmnopqrst"[Math.floor(index / 10)]].join("");
     const filler = Array.from({ length: 24 }, (_, index) => article({ title: "Rovers sign " + surname(index), lang: NewsLang.EN }));
     const top = merge(...pair, ...filler).slice(0, 25);
