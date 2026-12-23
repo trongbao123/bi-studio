@@ -55,10 +55,10 @@ describe("B1 M1 tải trang bài", () => {
     expect(espn.map((article) => [article.title, article.publishedAt.toISOString()])).toEqual([["Rovers sign fresh", "2026-12-23T02:00:00.000Z"]]);
   });
 
-  it("ngày đấu chỉ có trong thân bài thì trần cặp đội áp sau khi tải", async () => {
-    const titles = ["HAGL thoát nhóm cuối bảng", "Pleiku mở hội cùng HAGL", "Jacintho giúp HAGL đổi vận"];
+  it("ngày đấu chỉ có trong thân bài thì gộp trận sau khi tải, không mất bài", async () => {
+    const titles = ["HAGL thoát nhóm cuối bảng", "Pleiku mở hội cùng HAGL", "Jacintho giúp HAGL thắng"];
     const items = titles.map((title, index) => item({ title, link: ["https://vnexpress.net/h", index, ".html"].join("") }).replace("</title>", "</title><description>Trận gặp Hà Tĩnh.</description>"));
-    const dated = () => new Response('<article class="fck_detail"><p>Tối 22/12, sân Pleiku kín chỗ.</p></article>');
+    const dated = () => new Response('<article class="fck_detail"><p>Tối 22/12, chủ nhà thắng 1-0.</p></article>');
     const fetchImpl = vi.fn(async (input: Parameters<typeof fetch>[0]) => {
       const url = String(input);
       if (url === "https://vnexpress.net/rss/the-thao.rss") return new Response(feedOf(items));
@@ -67,7 +67,19 @@ describe("B1 M1 tải trang bài", () => {
     });
     const news = await collectFootballNews({ ...REQUEST, fetchImpl });
 
-    expect(news.stories.filter((story) => story.title.includes("HAGL"))).toHaveLength(2);
+    const matches = news.stories.filter((story) => story.title.includes("HAGL"));
+
+    expect(matches.map((story) => story.articles.length)).toEqual([3]);
+  });
+
+  it("bài nào không vào tin nào cũng có lý do ghi lại", async () => {
+    const news = await collectFootballNews({ ...REQUEST, fetchImpl: fakeFetch() });
+    const inStories = news.stories.flatMap((story) => story.articles.map((article) => article.url));
+    const fromFeeds = news.feeds.flatMap((feed) => feed.articles.map((article) => article.url));
+    const dropped = new Set(news.dropped.map((entry) => entry.url));
+
+    expect(fromFeeds.filter((url) => !inStories.includes(url) && !dropped.has(url))).toEqual([]);
+    expect(news.dropped.map((entry) => entry.reason).join()).toContain("ESPN");
   });
 
   it("429 thì chờ rồi thử lại đúng một lần", async () => {

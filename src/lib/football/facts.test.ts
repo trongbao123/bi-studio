@@ -51,6 +51,7 @@ describe("2 tin đã dùng chỉ được gợi ý", () => {
 
 describe("3 chỉ gộp khi chắc", () => {
   const body = "Tối 22/12, hai đội gặp nhau trên sân Pleiku.";
+  const report = "Tối 22/12, chủ nhà thắng 1-0.";
 
   it.each([
     ["Arsenal hạ Liverpool", "Liverpool hạ Arsenal"],
@@ -66,13 +67,13 @@ describe("3 chỉ gộp khi chắc", () => {
   });
 
   it("cùng cặp đội và cùng ngày đấu đọc từ thân bài thì gộp", () => {
-    const stories = merge(article({ title: "HAGL thắng sát nút Hà Tĩnh", body }), article({ title: "Pleiku mở hội khi Hà Tĩnh trắng tay trước HAGL", body: "Trận đấu rạng sáng 22.12 có nhiều cơ hội." }));
+    const stories = merge(article({ title: "HAGL thắng sát nút Hà Tĩnh", body: report }), article({ title: "Pleiku mở hội khi Hà Tĩnh trắng tay trước HAGL", body: "Trận đấu rạng sáng 22.12 kết thúc 1-0." }));
 
     expect(stories).toHaveLength(1);
   });
 
   it("cùng cặp đội khác ngày đấu thì để rời", () => {
-    const stories = merge(article({ title: "HAGL thắng sát nút Hà Tĩnh", body }), article({ title: "Pleiku mở hội khi Hà Tĩnh trắng tay trước HAGL", body: "Trận lượt đi tối 20/12 rất căng." }));
+    const stories = merge(article({ title: "HAGL thắng sát nút Hà Tĩnh", body: report }), article({ title: "Pleiku mở hội khi Hà Tĩnh trắng tay trước HAGL", body: "Trận lượt đi tối 20/12 hoà 1-1." }));
 
     expect(stories).toHaveLength(2);
   });
@@ -86,29 +87,6 @@ describe("3 chỉ gộp khi chắc", () => {
     expect(stories).toHaveLength(1);
   });
 
-  it("tối đa hai tin một cặp đội một ngày đấu trong 25 tin đầu", () => {
-    const pair = ["Arsenal thắng Man Utd", "Keane trách Man Utd sau trận gặp Arsenal", "Arteta khen Arsenal trước Man Utd", "Haaland bất bình với Man Utd và Arsenal"]
-      .map((title) => article({ title }));
-    const surname = (index: number) => ["Zed", "abcdefghij"[index % 10], "klmnopqrst"[Math.floor(index / 10)]].join("");
-    const filler = Array.from({ length: 24 }, (_, index) => article({ title: "Rovers sign " + surname(index), lang: NewsLang.EN }));
-    const top = merge(...pair, ...filler).slice(0, 25);
-
-    expect(top.filter((story) => story.title.includes("Arsenal"))).toHaveLength(2);
-    expect(top).toHaveLength(25);
-  });
-});
-
-describe("3 trần cặp đội đọc cả tóm tắt khi rõ ngày đấu", () => {
-  const titles = ["HAGL thoát nhóm cuối bảng", "Pleiku mở hội cùng HAGL", "Jacintho giúp HAGL đổi vận", "Thầy trò HAGL ăn mừng"];
-  const about = (summary: string) => merge(...titles.map((title) => article({ title, summary })));
-
-  it("tít một đội nhưng tóm tắt nêu cặp và ngày thì chỉ giữ hai tin", () => {
-    expect(about("Trận gặp Hà Tĩnh tối 22/12 rất căng.")).toHaveLength(2);
-  });
-
-  it("không rõ ngày thì không áp trần theo tóm tắt", () => {
-    expect(about("Trận gặp Hà Tĩnh rất căng.")).toHaveLength(4);
-  });
 });
 
 describe("4 từng bài có giờ và id", () => {

@@ -65,12 +65,12 @@ describe("hồ sơ bản tin", () => {
     expect(source.text).toContain("VnExpress: Man Utd còn cứu được không? Chưa rõ.");
   });
 
-  it("tối đa 25 bài", () => {
-    const titles = Array.from({ length: 40 }, (_, index) => `Cầu thủ Zed${"abcdefghij"[index % 10]}${"klmnopqrst"[Math.floor(index / 10)]} giải nghệ`);
+  it("tối đa 40 bài", () => {
+    const titles = Array.from({ length: 50 },(_, index) => `Cầu thủ Zed${"abcdefghij"[index % 10]}${"klmnopqrst"[Math.floor(index / 10)]} giải nghệ`);
     const many = merge(titles.map((title) => article({ title })));
 
-    expect(many.length).toBeGreaterThan(25);
-    expect(dossierOf({ list: many }).sources).toHaveLength(25);
+    expect(many.length).toBeGreaterThan(40);
+    expect(dossierOf({ list: many }).sources).toHaveLength(40);
   });
 });
 
