@@ -156,7 +156,6 @@ export type LifeHookInput = {
 /** Giây kết thúc phần hook: câu thoại được nhấc (cũ) hoặc đoạn teaser + câu nối (mới); không có hook → 0. */
 export function lifeHookSecondsFor(o: LifeHookInput): number {
   if (o.opening?.isNatural) {
-    // Câu thoại tự nhiên có thể chung cue với phần dẫn, nên đo theo tỉ lệ thay vì đòi khớp ranh giới cue.
     const seconds = measureTeaserLeadSeconds({ lead: o.opening.quote, cues: o.cues, warn: o.warn });
 
     return Math.min(MAX_HOOK_SCORE_SECONDS, seconds);

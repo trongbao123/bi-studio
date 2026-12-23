@@ -1,7 +1,6 @@
-import { REQUIRED_EDITORIAL_SCORES, type QcCriterion, type QcWindowVerdict } from "./qc-types";
+import { REQUIRED_EDITORIAL_SCORES, VISUAL_MATCH_CRITERION, type QcCriterion, type QcWindowVerdict } from "./qc-types";
 
-/** Tiêu chí không áp dụng cho radio: nền cảnh chung và người dẫn cố định là chủ đích, không minh hoạ lời kể. */
-const RADIO_IGNORED_CRITERION: QcCriterion = "visualMatch"; // clean-scan-allow: tiêu chí là union chuỗi QcCriterion, không có enum
+const RADIO_IGNORED_CRITERION = VISUAL_MATCH_CRITERION;
 
 /** Tiêu chí dựng bắt buộc đạt của video radio. */
 export const RADIO_EDITORIAL_SCORES: readonly QcCriterion[] = REQUIRED_EDITORIAL_SCORES.filter((criterion) => criterion !== RADIO_IGNORED_CRITERION);

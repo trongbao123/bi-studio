@@ -4,23 +4,23 @@ import { NARRATOR, stripTags, type Script, type Turn } from "./voice-cast";
 
 type DialogueCandidate = { turnIndex: number; quote: string; start: number };
 type ChooseDialogue = (quotes: string[]) => Promise<string>;
+interface ScriptLine { script: Script; line: DialogueCandidate }
+interface NaturalOpening { script: Script; original: string; quote: string }
+interface OpeningRequest { script: Script; original: string; choose: ChooseDialogue }
 
 const MAX_QUOTE_WORDS = 75;
 export const MAX_HOOK_SCORE_SECONDS = 30;
 
-/** Lời đọc mở bằng dấu thoại hoặc gạch đầu dòng. */
 const SPEECH_OPENING = /^(?:[“"«]|[—–-]\s*)/u;
 
-/** Câu thoại đứng đầu lời đọc, trong ngoặc hoặc sau gạch đầu dòng. */
-const OPENING_SPEECH = /^(?:[“"«]\s*([^”"»]+?)\s*[”"»]|[—–-]\s*([^.!?…\n]+[.!?…]*))/u;
+const OPENING_SPEECH = /^(?:“([^”]+)”|«([^»]+)»|"([^"]+)"|[—–-]\s*([^.!?…\n]+[.!?…]*))/u;
 
-/** Lời dẫn còn chờ câu thoại theo sau: rút câu đó đi thì lời dẫn bị cụt. */
+const QUOTATION = /[“"]([^”"\n]+)[”"]|«([^»\n]+)»/gu;
+
 const DANGLING_LEAD_IN = /(?:[:,]|(?:nói|hỏi|quát|đáp|thốt lên|thì thầm|gằn giọng|hét)(?: rằng)?)$/iu;
 
-/** Lời kể nhắc ngược tới câu thoại vừa đứng trước nó. */
 const BACK_REFERENCE = /^(?:Câu nói|Câu|Lời)(?!\p{L})[^.!?…]{0,40}?\s(?:ấy|đó)(?!\p{L})/u;
 
-/** Dấu thoại và khoảng trắng bao quanh phần lời còn lại. */
 const QUOTE_EDGES = /^[\s“”"«»–—-]+|[\s“”"«»–—-]+$/gu;
 
 const spokenWords = (text: string) => stripTags(text).normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
@@ -31,10 +31,12 @@ function dialogueCandidates(script: Script, original: string): DialogueCandidate
   for (const [turnIndex, turn] of script.turns.entries()) {
     const text = stripTags(turn.text).normalize("NFC");
     const quotations: string[] = [];
-    for (const match of text.matchAll(/[“"]([^”"\n]+)[”"]/gu)) {
+    for (const match of text.matchAll(QUOTATION)) {
       const introduction = text.slice(0, match.index).trim();
       if (turn.speaker === NARRATOR && introduction && !/(?:nói|hỏi|quát|đáp|thốt lên|thì thầm|gằn giọng|hét)(?: rằng)?[:,]?$/iu.test(introduction)) continue;
-      quotations.push(match[1]);
+
+      const quoted = match.slice(1).find(Boolean) ?? "";
+      quotations.push(quoted.trim());
     }
     if (!quotations.length && (turn.speaker !== NARRATOR || /^[-–—]\s/u.test(text))) quotations.push(text.replace(/^[-–—]\s*/u, ""));
     for (const quote of quotations) {
@@ -45,8 +47,7 @@ function dialogueCandidates(script: Script, original: string): DialogueCandidate
   return candidates;
 }
 
-/** Câu thoại rời khỏi chỗ cũ mà câu dẫn trước hoặc lời nhắc sau nó không bị cụt. */
-function isLiftable(script: Script, line: DialogueCandidate): boolean {
+function isLiftable({ script, line }: ScriptLine): boolean {
   const spokenText = (turn: Turn | undefined) => stripTags(turn?.text ?? "").normalize("NFC");
   const text = spokenText(script.turns[line.turnIndex]);
   const head = text.slice(0, line.start).replace(QUOTE_EDGES, "");
@@ -57,7 +58,6 @@ function isLiftable(script: Script, line: DialogueCandidate): boolean {
   return !DANGLING_LEAD_IN.test(before) && !BACK_REFERENCE.test(after);
 }
 
-/** Câu thoại chương đã tự đặt ở đầu (sau lời chào); null khi chương không mở bằng thoại. */
 function naturalOpeningQuote(original: string): string | null {
   const { rest } = splitLeadGreeting(original);
   if (!SPEECH_OPENING.test(rest)) {
@@ -66,8 +66,7 @@ function naturalOpeningQuote(original: string): string | null {
 
   const match = OPENING_SPEECH.exec(rest);
   const [firstLine] = rest.split("\n");
-  // Nhóm 1 là thoại trong ngoặc, nhóm 2 là thoại gạch đầu dòng; thiếu dấu đóng thì lấy cả dòng đầu.
-  const speech = match?.slice(1).find(Boolean);
+  const speech = match?.slice(1).find(Boolean)?.trim();
 
   return speech ?? firstLine;
 }
@@ -86,29 +85,26 @@ function openingFor(script: Script, line: DialogueCandidate): { quote: string; s
 }
 
 /** Phần mở đầu đã đạo diễn. */
-export type DirectedOpening = {
+export interface DirectedOpening {
   /** Câu thoại mở video. */
   quote: string;
   /** Kịch bản theo đúng thứ tự sẽ đọc. */
   script: Script;
   /** true khi chương tự mở bằng câu thoại này, không nhấc từ chỗ khác. */
   isNatural?: boolean;
-};
+}
 
-/** Giữ nguyên thứ tự chương đã tự mở bằng thoại, chỉ dời lời chào đứng đầu. */
-function naturalOpening(script: Script, original: string, quote: string): DirectedOpening {
-  const from = script.turns.findIndex((turn) => spokenWords(turn.text));
-  const turns = deferGreeting({ turns: script.turns, from, original, lifted: null });
+function naturalOpening({ script, original, quote }: NaturalOpening): DirectedOpening {
+  const turns = deferGreeting({ turns: script.turns, original, lifted: null });
 
   return { quote, script: { ...script, turns }, isNatural: true };
 }
 
-/** Nhấc một câu thoại rút đi được lên đầu; null khi câu nào rút đi văn cũng cụt. */
-async function liftedOpening(script: Script, original: string, choose: ChooseDialogue): Promise<DirectedOpening | null> {
+async function liftedOpening({ script, original, choose }: OpeningRequest): Promise<DirectedOpening | null> {
   const found = dialogueCandidates(script, original);
   if (!found.length) throw new Error("Đạo diễn giọng chưa xác minh được câu thoại mở đầu trong chương.");
 
-  const candidates = found.filter((line) => isLiftable(script, line));
+  const candidates = found.filter((line) => isLiftable({ script, line }));
   if (!candidates.length) return null;
 
   const first = candidates[0];
@@ -118,7 +114,7 @@ async function liftedOpening(script: Script, original: string, choose: ChooseDia
   if (!line) throw new Error("Lời thoại đạo diễn chọn không khớp nguyên văn chương.");
 
   const opening = openingFor(script, line);
-  const turns = deferGreeting({ turns: opening.script.turns, from: 1, original, lifted: quote });
+  const turns = deferGreeting({ turns: opening.script.turns, original, lifted: quote });
 
   return { quote, script: { ...opening.script, turns } };
 }
@@ -130,10 +126,10 @@ async function liftedOpening(script: Script, original: string, choose: ChooseDia
 export async function directLifeOpening(script: Script, original: string, choose: ChooseDialogue): Promise<DirectedOpening | null> {
   const natural = naturalOpeningQuote(original);
   if (natural) {
-    return naturalOpening(script, original, natural);
+    return naturalOpening({ script, original, quote: natural });
   }
 
-  return liftedOpening(script, original, choose);
+  return liftedOpening({ script, original, choose });
 }
 
 /** Mọi bản truyện-đã-rút-câu-mở khả dĩ (một bản cho mỗi câu thoại ứng viên) — để nhận ra khoá cache Đạo diễn cũ đã sinh từ câu mở nào, không cần gọi AI. */

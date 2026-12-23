@@ -1,7 +1,6 @@
 // remaster:<id> — chặn đỉnh tiếng của video ĐÃ dựng mà không dựng lại hình (#10013: đỉnh +2,5 dBTP trượt QC máy).
 // Tải long.mp4 từ release → hạ 48 kHz + alimiter + mờ vào (đã chuẩn hoá độ to nên KHÔNG loudnorm lại) → remux `-c:v copy`
 // → thay asset → gắn QC mới vào đúng asset mới → chạy lại QC → ghi trạng thái theo quyết định QC. CLI: render.ts "remaster:<id>".
-import { usesRadioFormat } from "@/lib/story/visual-format";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -11,6 +10,7 @@ import { chapters, series, videos } from "@/db/schema";
 import { publishPolicy } from "@/lib/crew/publish-policy";
 import { bindExportQc } from "@/lib/crew/qc-provenance";
 import { loadQcThresholds } from "@/lib/crew/qc-score";
+import { usesRadioFormat } from "@/lib/story/visual-format";
 import { escapeHtml, notify, WEB_URL } from "@/lib/notify";
 import { loadSecrets } from "@/lib/secrets";
 import { exportPeakGuard } from "./audio-limits";
@@ -18,6 +18,7 @@ import { qcDecisionStatus, qcKeptProblems } from "./crew/qc-outcome";
 import { reviewFinalExport, videoQcFromRevision } from "./crew/revision";
 import { duration, ffmpeg } from "./ffmpeg";
 import { metadataHold } from "./life-meta-hold";
+import { radioQcContext } from "./radio-qc-context";
 import { canonicalLongAssetName, downloadReleaseAsset, ensureRelease, uploadAsset } from "./release";
 
 const LONG_ASSET = "long.mp4";
@@ -53,7 +54,8 @@ export async function remasterVideo(videoId: number): Promise<void> {
 
     const radio = usesRadioFormat({ visualFormat: v.visualFormat, series: s });
     const title = v.meta?.title ?? c.title;
-    const context = `Kiểm tra lại bản xuất "${title}" sau khi chặn đỉnh tiếng (hình giữ nguyên).`;
+    const returnNote = v.meta?.qcReturn?.note;
+    const context = radio ? radioQcContext({ title, returnNote }) : `Kiểm tra lại bản xuất "${title}" sau khi chặn đỉnh tiếng (hình giữ nguyên).`;
     const review = await reviewFinalExport({
       videoId, file: out, channel, cues: [], seconds,
       radio,

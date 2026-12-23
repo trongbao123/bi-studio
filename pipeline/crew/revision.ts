@@ -225,7 +225,6 @@ type QcRoundInput = {
   coldOpen?: ColdOpenInfo;
   windows: QcWindow[];
   deps: RunQcAndReviseDeps;
-  /** Video radio: không chấm hình theo lời kể. */
   radio?: boolean;
 };
 
@@ -269,10 +268,10 @@ function assessEditorialWindows({ windows, verdicts, passScore, criteria }: Edit
  * ném thẳng lên cho `runQcAndRevise` tự quyết (ghi `qc` job fail, dừng vòng sửa an toàn).
  */
 async function qcRound(o: QcRoundInput) {
-  const machine = await o.deps.machineQc({ file: o.file, expectedSeconds: o.seconds, cues: cuesInFileTime(o.cues, o.coldOpen) });
+  const machine = await o.deps.machineQc({ file: o.file, expectedSeconds: o.seconds, cues: cuesInFileTime(o.cues, o.coldOpen), radio: o.radio });
   const passScore = o.thresholds.pass;
   const reviewContext = `${o.context}\nNgưỡng đạt của từng tiêu chí dựng là ${passScore}/100. Với mỗi tiêu chí bắt buộc dưới ngưỡng, ghi lỗi đã quan sát, khoảng giây và cách sửa đúng tiêu chí.`;
-  const reviews: WindowReviews & { failures: WindowFailure[] } = o.deps.reviewBatch
+  const reviews: WindowReviews = o.deps.reviewBatch
     ? await o.deps.reviewBatch({ windows: o.windows, file: o.file, context: reviewContext, cues: cuesInFileTime(o.cues, o.coldOpen) })
     : await reviewAllWindows(o.windows, o.file, reviewContext, o.deps.reviewWindow);
   const { reviewedWindows, failures, engine } = reviews;

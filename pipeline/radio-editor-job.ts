@@ -27,6 +27,8 @@ import { RadioMediaFile } from "@/lib/radio-editor/enums/RadioMediaFile.enum";
 import { LIFE_STORY_CHANNEL } from "@/lib/story/constants/visual-format.constant";
 import { heldExportPatch } from "./life-meta-hold";
 import { qcDecisionStatus } from "./crew/qc-outcome";
+import { radioQcContext } from "./radio-qc-context";
+import type { Cue } from "./text";
 import { RADIO_ENCODER } from "./constants/radio-compositor.constant";
 import { runUrl } from "./crew";
 import { reviewFinalExport, videoQcFromRevision } from "./crew/revision";
@@ -365,6 +367,25 @@ async function buildExportStoryboard(exported: ExportedRadio): Promise<void> {
   await buildStoryboard({ videoId, releaseId, videoFile: file, sourceAssetId: assetId, dir, segments });
 }
 
+interface EditorExport {
+  videoId: number;
+  file: string;
+  duration: number;
+  cues: Cue[];
+  title: string;
+  video: typeof videos.$inferSelect;
+  snapshot: RadioExportSnapshot;
+}
+
+function reviewEditorExport({ videoId, file, duration, cues, title, video, snapshot }: EditorExport) {
+  const radio = !snapshot.source.lifeScenes;
+  const returnNote = video.meta?.qcReturn?.note;
+  const context = radio ? radioQcContext({ title, returnNote }) : title;
+  const policy = RADIO_EXPORT_CONTRACT.ownerPolicy;
+
+  return reviewFinalExport({ videoId, file, channel: LIFE_STORY_CHANNEL, seconds: duration, cues, context, radio, policy });
+}
+
 /** Chỉ một runner nhận job; chuyển con trỏ media sau khi đối chiếu lại nguồn đã khoá. */
 export async function runRadioEditorJob(jobId: number) {
   const [job] = await db().update(crewJobs).set({ status: RadioJobStatus.Running, startedAt: new Date(), runUrl: runUrl() })
@@ -395,7 +416,7 @@ export async function runRadioEditorJob(jobId: number) {
     const rendered = await renderRadioEditorSnapshot({ dir, snapshot, releaseId, assets: video.assets });
     const { duration, cues, segments, title } = rendered.model;
     const file = await fitForRelease(rendered.file, duration);
-    const review = await reviewFinalExport({ videoId, file, channel: LIFE_STORY_CHANNEL, seconds: duration, cues, context: title, policy: "approve", radio: !snapshot.source.lifeScenes }); // clean-scan-allow: PublishPolicy là union chuỗi, không có enum
+    const review = await reviewEditorExport({ videoId, file, duration, cues, title, video, snapshot });
     const token = randomUUID().replaceAll("-", "");
     const assetId = await uploadAsset(videoId, releaseId, file, `edit-export-${jobId}-${token}.mp4`);
     const voiceId = await uploadAsset(videoId, releaseId, rendered.voice, `edit-voice-${jobId}.m4a`);
