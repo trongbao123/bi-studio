@@ -124,6 +124,31 @@ describe("AC-8 planFootballScenes", () => {
     expect(longestRun(scenes)).toBeLessThanOrEqual(3);
   });
 
+  it("ý chính là câu trọn của lời đọc, không phải mảnh phụ đề", () => {
+    const sentence = "Tiền đạo trẻ sẽ còn được theo dõi trong kỳ chuyển nhượng mùa đông.";
+    const segments = [...scriptInput().segments];
+    segments[1] = { kind: "tin", storyIds: ["t1"], text: sentence };
+    const timings = timingsOf({ seconds: [5, 20, 5] });
+    timings[1].cues = [
+      { start: 5, end: 15, text: "Tiền đạo trẻ sẽ còn được theo dõi trong" },
+      { start: 15, end: 25, text: "kỳ chuyển nhượng mùa đông." },
+    ];
+    const scenes = planFootballScenes({ input: scriptInput({ segments }), timings });
+    const points = scenes.filter((scene) => scene.kind === FootballSceneKind.POINT);
+
+    expect(points.length).toBeGreaterThan(0);
+    points.forEach((scene) => expect(scene.body).toBe(sentence));
+  });
+
+  it.each([12, 20, 40])("đoạn kết quả dài %i giây đưa đủ 8 trận lên hình", (length) => {
+    const results = Array.from({ length: 8 }, (_item, at) => match({ home: `Chủ ${at}`, away: `Khách ${at}`, homeScore: 1, awayScore: 0, id: at }));
+    const input = scriptInput({ results, segments: [...scriptInput().segments, RESULTS_SEGMENT] });
+    const scenes = plan({ input, seconds: [5, 10, 5, length] });
+    const shown = new Set(scenes.flatMap((scene) => scene.matches.map((row) => row.home)));
+
+    expect(shown.size).toBe(8);
+  });
+
   it("lịch đấu ghi giờ Việt Nam", () => {
     const upcoming = [{ id: 9, kickoff: new Date("2026-12-23T19:30:00Z"), finished: false, started: false, home: "Spurs", away: "Man Utd", homeScore: null, awayScore: null }];
     const input = scriptInput({ upcoming, segments: [...scriptInput().segments, FIXTURES_SEGMENT] });
