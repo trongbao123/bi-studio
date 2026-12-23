@@ -133,6 +133,17 @@ describe("bắt nhầm lộ ra khi phát lại câu trả lời cũ", () => {
   });
 });
 
+describe("tên viết tắt trong bài", () => {
+  it("'TP HCM' của báo chứng minh được 'Thành phố Hồ Chí Minh'", () => {
+    const source = { id: "h1", text: "Báo, đăng 09:00 ngày 23/12: Công an TP HCM gặp Đồng Nai ngày 26/12." };
+    const evidence = [{ source: "h1", quote: "Công an TP HCM gặp Đồng Nai ngày 26/12." }];
+    const verdict: SentenceVerdict = { n: 1, kind: SentenceKind.FACT, supported: true, nonsense: false, evidence, fix: "", note: "" };
+    const text = "Công an Thành phố Hồ Chí Minh gặp Đồng Nai ngày 26/12.";
+
+    expect(judgeSentence({ text, verdict, sources: [source], preamble: PREAMBLE })).toMatchObject({ note: "" });
+  });
+});
+
 describe("minor tỉ số và bản vá", () => {
   const results = [
     { home: "CLB Hà Nội", away: "Thép Xanh Nam Định", homeScore: 1, awayScore: 3 },

@@ -559,6 +559,38 @@ describe("review lát 4b", () => {
     expect(sizes[2]).toBe(sizes[0]);
   });
 
+  it("câu đùa hỏi lại vẫn không đạt thì bỏ câu đùa, giữ tin", async () => {
+    const joke = "Đá kiểu này thủng 99 bàn mất thôi.";
+    const fake = fakeAi({ writer: [draft({ extra: { 2: joke } })], isJoke: (sentence) => sentence === joke });
+    const outcome = await run({ ai: fake.ai });
+
+    expect(spokenIds(outcome)).toContain("t2");
+    expect(outcome.content).not.toContain(joke);
+    expect(outcome.status).toBe(FootballScriptStatus.READY);
+  });
+
+  it("câu tỉ số không sửa được, hết lượt hỏi thì xoá câu, giữ tin", async () => {
+    const wrong = "Arsenal thắng Brighton 9-0.";
+    const fake = fakeAi({ writer: [draft({ extra: { 1: wrong } })] });
+    const outcome = await run({ ai: fake.ai });
+
+    expect(spokenIds(outcome)).toContain("t1");
+    expect(outcome.content).not.toContain(wrong);
+    expect(outcome.status).toBe(FootballScriptStatus.READY);
+  });
+
+  it("lô soát lỗi được hỏi lại ngay, không ăn mất vòng vá", async () => {
+    const chain = [
+      issue({ quote: lineOf(2), fix: "Lỗi vòng 1." }), issue({ quote: "Lỗi vòng 1.", fix: "Lỗi vòng 2." }),
+      issue({ quote: "Lỗi vòng 2.", fix: "Đội hai đã sửa xong." }),
+    ];
+    const fake = fakeAi({ review: [chain], failOnce: true });
+    const outcome = await run({ ai: fake.ai });
+
+    expect(spokenIds(outcome)).toContain("t2");
+    expect(outcome.content).toContain("Đội hai đã sửa xong.");
+  });
+
   it("quá hạn khâu viết và soát thì thất bại rõ ràng", async () => {
     const fake = fakeAi({ delayMs: 40 });
 
