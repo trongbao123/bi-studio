@@ -35,11 +35,11 @@ describe("trình sửa kịch bản kiểu notebook: CSS (AC-4, AC-10)", () => {
     expect(CSS).toMatch(/\.ch-nb-block\[data-warning="true"\][^{]*\{[^}]*box-shadow:\s*inset 3px 0 0 var\(--bad\)/);
   });
 
-  it("AC-5: thanh Lưu và dựng lại dính đáy", () => {
+  it("AC-5: thanh Lưu và dựng lại dính đáy, nằm trên thanh tab điện thoại", () => {
     const rule = ruleOf(".ch-nb-bar");
 
     expect(rule).toMatch(/position:\s*sticky/);
-    expect(rule).toMatch(/bottom:\s*0/);
+    expect(rule).toMatch(/bottom:\s*var\(--tabbar-h\)/);
   });
 
   it("AC-4: ô sửa tự dãn, không thanh cuộn riêng, không hộp lồng hộp", () => {

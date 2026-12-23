@@ -78,3 +78,20 @@ describe("xưởng chưa có nguồn dựng (AC-6)", () => {
     expect(WORKBENCH_CSS).toMatch(/\.wb-root \.btn-primary\s*\{[^}]*background:\s*var\(--ui-cta/);
   });
 });
+
+describe("xưởng cùng bản sắc B (AC-6)", () => {
+  it("AC-6: nền panel, vạch và góc lấy token --ui-*, không lấy xanh đen của globals", () => {
+    const root = ruleOf(".wb-root");
+
+    expect(root).toMatch(/--wb-panel:\s*var\(--ui-panel/);
+    expect(root).toMatch(/--wb-panel-2:\s*var\(--ui-panel-2/);
+    expect(root).toMatch(/--wb-line:\s*var\(--ui-line/);
+    expect(root).toMatch(/--wb-r:\s*var\(--ui-r-card/);
+    expect(root).toMatch(/--panel:\s*var\(--ui-panel/);
+    expect(root).toMatch(/--radius-2xl:\s*var\(--ui-r-card/);
+  });
+
+  it("AC-6: liên kết Mở chương dùng màu nhấn, không cyan", () => {
+    expect(ruleOf(".wb-lnk")).toMatch(/color:\s*var\(--wb-accent\)/);
+  });
+});

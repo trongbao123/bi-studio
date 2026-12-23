@@ -11,6 +11,7 @@ import type { SeriesCard } from "@/lib/studio";
 import { NEW_SERIES_HREF } from "./constants/stories.constant";
 import { ShelfCard } from "./shelf-card";
 import { ShelfGrid } from "./shelf-grid";
+import { ShelfPosterImage } from "./shelf-poster-image";
 import { PRIMARY_BUTTON_CLASS } from "./story-style";
 
 vi.mock("next/link", () => ({ default: ({ href, children, className }: { href: string; children: ReactNode; className?: string }) => createElement("a", { href, className }, children) }));
@@ -114,5 +115,43 @@ describe("bản sắc B của trang Truyện (AC-7, AC-8)", () => {
     expect(tokens).toMatch(/--st-published:/);
     expect(tokens).toMatch(/--st-writing:/);
     expect(constants).not.toMatch(/var\(--(ok|run|warn|accent|dim),/);
+  });
+});
+
+describe("kệ truyện: căn hàng, khoảng cách, cỡ chữ (AC-7, AC-8)", () => {
+  const css = readFileSync(path.join(STORIES_DIR, "stories.css"), "utf8");
+
+  it("AC-7: nhãn số liệu nằm một dòng để ba số thẳng hàng", () => {
+    expect(css).toMatch(/\.st-fact \.st-k\s*\{[^}]*white-space:\s*nowrap/);
+  });
+
+  it("AC-7: lưới không đè margin dưới, cách nút bên dưới một nấc 24px", () => {
+    const rule = css.match(/\n\.st-shelf\s*\{([^}]*)\}/)?.[1] ?? "";
+
+    expect(rule).not.toMatch(/(?:^|;)\s*margin:\s*0/);
+    expect(rule).toMatch(/margin-block:\s*0 var\(--ui-s5\)/);
+  });
+
+  it("AC-8: chữ tab, chip lọc và nút kiểu xem không dưới 15px", () => {
+    const small = readdirSync(STORIES_DIR).filter((name) => name.endsWith(".tsx") && readFileSync(path.join(STORIES_DIR, name), "utf8").includes("text-[14px]"));
+
+    expect(small).toEqual([]);
+  });
+
+  it("AC-7: ảnh bìa tải lỗi thì rơi về bìa chữ", () => {
+    let hasFailed = false;
+    const Probe = () => {
+      const element = ShelfPosterImage({ src: "/api/videos/1/thumb.jpg", text: "Chuyện Đời" });
+      if (!hasFailed && element.type === "img") {
+        hasFailed = true;
+        (element.props as { onError: () => void }).onError();
+      }
+
+      return element;
+    };
+    const html = renderToStaticMarkup(createElement(Probe));
+
+    expect(html).not.toContain("<img");
+    expect(html).toContain("Chuyện Đời");
   });
 });

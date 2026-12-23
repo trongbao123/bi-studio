@@ -1,8 +1,8 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { DoctorPanel } from "./doctor-panel";
-import { HeldChapterEditor } from "./held-editor";
+import { HeldChapterEditor, submitWithoutReset } from "./held-editor";
 
 const source = { chapterId: 5, videoId: 9, version: "v1" };
 const CONTENT = "Mở đầu.\n\nBà Hạnh năm nay 67 tuổi.\n\nĐêm đó bà không dọn.";
@@ -39,4 +39,43 @@ it("AC-13/AC-16 DoctorPanel giữ điểm tổng, thanh trục role=meter và nh
   expect(html).toContain('role="meter"');
   expect(html).toContain('aria-valuenow="16"');
   expect(html).toContain("Cần xem");
+});
+
+/** Trình sửa của chương bị giữ không có cảnh báo tự động. */
+const renderPlain = (holdReason: string | null) => renderToStaticMarkup(createElement(HeldChapterEditor, { source, content: CONTENT, issues: [], holdReason }));
+
+it("AC-5 form không dùng form action của React nên lưu lỗi không reset ô đồng ý", () => {
+  expect(renderEditor()).not.toMatch(/<form[^>]*\saction=/);
+});
+
+it("AC-5 gửi form: chặn gửi mặc định và chuyển đúng dữ liệu của form cho action", () => {
+  vi.stubGlobal("FormData", class { constructor(readonly form: unknown) {} });
+  const form = {};
+  const preventDefault = vi.fn();
+  const send = vi.fn();
+
+  submitWithoutReset({ preventDefault, currentTarget: form } as never, send);
+
+  expect(preventDefault).toHaveBeenCalledOnce();
+  expect(send.mock.calls[0][0].form).toBe(form);
+  vi.unstubAllGlobals();
+});
+
+it("AC-4 không có cảnh báo: nêu lý do bị giữ đã lưu, không bảo sửa khối vạch đỏ", () => {
+  const html = renderPlain("Kịch bản nhiều thoại đối đáp");
+
+  expect(html).toContain("Kịch bản nhiều thoại đối đáp");
+  expect(html).not.toContain("vạch đỏ");
+  expect(html).not.toContain("Tới cảnh báo");
+});
+
+it("AC-4 không có cảnh báo lẫn lý do lưu lại: nói rõ chưa có lý do", () => {
+  const html = renderPlain(null);
+
+  expect(html).toContain("Chưa ghi lại lý do giữ");
+  expect(html).not.toContain("vạch đỏ");
+});
+
+it("AC-4 có khối cảnh báo thì vẫn chỉ tới khối vạch đỏ", () => {
+  expect(renderEditor()).toContain("vạch đỏ");
 });
