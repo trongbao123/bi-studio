@@ -1,11 +1,11 @@
+import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { WEB_TEXT_LEASE_MS, WEB_TEXT_WAIT_LIMIT_MS } from "./constants/web-text.constant";
-import { WebTextFallbackReason } from "./enums/WebTextFallbackReason.enum";
 import { WebTextStatus } from "./enums/WebTextStatus.enum";
-import { claimNextWebText, requestCliFallback, submitWebText, type WebTextQueueDeps } from "./queue";
+import { claimNextWebText, recordWebTextFailure, requestCliFallback, submitWebText, type WebTextQueueDeps } from "./queue";
 import { preparedWebMeta, releaseWebTextAfterRender, waitingWebTextVideoIds, webTextProgress } from "./records";
-import { storyHashOf } from "./candidate";
+import { renderCacheTag, storyHashOf } from "./candidate";
 import { WebTextConflictError } from "./web-text-conflict-error";
 import type { WebTextCandidate, WebTextRecord, WebTextStore } from "./web-text.types";
 
@@ -23,8 +23,11 @@ function memoryStore(candidates: WebTextCandidate[]) {
   const copy = (record: WebTextRecord) => structuredClone(record);
   const store: WebTextStore = {
     isEnabled: async () => state.enabled,
-    listCandidates: async (ids) => candidates.filter((row) => row.status === "queued" && (!ids || ids.includes(row.videoId))),
-    listRecords: async (ids) => [...records.values()].filter((record) => !ids || ids.includes(record.videoId)).map(copy),
+    listCandidates: vi.fn(async (ids?: number[]) => candidates.filter((row) => row.status === "queued" && (!ids || ids.includes(row.videoId))).map((row) => ({
+      ...row, content: "", contentDigest: createHash("md5").update(row.content).digest("hex"), hasStory: row.content.trim().length > 0,
+    }))),
+    listRecords: vi.fn(async (ids: number[]) => [...records.values()].filter((record) => ids.includes(record.videoId)).map(copy)),
+    loadStories: vi.fn(async (ids: number[]) => new Map(candidates.filter((row) => ids.includes(row.videoId)).map((row) => [row.videoId, row.content]))),
     async findRecord(videoId) { const record = records.get(videoId); return record ? copy(record) : null; },
     async insertRecord(record) { if (!records.has(record.videoId)) records.set(record.videoId, copy(record)); },
     async replaceRecord(record, expected) {
@@ -56,9 +59,10 @@ function setup(candidates = [candidate()], steps = 2) {
   const replay = vi.fn(async (_row: WebTextCandidate, answers: readonly unknown[]) => (answers.length >= steps
     ? { result: { title: "T", answers: answers.length } }
     : { step: { index: answers.length, job: answers.length % 2 ? "fact-check" : "seo", system: "SYS", prompt: `P${answers.length}`, schema } }));
-  const deps = { store: memory.store, now: () => clock.now, replay, dispatch, newTurnId: () => `turn${++turn}` } as unknown as WebTextQueueDeps;
+  const loadSource = vi.fn(async (row: WebTextCandidate) => row);
+  const deps = { store: memory.store, now: () => clock.now, loadSource, replay, dispatch, newTurnId: () => `turn${++turn}` } as unknown as WebTextQueueDeps;
 
-  return { ...memory, deps, dispatch, clock, replay, candidates };
+  return { ...memory, deps, dispatch, clock, replay, loadSource, candidates };
 }
 
 const envelope = (code: string, data: unknown = { ok: "x" }) => JSON.stringify({ bi_answer: code, data });
@@ -165,7 +169,7 @@ describe("AC-2 nhận câu trả lời", () => {
     expect(second.job?.prompt).toContain("P0");
     const third = await submitWebText({ videoId: 7, turnId: "turn3", answer: job!.prompt }, context.deps);
     expect(third).toEqual({ done: true, fallback: true });
-    expect(context.records.get(7)).toMatchObject({ status: WebTextStatus.Fallback, fallbackReason: WebTextFallbackReason.TurnCap, answers: [] });
+    expect(context.records.get(7)).toMatchObject({ status: WebTextStatus.Fallback, answers: [] });
     expect(context.dispatch).toHaveBeenCalledTimes(1);
   });
 
@@ -186,14 +190,29 @@ describe("AC-2 nhận câu trả lời", () => {
     context.candidates[0].content = "Truyện đã sửa.";
     await expect(submitWebText({ videoId: 7, turnId: "turn2", answer: envelope("turn2") }, context.deps)).rejects.toBeInstanceOf(WebTextConflictError);
     expect(context.records.get(7)?.answers).toEqual([]);
-    context.clock.now = later(WEB_TEXT_LEASE_MS + 1);
     expect((await claimNextWebText(context.deps)).job).toMatchObject({ step: 1 });
   });
 
-  it("lỗi khác khi phát lại: lùi dòng lệnh, không kẹt", async () => {
-    context.replay.mockRejectedValue(new Error("bản đã duyệt không qua kiểm định"));
-    expect((await claimNextWebText(context.deps)).job).toBeNull();
-    expect(context.records.get(7)).toMatchObject({ status: WebTextStatus.Fallback, fallbackReason: WebTextFallbackReason.Error });
+  it("lỗi phát lại thoáng qua giữ nguyên câu đã có; lỗi lặp đủ 3 lần mới lùi dòng lệnh", async () => {
+    await claimNextWebText(context.deps);
+    await submitWebText({ videoId: 7, turnId: "turn1", answer: envelope("turn1") }, context.deps);
+    context.replay.mockRejectedValue(new Error("connection reset"));
+    const sent = { videoId: 7, turnId: "turn2", answer: envelope("turn2") };
+    await expect(submitWebText(sent, context.deps)).rejects.toThrow("connection reset");
+    await expect(submitWebText(sent, context.deps)).rejects.toThrow("connection reset");
+    expect(context.records.get(7)).toMatchObject({ status: WebTextStatus.Pending, turnId: "turn2" });
+    expect(context.records.get(7)?.answers).toHaveLength(1);
+    expect(await submitWebText(sent, context.deps)).toEqual({ done: true, fallback: true });
+  });
+
+  it("lỗi nạp nguồn (DB) không bao giờ bỏ câu đã có, /next vẫn trả lời được", async () => {
+    context.loadSource.mockRejectedValue(new Error("db down"));
+    for (const round of [1, 2, 3, 4]) {
+      context.clock.now = later(round * (WEB_TEXT_LEASE_MS + 1));
+      expect((await claimNextWebText(context.deps)).job).toBeNull();
+    }
+
+    expect(context.records.get(7)?.status).toBe(WebTextStatus.Pending);
   });
 });
 
@@ -203,13 +222,13 @@ describe("AC-4, AC-10 lùi dòng lệnh và trạng thái", () => {
     context.clock.now = later(WEB_TEXT_WAIT_LIMIT_MS + 1);
     expect(await waitingWebTextVideoIds(context.deps)).toEqual([]);
     await expect(submitWebText({ videoId: 7, turnId: "turn1", answer: envelope("turn1") }, context.deps)).rejects.toBeInstanceOf(WebTextConflictError);
-    expect(context.records.get(7)?.fallbackReason).toBe(WebTextFallbackReason.Timeout);
+    expect(context.records.get(7)?.status).toBe(WebTextStatus.Fallback);
   });
 
   it("chủ kênh bấm cho dòng lệnh làm thay", async () => {
     await waitingWebTextVideoIds(context.deps);
     await requestCliFallback(7, context.deps);
-    expect(context.records.get(7)?.fallbackReason).toBe(WebTextFallbackReason.Owner);
+    expect(context.records.get(7)?.status).toBe(WebTextStatus.Fallback);
     expect(context.dispatch).toHaveBeenCalledWith(7);
   });
 
@@ -231,5 +250,64 @@ describe("AC-4, AC-10 lùi dòng lệnh và trạng thái", () => {
     context.records.set(7, { ...context.records.get(7)!, status: WebTextStatus.Fallback });
     await releaseWebTextAfterRender(7, context.deps);
     expect(context.records.has(7)).toBe(false);
+  });
+});
+
+describe("vòng review 1", () => {
+  const backlog = () => setup(Array.from({ length: 15 }, (_, index) => candidate({ videoId: index + 1 })), 1);
+
+  it("backlog nhiều video: mỗi lượt hỏi đồng bộ một lần, không đọc lại truyện, hết chỗ thì dừng bắn", async () => {
+    const many = backlog();
+    await waitingWebTextVideoIds(many.deps);
+    for (const [videoId, record] of many.records) {
+      many.records.set(videoId, { ...record, status: WebTextStatus.Ready, result: { title: "T" } });
+    }
+
+    vi.mocked(many.store.listCandidates).mockClear();
+    vi.mocked(many.store.listRecords).mockClear();
+    vi.mocked(many.store.loadStories).mockClear();
+    many.dispatch.mockResolvedValue(false);
+    await claimNextWebText(many.deps);
+    expect(many.store.listCandidates).toHaveBeenCalledTimes(1);
+    expect(many.store.listRecords).toHaveBeenCalledTimes(1);
+    expect(many.store.loadStories).not.toHaveBeenCalled();
+    expect(many.dispatch).toHaveBeenCalledTimes(1);
+  });
+
+  it("chương bị chặn vì thiếu bằng chứng người kể thì không chờ browser", async () => {
+    const elderProfile = { age: 68 } as never;
+    const blocked = setup([candidate({ elderProfile })]);
+    expect(await waitingWebTextVideoIds(blocked.deps)).toEqual([]);
+    expect(blocked.records.get(7)?.status).toBe(WebTextStatus.Fallback);
+  });
+
+  it("hai extension cùng bắn lại bản đã xong: bên thua không lỗi", async () => {
+    const one = setup([candidate()], 1);
+    await waitingWebTextVideoIds(one.deps);
+    one.records.set(7, { ...one.records.get(7)!, status: WebTextStatus.Ready, result: { title: "T" } });
+    one.store.replaceRecord = async () => false;
+    await expect(claimNextWebText(one.deps)).resolves.toEqual({ job: null });
+    expect(one.dispatch).not.toHaveBeenCalled();
+  });
+
+  it("extension báo lỗi 3 lần thì lùi dòng lệnh sớm; hết lượt ChatGPT không tính", async () => {
+    await claimNextWebText(context.deps);
+    for (const limit of [true, true, true]) {
+      await recordWebTextFailure({ videoId: 7, message: "hết lượt", limit }, context.deps);
+    }
+
+    expect(context.records.get(7)?.status).toBe(WebTextStatus.Pending);
+    for (const message of ["a", "b", "c"]) {
+      await recordWebTextFailure({ videoId: 7, message, limit: false }, context.deps);
+    }
+
+    expect(context.records.get(7)?.status).toBe(WebTextStatus.Fallback);
+    expect(context.dispatch).toHaveBeenCalledWith(7);
+  });
+
+  it("đổi tên chương: cache tiêu đề của lượt dựng web tách theo truyện, đường dòng lệnh như cũ", () => {
+    const [before, after] = [candidate(), candidate({ chapterTitle: "Tên mới" })].map((row) => renderCacheTag({ publicationTag: "-p", storyHash: storyHashOf(row), isWebMeta: true }));
+    expect(before).not.toBe(after);
+    expect(renderCacheTag({ publicationTag: "-p", storyHash: "h", isWebMeta: false })).toBe("-p");
   });
 });

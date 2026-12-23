@@ -8,7 +8,7 @@ import * as textLib from "./text-lib.mjs";
 const read = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
 
 /** Trang giả: ô chat cắt chữ quá `limit`; ô tệp nhận tệp khi `canAttach`. */
-function fakePage({ limit, canAttach }) {
+function fakePage({ limit, canAttach, sendLimit = Infinity, ignoresClick = false }) {
   const page = { sent: [], attached: null, text: "" };
   class Area {
     set value(next) { this.current = next.slice(0, limit); }
@@ -18,7 +18,15 @@ function fakePage({ limit, canAttach }) {
     closest() { return { get textContent() { return page.attached?.name ?? ""; } }; }
   }
   const composer = new Area();
-  const send = { disabled: false, click() { page.sent.push({ text: composer.value, file: page.attached }); page.text = `${composer.value}\n{"bi_answer":"abc","data":{}}`; } };
+  const send = {
+    get disabled() { return composer.value.length > sendLimit; },
+    click() {
+      if (ignoresClick) return;
+      page.sent.push({ text: composer.value, file: page.attached });
+      page.text = `${composer.value}\n{"bi_answer":"abc","data":{}}`;
+      composer.value = "";
+    },
+  };
   const input = { set files(list) { page.attached = list[0]; }, dispatchEvent() {} };
   const document = {
     querySelector: (selector) => {
@@ -39,6 +47,8 @@ function fakePage({ limit, canAttach }) {
     DataTransfer: class { constructor() { this.files = []; this.items = { add: (file) => this.files.push(file) }; } },
   });
   vm.runInContext(`${read("content-common.js")}\n${read("chatgpt.js")}\nlibPromise = Promise.resolve(injectedLib); textLibPromise = libPromise; this.ask = askTextOnPage;`, Object.assign(context, { injectedLib: { ...core, ...textLib } }));
+
+  page.elapsed = () => clock;
 
   return { page, ask: (job) => context.ask(job, { name: "ChatGPT", composer: "#composer", send: "#send", busy: "#busy" }) };
 }
@@ -68,4 +78,20 @@ test("AC-7 không đính kèm được thì báo lỗi, không gửi bản cụt
   const outcome = await ask({ prompt, turnId: "abc" });
   assert.equal(outcome.ok, false);
   assert.equal(page.sent.length, 0);
+});
+
+test("AC-7 ô chat nhận đủ nhưng nút gửi bị khoá thì chuyển sang tệp", async () => {
+  const { page, ask } = fakePage({ limit: 1_000_000, canAttach: true, sendLimit: 100_000 });
+  const outcome = await ask({ prompt, turnId: "abc" });
+  assert.equal(outcome.ok, true);
+  assert.equal(page.sent.length, 1);
+  assert.equal(page.sent[0].file.content, prompt);
+});
+
+test("AC-7 bấm gửi mà tin không đi, tệp cũng không đi: báo lỗi ngay, không chờ 12 phút", async () => {
+  const { page, ask } = fakePage({ limit: 1_000_000, canAttach: true, ignoresClick: true });
+  const outcome = await ask({ prompt, turnId: "abc" });
+  assert.equal(outcome.ok, false);
+  assert.match(outcome.message, /chưa gửi/);
+  assert.ok(page.elapsed() < 5 * 60_000, `đã chờ ${page.elapsed()} ms`);
 });
