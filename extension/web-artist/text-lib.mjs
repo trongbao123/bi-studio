@@ -1,13 +1,10 @@
 /** Hàm thuần của việc chữ (tiêu đề, mô tả): đối chiếu ô chat, đọc câu trả lời, kế hoạch sau lượt. */
 import {
-  MAX_WRITE_FAILURES, REPLY_TEXT_TAIL, STUDIO_RETRY_MS, WRITE_PAUSE_MS, isTransientStatus, newReplyText, scanJsonObject, writeVerdict,
+  REPLY_TEXT_TAIL, STUDIO_RETRY_MS, WRITE_PAUSE_MS, isTransientStatus, newReplyText, scanJsonObject, writeVerdict,
 } from "./lib.mjs";
 
 /** Dòng kết của prompt chữ (khớp WEB_TEXT_SENTINEL của Studio). */
 const TEXT_SENTINEL = "HẾT YÊU CẦU";
-
-/** Số ký tự cuối phải khớp nguyên để coi ô chat đã nhận đủ. */
-const COMPOSER_TAIL_CHARS = 200;
 
 /** Khoảng trắng: ô soạn đổi xuống dòng thành đoạn nên so sánh bỏ hết. */
 const WHITESPACE = /\s+/g;
@@ -16,20 +13,16 @@ const WHITESPACE = /\s+/g;
 const ENVELOPE_START = /\{\s*"bi_answer"\s*:/g;
 
 /**
- * Ô chat đã nhận đủ prompt chưa: đủ độ dài và đúng đoạn cuối (không tính khoảng trắng).
+ * Ô chat đã nhận đúng prompt chưa: toàn văn khớp sau khi bỏ khoảng trắng; lệch một chữ cũng gửi bằng tệp.
  * @param expected - prompt cần nhập
  * @param actual - chữ đang có trong ô chat
- * @returns true nếu không thiếu
+ * @returns true nếu khớp hoàn toàn
  */
 export function isComposerComplete(expected, actual) {
   const wanted = String(expected).replace(WHITESPACE, "");
   const typed = String(actual ?? "").replace(WHITESPACE, "");
-  const hasLength = typed.length >= wanted.length;
 
-  const tail = wanted.slice(-COMPOSER_TAIL_CHARS);
-  const isComplete = hasLength && typed.endsWith(tail);
-
-  return isComplete;
+  return typed === wanted;
 }
 
 /**
@@ -128,37 +121,63 @@ export function shouldAskText(state, now) {
   return Number(state.textPausedUntil ?? 0) <= now;
 }
 
+/** Nghỉ sau một việc chữ hỏng trước khi hỏi lại, để viết và vẽ chạy. */
+const TEXT_RETRY_PAUSE_MS = 5 * 60_000;
+
+/** Số vòng giữ câu trả lời chờ Studio hết lỗi trước khi bỏ. */
+const TEXT_STUDIO_RETRIES = 3;
+
 /**
- * Cập nhật trạng thái sau một việc chữ. Hết lượt chỉ tạm ngưng việc chữ.
+ * Studio lỗi: giữ câu trả lời thử lại vài vòng, quá thì bỏ để việc khác không bị kẹt sau nó.
  * @param input - { outcome, state, now }
- * @returns { patch, stopMessage, retryAfterMs }
+ * @returns { patch, stopMessage, retryAfterMs, dropActive }
+ */
+function planAfterStudioError({ outcome, state, now }) {
+  const retries = Number(state.textStudioRetries ?? 0) + 1;
+  if (retries < TEXT_STUDIO_RETRIES) {
+    const lastError = `${outcome.message} — giữ câu trả lời, gửi lại sau`;
+
+    return { patch: { lastError, textStudioRetries: retries }, stopMessage: null, retryAfterMs: STUDIO_RETRY_MS, dropActive: false };
+  }
+
+  const lastError = `Bỏ câu trả lời sau ${retries} vòng Studio lỗi: ${outcome.message}`;
+  const patch = { work: null, text: null, textStudioRetries: 0, textPausedUntil: now + TEXT_RETRY_PAUSE_MS, lastError };
+
+  return { patch, stopMessage: null, retryAfterMs: 0, dropActive: true };
+}
+
+/**
+ * Cập nhật trạng thái sau một việc chữ. Lỗi việc chữ có bộ đếm riêng và không bao giờ dừng vòng lặp.
+ * @param input - { outcome, state, now }
+ * @returns { patch, stopMessage, retryAfterMs, dropActive }
  */
 export function planAfterTextOutcome({ outcome, state, now }) {
   const cleared = { work: null, text: null };
+  const settled = { stopMessage: null, retryAfterMs: 0, dropActive: false };
   if (outcome.ok) {
-    return { patch: { ...cleared, failures: 0, lastError: "" }, stopMessage: null, retryAfterMs: 0 };
+    return { ...settled, patch: { ...cleared, textFailures: 0, textStudioRetries: 0, lastError: "" } };
   }
 
   if (outcome.stopped) {
-    return { patch: cleared, stopMessage: null, retryAfterMs: 0 };
+    return { ...settled, patch: cleared };
   }
 
   if (outcome.abandoned) {
-    return { patch: { ...cleared, lastError: `Bỏ việc chữ: ${outcome.message}` }, stopMessage: null, retryAfterMs: 0 };
+    return { ...settled, patch: { ...cleared, lastError: `Bỏ việc chữ: ${outcome.message}` } };
   }
 
   if (outcome.kind === "limit") {
     const lastError = `ChatGPT hết lượt, việc chữ thử lại sau: ${outcome.message}`;
 
-    return { patch: { ...cleared, textPausedUntil: now + WRITE_PAUSE_MS, lastError }, stopMessage: null, retryAfterMs: 0 };
+    return { ...settled, patch: { ...cleared, textPausedUntil: now + WRITE_PAUSE_MS, lastError } };
   }
 
   if (outcome.kind === "studio") {
-    return { patch: { lastError: `${outcome.message} — giữ câu trả lời, gửi lại sau` }, stopMessage: null, retryAfterMs: STUDIO_RETRY_MS };
+    return planAfterStudioError({ outcome, state, now });
   }
 
-  const failures = Number(state.failures) + 1;
-  const stopMessage = failures >= MAX_WRITE_FAILURES ? `Dừng sau ${failures} lỗi liên tiếp: ${outcome.message}` : null;
+  const textFailures = Number(state.textFailures ?? 0) + 1;
+  const textPausedUntil = now + TEXT_RETRY_PAUSE_MS;
 
-  return { patch: { ...cleared, failures, lastError: outcome.message }, stopMessage, retryAfterMs: 0 };
+  return { ...settled, patch: { ...cleared, textFailures, textPausedUntil, lastError: outcome.message } };
 }

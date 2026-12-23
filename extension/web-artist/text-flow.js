@@ -72,10 +72,10 @@ async function submitAnswer(job, answer) {
 /**
  * Báo Studio lượt hỏng để trang video hiện lý do.
  * @param job - lượt đang làm
- * @param message - lỗi
+ * @param outcome - { kind, message }
  */
-async function reportFailure(job, message) {
-  const body = { videoId: job.videoId, message: clampMessage(message) };
+async function reportFailure(job, { kind, message }) {
+  const body = { videoId: job.videoId, message: clampMessage(message), limit: kind === "limit" };
   await studioCall("/api/web-text/event", { json: body }).catch((error) => {
     if (error instanceof StopLoop) {
       throw error;
@@ -118,7 +118,7 @@ async function driveText(start, isResumed) {
     }
 
     if (!outcome.ok) {
-      await reportFailure(current.job, outcome.message);
+      await reportFailure(current.job, outcome);
       await closeTurn(current);
 
       return outcome;

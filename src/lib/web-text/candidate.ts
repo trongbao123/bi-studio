@@ -5,8 +5,8 @@ import { currentElderReviewCopy } from "@/lib/story/life-elder-review-copy";
 import { LifeElderRewriteState } from "@/lib/story/enums/LifeElderRewriteState.enum";
 import type { WebTextCandidate, WebTextRecord } from "./web-text.types";
 
-/** Phần nguồn quyết định metadata. */
-type StorySource = Pick<WebTextCandidate, "content" | "chapterTitle" | "elderProfile" | "meta">;
+/** Phần nguồn quyết định metadata; lượt dựng đưa `content`, hàng việc đưa `contentDigest` tính ở DB. */
+type StorySource = Pick<WebTextCandidate, "content" | "chapterTitle" | "elderProfile" | "meta"> & Partial<Pick<WebTextCandidate, "contentDigest">>;
 
 /**
  * @param source - truyện và bản đã duyệt
@@ -26,7 +26,8 @@ export function reviewedCopyOf({ content, chapterTitle, meta }: StorySource) {
 export function storyHashOf(source: StorySource): string {
   const reviewed = reviewedCopyOf(source) ?? null;
   const elder = source.elderProfile ?? null;
-  const parts = JSON.stringify([source.content, source.chapterTitle, elder, reviewed]);
+  const digest = source.contentDigest ?? createHash("md5").update(source.content).digest("hex");
+  const parts = JSON.stringify([digest, source.chapterTitle, elder, reviewed]);
 
   return createHash("sha256").update(parts).digest("hex");
 }
@@ -37,21 +38,27 @@ export function storyHashOf(source: StorySource): string {
  * @returns false cho kênh khác, video đã đăng, đang viết lại, bị chặn hoặc chưa có truyện
  */
 function isEligible(candidate: WebTextCandidate): boolean {
-  const { meta, videoId } = candidate;
+  const { meta } = candidate;
   const isLifeChapter = candidate.genre === LIFE_GENRE && candidate.episodeChapters === 0;
   const isBusyElsewhere = Boolean(candidate.youtubeVideoId) || Boolean(meta?.slimRewriting) || Boolean(meta?.qcReturn);
   const isOtherRender = Boolean(meta?.compilation) || Boolean(meta?.manualEditLease);
-  const hasStory = candidate.content.trim().length > 0;
   const isOccupied = isBusyElsewhere || isOtherRender;
-  const isOutOfScope = !isLifeChapter || !hasStory;
-  if (isOccupied || isOutOfScope) {
-    return false;
-  }
+  const isOutOfScope = !isLifeChapter || !candidate.hasStory;
 
-  const source = { id: candidate.chapterId, content: candidate.content, elderProfile: candidate.elderProfile, updatedAt: candidate.chapterUpdatedAt };
-  const blocking = renderBlockingIssues(source, videoId, meta?.editorialApproval);
+  return !isOccupied && !isOutOfScope;
+}
 
-  return blocking.length === 0;
+/**
+ * Chương thiếu bằng chứng người kể thì lượt dựng sẽ giữ lại, làm chữ trên browser là phí lượt.
+ * @param candidate - video
+ * @param content - lời kể
+ * @returns true nếu lượt dựng sẽ chặn
+ */
+export function isRenderBlocked(candidate: WebTextCandidate, content: string): boolean {
+  const source = { id: candidate.chapterId, content, elderProfile: candidate.elderProfile, updatedAt: candidate.chapterUpdatedAt };
+  const blocking = renderBlockingIssues(source, candidate.videoId, candidate.meta?.editorialApproval);
+
+  return blocking.length > 0;
 }
 
 /**
@@ -80,4 +87,33 @@ export function needsWebMetadata(candidate: WebTextCandidate, record: WebTextRec
   }
 
   return Boolean(record) || lacksMetadata(candidate);
+}
+
+/** Số ký tự dấu truyện đưa vào tên ô cache. */
+const CACHE_HASH_CHARS = 8;
+
+/** Phần quyết định tên ô cache tiêu đề của một lượt dựng. */
+interface RenderCacheSource {
+  /** Dấu prompt metadata, không chứa tên chương. */
+  publicationTag: string;
+  /** Dấu truyện, có tên chương. */
+  storyHash: string;
+  /** Metadata lấy từ browser. */
+  isWebMeta: boolean;
+}
+
+/**
+ * Metadata web đổi theo tên chương còn `publicationTag` thì không, nên ô cache phải tách theo dấu truyện
+ * để tiêu đề cũ không ghép với chữ ảnh bìa mới.
+ * @param source - dấu prompt, dấu truyện và nguồn metadata
+ * @returns đuôi tên ô cache
+ */
+export function renderCacheTag({ publicationTag, storyHash, isWebMeta }: RenderCacheSource): string {
+  if (!isWebMeta) {
+    return publicationTag;
+  }
+
+  const storyTag = storyHash.slice(0, CACHE_HASH_CHARS);
+
+  return `${publicationTag}-${storyTag}`;
 }

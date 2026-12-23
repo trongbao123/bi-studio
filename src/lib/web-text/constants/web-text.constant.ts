@@ -19,6 +19,12 @@ export const WEB_TEXT_WAIT_LIMIT_MS = 6 * 60 * 60_000;
 /** Số câu sai khuôn tối đa của một bước. */
 export const WEB_TEXT_MAX_BAD_ANSWERS = 3;
 
+/** Số lượt extension hỏng liên tiếp thì lùi dòng lệnh. */
+export const WEB_TEXT_MAX_SITE_FAILURES = 3;
+
+/** Số lần phát lại lỗi liên tiếp thì coi là lỗi thật, không phải DB chập chờn. */
+export const WEB_TEXT_MAX_REPLAY_FAILURES = 3;
+
 /** Số câu trả lời tối đa của một video, tính cả câu sai. */
 export const WEB_TEXT_MAX_ANSWERS = 9;
 

@@ -206,6 +206,9 @@ const WAIT_TEXT_MS = 12 * 60_000;
 /** Hạn chờ tệp đính kèm hiện ra và nút gửi sáng. */
 const WAIT_UPLOAD_MS = 60_000;
 
+/** Hạn chờ ô soạn trống sau khi gửi. */
+const WAIT_SENT_MS = 15_000;
+
 /** Ô chọn tệp của trang. */
 const FILE_INPUT = 'input[type="file"]';
 
@@ -243,6 +246,17 @@ function typeCompletely(site, prompt, lib) {
   typeIntoComposer(site.composer, prompt);
 
   return lib.isComposerComplete(prompt, composerText(site.composer));
+}
+
+/**
+ * Trang khoá nút gửi hoặc từ chối tin quá dài thì chữ vẫn nằm trong ô soạn.
+ * @param selector - selector ô soạn
+ * @returns true nếu ô soạn đã trống, tức tin đã đi
+ */
+async function confirmSent(selector) {
+  const sent = await waitFor(() => composerText(selector).trim().length === 0, WAIT_SENT_MS);
+
+  return Boolean(sent);
 }
 
 /**
@@ -304,9 +318,13 @@ async function sendAsFile({ prompt, turnId }, site, lib) {
 
     return candidate && !candidate.disabled ? candidate : null;
   }, WAIT_UPLOAD_MS);
-  button?.click();
+  if (!button) {
+    return false;
+  }
 
-  return Boolean(button);
+  button.click();
+
+  return confirmSent(site.composer);
 }
 
 /**
@@ -365,11 +383,12 @@ async function askTextOnPage(job, site) {
     await submitComposer(site.send, site.composer);
   }
 
-  const isSent = isTyped || (await sendAsFile(job, site, lib));
+  const isSentInline = isTyped && (await confirmSent(site.composer));
+  const isSent = isSentInline || (await sendAsFile(job, site, lib));
   if (!isSent) {
     typeIntoComposer(site.composer, "");
 
-    return { ok: false, kind: "failed", message: `${site.name} không nhận đủ prompt ${job.prompt.length} ký tự, đính kèm tệp cũng không được — chưa gửi` };
+    return { ok: false, kind: "failed", message: `${site.name} không nhận prompt ${job.prompt.length} ký tự (cả dán lẫn đính kèm tệp) — chưa gửi được` };
   }
 
   return waitForAnswer({ baseline, turnId: job.turnId, site, lib });

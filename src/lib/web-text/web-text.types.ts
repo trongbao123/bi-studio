@@ -1,6 +1,5 @@
 import type { z } from "zod";
 import type { Chapter, VideoMeta } from "@/db/schema";
-import type { WebTextFallbackReason } from "./enums/WebTextFallbackReason.enum";
 import type { WebTextStatus } from "./enums/WebTextStatus.enum";
 
 /** Một lời gọi AI mà browser phải làm. */
@@ -44,8 +43,12 @@ export interface WebTextCandidate {
   chapterId: number;
   /** Tên chương. */
   chapterTitle: string;
-  /** Lời kể. */
+  /** Lời kể; chỉ được kéo về khi có bản chủ kênh đã duyệt phải đối chiếu, còn lại rỗng. */
   content: string;
+  /** md5 của lời kể, tính ở DB để không phải kéo truyện. */
+  contentDigest: string;
+  /** Chương đã có chữ. */
+  hasStory: boolean;
   /** Hồ sơ người kể. */
   elderProfile: Chapter["elderProfile"];
   /** Lần sửa chương gần nhất. */
@@ -74,6 +77,10 @@ export interface WebTextRecord {
   answerCount: number;
   /** Số câu sai liên tiếp của bước hiện tại. */
   badAnswers: number;
+  /** Số lượt liên tiếp extension không lấy được câu trả lời. */
+  siteFailures: number;
+  /** Số lần liên tiếp phát lại bị lỗi. */
+  replayFailures: number;
   /** Mã lượt đang chờ; rỗng khi chưa giao. */
   turnId: string;
   /** Mã lượt vừa xử lý, để nhận ra gửi trùng. */
@@ -90,8 +97,6 @@ export interface WebTextRecord {
   lastError: string;
   /** Metadata đã dựng. */
   result?: WebTextResult;
-  /** Vì sao lùi dòng lệnh. */
-  fallbackReason?: WebTextFallbackReason;
 }
 
 /** Nơi lưu việc chữ. */
@@ -100,8 +105,10 @@ export interface WebTextStore {
   isEnabled(): Promise<boolean>;
   /** Video chuyện đời đang xếp hàng. */
   listCandidates(videoIds?: number[]): Promise<WebTextCandidate[]>;
-  /** Bản ghi việc. */
-  listRecords(videoIds?: number[]): Promise<WebTextRecord[]>;
+  /** Bản ghi việc của đúng các video này. */
+  listRecords(videoIds: number[]): Promise<WebTextRecord[]>;
+  /** Lời kể của các chương cần xét bằng chứng. */
+  loadStories(videoIds: number[]): Promise<Map<number, string>>;
   /** Một bản ghi. */
   findRecord(videoId: number): Promise<WebTextRecord | null>;
   /** Tạo bản ghi nếu chưa có. */

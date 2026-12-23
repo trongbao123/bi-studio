@@ -1,17 +1,21 @@
 import { dispatchStudioRender } from "@/lib/web-artist/dispatch-render";
-import { WEB_TEXT_MAX_ANSWERS, WEB_TEXT_MAX_BAD_ANSWERS, WEB_TEXT_NO_ENVELOPE_ERROR, WEB_TEXT_STALE_ERROR } from "./constants/web-text.constant";
-import { WebTextFallbackReason } from "./enums/WebTextFallbackReason.enum";
+import {
+  WEB_TEXT_MAX_ANSWERS, WEB_TEXT_MAX_BAD_ANSWERS, WEB_TEXT_MAX_REPLAY_FAILURES, WEB_TEXT_MAX_SITE_FAILURES, WEB_TEXT_NO_ENVELOPE_ERROR, WEB_TEXT_STALE_ERROR,
+} from "./constants/web-text.constant";
 import { WebTextStatus } from "./enums/WebTextStatus.enum";
 import { composeRepairPrompt, composeTurnPrompt, newTurnId, readEnvelope, type WebTextEnvelope } from "./envelope";
 import { defaultWebTextRecordDeps, syncWebTextRecords, type WebTextEntry } from "./records";
-import { replayCandidate } from "./source";
+import { replayMetadata, type WebTextMetadataSource } from "./replay";
+import { loadMetadataSource } from "./source";
 import { WebTextConflictError } from "./web-text-conflict-error";
 import type { WebTextCandidate, WebTextJob, WebTextRecord, WebTextRecordDeps, WebTextReplay, WebTextReply, WebTextStep } from "./web-text.types";
 
 /** Phụ thuộc của hàng việc chữ. */
 export interface WebTextQueueDeps extends WebTextRecordDeps {
+  /** Nạp truyện và ngữ cảnh phát hành; lỗi ở đây không làm mất câu đã có. */
+  loadSource: (candidate: WebTextCandidate) => Promise<WebTextMetadataSource>;
   /** Phát lại metadata. */
-  replay: (candidate: WebTextCandidate, answers: readonly unknown[]) => Promise<WebTextReplay>;
+  replay: (source: WebTextMetadataSource, answers: readonly unknown[]) => Promise<WebTextReplay>;
   /** Bắn render. */
   dispatch: (videoId: number) => Promise<boolean>;
   /** Sinh mã lượt. */
@@ -21,7 +25,8 @@ export interface WebTextQueueDeps extends WebTextRecordDeps {
 /** Phụ thuộc thật. */
 export const defaultWebTextQueueDeps: WebTextQueueDeps = {
   ...defaultWebTextRecordDeps,
-  replay: replayCandidate,
+  loadSource: loadMetadataSource,
+  replay: replayMetadata,
   dispatch: dispatchStudioRender,
   newTurnId,
 };
@@ -45,16 +50,22 @@ async function advance(record: WebTextRecord, patch: Partial<WebTextRecord>, dep
 }
 
 /**
- * Bắn render một lần cho bản ghi đã xong; không bắn được thì để lượt hỏi sau thử lại.
+ * Bắn render một lần cho bản ghi đã xong; bên khác đang bắn thì bỏ qua.
  * @param record - bản ghi không còn chờ
  * @param deps - phụ thuộc
+ * @returns false khi đã thử mà không bắn được (thường là hết chỗ dựng)
  */
-async function dispatchOnce(record: WebTextRecord, deps: WebTextQueueDeps): Promise<void> {
+async function dispatchOnce(record: WebTextRecord, deps: WebTextQueueDeps): Promise<boolean> {
   if (record.dispatched) {
-    return;
+    return true;
   }
 
-  const claimed = await advance(record, { dispatched: true }, deps);
+  const claimed = { ...record, dispatched: true, revision: record.revision + 1 };
+  const isClaimed = await deps.store.replaceRecord(claimed, record.revision);
+  if (!isClaimed) {
+    return true;
+  }
+
   let isDispatched = false;
   try {
     isDispatched = await deps.dispatch(record.videoId);
@@ -63,14 +74,17 @@ async function dispatchOnce(record: WebTextRecord, deps: WebTextQueueDeps): Prom
   }
 
   if (!isDispatched) {
-    await advance(claimed, { dispatched: false }, deps);
+    const released = { ...claimed, dispatched: false, revision: claimed.revision + 1 };
+    await deps.store.replaceRecord(released, claimed.revision);
   }
+
+  return isDispatched;
 }
 
 /**
  * Lùi về AI dòng lệnh và bắn render.
  * @param record - bản ghi đang chờ
- * @param patch - lý do và phần đếm
+ * @param patch - phần đếm và lỗi
  * @param deps - phụ thuộc
  */
 async function fallBack(record: WebTextRecord, patch: Partial<WebTextRecord>, deps: WebTextQueueDeps): Promise<void> {
@@ -81,19 +95,28 @@ async function fallBack(record: WebTextRecord, patch: Partial<WebTextRecord>, de
 }
 
 /**
- * Phát lại; lỗi ngoài tín hiệu chờ (bản đã duyệt không đạt…) thì lùi dòng lệnh để video không kẹt.
+ * Phát lại. Lỗi nạp nguồn ném thẳng ra; lỗi phát lại đếm dồn, đủ trần mới lùi dòng lệnh để DB chập chờn không bỏ câu đã có.
  * @param entry - video và bản ghi
  * @param answers - câu trả lời đã lưu
  * @param deps - phụ thuộc
  * @returns kết quả phát lại, null khi đã lùi
+ * @throws khi lỗi còn dưới trần, để lượt sau thử lại
  */
 async function replayOrFallBack({ candidate, record }: WebTextEntry, answers: readonly unknown[], deps: WebTextQueueDeps): Promise<WebTextReplay | null> {
+  const source = await deps.loadSource(candidate);
   try {
-    return await deps.replay(candidate, answers);
+    return await deps.replay(source, answers);
   } catch (error) {
     const lastError = error instanceof Error ? error.message : String(error);
-    console.warn(`⚠ Video #${record.videoId}: phát lại metadata lỗi, lùi AI dòng lệnh: ${lastError}`);
-    await fallBack(record, { fallbackReason: WebTextFallbackReason.Error, lastError }, deps);
+    const replayFailures = record.replayFailures + 1;
+    console.warn(`⚠ Video #${record.videoId}: phát lại metadata lỗi lần ${replayFailures}: ${lastError}`);
+    if (replayFailures < WEB_TEXT_MAX_REPLAY_FAILURES) {
+      await advance(record, { replayFailures, lastError }, deps);
+
+      throw error;
+    }
+
+    await fallBack(record, { replayFailures, lastError }, deps);
 
     return null;
   }
@@ -129,35 +152,64 @@ async function issueTurn({ entry, step, patch, repairError }: TurnIssue, deps: W
 }
 
 /**
- * Giao việc metadata kế tiếp; đồng thời bắn lại render cho video đã xong mà chưa bắn được.
+ * Bắn lại render cho bản đã xong; hết chỗ thì dừng, lượt hỏi sau thử tiếp.
+ * @param entries - hàng chờ đã đồng bộ
+ * @param deps - phụ thuộc
+ */
+async function dispatchSettled(entries: readonly WebTextEntry[], deps: WebTextQueueDeps): Promise<void> {
+  const settled = entries.filter((entry) => entry.record.status !== WebTextStatus.Pending && !entry.record.dispatched);
+  for (const { record } of settled) {
+    const isDispatched = await dispatchOnce(record, deps);
+    if (!isDispatched) {
+      return;
+    }
+  }
+}
+
+/**
+ * Giữ chỗ một video và dựng lượt kế của nó.
+ * @param entry - video còn chờ
+ * @param deps - phụ thuộc
+ * @returns việc, hoặc null khi video đang bị giữ hay không còn bước nào
+ */
+async function claimTurn(entry: WebTextEntry, deps: WebTextQueueDeps): Promise<WebTextJob | null> {
+  const claimed = await deps.store.claimLease(entry.record.videoId, deps.now());
+  if (!claimed) {
+    return null;
+  }
+
+  const outcome = await replayOrFallBack(entry, entry.record.answers, deps);
+  if (outcome?.step) {
+    return issueTurn({ entry, step: outcome.step, patch: {}, repairError: "" }, deps);
+  }
+
+  if (outcome?.result) {
+    const saved = await advance(entry.record, { status: WebTextStatus.Ready, result: outcome.result }, deps);
+    await dispatchOnce(saved, deps);
+  }
+
+  return null;
+}
+
+/**
+ * Giao việc metadata kế tiếp; hàng chờ đồng bộ đúng một lần và một video lỗi không chặn video sau.
  * @param deps - phụ thuộc
  * @returns việc, hoặc null khi hết
  */
 export async function claimNextWebText(deps: WebTextQueueDeps = defaultWebTextQueueDeps): Promise<{ job: WebTextJob | null }> {
   const entries = await syncWebTextRecords(undefined, deps);
   const ordered = entries.sort((first, second) => first.record.videoId - second.record.videoId);
-  const settled = ordered.filter((entry) => entry.record.status !== WebTextStatus.Pending);
-  for (const { record } of settled) {
-    await dispatchOnce(record, deps);
-  }
+  await dispatchSettled(ordered, deps);
 
   const pending = ordered.filter((entry) => entry.record.status === WebTextStatus.Pending);
   for (const entry of pending) {
-    const claimed = await deps.store.claimLease(entry.record.videoId, deps.now());
-    if (!claimed) {
-      continue;
-    }
-
-    const outcome = await replayOrFallBack(entry, entry.record.answers, deps);
-    if (outcome?.step) {
-      const job = await issueTurn({ entry, step: outcome.step, patch: {}, repairError: "" }, deps);
-
-      return { job };
-    }
-
-    if (outcome?.result) {
-      const saved = await advance(entry.record, { status: WebTextStatus.Ready, result: outcome.result }, deps);
-      await dispatchOnce(saved, deps);
+    try {
+      const job = await claimTurn(entry, deps);
+      if (job) {
+        return { job };
+      }
+    } catch (error) {
+      console.warn(`⚠ Video #${entry.record.videoId}: chưa giao được việc chữ:`, error);
     }
   }
 
@@ -216,10 +268,10 @@ async function retryBadAnswer(entry: WebTextEntry, step: WebTextStep, error: str
   const { record } = entry;
   const badAnswers = record.badAnswers + 1;
   const answerCount = record.answerCount + 1;
-  const counts = { badAnswers, answerCount, lastTurnId: record.turnId, lastError: error };
+  const counts = { badAnswers, answerCount, siteFailures: 0, replayFailures: 0, lastTurnId: record.turnId, lastError: error };
   const isExhausted = badAnswers >= WEB_TEXT_MAX_BAD_ANSWERS || answerCount >= WEB_TEXT_MAX_ANSWERS;
   if (isExhausted) {
-    await fallBack(record, { ...counts, fallbackReason: WebTextFallbackReason.TurnCap }, deps);
+    await fallBack(record, counts, deps);
 
     return { done: true, fallback: true };
   }
@@ -242,7 +294,7 @@ async function acceptAnswer(entry: WebTextEntry, stepAnswer: unknown, deps: WebT
   const { record } = entry;
   const answers = [...record.answers, stepAnswer];
   const answerCount = record.answerCount + 1;
-  const counts = { answers, answerCount, badAnswers: 0, lastTurnId: record.turnId, lastError: "" };
+  const counts = { answers, answerCount, badAnswers: 0, siteFailures: 0, replayFailures: 0, lastTurnId: record.turnId, lastError: "" };
   const outcome = await replayOrFallBack(entry, answers, deps);
   if (!outcome) {
     return { done: true, fallback: true };
@@ -258,7 +310,7 @@ async function acceptAnswer(entry: WebTextEntry, stepAnswer: unknown, deps: WebT
   }
 
   if (answerCount >= WEB_TEXT_MAX_ANSWERS) {
-    await fallBack(record, { ...counts, fallbackReason: WebTextFallbackReason.TurnCap }, deps);
+    await fallBack(record, counts, deps);
 
     return { done: true, fallback: true };
   }
@@ -318,7 +370,11 @@ export async function submitWebText({ videoId, turnId, answer }: WebTextSubmissi
   }
 
   const outcome = await replayOrFallBack(entry, record.answers, deps);
-  if (!outcome?.step) {
+  if (!outcome) {
+    return { done: true, fallback: true };
+  }
+
+  if (!outcome.step) {
     return { done: true };
   }
 
@@ -338,7 +394,7 @@ export async function submitWebText({ videoId, turnId, answer }: WebTextSubmissi
 export async function requestCliFallback(videoId: number, deps: WebTextQueueDeps = defaultWebTextQueueDeps): Promise<void> {
   const [entry] = await syncWebTextRecords([videoId], deps);
   if (entry?.record.status === WebTextStatus.Pending) {
-    await fallBack(entry.record, { fallbackReason: WebTextFallbackReason.Owner }, deps);
+    await fallBack(entry.record, {}, deps);
 
     return;
   }
@@ -352,18 +408,36 @@ export interface WebTextFailure {
   videoId: number;
   /** Lỗi extension thấy. */
   message: string;
+  /** ChatGPT hết lượt: chỉ ghi lỗi, không tính vào trần. */
+  limit: boolean;
 }
 
 /**
- * Lưu lỗi gần nhất để Studio hiển thị; không tính vào trần câu trả lời.
- * @param failure - video và lỗi
+ * Lưu lỗi để Studio hiển thị; lượt hỏng đủ trần thì lùi dòng lệnh sớm thay vì chờ hết hạn.
+ * @param failure - video, lỗi và loại lỗi
  * @param deps - phụ thuộc
  */
-export async function recordWebTextFailure({ videoId, message }: WebTextFailure, deps: WebTextQueueDeps = defaultWebTextQueueDeps): Promise<void> {
+export async function recordWebTextFailure({ videoId, message, limit }: WebTextFailure, deps: WebTextQueueDeps = defaultWebTextQueueDeps): Promise<void> {
   const record = await deps.store.findRecord(videoId);
   if (record?.status !== WebTextStatus.Pending) {
     return;
   }
 
-  await deps.store.replaceRecord({ ...record, revision: record.revision + 1, lastError: message }, record.revision);
+  if (limit) {
+    await deps.store.replaceRecord({ ...record, revision: record.revision + 1, lastError: message }, record.revision);
+
+    return;
+  }
+
+  const siteFailures = record.siteFailures + 1;
+  const answerCount = record.answerCount + 1;
+  const counts = { siteFailures, answerCount, lastError: message };
+  const isExhausted = siteFailures >= WEB_TEXT_MAX_SITE_FAILURES || answerCount >= WEB_TEXT_MAX_ANSWERS;
+  if (isExhausted) {
+    await fallBack(record, counts, deps);
+
+    return;
+  }
+
+  await deps.store.replaceRecord({ ...record, ...counts, revision: record.revision + 1 }, record.revision);
 }

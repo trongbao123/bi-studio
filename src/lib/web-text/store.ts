@@ -3,6 +3,7 @@ import { db } from "@/db";
 import { appSettings, chapters, series, videos } from "@/db/schema";
 import { claimSettingLease } from "@/lib/app-settings-lease";
 import { LIFE_GENRE } from "@/lib/story/life";
+import { LifeElderRewriteState } from "@/lib/story/enums/LifeElderRewriteState.enum";
 import {
   WEB_TEXT_JOBS_KEY, WEB_TEXT_LEASE_MS, WEB_TEXT_LEASE_PREFIX, WEB_TEXT_METADATA_JOB, WEB_TEXT_RECORD_PREFIX,
 } from "./constants/web-text.constant";
@@ -45,7 +46,9 @@ export const databaseWebTextStore: WebTextStore = {
 
     return db().select({
       videoId: videos.id, status: videos.status, youtubeVideoId: videos.youtubeVideoId, durationSec: videos.durationSec, meta: videos.meta,
-      chapterId: chapters.id, chapterTitle: chapters.title, content: chapters.content, elderProfile: chapters.elderProfile,
+      chapterId: chapters.id, chapterTitle: chapters.title, elderProfile: chapters.elderProfile,
+      content: sql<string>`case when ${videos.meta}->>'elderRewriteState' = ${LifeElderRewriteState.Approved} then ${chapters.content} else '' end`,
+      contentDigest: sql<string>`md5(${chapters.content})`, hasStory: sql<boolean>`${chapters.content} ~ '[^[:space:]]'`,
       chapterUpdatedAt: chapters.updatedAt, channel: series.channel, genre: series.genre, episodeChapters: series.episodeChapters,
     }).from(videos)
       .innerJoin(chapters, eq(chapters.id, videos.chapterId))
@@ -54,13 +57,23 @@ export const databaseWebTextStore: WebTextStore = {
   },
 
   async listRecords(videoIds) {
-    const rows = await db().select({ value: appSettings.value }).from(appSettings).where(sql`starts_with(${appSettings.key}, ${WEB_TEXT_RECORD_PREFIX})`);
-    const records = rows.map((row) => row.value as WebTextRecord);
-    if (!videoIds) {
-      return records;
+    if (videoIds.length === 0) {
+      return [];
     }
 
-    return records.filter((record) => videoIds.includes(record.videoId));
+    const keys = videoIds.map(recordKey);
+    const rows = await db().select({ value: appSettings.value }).from(appSettings).where(inArray(appSettings.key, keys));
+
+    return rows.map((row) => row.value as WebTextRecord);
+  },
+
+  async loadStories(videoIds) {
+    const rows = await db().select({ videoId: videos.id, content: chapters.content }).from(videos)
+      .innerJoin(chapters, eq(chapters.id, videos.chapterId)).where(inArray(videos.id, videoIds));
+
+    const stories = rows.map((row) => [row.videoId, row.content] as const);
+
+    return new Map(stories);
   },
 
   async findRecord(videoId) {

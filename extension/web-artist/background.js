@@ -259,8 +259,8 @@ async function finishText(outcome) {
   const state = await readState();
   const plan = planAfterTextOutcome({ outcome, state, now: Date.now() });
   await patchState(plan.patch);
-  if (plan.stopMessage) {
-    throw new StopLoop(plan.stopMessage);
+  if (plan.dropActive) {
+    await clearActive();
   }
 
   if (plan.retryAfterMs > 0) {
@@ -422,7 +422,7 @@ function notify(message) {
 async function start(isManual = false) {
   await patchState(startPatch({ isManual }));
   if (isManual) {
-    await patchState({ textPausedUntil: 0 });
+    await patchState({ textPausedUntil: 0, textFailures: 0 });
   }
 
   await chrome.alarms.create(TICK_ALARM, { periodInMinutes: 0.5 });

@@ -12,10 +12,12 @@ const failureSchema = z.object({
   videoId: z.number().int().positive(),
   /** Lỗi extension thấy. */
   message: z.string().min(1),
+  /** ChatGPT hết lượt. */
+  limit: z.boolean().default(false),
 });
 
 /**
- * @param request - JSON `{ videoId, message }`
+ * @param request - JSON `{ videoId, message, limit }`
  * @returns `{ ok: true }` hoặc 422
  */
 export async function POST(request: Request): Promise<Response> {
@@ -30,7 +32,8 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   const message = parsed.data.message.slice(0, MESSAGE_MAX_CHARS);
-  await recordWebTextFailure({ videoId: parsed.data.videoId, message });
+  const { videoId, limit } = parsed.data;
+  await recordWebTextFailure({ videoId, message, limit });
 
   return Response.json({ ok: true });
 }

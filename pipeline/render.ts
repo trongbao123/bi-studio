@@ -79,7 +79,7 @@ import { cleanupParallax, prepareParallax } from "./parallax";
 import { PARALLAX_BUDGET, parallaxFilterGraph, parallaxInputArgs, parallaxMotionFor, parallaxWorkDir, planParallax, type ParallaxFiles } from "./parallax-plan";
 import { freshInsights, loadTrends, seoHints } from "@/lib/trends";
 import { loadLifePublicationContext, metaRequest, scenePrompts, scenesRequest, videoMeta } from "./prompts";
-import { reviewedCopyOf, storyHashOf } from "@/lib/web-text/candidate";
+import { renderCacheTag, reviewedCopyOf, storyHashOf } from "@/lib/web-text/candidate";
 import { WEB_TEXT_MODEL } from "@/lib/web-text/constants/web-text.constant";
 import { isAwaitingWebText, preparedWebMeta, releaseWebTextAfterRender } from "@/lib/web-text/records";
 import { heroRef } from "./hero";
@@ -2366,7 +2366,8 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
     const metaModel = webMeta ? WEB_TEXT_MODEL : textProvider().lastModel;
     track.model("agent", metaModel); /* clean-scan-allow: khoá bước của Tracker, cả file gọi bằng chuỗi */
     const options = life ? lifeTitleOptions(m.title, m.titleAlternatives) : [m.title, ...(m.titleAlternatives ?? [])].filter(Boolean);
-    const scoresName = life ? `vidiq-titles-${publicationTag}.json` : "vidiq-titles-v2.json";
+    const titleTag = renderCacheTag({ publicationTag, storyHash, isWebMeta: Boolean(webMeta) });
+    const scoresName = life ? `vidiq-titles-${titleTag}.json` : "vidiq-titles-v2.json";
     const scoreCache = path.join(dir, scoresName);
     const titleChoices = m.metadataIssues ? [] : options;
     const scores = process.env.VIDIQ_API_KEY && titleChoices.length > 1 ? await cached(scoreCache, () => scoreTitles(options)) : null;
@@ -2393,7 +2394,7 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
     // Magic fill: điểm SEO tổng < 90 thì AI sửa đúng tiêu chí đang mất điểm (tối đa 3 lượt). Cache để chạy lại không tốn lượt.
     const seoContext = { channel: s.channel, seriesTitle: life ? c.title : s.title, chapterNumber: c.number, chapterTitle: c.title, summary: c.summary, life };
     const seoOptions = { rounds: life ? 0 : undefined, log: (message: string) => track.log("agent", message) };
-    const seoCache = path.join(dir, `meta-seo-v2${publicationTag}.json`);
+    const seoCache = path.join(dir, `meta-seo-v2${titleTag}.json`);
     const optimize = () => optimizeMeta(draft, seoContext, seoOptions);
     const fixed = m.metadataIssues ? await optimize() : await cached(seoCache, optimize);
     // Chuyện đời: nền nhạc cảm xúc ghép nhiều bài (chủ kênh 20/11/2026 muốn có nhạc; trước đó 18/11 chốt không nhạc).

@@ -13,7 +13,7 @@ const NOW = new Date("2026-12-23T00:00:00Z");
 
 const candidate = (patch: Partial<WebTextCandidate> = {}): WebTextCandidate => ({
   videoId: 7, status: "queued", youtubeVideoId: null, durationSec: null, meta: null, chapterId: 3, chapterTitle: "Chương", content: "Truyện đời.",
-  elderProfile: null, chapterUpdatedAt: NOW, channel: "chuyen-doi", genre: "Chuyện đời", episodeChapters: 0, ...patch,
+  contentDigest: createHash("md5").update(patch.content ?? "Truyện đời.").digest("hex"), hasStory: true, elderProfile: null, chapterUpdatedAt: NOW, channel: "chuyen-doi", genre: "Chuyện đời", episodeChapters: 0, ...patch,
 });
 
 function memoryStore(candidates: WebTextCandidate[]) {

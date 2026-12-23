@@ -244,7 +244,7 @@ function queuedRenderRows({ tx, now, webPrimary, channel, id, includeCompilation
 /** Đặt lịch và giữ dung lượng trước khi gửi workflow. Không giữ transaction trong lúc gọi GitHub. */
 export async function reserveRenderJobs({ channel, resumeId }: RenderReservation = {}): Promise<number[]> {
   const webPrimary = await isWebArtistPrimary();
-  const awaitingText = await waitingWebTextVideoIds();
+  const awaitingText = resumeId ? [] : await waitingWebTextVideoIds();
 
   return withReservedTransaction(async tx => {
     await lockRenderCapacity(tx);

@@ -1,7 +1,6 @@
 import { WEB_TEXT_WAIT_LIMIT_MS } from "./constants/web-text.constant";
-import { WebTextFallbackReason } from "./enums/WebTextFallbackReason.enum";
 import { WebTextStatus } from "./enums/WebTextStatus.enum";
-import { needsWebMetadata, storyHashOf } from "./candidate";
+import { isRenderBlocked, needsWebMetadata, storyHashOf } from "./candidate";
 import { databaseWebTextStore } from "./store";
 import type { WebTextCandidate, WebTextRecord, WebTextRecordDeps } from "./web-text.types";
 
@@ -27,32 +26,96 @@ function freshRecord(candidate: WebTextCandidate, now: Date, revision: number): 
   const storyHash = storyHashOf(candidate);
 
   return {
-    videoId: candidate.videoId, storyHash, revision, status: WebTextStatus.Pending, answers: [], answerCount: 0, badAnswers: 0,
+    videoId: candidate.videoId, storyHash, revision, status: WebTextStatus.Pending, answers: [], answerCount: 0, badAnswers: 0, siteFailures: 0, replayFailures: 0,
     turnId: "", lastTurnId: "", step: 1, job: "", createdAt: now.toISOString(), dispatched: false, lastError: "",
   };
 }
 
 /**
- * Bản ghi đúng với truyện và thời hạn hiện tại.
  * @param record - bản ghi đang lưu
  * @param candidate - video
- * @param now - bây giờ
- * @returns bản ghi cần lưu, hoặc null khi không đổi
+ * @returns true nếu bản ghi thuộc truyện cũ hoặc bản giữ đã dùng xong
  */
-function revisedRecord(record: WebTextRecord, candidate: WebTextCandidate, now: Date): WebTextRecord | null {
-  const revision = record.revision + 1;
-  const isStale = record.status === WebTextStatus.Spent || record.storyHash !== storyHashOf(candidate);
-  if (isStale) {
-    return freshRecord(candidate, now, revision);
-  }
+function isOutdated(record: WebTextRecord, candidate: WebTextCandidate): boolean {
+  return record.status === WebTextStatus.Spent || record.storyHash !== storyHashOf(candidate);
+}
 
+/**
+ * @param record - bản ghi đang lưu
+ * @param now - bây giờ
+ * @returns bản đã hết hạn chờ, hoặc null khi chưa tới hạn
+ */
+function expiredRecord(record: WebTextRecord, now: Date): WebTextRecord | null {
   const waitedMs = now.getTime() - Date.parse(record.createdAt);
   const isExpired = record.status === WebTextStatus.Pending && waitedMs > WEB_TEXT_WAIT_LIMIT_MS;
   if (!isExpired) {
     return null;
   }
 
-  return { ...record, revision, status: WebTextStatus.Fallback, fallbackReason: WebTextFallbackReason.Timeout };
+  return { ...record, revision: record.revision + 1, status: WebTextStatus.Fallback };
+}
+
+/** Một video cần metadata kèm bản ghi đang lưu. */
+interface SavedEntry {
+  /** Video. */
+  candidate: WebTextCandidate;
+  /** Bản ghi đang lưu, null khi chưa có. */
+  saved: WebTextRecord | null;
+}
+
+/**
+ * Đọc hàng chờ bằng số truy vấn cố định: một cho video, một cho bản ghi của đúng các video đó.
+ * @param videoIds - chỉ xét các video này; thiếu = mọi video xếp hàng
+ * @param deps - phụ thuộc
+ * @returns video cần metadata kèm bản ghi
+ */
+async function readQueue(videoIds: number[] | undefined, deps: WebTextRecordDeps): Promise<SavedEntry[]> {
+  const candidates = await deps.store.listCandidates(videoIds);
+  const candidateIds = candidates.map((candidate) => candidate.videoId);
+  const records = await deps.store.listRecords(candidateIds);
+  const recordPairs = records.map((record) => [record.videoId, record] as const);
+  const recordsByVideo = new Map(recordPairs);
+  const entries = candidates.map((candidate) => ({ candidate, saved: recordsByVideo.get(candidate.videoId) ?? null }));
+
+  return entries.filter(({ candidate, saved }) => needsWebMetadata(candidate, saved));
+}
+
+/**
+ * Lời kể chỉ kéo về cho bản ghi sắp tạo mới mà chương có hồ sơ người kể phải xét bằng chứng.
+ * @param entries - hàng chờ
+ * @param deps - phụ thuộc
+ * @returns video bị lượt dựng chặn
+ */
+async function blockedVideoIds(entries: readonly SavedEntry[], deps: WebTextRecordDeps): Promise<Set<number>> {
+  const unchecked = entries.filter(({ candidate, saved }) => candidate.elderProfile && (!saved || isOutdated(saved, candidate)));
+  if (unchecked.length === 0) {
+    return new Set();
+  }
+
+  const uncheckedIds = unchecked.map(({ candidate }) => candidate.videoId);
+  const stories = await deps.store.loadStories(uncheckedIds);
+  const blocked = unchecked.filter(({ candidate }) => isRenderBlocked(candidate, stories.get(candidate.videoId) ?? ""));
+
+  const ids = blocked.map(({ candidate }) => candidate.videoId);
+
+  return new Set(ids);
+}
+
+/**
+ * Bản ghi mới, chương bị chặn thì lùi ngay để lượt dựng giữ nó như thường.
+ * @param candidate - video
+ * @param revision - số lần ghi
+ * @param isBlocked - lượt dựng sẽ chặn
+ * @param now - bây giờ
+ * @returns bản ghi
+ */
+function openedRecord(candidate: WebTextCandidate, revision: number, isBlocked: boolean, now: Date): WebTextRecord {
+  const record = freshRecord(candidate, now, revision);
+  if (!isBlocked) {
+    return record;
+  }
+
+  return { ...record, status: WebTextStatus.Fallback };
 }
 
 /**
@@ -67,25 +130,28 @@ export async function syncWebTextRecords(videoIds: number[] | undefined, deps: W
     return [];
   }
 
-  const candidates = await deps.store.listCandidates(videoIds);
+  const queue = await readQueue(videoIds, deps);
+  const blockedIds = await blockedVideoIds(queue, deps);
   const entries: WebTextEntry[] = [];
-  for (const candidate of candidates) {
-    const saved = await deps.store.findRecord(candidate.videoId);
-    if (!needsWebMetadata(candidate, saved)) {
-      continue;
-    }
-
+  for (const { candidate, saved } of queue) {
     const now = deps.now();
+    const isBlocked = blockedIds.has(candidate.videoId);
     if (!saved) {
-      const record = freshRecord(candidate, now, 1);
+      const record = openedRecord(candidate, 1, isBlocked, now);
       await deps.store.insertRecord(record);
       entries.push({ candidate, record });
       continue;
     }
 
-    const revised = revisedRecord(saved, candidate, now);
+    const isStale = isOutdated(saved, candidate);
+    const revised = isStale ? openedRecord(candidate, saved.revision + 1, isBlocked, now) : expiredRecord(saved, now);
     const isSaved = revised ? await deps.store.replaceRecord(revised, saved.revision) : false;
     const record = isSaved && revised ? revised : saved;
+
+    if (isStale && isSaved) {
+      await deps.store.releaseLease(candidate.videoId);
+    }
+
     entries.push({ candidate, record });
   }
 
