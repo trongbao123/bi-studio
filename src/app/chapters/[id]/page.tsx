@@ -274,7 +274,7 @@ function ChapterWorkspaceView({ workspace, view, tab }: { workspace: ChapterWork
             title={chapter.title} outline={chapter.outline} content={chapter.content} summary={chapter.summary} seriesTitle={series.title} chapterNumber={chapter.number}
             promise={promise} facts={facts} actStarts={actStarts} actNames={actNames} saveAction={saveChapterAction.bind(null, chapter.id)}
             cards={cards} outlineTable={<ChapterOutlineTable acts={acts} beats={beats} totalWords={words} />}
-            banner={banner} heldEditor={state === ChapterPageState.Held && video ? <ScriptRecovery chapter={chapter} videoId={video.id} actLabels={actNames} /> : null}
+            banner={banner} heldEditor={state === ChapterPageState.Held && video ? <ScriptRecovery chapter={chapter} videoId={video.id} actLabels={actNames} holdReason={video.holdReason} /> : null}
             note={progressNote} formKey={chapter.updatedAt.toISOString()}
           />
         </section>

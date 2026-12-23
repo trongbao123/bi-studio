@@ -36,7 +36,7 @@ const CARD = { id: 5, title: "Chuyện Đời Lắng Đọng", channel: "chuyen-
 function rowOf(id: number, stage: StoryStage, urgency: Urgency): StoryRow {
   const flow = { stage, state: StageState.Waiting, stateLabel: "", reason: "Kịch bản bị giữ", action: { label: "Sửa chương và dựng lại", href: "/chapters/1" }, urgency, isOverdue: false, doneStages: [], waitingForWebArt: false, publishAt: null };
 
-  return { chapterId: id, chapterNo: id, title: "T", seriesId: 5, seriesTitle: "B", channel: "chuyen-doi", channelLabel: "K", words: 0, videoId: null, durationSec: null, cover: null, flow, updatedAt: new Date(0) } as StoryRow;
+  return { chapterId: id, chapterNo: id, title: "T", seriesId: 5, seriesTitle: "B", channel: "chuyen-doi", channelLabel: "K", words: 0, videoId: null, durationSec: null, cover: null, flow, updatedAt: new Date(0) } as unknown as StoryRow;
 }
 
 const ROWS = [rowOf(38, StoryStage.Render, Urgency.Urgent), rowOf(1, StoryStage.Publish, Urgency.Done), rowOf(2, StoryStage.Publish, Urgency.Done)];

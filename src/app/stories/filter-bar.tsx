@@ -7,7 +7,7 @@ import { StoriesParam } from "./enums/StoriesParam.enum";
 import { storiesHref, type StoriesQuery } from "./story-board-view";
 
 /** Chip lọc dùng chung. */
-const CHIP_BASE_CLASS = "inline-flex min-h-10 items-center gap-2 rounded-lg px-3 text-[14px] font-semibold";
+const CHIP_BASE_CLASS = "inline-flex min-h-10 items-center gap-2 rounded-lg px-3 text-[15px] font-semibold";
 
 /** Chip đang chọn. */
 const CHIP_SELECTED_CLASS = "bg-[var(--ui-accent)] text-[var(--ui-cta-fg)]";
@@ -33,7 +33,7 @@ function CountBadge(props: { count: number }) {
     return null;
   }
 
-  return <span className="grid h-6 min-w-6 place-items-center rounded-full bg-[#e5484d] px-1.5 text-[14px] font-bold text-white tabular-nums">{props.count}</span>;
+  return <span className="grid h-6 min-w-6 place-items-center rounded-full bg-[#e5484d] px-1.5 text-[15px] font-bold text-white tabular-nums">{props.count}</span>;
 }
 
 /**
@@ -89,7 +89,7 @@ function SearchForm(props: { query: StoriesQuery }) {
       {query.paused && <input type="hidden" name={StoriesParam.Paused} value={FLAG_ON} />}
       <Search size={SEARCH_ICON_SIZE} aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" />
       <input type="search" name={StoriesParam.Search} defaultValue={query.search} maxLength={MAX_SEARCH_LENGTH} placeholder="Tìm theo tên…" aria-label="Tìm theo tên"
-        className="min-h-10 w-full rounded-xl border border-border bg-[var(--ui-panel)] pr-3 pl-9 text-[14px] text-foreground placeholder:text-muted" />
+        className="min-h-10 w-full rounded-xl border border-border bg-[var(--ui-panel)] pr-3 pl-9 text-[15px] text-foreground placeholder:text-muted" />
     </form>
   );
 }

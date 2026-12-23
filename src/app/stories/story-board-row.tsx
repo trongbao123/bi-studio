@@ -16,7 +16,7 @@ const STEP_DOT_CLASS = "grid size-6 place-items-center rounded-full";
 const STEP_LINE_CLASS = "absolute inset-x-0 top-1/2 h-0.5 -translate-y-1/2";
 
 /** Chữ lý do và hạn dưới tên chương. */
-const REASON_CLASS = "text-[14px] font-semibold";
+const REASON_CLASS = "text-[15px] font-semibold";
 
 /** Màu chữ cảnh báo đỏ. */
 const ALERT_TEXT_CLASS = "text-[#ff6b6b]";
@@ -63,7 +63,7 @@ function StepCell(props: { row: StoryRow; stageIndex: number }) {
           <Check size={CHECK_ICON_SIZE} strokeWidth={CHECK_STROKE_WIDTH} aria-hidden="true" />
         </span>
       )}
-      {kind === StepKind.Current && <span className={`relative rounded-lg px-3 py-1 text-[14px] font-bold whitespace-nowrap ${tileClass}`}>{row.flow.stateLabel}</span>}
+      {kind === StepKind.Current && <span className={`relative rounded-lg px-3 py-1 text-[15px] font-bold whitespace-nowrap ${tileClass}`}>{row.flow.stateLabel}</span>}
       {kind === StepKind.Upcoming && (
         <span className={`${STEP_DOT_CLASS} relative border-2 border-[var(--ui-line-strong)] bg-[var(--ui-panel)]`} role="img" aria-label="Chưa tới" />
       )}
@@ -79,7 +79,7 @@ function StepCell(props: { row: StoryRow; stageIndex: number }) {
 function RowAction(props: { row: StoryRow }) {
   const { action, urgency } = props.row.flow;
   if (!action) {
-    return <span className="block text-center text-[14px] text-muted">{MACHINE_WORKING_LABEL}</span>;
+    return <span className="block text-center text-[15px] text-muted">{MACHINE_WORKING_LABEL}</span>;
   }
 
   const buttonClass = urgency === Urgency.Done ? SECONDARY_BUTTON_CLASS : PRIMARY_BUTTON_CLASS;
@@ -104,7 +104,7 @@ function ChapterCell(props: StoryBoardRowProps) {
       <Link href={`/chapters/${row.chapterId}`} className="line-clamp-2 text-[16px] leading-snug font-bold hover:underline">
         {`Chương ${row.chapterNo}: ${row.title}`}
       </Link>
-      <p className="text-[14px] text-muted">{row.channelLabel} · <span className="tabular-nums">{wordsText}</span></p>
+      <p className="text-[15px] text-muted">{row.channelLabel} · <span className="tabular-nums">{wordsText}</span></p>
       <p className={`${REASON_CLASS} ${reasonColor}`}>{row.flow.reason}</p>
       {deadline && <p className={`${REASON_CLASS} tabular-nums ${deadlineColor}`}>{deadline.text}</p>}
     </div>
@@ -127,7 +127,7 @@ function CompactSteps(props: { row: StoryRow }) {
       <div className="flex items-center gap-1.5" role="img" aria-label={`Bước ${currentIndex + 1} trên ${STORY_STAGES.length}`}>
         {stageIndexes.map((stageIndex) => <CompactDot key={stageIndex} kind={stepKindOf(row, stageIndex)} tileClass={tileClass} />)}
       </div>
-      <span className="min-w-0 text-[14px] font-semibold">{`${currentIndex + 1}. ${STAGE_LABELS[row.flow.stage]} · ${row.flow.stateLabel}`}</span>
+      <span className="min-w-0 text-[15px] font-semibold">{`${currentIndex + 1}. ${STAGE_LABELS[row.flow.stage]} · ${row.flow.stateLabel}`}</span>
     </div>
   );
 }

@@ -373,7 +373,7 @@
 .ch .ch-nb-toc-item:hover { background: var(--ch-panel-2); }
 .ch .ch-nb-toc-item[data-current="true"] { color: var(--foreground); background: var(--ch-panel-2); border-left-color: var(--accent); }
 .ch .ch-nb-toc-item[data-warning="true"] { box-shadow: inset -3px 0 0 var(--bad); }
-.ch .ch-nb-bar { grid-column: 1 / -1; position: sticky; bottom: 0; z-index: 3; display: flex; align-items: center; flex-wrap: wrap; gap: var(--ch-s4); margin-top: var(--ch-s5); padding: var(--ch-s3) var(--ch-s5); border-top: 1px solid var(--ch-line-strong); background: var(--ch-bg); }
+.ch .ch-nb-bar { grid-column: 1 / -1; position: sticky; bottom: var(--tabbar-h); z-index: 3; display: flex; align-items: center; flex-wrap: wrap; gap: var(--ch-s4); margin-top: var(--ch-s5); padding: var(--ch-s3) var(--ch-s5); border-top: 1px solid var(--ch-line-strong); background: var(--ch-bg); }
 .ch .ch-nb-agree { display: flex; align-items: flex-start; gap: var(--ch-s3); flex: 1 1 360px; cursor: pointer; }
 .ch .ch-nb-agree input { flex: none; width: 20px; height: 20px; margin-top: 2px; }
 .ch .ch-nb-agree small { display: block; font-size: 13.5px; color: var(--muted); }

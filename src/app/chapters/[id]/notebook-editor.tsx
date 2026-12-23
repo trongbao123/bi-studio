@@ -14,7 +14,7 @@ const EXCERPT_CHARS = 90;
 export const BLOCK_DOM_PREFIX = "held-block-";
 
 /** Tiền tố mã DOM của hồi. */
-const ACT_DOM_PREFIX = "held-act-";
+export const ACT_DOM_PREFIX = "held-act-";
 
 /** Chữ gợi ý phím khi đang sửa một khối. */
 const KEY_HINT_DONE = "xong khối này";
@@ -102,12 +102,11 @@ function groupExcerpt(group: BlockGroup, blocks: readonly HeldBlock[]): string {
 }
 
 /**
- * Ô sửa một khối: tự dãn theo chữ, Esc thoát, Tab sang khối kế (Shift+Tab khối trước).
- * @param props - Vị trí khối, chữ và các việc đổi chữ, thoát, chuyển khối
- * @returns Ô sửa không thanh cuộn
+ * Ô sửa tự dãn theo chữ và đặt con trỏ ở cuối khi vừa mở.
+ * @param text - Chữ hiện tại của ô
+ * @returns Ref gắn vào ô sửa
  */
-function BlockField(props: { index: number; text: string; onChange: (index: number, text: string) => void; onStop: () => void; onMove: (delta: number) => void }) {
-  const { index, text, onChange, onStop, onMove } = props;
+function useAutoSizedField(text: string) {
   const field = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -127,6 +126,18 @@ function BlockField(props: { index: number; text: string; onChange: (index: numb
       element.setSelectionRange(element.value.length, element.value.length);
     }
   }, []);
+
+  return field;
+}
+
+/**
+ * Ô sửa một khối: tự dãn theo chữ, Esc thoát, Tab sang khối kế (Shift+Tab khối trước).
+ * @param props - Vị trí khối, chữ và các việc đổi chữ, thoát, chuyển khối
+ * @returns Ô sửa không thanh cuộn
+ */
+function BlockField(props: { index: number; text: string; onChange: (index: number, text: string) => void; onStop: () => void; onMove: (delta: number) => void }) {
+  const { index, text, onChange, onStop, onMove } = props;
+  const field = useAutoSizedField(text);
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Escape") {

@@ -12,10 +12,10 @@ const PERCENT_SCALE = 100;
 
 /**
  * Locate warnings in the original script before opening the editor.
- * @param props - Held video, approved source and act labels of the page.
+ * @param props - Held video, approved source, act labels of the page and the stored hold reason.
  * @returns Editor for a chapter with a narrator profile.
  */
-export function ScriptRecovery({ chapter, videoId, actLabels }: { chapter: Chapter; videoId: number; actLabels: string[] }) {
+export function ScriptRecovery({ chapter, videoId, actLabels, holdReason }: { chapter: Chapter; videoId: number; actLabels: string[]; holdReason: string | null }) {
   if (!chapter.elderProfile) return null;
 
   const version = heldChapterVersion(chapter, videoId);
@@ -31,5 +31,5 @@ export function ScriptRecovery({ chapter, videoId, actLabels }: { chapter: Chapt
   const blockActs = blockActNumbers(splitBlocks(content));
 
   return <HeldChapterEditor key={version} source={{ chapterId: chapter.id, videoId, version }} content={content}
-    issues={issues} invitation={invitation} actLabels={actLabels} blockActs={blockActs} />;
+    issues={issues} holdReason={holdReason} invitation={invitation} actLabels={actLabels} blockActs={blockActs} />;
 }

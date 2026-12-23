@@ -1,10 +1,10 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { startTransition, useActionState, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { noticeFromResult } from "./chapter-notice";
 import { useChapterNav } from "./chapter-nav";
-import { retryHeldChapterAction } from "@/app/actions";
+import { retryHeldChapterAction, type ActionState } from "@/app/actions";
 import { HELD_EDIT_FORM_ID, HELD_SAVING_LABEL } from "@/lib/story/constants/chapter-page.constant";
 import { NotebookEditor } from "./notebook-editor";
 import { useHeldNotebook } from "./use-held-notebook";
@@ -26,22 +26,73 @@ interface EditorProps {
   actLabels?: string[];
   /** Số hồi của từng khối của `content`; rỗng khi không có dữ liệu hồi. */
   blockActs?: number[];
+  /** Lý do bị giữ đã lưu cùng video; null khi không có. */
+  holdReason?: string | null;
+}
+
+/** Thuộc tính băng lý do bị giữ. */
+interface WarningBarProps {
+  /** Mã video đang giữ. */
+  videoId: number;
+  /** Cảnh báo biên tập của bản gốc. */
+  issues: string[];
+  /** Lời mời đặt sai chỗ đã định vị. */
+  invitation?: EditorProps["invitation"];
+  /** Lý do bị giữ đã lưu. */
+  holdReason: string | null;
+  /** Số khối có vạch đỏ. */
+  warningCount: number;
+  /** Cảnh báo đã nhảy tới, -1 khi chưa nhảy. */
+  cursor: number;
+  /** Nhảy tới cảnh báo kế tiếp. */
+  onJump: () => void;
 }
 
 /**
- * Băng cảnh báo lý do bị giữ kèm nút nhảy tới từng khối cảnh báo.
- * @param props - Mã video, các cảnh báo, số khối cảnh báo, vị trí đã nhảy tới và việc nhảy
+ * Câu chỉ việc cần làm: chỉ nhắc vạch đỏ khi thật sự có khối được đánh dấu.
+ * @param warningCount - Số khối có vạch đỏ
+ * @returns Câu chỉ dẫn
+ */
+function instructionOf(warningCount: number): string {
+  if (warningCount > 0) {
+    return "Sửa các khối có vạch đỏ rồi bấm Lưu và dựng lại.";
+  }
+
+  return "Sửa kịch bản nếu cần rồi bấm Lưu và dựng lại.";
+}
+
+/**
+ * Các lý do bị giữ đang có dữ liệu: cảnh báo biên tập, lời mời đặt sai chỗ, lý do đã lưu.
+ * @param props - Cảnh báo, lời mời và lý do đã lưu
+ * @returns Đoạn lý do; nói rõ khi không có dữ liệu nào
+ */
+function reasonsOf({ issues, invitation, holdReason }: Pick<WarningBarProps, "issues" | "invitation" | "holdReason">): string {
+  const invitationText = invitation ? `Lời mời “${invitation.text}” đặt ở ${invitation.position}% truyện.` : "";
+  const storedReason = holdReason?.replace(/[.\s]+$/u, "");
+  const storedText = storedReason ? `Lý do giữ: ${storedReason}.` : "";
+  const reasons = [...issues, invitationText, storedText].filter(Boolean);
+  if (reasons.length === 0) {
+    return "Chưa ghi lại lý do giữ.";
+  }
+
+  return reasons.join(" ");
+}
+
+/**
+ * Băng lý do bị giữ kèm nút nhảy tới từng khối cảnh báo.
+ * @param props - Mã video, các lý do, số khối cảnh báo, vị trí đã nhảy tới và việc nhảy
  * @returns Băng một dải viền trái
  */
-function WarningBar(props: { videoId: number; issues: string[]; invitation?: EditorProps["invitation"]; warningCount: number; cursor: number; onJump: () => void }) {
-  const { videoId, issues, invitation, warningCount, cursor, onJump } = props;
-  const invitationText = invitation ? `Lời mời “${invitation.text}” đặt ở ${invitation.position}% truyện.` : "";
+function WarningBar(props: WarningBarProps) {
+  const { videoId, warningCount, cursor, onJump } = props;
+  const reasons = reasonsOf(props);
+  const instruction = instructionOf(warningCount);
   const position = Math.max(cursor, 0) + 1;
   const jumpLabel = `Tới cảnh báo ${position}/${warningCount}`;
 
   return (
     <div className="ch-nb-warn" role="status">
-      <p><b>{`Video #${videoId} bị giữ:`}</b> {issues.join(" ")} {invitationText} Sửa các khối có vạch đỏ rồi bấm Lưu và dựng lại.</p>
+      <p><b>{`Video #${videoId} bị giữ:`}</b> {reasons} {instruction}</p>
       {warningCount > 0 && <button type="button" className="ch-btn" onClick={onJump}>{jumpLabel}</button>}
     </div>
   );
@@ -69,29 +120,50 @@ function SaveBar(props: { videoId: number; isAgreed: boolean; pending: boolean; 
   );
 }
 
+/**
+ * Gửi form mà không dùng `action` của React: React tự reset form sau action, làm ô đồng ý mất dấu trong khi trạng thái vẫn là đã tích.
+ * @param event - Sự kiện gửi form
+ * @param send - Việc nhận dữ liệu của form
+ */
+export function submitWithoutReset(event: Pick<FormEvent<HTMLFormElement>, "preventDefault" | "currentTarget">, send: (data: FormData) => void): void {
+  event.preventDefault();
+  const data = new FormData(event.currentTarget);
+  send(data);
+}
+
+/**
+ * Đưa kết quả của lần lưu lên băng thông báo của trang chương.
+ * @param saveResult - Kết quả lần lưu gần nhất
+ */
+function useResultNotice(saveResult: ActionState): void {
+  const { setNotice } = useChapterNav();
+
+  useEffect(() => {
+    const notice = noticeFromResult(saveResult);
+    if (notice) {
+      setNotice(notice);
+    }
+  }, [saveResult, setNotice]);
+}
+
 /** The server validates the submitted text again before releasing the video; the save bar is pinned to the bottom of the column.
  * @param props - Source and warning locations
  * @returns Notebook editor inside the form that queues the rebuild
  */
-export function HeldChapterEditor({ source, content, issues, invitation, actLabels = [], blockActs = [] }: EditorProps) {
+export function HeldChapterEditor({ source, content, issues, invitation, actLabels = [], blockActs = [], holdReason = null }: EditorProps) {
   const [result, submit, pending] = useActionState(retryHeldChapterAction.bind(null, source), {});
   const [isAgreed, setIsAgreed] = useState(false);
   const warningOffset = invitation?.offset ?? null;
   const hasGlobalIssues = issues.length > 0;
   const notebook = useHeldNotebook({ content, warningOffset, blockActs, actLabels, hasGlobalIssues });
-  const { setNotice } = useChapterNav();
   const editedText = notebook.editedCount === 0 ? "Chưa sửa khối nào" : `${notebook.editedCount} khối đã sửa, chưa lưu`;
+  const send = (data: FormData) => startTransition(() => submit(data));
 
-  useEffect(() => {
-    const notice = noticeFromResult(result);
-    if (notice) {
-      setNotice(notice);
-    }
-  }, [result, setNotice]);
+  useResultNotice(result);
 
   return (
-    <form id={HELD_EDIT_FORM_ID} action={submit} aria-busy={pending} className="ch-nb-wrap">
-      <WarningBar videoId={source.videoId} issues={issues} invitation={invitation} warningCount={notebook.warningBlocks.length} cursor={notebook.cursor} onJump={notebook.jumpToWarning} />
+    <form id={HELD_EDIT_FORM_ID} onSubmit={(event) => submitWithoutReset(event, send)} aria-busy={pending} className="ch-nb-wrap">
+      <WarningBar videoId={source.videoId} issues={issues} invitation={invitation} holdReason={holdReason} warningCount={notebook.warningBlocks.length} cursor={notebook.cursor} onJump={notebook.jumpToWarning} />
       <p className="ch-nb-meta" aria-live="polite">{`${notebook.totalWords} từ · ${notebook.groups.length} hồi · ${editedText}`}</p>
       <input type="hidden" name="content" value={notebook.joined} />
       <NotebookEditor

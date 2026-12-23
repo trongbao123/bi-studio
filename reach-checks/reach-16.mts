@@ -1,4 +1,5 @@
 import postgres from "postgres";
+import { OWNER_REWRITE_LEASE_MINUTES } from "@/lib/story/constants/owner-feedback.constant";
 
 /** Mã thoát khi có chương Held sửa được (reach đạt). */
 const EXIT_REACHED = 0;
@@ -31,7 +32,9 @@ const heldCount = await client
         and v.youtube_video_id is null and v.youtube_short_id is null
         and v.meta->'compilation' is null and v.meta->'shortClip' is null
         and v.meta->>'slimRewriting' is distinct from 'true'
-        and not exists (select 1 from videos o where o.chapter_id = c.id and o.id <> v.id)`;
+        and not exists (select 1 from videos o where o.chapter_id = c.id and o.id <> v.id)
+        and not exists (select 1 from life_elder_rewrites q where q.chapter_id = c.id)
+        and not exists (select 1 from app_settings where key = 'ownerRewriteClaim:' || c.id::text and updated_at >= now() - make_interval(mins => ${OWNER_REWRITE_LEASE_MINUTES}::integer))`;
 
     return row?.n ?? 0;
   })

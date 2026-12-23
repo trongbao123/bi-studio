@@ -189,8 +189,8 @@ img.ui-thumb { display: block; padding: 0; }
 .ui-footlink { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--ui-fg); }
 @media (max-width: 720px) {
   .ui-tasklist { padding-inline: var(--ui-s4); grid-template-columns: minmax(0, 1fr); }
-  .ui-task { grid-template-columns: 56px minmax(0, 1fr); padding: var(--ui-s4); }
-  .ui-thumb { width: 56px; height: 56px; font-size: var(--ui-t4); }
+  .ui-task { grid-template-columns: minmax(0, 1fr); grid-template-areas: "main" "foot"; padding: var(--ui-s4); }
+  .ui-task > .ui-tw { display: none; }
   .ui-steplist { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ui-act { flex: 1; justify-content: center; height: 44px; }
   .ui-card-head, .ui-pad, .ui-foot, .ui-tabs { padding-left: var(--ui-s4); padding-right: var(--ui-s4); }

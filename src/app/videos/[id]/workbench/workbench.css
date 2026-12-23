@@ -1,24 +1,33 @@
 /* Token --wb-* chỉ có hiệu lực trong .wb-root; không đổi globals.css. Giá trị theo mockup đã duyệt. */
 .wb-root {
-  --wb-bg: var(--bg, #0a0709);
-  --wb-panel: var(--panel, rgba(20, 13, 16, 0.8));
-  --wb-panel-2: var(--panel-2, rgba(30, 20, 25, 0.86));
-  --wb-line: var(--line, #33232b);
-  --wb-line-strong: var(--line-strong, #4d3641);
-  --wb-fg: var(--fg, #f5ede6);
-  --wb-muted: var(--muted, #bfaeb4);
-  --wb-dim: var(--dim, #a8979e);
+  --wb-bg: var(--ui-bg, #0a0709);
+  --wb-panel: var(--ui-panel, rgba(20, 13, 16, 0.8));
+  --wb-panel-2: var(--ui-panel-2, rgba(30, 20, 25, 0.86));
+  --wb-line: var(--ui-line, #33232b);
+  --wb-line-strong: var(--ui-line-strong, #4d3641);
+  --wb-fg: var(--ui-fg, #f5ede6);
+  --wb-muted: var(--ui-muted, #bfaeb4);
+  --wb-dim: var(--ui-dim, #a8979e);
   --wb-accent: var(--ui-accent, #f2c46d);
   --accent: var(--ui-accent, #f2c46d);
   --btn: var(--ui-cta, #f6e3b8);
   --btn-hover: var(--ui-cta-hover, #fff0cf);
-  --wb-ok: var(--ok, #7fd19f);
-  --wb-warn: var(--warn, #f5a63d);
-  --wb-bad: var(--bad, #ff7a80);
-  --wb-run: var(--run, #5ec6d9);
+  --panel: var(--ui-panel, rgba(20, 13, 16, 0.92));
+  --panel-2: var(--ui-panel-2, rgba(30, 20, 25, 0.92));
+  --border: var(--ui-line, #33232b);
+  --border-strong: var(--ui-line-strong, #4d3641);
+  --muted: var(--ui-muted, #bfaeb4);
+  --radius-md: var(--ui-r-card, 2px);
+  --radius-lg: var(--ui-r-card, 2px);
+  --radius-xl: var(--ui-r-card, 2px);
+  --radius-2xl: var(--ui-r-card, 2px);
+  --wb-ok: var(--ui-ok, #7fd19f);
+  --wb-warn: var(--ui-warn, #f5a63d);
+  --wb-bad: var(--ui-bad, #ff7a80);
+  --wb-run: var(--ui-run, #5ec6d9);
   --wb-playhead: #ffffff;
   --wb-cta: var(--cta-bg, #f6e3b8);
-  --wb-r: var(--r-card, 2px);
+  --wb-r: var(--ui-r-card, 2px);
   --wb-s1: 4px;
   --wb-s2: 8px;
   --wb-s3: 12px;
@@ -354,7 +363,7 @@
 .wb-res-h { display: flex; align-items: center; gap: var(--wb-s2); font-weight: 600; font-size: 15px; }
 .wb-res-h svg { color: var(--wb-muted); }
 .wb-push { margin-left: auto; font-weight: 400; }
-.wb-lnk { margin-left: auto; color: var(--wb-run); text-decoration: none; font-size: 13.5px; font-weight: 400; white-space: nowrap; }
+.wb-lnk { margin-left: auto; color: var(--wb-accent); text-decoration: none; font-size: 13.5px; font-weight: 400; white-space: nowrap; }
 .wb-lnk:hover { text-decoration: underline; }
 .wb-rowc { display: flex; align-items: center; gap: var(--wb-s2); min-width: 0; }
 .wb-grow { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

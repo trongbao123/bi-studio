@@ -1,4 +1,4 @@
-import { ArrowRight, BookOpen } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { SeriesPauseControl } from "@/components/series-pause-control";
 import { channelName } from "@/lib/channel-filter";
@@ -9,17 +9,9 @@ import { WORD_COUNT_FORMAT } from "./constants/stories.constant";
 import { ProgressBucket } from "./enums/ProgressBucket.enum";
 import { coverUrlOf, nextTaskOf, progressOf, type SeriesInsight } from "./shelf-view";
 import { ProgressBar } from "./progress-bar";
+import { ShelfPosterImage } from "./shelf-poster-image";
 import { PRIMARY_BUTTON_CLASS } from "./story-style";
 import "./stories.css";
-
-/** Chiều rộng bìa (px). */
-const COVER_WIDTH = 128;
-
-/** Chiều cao bìa (px), tỉ lệ 2:3. */
-const COVER_HEIGHT = 192;
-
-/** Cỡ biểu tượng bìa trống. */
-const COVER_ICON_SIZE = 28;
 
 /** Cỡ mũi tên trên nút chính. */
 const ARROW_SIZE = 16;
@@ -51,12 +43,7 @@ function Poster({ card }: { card: SeriesCard }) {
 
   return (
     <div className="st-poster">
-      {src ? (
-        // eslint-disable-next-line @next/next/no-img-element -- thumbnail GitHub Release qua redirect
-        <img src={src} alt="" width={COVER_WIDTH} height={COVER_HEIGHT} loading="lazy" decoding="async" />
-      ) : (
-        <span className="st-poster-text"><BookOpen size={COVER_ICON_SIZE} aria-hidden="true" /> {posterText}</span>
-      )}
+      <ShelfPosterImage key={src} src={src} text={posterText} />
       <span className="st-poster-count">{`${card.total} chương`}</span>
     </div>
   );

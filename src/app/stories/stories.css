@@ -24,7 +24,7 @@
 .stories-b :where(a, button):focus-visible { outline: 2px solid var(--ui-run); outline-offset: 2px; }
 
 /* Kệ: lưới giãn theo bề rộng màn, 2 cột ở 1440, 3 cột ở 2000 */
-.st-shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 520px), 1fr)); gap: var(--ui-s5); align-items: stretch; list-style: none; margin: 0; padding: 0; }
+.st-shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 520px), 1fr)); gap: var(--ui-s5); align-items: stretch; list-style: none; margin-block: 0 var(--ui-s5); margin-inline: 0; padding: 0; }
 .st-shelf > li { display: grid; min-width: 0; }
 .st-book { display: grid; grid-template-columns: 128px minmax(0, 1fr); grid-template-rows: 1fr auto; gap: var(--ui-s4) var(--ui-s5); padding: var(--ui-s5); border: 1px solid var(--ui-line); border-radius: var(--ui-r-card); background: var(--ui-panel); min-width: 0; }
 .st-poster-link { align-self: start; }
@@ -36,7 +36,8 @@
 .st-name { margin: 0; font-size: 26px; font-weight: 800; line-height: 1.12; }
 .st-name a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .st-sub { margin: var(--ui-s1) 0 0; font-size: var(--ui-t4); color: var(--ui-muted); }
-.st-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--ui-s4); }
+.st-facts { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 3fr) minmax(0, 5fr); gap: var(--ui-s4); }
+.st-fact .st-k { white-space: nowrap; }
 .st-k { font-size: var(--ui-t4); color: var(--ui-dim); }
 .st-v { font-size: var(--ui-t2); font-weight: 700; font-variant-numeric: tabular-nums; }
 .st-bottom { grid-column: 1 / -1; display: grid; gap: var(--ui-s4); align-self: end; }
@@ -73,6 +74,7 @@
   .st-poster { width: 96px; }
   .st-poster-text { font-size: 20px; }
   .st-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .st-fact:last-child { grid-column: 1 / -1; }
   .st-name { font-size: 22px; }
   .st-next { flex-direction: column; align-items: stretch; }
 }

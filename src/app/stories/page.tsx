@@ -43,7 +43,7 @@ const PANEL_CLASS = "rounded-[var(--ui-r-card)] border border-[var(--ui-line)] b
  */
 function ColumnHeader() {
   return (
-    <div className={`${BOARD_GRID_CLASS} hidden border-b border-border bg-[var(--ui-panel-2)] py-3 pl-5 text-[14px] font-semibold text-muted`} aria-hidden="true">
+    <div className={`${BOARD_GRID_CLASS} hidden border-b border-border bg-[var(--ui-panel-2)] py-3 pl-5 text-[15px] font-semibold text-muted`} aria-hidden="true">
       <span>Chương</span>
       {STORY_STAGES.map((stage, index) => <span key={stage} className="text-center">{`${index + 1}. ${STAGE_LABELS[stage]}`}</span>)}
       <span />
@@ -59,7 +59,7 @@ function NoMatch() {
   return (
     <div className="px-5 py-16 text-center">
       <h2 className="text-[16px] font-bold">Không có chương nào khớp</h2>
-      <p className="mt-1 mb-4 text-[14px] text-muted">Thử bỏ bớt bộ lọc hoặc đổi từ khoá.</p>
+      <p className="mt-1 mb-4 text-[15px] text-muted">Thử bỏ bớt bộ lọc hoặc đổi từ khoá.</p>
       <Link href={STORIES_PATH} className={SECONDARY_BUTTON_CLASS}>Xem tất cả</Link>
     </div>
   );
@@ -73,7 +73,7 @@ function EmptyBoard() {
   return (
     <div className="px-5 py-16 text-center">
       <h2 className="text-[16px] font-bold">Chưa có chương nào</h2>
-      <p className="mt-1 text-[14px] text-muted">Lên dàn ý chương mới để bắt đầu.</p>
+      <p className="mt-1 text-[15px] text-muted">Lên dàn ý chương mới để bắt đầu.</p>
     </div>
   );
 }
@@ -112,8 +112,8 @@ function PageTop(props: { title: string; query: StoriesQuery; seriesCount: numbe
         <p className="text-[13.5px] text-muted">{`${seriesCount} bộ · ${needCount} chương cần bạn`}</p>
       </div>
       <nav aria-label="Kiểu xem" className={`flex gap-1 p-1 ${PANEL_CLASS} !rounded-[var(--ui-r-card)]`}>
-        <Link href={storiesHref(query, { view: StoriesView.Shelf })} aria-current={query.view === StoriesView.Shelf ? "page" : undefined} className={`inline-flex min-h-10 items-center gap-2 rounded-lg px-3 text-[14px] font-semibold ${viewClass(StoriesView.Shelf)}`}><Columns3 size={ICON_SIZE} aria-hidden="true" />Kệ truyện</Link>
-        <Link href={storiesHref(query, { view: StoriesView.Table })} aria-current={query.view === StoriesView.Table ? "page" : undefined} className={`inline-flex min-h-10 items-center gap-2 rounded-lg px-3 text-[14px] font-semibold ${viewClass(StoriesView.Table)}`}><Table2 size={ICON_SIZE} aria-hidden="true" />Bảng chương</Link>
+        <Link href={storiesHref(query, { view: StoriesView.Shelf })} aria-current={query.view === StoriesView.Shelf ? "page" : undefined} className={`inline-flex min-h-10 items-center gap-2 rounded-lg px-3 text-[15px] font-semibold ${viewClass(StoriesView.Shelf)}`}><Columns3 size={ICON_SIZE} aria-hidden="true" />Kệ truyện</Link>
+        <Link href={storiesHref(query, { view: StoriesView.Table })} aria-current={query.view === StoriesView.Table ? "page" : undefined} className={`inline-flex min-h-10 items-center gap-2 rounded-lg px-3 text-[15px] font-semibold ${viewClass(StoriesView.Table)}`}><Table2 size={ICON_SIZE} aria-hidden="true" />Bảng chương</Link>
       </nav>
       <Link href={NEW_SERIES_HREF} className={`${PRIMARY_BUTTON_CLASS} min-h-11 gap-1.5 px-5`}><Plus size={ICON_SIZE} aria-hidden="true" />Truyện mới</Link>
     </header>
@@ -135,7 +135,7 @@ function TabBar(props: { query: StoriesQuery; counts: Record<StoryTab, number> }
         const selectedClass = isSelected ? "bg-[var(--ui-sel)] text-foreground" : "text-muted";
 
         return (
-          <Link key={tab} href={storiesHref(query, { tab })} aria-current={isSelected ? "page" : undefined} className={`inline-flex min-h-10 items-center gap-2 rounded-lg px-3 text-[14px] font-semibold ${selectedClass}`}>
+          <Link key={tab} href={storiesHref(query, { tab })} aria-current={isSelected ? "page" : undefined} className={`inline-flex min-h-10 items-center gap-2 rounded-lg px-3 text-[15px] font-semibold ${selectedClass}`}>
             {TAB_LABELS[tab]} <span className="tabular-nums text-muted">{counts[tab]}</span>
           </Link>
         );
@@ -158,7 +158,7 @@ function ShelfChips(props: { query: StoriesQuery }) {
         const isSelected = query.shelf === filter;
         const selectedClass = isSelected ? "border-[var(--ui-accent)] bg-[var(--ui-sel)] text-foreground" : "border-[var(--ui-line)] text-muted";
 
-        return <Link key={filter} href={storiesHref(query, { shelf: filter })} aria-current={isSelected ? "page" : undefined} className={`inline-flex min-h-10 items-center rounded-full border px-4 text-[14px] font-semibold ${selectedClass}`}>{label}</Link>;
+        return <Link key={filter} href={storiesHref(query, { shelf: filter })} aria-current={isSelected ? "page" : undefined} className={`inline-flex min-h-10 items-center rounded-full border px-4 text-[15px] font-semibold ${selectedClass}`}>{label}</Link>;
       })}
     </nav>
   );
