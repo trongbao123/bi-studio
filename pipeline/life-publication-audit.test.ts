@@ -259,3 +259,33 @@ describe("META-GATE-HOLD bản công khai chưa đạt", () => {
     expect(issues).toContain("Tiêu đề AI không đạt");
   });
 });
+
+describe("META-GATE-HOLD trường metadata rỗng và lỗi chữ ảnh", () => {
+  const isAudit = (request: { system: string }) => request.system.includes("KIỂM ĐỊNH ĐỘC LẬP");
+  const blank = { ...draft, title: "", description: "  ", thumbnailText: "", thumbnailTextConfront: "", thumbnailTextReversal: "" };
+  const always = (copy: typeof draft) => async (request: { system: string }) => (isAudit(request) ? passed : copy);
+
+  it("AC-1 trường rỗng ở lượt đầu vẫn còn lượt sửa", async () => {
+    generateJson.mockResolvedValueOnce({ ...draft, thumbnailTextReversal: "" }).mockResolvedValueOnce(passed).mockResolvedValueOnce(draft).mockResolvedValueOnce(passed);
+    const result = await videoMeta({ series, chapter, publication });
+    expect(result.metadataIssues).toBeUndefined();
+    expect(generateJson.mock.calls[2][0].prompt).toContain("Trường đang trống");
+  });
+
+  it("AC-1 mọi trường rỗng ở mọi lượt: không ném, giữ chờ chủ kênh với phần ghép được", async () => {
+    generateJson.mockImplementation(always(blank));
+    const result = await videoMeta({ series, chapter, publication });
+    expect(generateJson).toHaveBeenCalledTimes(3);
+    expect(result.title).toBe(chapter.title);
+    expect(result.description).toContain("Đăng ký kênh");
+    expect(result.passedCaptionFields).toEqual([]);
+    expect(result.metadataIssues?.join(" ")).toContain("Mô tả: Trường đang trống");
+  });
+
+  it("AC-8 lỗi chữ ảnh ghi rõ ảnh nào và không trùng dòng", async () => {
+    generateJson.mockImplementation(always({ ...draft, thumbnailText: "A", thumbnailTextConfront: "B", thumbnailTextReversal: "C" }));
+    const issues = (await videoMeta({ series, chapter, publication })).metadataIssues ?? [];
+    for (const image of ["Ảnh A", "Ảnh B", "Ảnh C"]) expect(issues.some(issue => issue.startsWith(image))).toBe(true);
+    expect(new Set(issues).size).toBe(issues.length);
+  });
+});

@@ -2,7 +2,9 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { chapters, series, videos } from "@/db/schema";
+import type { SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
+import { appSettings, chapters, series, videos } from "@/db/schema";
 import { defaultEdl, type DirectorShot } from "@/lib/crew/edl";
 import { assembleLifeTeaser } from "@/lib/story/life-teaser";
 import { installPromptPack } from "@/lib/prompts/store";
@@ -22,6 +24,7 @@ const fixture = vi.hoisted(() => ({
   heldEdit: {} as Record<string, string>,
   createdAt: new Date(0),
   youtubeId: "uploaded" as string | null, metadataIssues: undefined as string[] | undefined, metaCalls: 0, captions: {} as Record<string, unknown>,
+  settings: new Map<string, unknown>(), deleteFails: false,
   profile: null as { age: number; gender: string; topicGroup: string } | null, body: null as string | null,
   elderRewriteHeld: false, videoId: -process.pid, assetId: 517, episodeChapters: 0, format: null as VisualFormat | null,
   voice: { gender: "female", age: 63 }, text: "Tôi trở về ngôi nhà cũ.",
@@ -34,17 +37,32 @@ const fixture = vi.hoisted(() => ({
   assets: vi.fn(), compositor: vi.fn(), voiceEngine: vi.fn(), movie: vi.fn(),
   revision: vi.fn(), snapshot: vi.fn(), saveManual: vi.fn(), persist: vi.fn(),
 }));
+/** Khoá `app_settings` mà điều kiện truy vấn nhắm tới. */
+const settingKeyOf = (predicate: SQL) => String(new PgDialect().sqlToQuery(predicate).params[0]);
 vi.mock("@/db", () => ({
   db: () => ({
-    select: () => ({ from: (table: unknown) => ({ where: async () => {
+    select: () => ({ from: (table: unknown) => ({ where: async (predicate: SQL) => {
+      if (table === appSettings) {
+        const key = settingKeyOf(predicate);
+
+        return fixture.settings.has(key) ? [{ value: fixture.settings.get(key) }] : [];
+      }
+
       if (table === videos) return [{ id: fixture.videoId, chapterId: 2, createdAt: fixture.createdAt, visualFormat: fixture.format, radioClipIds: [71, 71], meta: { title: "Bản cũ", elderRewriteState: "approved", ...fixture.heldEdit }, youtubeVideoId: fixture.youtubeId }];
       if (table === chapters) return [{ elderRewriteHeld: fixture.elderRewriteHeld, id: 2, seriesId: 3, number: 1, title: "Người Cha Nghèo Đến Dự Đám Cưới Con Gái", outline: "Tôi trở về", elderProfile: fixture.profile, content: assembleLifeTeaser(fixture.cues[0].text, fixture.cues[1].text, fixture.body ?? fixture.text) }];
       if (table === series) return [{ id: 3, channel: "chuyen-doi", genre: "Chuyện đời", title: "Bộ truyện", episodeChapters: fixture.episodeChapters, ttsVoice: "male" }];
       return [];
     } }) }),
     update: () => ({ set: fixture.persist }),
-    insert: () => ({ values: () => ({ onConflictDoUpdate: async () => undefined }) }),
-    delete: () => ({ where: async () => undefined }),
+    insert: (table: unknown) => ({ values: (row: { key: string; value: unknown }) => {
+      if (table === appSettings) fixture.settings.set(row.key, row.value);
+
+      return { onConflictDoUpdate: async () => undefined };
+    } }),
+    delete: () => ({ where: async (predicate: SQL) => {
+      if (fixture.deleteFails) throw new Error("DB chập");
+      fixture.settings.delete(settingKeyOf(predicate));
+    } }),
   }),
 }));
 vi.mock("@/lib/secrets", () => ({ loadSecrets: vi.fn() }));
@@ -115,6 +133,8 @@ beforeEach(async () => {
   fixture.metadataIssues = undefined;
   fixture.metaCalls = 0;
   fixture.captions = {};
+  fixture.settings.clear();
+  fixture.deleteFails = false;
   fixture.profile = null;
   fixture.body = null;
   fixture.elderRewriteHeld = false;
@@ -344,5 +364,41 @@ describe("META-GATE-HOLD nối dây render", () => {
       expect(patch.meta.title).toBe("Bản cũ");
       expect(patch.meta).not.toHaveProperty("metadataIssues", ["title: sai"]);
     }
+  });
+
+  it("AC-9 đĩa cũ (cache Actions khôi phục) không thắng DB: ô tạm đã xoá thì viết mới", async () => {
+    fixture.format = VisualFormat.RADIO;
+    fixture.youtubeId = null;
+    fixture.metadataIssues = ["tags: thiếu"];
+    fixture.compositor.mockRejectedValueOnce(new QuotaExhaustedError("hết lượt"));
+    await expect(renderVideo(fixture.videoId)).rejects.toThrow("hết lượt");
+    fixture.settings.clear();
+
+    await renderVideo(fixture.videoId);
+
+    expect(fixture.metaCalls).toBe(2);
+  });
+
+  it("AC-9 dọn ô tạm lỗi không đánh hỏng video đã dựng xong", async () => {
+    fixture.format = VisualFormat.RADIO;
+    fixture.youtubeId = null;
+    fixture.metadataIssues = ["tags: thiếu"];
+    fixture.deleteFails = true;
+
+    await renderVideo(fixture.videoId);
+
+    expect(fixture.persist).not.toHaveBeenCalledWith(expect.objectContaining({ status: "failed" }));
+    expect(completedWrites()).toEqual([expect.objectContaining({ status: "held" })]);
+  });
+
+  it("AC-11 bản đang đăng giữ nguyên chữ nhưng ghi công theo bản dựng mới", async () => {
+    fixture.format = VisualFormat.RADIO;
+    fixture.metadataIssues = ["title: sai"];
+    fixture.heldEdit = { description: "Lời dẫn đang đăng\n\nVideo nền Pixabay: Người cũ" };
+
+    await renderVideo(fixture.videoId);
+
+    const [{ meta }] = completedWrites();
+    expect(meta.description).toBe(`Lời dẫn đang đăng\n\n${fixture.credit}`);
   });
 });

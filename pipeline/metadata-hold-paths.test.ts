@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { chapters, videos } from "@/db/schema";
 import { runOwnerReturn } from "./manual-render";
 import { publishFromRelease } from "./publish";
+import { remasterVideo } from "./remaster";
 import { requcVideos } from "./requc";
 import { autoPublishEligible, publishToYoutube } from "./youtube";
 
@@ -42,8 +43,9 @@ vi.mock("@/lib/crew/edl-draft", () => ({
   draftSchema: {}, saveManualSource: async () => undefined,
   loadManualEditorVideo: async () => ({ title: "t", assets: {}, source: { assetId: 17, channel: "chuyen-doi", seconds: 1, bundle: { parts: [] }, shots: [], cues: [] } }),
 }));
-vi.mock("./release", () => ({ downloadReleaseAsset: vi.fn(), ensureRelease: async () => 1, uploadAsset: async () => 18 }));
-vi.mock("./ffmpeg", () => ({ duration: async () => 1 }));
+vi.mock("./release", () => ({ downloadReleaseAsset: vi.fn(), ensureRelease: async () => 1, uploadAsset: async () => 18, canonicalLongAssetName: () => "long.mp4" }));
+vi.mock("./ffmpeg", () => ({ duration: async () => 1, ffmpeg: vi.fn() }));
+vi.mock("./audio-limits", () => ({ exportPeakGuard: () => "alimiter" }));
 vi.mock("./crew/revision", () => ({ reviewFinalExport: async () => qc, videoQcFromRevision: () => qc }));
 vi.mock("./manual-life-render", () => ({ renderManualLife: async () => ({ kind: "chuyen-doi", revision: { file: "a.mp4", decision: "publish", issues: [], machineProblems: [], score: 96 }, edl: { music: [] }, snapshot: { manifest: {} }, changedCount: 1 }) }));
 vi.mock("./manual-life-input", () => ({ snapshotLifeInput: async () => undefined }));
@@ -75,6 +77,12 @@ describe("META-GATE-HOLD mọi đường máy giữ video metadata chưa đạt"
     await publishToYoutube(1, { long: "a.mp4", longAssetId: 17 });
 
     expect(written()).toEqual([{ uploadStatus: "none", uploadError: expect.stringContaining("Metadata chưa đạt") }]);
+  });
+
+  it("AC-6 remaster tiếng vẫn held kèm lý do", async () => {
+    await remasterVideo(1);
+
+    expect(written()).toContainEqual(expect.objectContaining({ status: "held", error: expect.stringContaining("Metadata chưa đạt") }));
   });
 
   it("AC-6 chấm QC lại vẫn held kèm lý do, không đăng", async () => {
