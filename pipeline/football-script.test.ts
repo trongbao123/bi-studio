@@ -326,6 +326,15 @@ describe("M8 rào tin đồn", () => {
     expect(outcome.status).toBe(FootballScriptStatus.READY);
   });
 
+  it("chỉ 'chưa rõ' mà không phải tin đồn thì tít giữ nguyên, lời đọc vẫn nêu báo", async () => {
+    const unclear = { ...pick(1), transfer: { state: TransferState.UNCLEAR, ...quoteOf(1) } };
+    const fake = fakeAi({ editorial: { picks: [unclear, pick(2), pick(3), pick(4)], skipped: [] }, writer: [draft({ extra: { 1: "Theo BBC, giải vừa thông báo." } })] });
+    const outcome = await run({ ai: fake.ai });
+
+    expect(outcome.picks[0].headline).toBe("Vụ Alpha");
+    expect(fake.count(REVIEW)).toBe(1);
+  });
+
   it("tiêu đề và mở đầu nhắc tin đồn phải có từ dè dặt", async () => {
     const extra = { 1: "Theo BBC, đây mới là tin đồn." };
     const writer = [draft({ extra, title: "Alpha đổi đội", opening: "Chào các bạn. Alpha đã sang đội mới." })];
