@@ -201,8 +201,8 @@ describe("AC-4 ca bắt nhầm gặp khi soát lại bản chạy thật", () =>
 
   it("chữ đầu câu khác dấu với một tên riêng thì không phải tên đó", () => {
     const other = { id: "b13", text: "BBC, đăng 09:00 ngày 23/12: Đội Gia Lai đã hỏi." };
-    const source = { id: "b10", text: "BBC, đăng 09:00 ngày 23/12: Đôi bên chưa chốt giá bán." };
-    const evidence = [{ source: "b10", quote: "Đôi bên chưa chốt giá bán." }];
+    const source = { id: "b10", text: "BBC, đăng 09:00 ngày 23/12: The two clubs have not agreed a fee yet." };
+    const evidence = [{ source: "b10", quote: "The two clubs have not agreed a fee yet." }];
     const verdict: SentenceVerdict = { n: 1, kind: SentenceKind.FACT, supported: true, nonsense: false, evidence, fix: "", note: "" };
     const sources = [source, other];
 
