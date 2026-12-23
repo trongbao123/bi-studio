@@ -4,7 +4,6 @@ import { keepPublishedCopy, METADATA_HOLD_NOTIFY_CHARS, metadataHold, printedCap
 import { LIFE_LONG_CAPTION } from "./constants/life-caption.constant";
 import { IMAGE_PROGRESS_NODE, IMAGE_ARTIST_ROLE, LONG_VIDEO_PROGRESS } from "./constants/image-progress.constant";
 import { channelProfile } from "@/lib/channel-profile";
-import { QcPromptKey } from "@/lib/prompts/enums/QcPromptKey.enum";
 import { DESCRIPTION_BYTE_LIMIT, LIFE_STORY_CHANNEL } from "@/lib/story/constants/visual-format.constant";
 import { LIFE_ELDER_REWRITE_HOLD_STATUS, LIFE_ELDER_UNCLAIMED_STATUS } from "@/lib/story/constants/life-elder-rewrite.constant";
 import { LifeElderRewriteState } from "@/lib/story/enums/LifeElderRewriteState.enum";
@@ -82,6 +81,7 @@ import { currentElderReviewCopy } from "@/lib/story/life-elder-review-copy";
 import { loadLifePublicationContext, metaRequest, scenePrompts, scenesRequest, videoMeta } from "./prompts";
 import { heroRef } from "./hero";
 import { chapterNarration } from "./narration";
+import { radioQcContext } from "./radio-qc-context";
 import { castChunkFile, dropStaleTts, fileSafe, MAX_TTS_CHARS, markTts, ttsChunkFile, ttsChunks } from "./tts-cache";
 import { kaggleTtsEngine, prefetchKaggleTts, ttsHost, whisperAlignEnabled, withAlignedCues } from "./tts-kaggle";
 import { imageCount, isEpisodeOpener, planChapterScenes, planShots } from "./episode-plan";
@@ -2724,11 +2724,12 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
     const uploadStart = Date.now();
     const exportFile = await fitForRelease(keptLong, fullSeconds);
     if (!qc || exportFile !== keptLong) {
+      const returnNote = v.meta?.qcReturn?.note;
       const context = radio
-        ? [title, promptText(QcPromptKey.RadioContext), v.meta?.qcReturn?.note].filter(Boolean).join("\n")
+        ? radioQcContext({ title, returnNote })
         : `Kiểm tra bản xuất đầy đủ của "${title}", gồm cả phần mở đầu và chuyển cảnh vào thân phim.`;
       const finalReview = await reviewFinalExport({
-        videoId, file: exportFile, channel: LIFE_STORY_CHANNEL, cues: fullCues, seconds: fullSeconds, context,
+        videoId, file: exportFile, channel: LIFE_STORY_CHANNEL, cues: fullCues, seconds: fullSeconds, context, radio: Boolean(radio),
         policy: await publishPolicy("chuyen-doi"),
       });
       // Joining an intro or re-encoding does not resolve an outstanding body revision.

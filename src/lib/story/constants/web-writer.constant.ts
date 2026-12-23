@@ -6,6 +6,10 @@ export const WEB_WRITE_LEASE_PREFIX = "webWriteLease:";
 /** Thời gian giữ chương cho một lượt viết web; quá hạn thì chương được giao lại. */
 export const WEB_WRITE_LEASE_MS = 40 * 60_000;
 
+/** Luật mở đầu cho truyện viết trên web, ưu tiên hơn yêu cầu mở đầu trong prompt: lời chào không làm đứt câu thoại. */
+export const WEB_WRITE_OPENING_INSTRUCTION =
+  "LỜI CHÀO KÊNH (ưu tiên hơn yêu cầu mở đầu ở trên): nếu truyện có lời chào kênh, đặt lời chào kênh thành đoạn riêng sau đoạn mở đầu; lời chào không đứng trước câu thoại mở đầu và không chen giữa câu thoại đó với phần dẫn của nó.";
+
 /** Dặn web AI trả đúng một JSON để Studio đọc tự động. */
 export const WEB_WRITE_JSON_INSTRUCTION = [
   "ĐỊNH DẠNG TRẢ VỀ (bắt buộc): chỉ trả MỘT khối JSON duy nhất, không lời dẫn trước hay sau:",
