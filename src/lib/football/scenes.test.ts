@@ -149,6 +149,17 @@ describe("AC-8 planFootballScenes", () => {
     expect(shown.size).toBe(8);
   });
 
+  it("đoạn kết quả 30 giây: đủ 8 trận rồi tới bảng xếp hạng", () => {
+    const results = Array.from({ length: 8 }, (_item, at) => match({ home: `Chủ ${at}`, away: `Khách ${at}`, homeScore: 1, awayScore: 0, id: at }));
+    const input = scriptInput({ results, fixtures: season(100), segments: [...scriptInput().segments, RESULTS_SEGMENT] });
+    const scenes = plan({ input, seconds: [5, 10, 5, 30] });
+    const shown = new Set(scenes.flatMap((scene) => scene.matches.map((row) => row.home)));
+    const ranks = scenes.flatMap((scene) => scene.rows.map((row) => row.rank));
+
+    expect(shown.size).toBe(8);
+    expect(new Set(ranks).size).toBe(20);
+  });
+
   it("lịch đấu ghi giờ Việt Nam", () => {
     const upcoming = [{ id: 9, kickoff: new Date("2026-12-23T19:30:00Z"), finished: false, started: false, home: "Spurs", away: "Man Utd", homeScore: null, awayScore: null }];
     const input = scriptInput({ upcoming, segments: [...scriptInput().segments, FIXTURES_SEGMENT] });
