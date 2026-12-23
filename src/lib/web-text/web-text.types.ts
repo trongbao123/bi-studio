@@ -45,7 +45,7 @@ export interface WebTextCandidate {
   chapterTitle: string;
   /** Lời kể; chỉ được kéo về khi có bản chủ kênh đã duyệt phải đối chiếu, còn lại rỗng. */
   content: string;
-  /** md5 của lời kể, tính ở DB để không phải kéo truyện. */
+  /** sha256 của lời kể, tính ở DB để không phải kéo truyện. */
   contentDigest: string;
   /** Chương đã có chữ. */
   hasStory: boolean;
@@ -99,6 +99,22 @@ export interface WebTextRecord {
   result?: WebTextResult;
 }
 
+/** Một lượt ghi đè có điều kiện. */
+export interface WebTextRecordWrite {
+  /** Bản mới. */
+  record: WebTextRecord;
+  /** Chỉ ghi khi bản đang lưu còn đúng số này. */
+  expectedRevision: number;
+}
+
+/** Một lượt giữ chỗ. */
+export interface WebTextLease {
+  /** Video. */
+  videoId: number;
+  /** Bây giờ. */
+  now: Date;
+}
+
 /** Nơi lưu việc chữ. */
 export interface WebTextStore {
   /** Công tắc metadata qua browser. */
@@ -114,13 +130,13 @@ export interface WebTextStore {
   /** Tạo bản ghi nếu chưa có. */
   insertRecord(record: WebTextRecord): Promise<void>;
   /** Ghi đè nếu bản ghi còn đúng `expectedRevision`. */
-  replaceRecord(record: WebTextRecord, expectedRevision: number): Promise<boolean>;
+  replaceRecord(write: WebTextRecordWrite): Promise<boolean>;
   /** Xoá bản ghi. */
   deleteRecord(videoId: number): Promise<void>;
   /** Giữ chỗ cho một extension. */
-  claimLease(videoId: number, now: Date): Promise<boolean>;
+  claimLease(lease: WebTextLease): Promise<boolean>;
   /** Gia hạn giữ chỗ. */
-  refreshLease(videoId: number, now: Date): Promise<void>;
+  refreshLease(lease: WebTextLease): Promise<void>;
   /** Nhả giữ chỗ. */
   releaseLease(videoId: number): Promise<void>;
 }

@@ -9,21 +9,12 @@ import {
 } from "./constants/web-text.constant";
 import type { WebTextRecord, WebTextStore } from "./web-text.types";
 
-/** Trạng thái video đang xếp hàng. */
 const QUEUED_STATUS = "queued" as const;
 
-/**
- * @param videoId - video
- * @returns khoá bản ghi việc
- */
 function recordKey(videoId: number): string {
   return `${WEB_TEXT_RECORD_PREFIX}${videoId}`;
 }
 
-/**
- * @param videoId - video
- * @returns khoá giữ chỗ
- */
 function leaseKey(videoId: number): string {
   return `${WEB_TEXT_LEASE_PREFIX}${videoId}`;
 }
@@ -31,8 +22,8 @@ function leaseKey(videoId: number): string {
 /** Việc chữ trên bảng `app_settings`, không cần bảng mới. */
 export const databaseWebTextStore: WebTextStore = {
   async isEnabled() {
-    const [row] = await db().select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, WEB_TEXT_JOBS_KEY));
-    const jobs = row?.value;
+    const rows = await db().select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, WEB_TEXT_JOBS_KEY));
+    const jobs = rows.at(0)?.value;
 
     return Array.isArray(jobs) && jobs.includes(WEB_TEXT_METADATA_JOB);
   },
@@ -48,7 +39,7 @@ export const databaseWebTextStore: WebTextStore = {
       videoId: videos.id, status: videos.status, youtubeVideoId: videos.youtubeVideoId, durationSec: videos.durationSec, meta: videos.meta,
       chapterId: chapters.id, chapterTitle: chapters.title, elderProfile: chapters.elderProfile,
       content: sql<string>`case when ${videos.meta}->>'elderRewriteState' = ${LifeElderRewriteState.Approved} then ${chapters.content} else '' end`,
-      contentDigest: sql<string>`md5(${chapters.content})`, hasStory: sql<boolean>`${chapters.content} ~ '[^[:space:]]'`,
+      contentDigest: sql<string>`encode(sha256(convert_to(${chapters.content}, 'UTF8')), 'hex')`, hasStory: sql<boolean>`${chapters.content} ~ '[^[:space:]]'`,
       chapterUpdatedAt: chapters.updatedAt, channel: series.channel, genre: series.genre, episodeChapters: series.episodeChapters,
     }).from(videos)
       .innerJoin(chapters, eq(chapters.id, videos.chapterId))
@@ -77,7 +68,8 @@ export const databaseWebTextStore: WebTextStore = {
   },
 
   async findRecord(videoId) {
-    const [row] = await db().select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, recordKey(videoId)));
+    const rows = await db().select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, recordKey(videoId)));
+    const row = rows.at(0);
     if (!row) {
       return null;
     }
@@ -89,7 +81,7 @@ export const databaseWebTextStore: WebTextStore = {
     await db().insert(appSettings).values({ key: recordKey(record.videoId), value: record }).onConflictDoNothing();
   },
 
-  async replaceRecord(record, expectedRevision) {
+  async replaceRecord({ record, expectedRevision }) {
     const isUnchanged = sql`(${appSettings.value}->>'revision')::int = ${expectedRevision}`;
     const updated = await db().update(appSettings).set({ value: record, updatedAt: new Date() })
       .where(and(eq(appSettings.key, recordKey(record.videoId)), isUnchanged)).returning({ key: appSettings.key });
@@ -102,13 +94,13 @@ export const databaseWebTextStore: WebTextStore = {
     await db().delete(appSettings).where(eq(appSettings.key, leaseKey(videoId)));
   },
 
-  async claimLease(videoId, now) {
+  async claimLease({ videoId, now }) {
     const claimed = await claimSettingLease({ key: leaseKey(videoId), leaseMs: WEB_TEXT_LEASE_MS, now });
 
     return claimed;
   },
 
-  async refreshLease(videoId, now) {
+  async refreshLease({ videoId, now }) {
     const claimStamp = { claimedAt: now.toISOString() };
     await db().insert(appSettings).values({ key: leaseKey(videoId), value: claimStamp, updatedAt: now })
       .onConflictDoUpdate({ target: appSettings.key, set: { value: claimStamp, updatedAt: now } });

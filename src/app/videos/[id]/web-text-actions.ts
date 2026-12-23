@@ -17,7 +17,7 @@ export async function webTextFallbackAction(videoId: number): Promise<ActionStat
   }
 
   return attempt(async () => {
-    await requestCliFallback(videoId);
+    await requestCliFallback({ videoId });
     revalidatePath("/videos", "layout");
 
     return "Đã chuyển sang AI dòng lệnh, video xếp hàng dựng.";

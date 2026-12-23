@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-/** chrome + Studio giả: mỗi lệnh "text" được trả ngay một câu trả lời. */
 function install(replies) {
   const seen = { sent: [], navigations: 0, submitted: [] };
   const data = { webArtistState: { status: "running" } };
@@ -12,14 +11,26 @@ function install(replies) {
       set: async (values) => { Object.assign(data, values); },
       remove: async (key) => { delete data[key]; },
     } },
-    action: { setBadgeText: async () => undefined },
+    action: { setBadgeText: () => Promise.resolve() },
     windows: { getLastFocused: async () => null, create: async () => ({ id: 1, tabs: [tab] }) },
     tabs: {
       get: async () => tab,
-      update: async (_id, change) => { if (change.url) seen.navigations += 1; return tab; },
+      update: async (_id, change) => {
+        if (change.url) {
+          seen.navigations += 1;
+        }
+
+        return tab;
+      },
       sendMessage: async (_id, message) => {
-        if (message.type === "text") seen.sent.push(message.job);
-        if (message.type === "status") return { state: "done", outcome: { ok: true, answer: `A${seen.sent.length}` } };
+        if (message.type === "text") {
+          seen.sent.push(message.job);
+        }
+
+        if (message.type === "status") {
+          return { state: "done", outcome: { ok: true, answer: `A${seen.sent.length}` } };
+        }
+
         return { ok: true };
       },
     },
@@ -34,16 +45,16 @@ function install(replies) {
   return { seen, data };
 }
 
-const job = (turnId, sameChat = false) => ({ videoId: 7, turnId, step: 1, title: "T", prompt: `P-${turnId}`, sameChat });
+const job = ({ turnId, sameChat = false }) => ({ videoId: 7, turnId, step: 1, title: "T", prompt: `P-${turnId}`, sameChat });
 
 test("AC-2 mỗi lượt một chat mới, lượt sửa dùng lại chat, xong thì xoá việc dở", async () => {
   const { seen, data } = install([
-    { status: 200, body: { done: false, job: job("t2", true) } },
-    { status: 200, body: { done: false, job: job("t3") } },
+    { status: 200, body: { done: false, job: job({ turnId: "t2", sameChat: true }) } },
+    { status: 200, body: { done: false, job: job({ turnId: "t3" }) } },
     { status: 200, body: { done: true } },
   ]);
   const flow = await import("./text-flow.js?a");
-  const result = await flow.runTextJob(job("t1"));
+  const result = await flow.runTextJob(job({ turnId: "t1" }));
   assert.equal(result.ok, true);
   assert.deepEqual(seen.sent.map((each) => each.turnId), ["t1", "t2", "t3"]);
   assert.equal(seen.navigations, 2);
@@ -54,5 +65,5 @@ test("AC-2 mỗi lượt một chat mới, lượt sửa dùng lại chat, xong 
 test("AC-8 Studio báo lượt cũ thì bỏ việc", async () => {
   install([{ status: 409, body: { error: "cũ" } }]);
   const flow = await import("./text-flow.js?b");
-  assert.equal((await flow.runTextJob(job("t1"))).abandoned, true);
+  assert.equal((await flow.runTextJob(job({ turnId: "t1" }))).abandoned, true);
 });

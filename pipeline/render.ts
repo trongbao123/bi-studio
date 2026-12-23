@@ -2185,6 +2185,32 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
   return gatherWebImages(() => renderLifeVideo({ videoId, v, c, s, renderStartedAt }));
 }
 
+async function isWaitingOnBrowser({ videoId, story }: { videoId: number; story: typeof series.$inferSelect }) {
+  if (await isWaitingForWebArtist(videoId)) {
+    console.log(`🎨 Video #${videoId}: còn ảnh chờ extension vẽ — để nguyên hàng đợi, vẽ đủ sẽ tự dựng.`);
+
+    return true;
+  }
+
+  const isAwaitingCopy = isLifeStory(story) && await isAwaitingWebText({ videoId });
+  if (isAwaitingCopy) {
+    console.log(`✍ Video #${videoId}: còn chờ tiêu đề/mô tả từ browser — để nguyên hàng đợi.`);
+  }
+
+  return isAwaitingCopy;
+}
+
+async function resolveMetadata({ videoId, storyHash, life, slots, source }: { videoId: number; storyHash: string; life: boolean; slots: MetadataSlots; source: Parameters<typeof videoMeta>[0] }) {
+  const prepared = life ? await preparedWebMeta({ videoId, storyHash }) as Awaited<ReturnType<typeof videoMeta>> | null : null;
+  if (prepared) {
+    return { m: prepared, isWebMeta: true, model: WEB_TEXT_MODEL };
+  }
+
+  const generated = await cachedMetadata(slots, () => videoMeta(source));
+
+  return { m: generated, isWebMeta: false, model: textProvider().lastModel };
+}
+
 /** Dữ liệu `renderVideo` đã đọc để nhánh truyện đời dựng tiếp. */
 type LifeRenderInput = {
   /** Video đang dựng. */
@@ -2200,17 +2226,13 @@ type LifeRenderInput = {
 };
 
 /** Nhánh truyện đời của `renderVideo`: claim, vẽ/gom ảnh chờ extension, dựng và đăng. */
+// eslint-disable-next-line sonarjs/cognitive-complexity -- hàm điều phối render có từ trước (complexity 254); tách là việc riêng
 async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRenderInput) { // clean-scan-allow: hàm điều phối render có từ trước (354 dòng); tách là việc riêng
   if (shouldDeferLifeClaim({ life: isLifeStory(s), startedAt: RENDER_PROCESS_STARTED_AT, now: Date.now() })) {
     console.log(`⏱ Video #${videoId}: job này đã hết ngân sách dựng — để nguyên hàng đợi, lượt kế (job riêng) dựng tiếp.`);
     return LIFE_CLAIM_DEFERRED;
   }
-  if (await isWaitingForWebArtist(videoId)) {
-    console.log(`🎨 Video #${videoId}: còn ảnh chờ extension vẽ — để nguyên hàng đợi, vẽ đủ sẽ tự dựng.`);
-    return LIFE_CLAIM_DEFERRED;
-  }
-  if (isLifeStory(s) && await isAwaitingWebText(videoId)) {
-    console.log(`✍ Video #${videoId}: còn chờ tiêu đề/mô tả từ browser — để nguyên hàng đợi.`);
+  if (await isWaitingOnBrowser({ videoId, story: s })) {
     return LIFE_CLAIM_DEFERRED;
   }
   const runUrl = crewRunUrl() ?? null;
@@ -2361,12 +2383,10 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
     const pendingMetaFile = path.join(dir, PENDING_META_FILE);
     const metaSlots = { file: path.join(dir, `meta-v2${publicationTag}.json`), pending: pendingMetaFile, tag: publicationTag };
     const storyHash = storyHashOf(textSource);
-    const webMeta = life ? await preparedWebMeta(videoId, storyHash) as Awaited<ReturnType<typeof videoMeta>> | null : null;
-    const m = webMeta ?? await cachedMetadata(metaSlots, () => videoMeta(metadataSource));
-    const metaModel = webMeta ? WEB_TEXT_MODEL : textProvider().lastModel;
-    track.model("agent", metaModel); /* clean-scan-allow: khoá bước của Tracker, cả file gọi bằng chuỗi */
+    const { m, isWebMeta, model } = await resolveMetadata({ videoId, storyHash, life, slots: metaSlots, source: metadataSource });
+    track.model("agent", model); /* clean-scan-allow: khoá bước của Tracker, cả file gọi bằng chuỗi */
     const options = life ? lifeTitleOptions(m.title, m.titleAlternatives) : [m.title, ...(m.titleAlternatives ?? [])].filter(Boolean);
-    const titleTag = renderCacheTag({ publicationTag, storyHash, isWebMeta: Boolean(webMeta) });
+    const titleTag = renderCacheTag({ publicationTag, storyHash, isWebMeta });
     const scoresName = life ? `vidiq-titles-${titleTag}.json` : "vidiq-titles-v2.json";
     const scoreCache = path.join(dir, scoresName);
     const titleChoices = m.metadataIssues ? [] : options;
@@ -2832,7 +2852,7 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
     };
     await db().update(videos).set(completedExport).where(eq(videos.id, videoId));
     if (m.metadataIssues?.length) await forgetCached(pendingMetaFile);
-    await releaseWebTextAfterRender(videoId);
+    await releaseWebTextAfterRender({ videoId });
     // QC giữ lại (held/reject/approval) đã có cảnh báo riêng từ `runLifeRevision` (`qcHeldOrRejectWarning`) —
     // "Video sẵn sàng" chỉ đúng khi QC cho tự đăng (hoặc không đi đường QC mới).
     if (qcProblems.length === 0) {
@@ -2883,15 +2903,16 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
     await db().update(videos).set({ status, error: msg.slice(0, 2000), updatedAt: new Date(), ...(metaPatch ? { meta: metaPatchSql(metaPatch) } : {}) }).where(eq(videos.id, videoId));
     await releaseWebArtistQueueAfterRender(videoId, status);
     const abandonedMetaFile = path.join(dir, PENDING_META_FILE);
-    if (!retryable) await forgetCached(abandonedMetaFile);
-    if (!retryable) await releaseWebTextAfterRender(videoId);
+    if (!retryable) {
+      await forgetCached(abandonedMetaFile);
+      await releaseWebTextAfterRender({ videoId });
+    }
     if (lifePass) await afterLifePass({ videoId, giveUp: lifePass.giveUp, chapterNumber: c.number, runUrl });
     else if (voiceFail?.notifyOwner) {
       await notify(`🔇 <b>Giọng đọc hỏng ${voiceFail.streak} lượt liên tiếp</b> — video #${videoId}, chương ${c.number}. Dừng chờ, cần xem VieNeu.\n${escapeHtml(msg.slice(0, 300))}\n${runUrl ?? ""}\n👉 ${WEB_URL}/videos/${videoId}`);
     } else if (status === "failed") {
       await notify(`❌ <b>Render lỗi</b> video #${videoId} — chương ${c.number}\n${escapeHtml(msg.slice(0, 300))}\n${runUrl ?? ""}\n👉 ${WEB_URL}/videos/${videoId}`);
     }
-    // Bỏ cuộc là lỗi thật: ném lỗi thường (không phải LifeScenesPendingError) để CLI thoát mã khác 0, job Actions hiện đỏ.
     if (voiceFail) throw voiceFailureError(voiceFail, e as Error, `Video #${videoId}`);
     throw lifePass?.giveUp ? new Error(`Video #${videoId} bỏ cuộc sau ${MAX_RENDER_ATTEMPTS} lượt không dựng thêm được cảnh nào`, { cause: e }) : e;
   }

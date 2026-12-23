@@ -101,7 +101,7 @@ export async function loadVideoDetail(videoId: number): Promise<VideoDetail | nu
   const now = new Date();
   const publishAt = card.publishAt ? new Date(card.publishAt) : null;
   const webArt = (await webArtProgressForDisplay([card.id])).get(card.id) ?? null;
-  const webText = (await webTextProgress([card.id])).get(card.id) ?? null;
+  const webText = (await webTextProgress({ videoIds: [card.id] })).get(card.id) ?? null;
   const video = { id: card.id, status: card.status, uploadStatus: card.uploadStatus, error: card.error, uploadError, youtubeVideoId: card.youtubeVideoId, publishAt, hasExport: Boolean(longAssetId), webArt, webText };
   const flow = describeStoryFlow({ chapterId: panel.chapterId, chapterStatus: extras.chapterStatus, hasContent: extras.hasContent, video, isWebWriting: false, now });
   const tools = availableVideoTools({ hasExport: Boolean(longAssetId), status: card.status, uploadStatus: card.uploadStatus, youtubeVideoId: card.youtubeVideoId, slimRewriting, life });

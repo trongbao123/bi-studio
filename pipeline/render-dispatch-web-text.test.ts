@@ -4,12 +4,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const captured = vi.hoisted(() => ({ conditions: [] as unknown[], waiting: [] as number[] }));
 
-vi.mock("@/lib/web-artist/routing", () => ({ isWebArtistPrimary: async () => false }));
+vi.mock("@/lib/web-artist/routing", () => ({ isWebArtistPrimary: () => Promise.resolve(false) }));
 const waitingIds = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/web-text/records", () => ({ waitingWebTextVideoIds: waitingIds }));
 vi.mock("@/lib/ai/studio-pause", () => ({ studioAiPaused: vi.fn().mockResolvedValue(false) }));
 vi.mock("@/db/transaction", () => ({
-  withReservedTransaction: async (work: (tx: unknown) => Promise<unknown>) => {
+  withReservedTransaction: (work: (tx: unknown) => Promise<unknown>) => {
     const query = {
       from: () => query,
       innerJoin: () => query,
@@ -20,7 +20,7 @@ vi.mock("@/db/transaction", () => ({
       },
     };
 
-    return work({ execute: async () => undefined, select: () => query });
+    return Promise.resolve(work({ execute: () => Promise.resolve(), select: () => query }));
   },
 }));
 
@@ -33,7 +33,7 @@ const queuedSql = async () => {
 
 beforeEach(() => {
   captured.conditions.length = 0;
-  waitingIds.mockReset().mockImplementation(async () => captured.waiting);
+  waitingIds.mockReset().mockImplementation(() => Promise.resolve(captured.waiting));
 });
 
 describe("AC-1 hàng đợi render bỏ video đang chờ chữ từ browser", () => {

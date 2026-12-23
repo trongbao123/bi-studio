@@ -223,7 +223,7 @@ async function finishItem(job, outcome) {
  */
 async function fetchTextReply() {
   const state = await readState();
-  if (!shouldAskText(state, Date.now())) {
+  if (!shouldAskText({ state, now: Date.now() })) {
     return { kind: "idle" };
   }
 
@@ -333,7 +333,6 @@ async function resumeActive(active) {
   return finishItem(active.job, outcome);
 }
 
-/** Một vòng: tiếp tục việc dở (nếu có) hoặc xin việc mới → viết hoặc vẽ. @returns false khi hết việc */
 async function runOneItem() {
   const active = await readActive();
   if (active) {
@@ -415,10 +414,6 @@ function notify(message) {
   }).catch?.(() => null);
 }
 
-/**
- * Bắt đầu vòng lặp.
- * @param isManual - true khi người bấm Bắt đầu (xoá mốc tạm ngưng viết)
- */
 async function start(isManual = false) {
   await patchState(startPatch({ isManual }));
   if (isManual) {
@@ -494,10 +489,6 @@ chrome.runtime.onConnect.addListener((port) => {
   port.onMessage.addListener(() => {});
 });
 
-/**
- * Tự khởi động: khi Chrome mở, khi cài/cập nhật/nạp lại extension, và mỗi WATCH_PERIOD_MINUTES phút nếu đang "Hết việc"
- * thì hỏi Studio lại — chủ kênh không phải bấm Bắt đầu. Chỉ "Dừng" (người bấm) và "Lỗi" (cần người xem) mới không tự chạy.
- */
 async function autoStart() {
   await chrome.alarms.create(WATCH_ALARM, { periodInMinutes: WATCH_PERIOD_MINUTES });
   const state = await readState();

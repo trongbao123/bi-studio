@@ -259,7 +259,7 @@ function flowForHeldWithoutExport(chapterId: number, urgency: Urgency): FlowCore
  */
 function flowForRendering(video: StoryFlowVideo): FlowCore {
   if (video.webText) {
-    return flowForWebText(video.id, video.webText);
+    return flowForWebText({ videoId: video.id, ...video.webText });
   }
 
   const progress = video.webArt;
@@ -279,7 +279,7 @@ function flowForRendering(video: StoryFlowVideo): FlowCore {
  * @param wait - bước đang chờ
  * @returns phần riêng của trường hợp
  */
-function flowForWebText(videoId: number, { step, job, lastError }: WebTextWait): FlowCore {
+function flowForWebText({ videoId, step, job, lastError }: WebTextWait & { videoId: number }): FlowCore {
   const task = WEB_TEXT_STEP_LABELS[job] ?? WEB_TEXT_UNCLAIMED_LABEL;
   const problem = lastError ? ` Lỗi gần nhất: ${lastError}` : "";
   const reason = `Đang chờ ChatGPT ${task} (lượt ${step}). ${WEB_TEXT_USER_HINT}${problem}`;
@@ -311,13 +311,6 @@ export function videoPhaseOf(video: StoryFlowVideo): VideoPhase {
   return isQcApprovalWait ? VideoPhase.Review : phase;
 }
 
-/**
- * Bước khi chương đã có video.
- * @param video - video mới nhất
- * @param isOverdue - đã quá giờ hẹn đăng
- * @param chapterId - chương của video
- * @returns phần riêng của trường hợp
- */
 function flowWithVideo(video: StoryFlowVideo, isOverdue: boolean, chapterId: number): FlowCore {
   const phase = videoPhaseOf(video);
   const isUploadBroken = phase !== VideoPhase.Published && IS_UPLOAD_FAILED[video.uploadStatus];

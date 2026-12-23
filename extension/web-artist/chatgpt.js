@@ -195,24 +195,14 @@ const CHATGPT_WRITE = {
   onTick: clickContinueGenerating,
 };
 
-/*
- * Việc chữ (tiêu đề, mô tả): nhập prompt, đối chiếu đã đủ, thiếu thì gửi dạng tệp đính kèm, chờ JSON đúng mã lượt.
- * Đường nhập của viết truyện và vẽ ảnh không đổi.
- */
-
-/** Hạn chờ một câu trả lời chữ; ngắn hơn hạn giữ chỗ 15 phút của Studio. */
 const WAIT_TEXT_MS = 12 * 60_000;
 
-/** Hạn chờ tệp đính kèm hiện ra và nút gửi sáng. */
 const WAIT_UPLOAD_MS = 60_000;
 
-/** Hạn chờ ô soạn trống sau khi gửi. */
 const WAIT_SENT_MS = 15_000;
 
-/** Ô chọn tệp của trang. */
 const FILE_INPUT = 'input[type="file"]';
 
-/** Hàm thuần của việc chữ, nạp khi cần. */
 let textLibPromise = null;
 function loadTextLib() {
   if (!textLibPromise) {
@@ -222,10 +212,6 @@ function loadTextLib() {
   return textLibPromise;
 }
 
-/**
- * @param selector - selector ô soạn
- * @returns chữ đang có trong ô soạn
- */
 function composerText(selector) {
   const composer = firstMatch(selector);
   if (composer instanceof HTMLTextAreaElement) {
@@ -235,38 +221,42 @@ function composerText(selector) {
   return composer?.textContent ?? "";
 }
 
-/**
- * Nhập chữ rồi đối chiếu đủ độ dài và đoạn cuối.
- * @param site - selector của web AI
- * @param prompt - nội dung
- * @param lib - hàm thuần
- * @returns true nếu ô soạn đã nhận đủ
- */
-function typeCompletely(site, prompt, lib) {
+function typeCompletely({ site, prompt, lib }) {
   typeIntoComposer(site.composer, prompt);
 
-  return lib.isComposerComplete(prompt, composerText(site.composer));
+  return lib.isComposerComplete({ expected: prompt, actual: composerText(site.composer) });
 }
 
-/**
- * Trang khoá nút gửi hoặc từ chối tin quá dài thì chữ vẫn nằm trong ô soạn.
- * @param selector - selector ô soạn
- * @returns true nếu ô soạn đã trống, tức tin đã đi
- */
-async function confirmSent(selector) {
-  const sent = await waitFor(() => composerText(selector).trim().length === 0, WAIT_SENT_MS);
+const USER_TURN = '[data-message-author-role="user"]';
+
+function countCode({ text, turnId }) {
+  return text.split(turnId).length - 1;
+}
+
+function sentCount({ selector, turnId }) {
+  const userTurns = [...document.querySelectorAll(USER_TURN)];
+  if (userTurns.length > 0) {
+    const turnsText = userTurns.map((turn) => turn.textContent).join("\n");
+
+    return countCode({ text: turnsText, turnId });
+  }
+
+  const composer = firstMatch(selector);
+  const area = document.querySelector("main") ?? document.body;
+  const box = composer?.closest("form") ?? composer;
+  const isInside = Boolean(box && area.contains?.(box));
+  const draftText = isInside ? (box.innerText ?? box.textContent) : "";
+
+  return countCode({ text: pageText(), turnId }) - countCode({ text: draftText, turnId });
+}
+
+async function confirmSent({ selector, turnId, before }) {
+  const sent = await waitFor(() => sentCount({ selector, turnId }) > before, WAIT_SENT_MS);
 
   return Boolean(sent);
 }
 
-/**
- * Đính kèm nội dung thành tệp .txt và chờ tên tệp hiện cạnh ô soạn.
- * @param site - selector của web AI
- * @param content - nội dung tệp
- * @param fileName - tên tệp
- * @returns true nếu trang đã nhận tệp
- */
-async function attachTextFile(site, content, fileName) {
+async function attachTextFile({ site, content, fileName }) {
   const fileInput = firstMatch(FILE_INPUT);
   if (!fileInput) {
     return false;
@@ -288,18 +278,11 @@ async function attachTextFile(site, content, fileName) {
   return Boolean(shown);
 }
 
-/**
- * Gửi prompt dài bằng tệp đính kèm kèm một lời dặn ngắn. Không bấm Enter thay nút: tệp chưa tải xong sẽ bị gửi thiếu.
- * @param job - { prompt, turnId }
- * @param site - selector của web AI
- * @param lib - hàm thuần
- * @returns true nếu đã gửi đủ cả tệp lẫn lời dặn
- */
-async function sendAsFile({ prompt, turnId }, site, lib) {
+async function sendAsFile({ prompt, turnId, site, lib }) {
   const fileName = `yeu-cau-${turnId}.txt`;
 
   typeIntoComposer(site.composer, "");
-  const attached = await attachTextFile(site, prompt, fileName);
+  const attached = await attachTextFile({ site, content: prompt, fileName });
   if (!attached) {
     return false;
   }
@@ -309,7 +292,7 @@ async function sendAsFile({ prompt, turnId }, site, lib) {
     `trả lời theo ĐỊNH DẠNG TRẢ VỀ ghi ở cuối tệp với mã lượt ${turnId}.`,
     `HẾT YÊU CẦU ${turnId}`,
   ].join("\n");
-  if (!typeCompletely(site, note, lib)) {
+  if (!typeCompletely({ site, prompt: note, lib })) {
     return false;
   }
 
@@ -322,16 +305,13 @@ async function sendAsFile({ prompt, turnId }, site, lib) {
     return false;
   }
 
+  const before = sentCount({ selector: site.composer, turnId });
+
   button.click();
 
-  return confirmSent(site.composer);
+  return confirmSent({ selector: site.composer, turnId, before });
 }
 
-/**
- * Chờ JSON đúng mã lượt đứng yên, báo hết lượt, hoặc chữ thường (để Studio từ chối).
- * @param waiting - { baseline, turnId, site, lib }
- * @returns { ok: true, answer } | { ok: false, kind, message }
- */
 async function waitForAnswer({ baseline, turnId, site, lib }) {
   const deadline = Date.now() + WAIT_TEXT_MS;
   let tracker = null;
@@ -340,8 +320,8 @@ async function waitForAnswer({ baseline, turnId, site, lib }) {
     clickContinueGenerating();
     const current = pageText();
     const now = Date.now();
-    const json = lib.envelopeJson(current, turnId);
-    const tail = lib.replyAfterSentinel(baseline, current, turnId);
+    const json = lib.envelopeJson({ text: current, turnId });
+    const tail = lib.replyAfterSentinel({ baseline, current, turnId });
     const observed = json ? `json:${json.length}` : `tail:${tail}`;
     tracker = lib.trackStable(tracker, observed, now);
     const isBusy = Boolean(firstMatch(site.busy));
@@ -359,43 +339,61 @@ async function waitForAnswer({ baseline, turnId, site, lib }) {
     if (verdict === "plain") {
       return { ok: true, answer: tail };
     }
+
+    if (verdict === "too-long") {
+      return { ok: false, kind: "too-long", message: `${site.name} báo tin quá dài` };
+    }
   }
 
   return { ok: false, kind: "failed", message: `Hết hạn chờ ${site.name} trả lời` };
 }
 
-/**
- * Một lượt chữ: không bao giờ gửi bản cụt.
- * @param job - { prompt, turnId }
- * @param site - { name, composer, send, busy }
- * @returns { ok: true, answer } | { ok: false, kind, message }
- */
-async function askTextOnPage(job, site) {
+async function askInline({ prompt, turnId, site, lib }) {
+  const baseline = pageText();
+  const isTyped = typeCompletely({ site, prompt, lib });
+  if (!isTyped) {
+    return null;
+  }
+
+  const before = sentCount({ selector: site.composer, turnId });
+
+  await submitComposer(site.send, site.composer);
+  const isSent = await confirmSent({ selector: site.composer, turnId, before });
+  if (!isSent) {
+    return null;
+  }
+
+  return waitForAnswer({ baseline, turnId, site, lib });
+}
+
+async function askTextOnPage({ job, site }) {
   const lib = { ...(await loadLib()), ...(await loadTextLib()) };
   const composerReady = await waitFor(() => firstMatch(site.composer), WAIT_COMPOSER_MS);
   if (!composerReady) {
     return { ok: false, kind: "failed", message: `Không thấy ô chat của ${site.name} (chưa đăng nhập hoặc DOM đổi)` };
   }
 
-  const baseline = pageText();
-  const isTyped = typeCompletely(site, job.prompt, lib);
-  if (isTyped) {
-    await submitComposer(site.send, site.composer);
+  const inline = await askInline({ ...job, site, lib });
+  if (inline && inline.kind !== "too-long") {
+    return inline;
   }
 
-  const isSentInline = isTyped && (await confirmSent(site.composer));
-  const isSent = isSentInline || (await sendAsFile(job, site, lib));
+  const baseline = pageText();
+  const isSent = await sendAsFile({ ...job, site, lib });
   if (!isSent) {
     typeIntoComposer(site.composer, "");
 
     return { ok: false, kind: "failed", message: `${site.name} không nhận prompt ${job.prompt.length} ký tự (cả dán lẫn đính kèm tệp) — chưa gửi được` };
   }
 
-  return waitForAnswer({ baseline, turnId: job.turnId, site, lib });
+  const outcome = await waitForAnswer({ baseline, turnId: job.turnId, site, lib });
+  const isStillTooLong = outcome.kind === "too-long";
+
+  return isStillTooLong ? { ...outcome, kind: "failed" } : outcome;
 }
 
 registerRunHandlers({
   draw: drawOnce,
   write: (job) => writeOnPage(job, CHATGPT_WRITE),
-  text: (job) => askTextOnPage(job, CHATGPT_WRITE),
+  text: (job) => askTextOnPage({ job, site: CHATGPT_WRITE }),
 });

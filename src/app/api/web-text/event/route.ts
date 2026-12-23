@@ -1,18 +1,12 @@
 import { z } from "zod";
 import { recordWebTextFailure } from "@/lib/web-text/queue";
 
-/** HTTP 422: sai thân request. */
 const STATUS_UNPROCESSABLE = 422;
-/** Độ dài tối đa của lỗi extension gửi. */
 const MESSAGE_MAX_CHARS = 500;
 
-/** Thân request extension gửi khi một lượt hỏng. */
 const failureSchema = z.object({
-  /** Video. */
   videoId: z.number().int().positive(),
-  /** Lỗi extension thấy. */
   message: z.string().min(1),
-  /** ChatGPT hết lượt. */
   limit: z.boolean().default(false),
 });
 

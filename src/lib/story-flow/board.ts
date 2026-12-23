@@ -141,7 +141,7 @@ async function latestVideos(chapterIds: number[]): Promise<Map<number, LatestVid
     .orderBy(videos.chapterId, desc(videos.id));
   const videoIds = rows.map((row) => row.id);
   const webArtByVideo = await webArtProgressForDisplay(videoIds);
-  const webTextByVideo = await webTextProgress(videoIds);
+  const webTextByVideo = await webTextProgress({ videoIds });
   const entries = rows.map((row) => [row.chapterId, { ...row, hasExport: Boolean(row.assets[LONG_EXPORT_ASSET]), webArt: webArtByVideo.get(row.id) ?? null, webText: webTextByVideo.get(row.id) ?? null }] as const);
 
   return new Map(entries);

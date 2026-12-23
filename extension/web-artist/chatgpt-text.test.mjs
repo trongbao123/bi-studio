@@ -1,13 +1,27 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import vm from "node:vm";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import * as core from "./lib.mjs";
 import * as textLib from "./text-lib.mjs";
 
 const read = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
 
-/** Trang giả: ô chat cắt chữ quá `limit`; ô tệp nhận tệp khi `canAttach`. */
+const contentScripts = () => {
+  const folder = mkdtempSync(join(tmpdir(), "web-text-content-"));
+  const file = join(folder, "content.cjs");
+  const names = "chrome, document, HTMLTextAreaElement, Event, KeyboardEvent, Date, setTimeout, clearInterval, setInterval, File, DataTransfer";
+  const sources = ["content-common.js", "chatgpt.js"].map(read).join("\n");
+  writeFileSync(file, `module.exports = ({ ${names} }, injected) => {\n${sources}\nlibPromise = injected; textLibPromise = injected;\nreturn askTextOnPage;\n};\n`);
+
+  return createRequire(import.meta.url)(file);
+};
+
+const factory = contentScripts();
+const loadContentScripts = (env) => factory(env, Promise.resolve({ ...core, ...textLib }));
+
 function fakePage({ limit, canAttach, sendLimit = Infinity, ignoresClick = false, onClick = null }) {
   const page = { sent: [], attached: null, text: "" };
   class Area {
@@ -41,17 +55,16 @@ function fakePage({ limit, canAttach, sendLimit = Infinity, ignoresClick = false
     body: { textContent: "" },
   };
   let clock = 0;
-  const context = vm.createContext({
-    chrome: { runtime: { onMessage: { addListener: () => {} } } }, document, console, HTMLTextAreaElement: Area, Event: class {}, KeyboardEvent: class {},
+  const env = {
+    chrome: { runtime: { onMessage: { addListener: () => {} } } }, document, HTMLTextAreaElement: Area, Event: class {}, KeyboardEvent: class {},
     Date: { now: () => (clock += 4000) }, setTimeout: (run) => queueMicrotask(run), clearInterval: () => {}, setInterval: () => 0,
     File: class { constructor(parts, name) { this.name = name; this.content = parts.join(""); } },
     DataTransfer: class { constructor() { this.files = []; this.items = { add: (file) => this.files.push(file) }; } },
-  });
-  vm.runInContext(`${read("content-common.js")}\n${read("chatgpt.js")}\nlibPromise = Promise.resolve(injectedLib); textLibPromise = libPromise; this.ask = askTextOnPage;`, Object.assign(context, { injectedLib: { ...core, ...textLib } }));
-
+  };
+  const askTextOnPage = loadContentScripts(env);
   page.elapsed = () => clock;
 
-  return { page, ask: (job) => context.ask(job, { name: "ChatGPT", composer: "#composer", send: "#send", busy: "#busy" }) };
+  return { page, ask: (job) => askTextOnPage({ job, site: { name: "ChatGPT", composer: "#composer", send: "#send", busy: "#busy" } }) };
 }
 
 const prompt = `${"x".repeat(120_000)}\nHẾT YÊU CẦU abc`;
@@ -100,7 +113,6 @@ test("AC-7 bấm gửi mà tin không đi, tệp cũng không đi: báo lỗi ng
 const answer = '{"bi_answer":"abc","data":{}}';
 const tooLong = "The message you submitted was too long, please edit it and resubmit.";
 
-/** Trang nhận bản tệp như thường, còn bản dán thì theo `inline`. */
 const rejectInline = (inline) => ({ page, composer }) => {
   page.sent.push({ text: composer.value, file: page.attached });
   if (page.attached) {

@@ -100,7 +100,6 @@ interface VideoMetadataRequest {
   trends?: SeoTrendHints | null;
   /** Bản học, kênh và mốc công khai. */
   publication?: LifePublicationContext;
-  /** Bộ AI thay bộ định tuyến, dùng khi phát lại câu trả lời lấy từ browser. */
   ai?: RoutedTextProvider;
 }
 
@@ -302,7 +301,6 @@ type MetaGeneration<T> = {
   schema: z.ZodType<T>;
   /** Prompt gửi lần này (gốc hoặc kèm lưu ý sinh lại). */
   prompt: string;
-  /** Bộ AI thay bộ định tuyến. */
   ai?: RoutedTextProvider;
 };
 

@@ -16,6 +16,9 @@ export const WEB_TEXT_LEASE_MS = 15 * 60_000;
 /** Chờ browser quá mức này thì lùi về AI dòng lệnh. Hằng tạm, chủ kênh chưa chốt. */
 export const WEB_TEXT_WAIT_LIMIT_MS = 6 * 60 * 60_000;
 
+/** Video vừa được đẩy trong khoảng này thì chưa đẩy lại (khớp hạn đẩy lại của hàng dựng). */
+export const WEB_TEXT_REDISPATCH_MS = 30 * 60_000;
+
 /** Số câu sai khuôn tối đa của một bước. */
 export const WEB_TEXT_MAX_BAD_ANSWERS = 3;
 

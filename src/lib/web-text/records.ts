@@ -15,14 +15,7 @@ export interface WebTextEntry {
   record: WebTextRecord;
 }
 
-/**
- * Bản ghi mới cho truyện hiện tại.
- * @param candidate - video
- * @param now - bây giờ
- * @param revision - số lần ghi
- * @returns bản ghi chờ browser
- */
-function freshRecord(candidate: WebTextCandidate, now: Date, revision: number): WebTextRecord {
+function freshRecord({ candidate, now, revision }: { candidate: WebTextCandidate; now: Date; revision: number }): WebTextRecord {
   const storyHash = storyHashOf(candidate);
 
   return {
@@ -31,21 +24,11 @@ function freshRecord(candidate: WebTextCandidate, now: Date, revision: number): 
   };
 }
 
-/**
- * @param record - bản ghi đang lưu
- * @param candidate - video
- * @returns true nếu bản ghi thuộc truyện cũ hoặc bản giữ đã dùng xong
- */
-function isOutdated(record: WebTextRecord, candidate: WebTextCandidate): boolean {
+function isOutdated({ record, candidate }: { record: WebTextRecord; candidate: WebTextCandidate }): boolean {
   return record.status === WebTextStatus.Spent || record.storyHash !== storyHashOf(candidate);
 }
 
-/**
- * @param record - bản ghi đang lưu
- * @param now - bây giờ
- * @returns bản đã hết hạn chờ, hoặc null khi chưa tới hạn
- */
-function expiredRecord(record: WebTextRecord, now: Date): WebTextRecord | null {
+function expiredRecord({ record, now }: { record: WebTextRecord; now: Date }): WebTextRecord | null {
   const waitedMs = now.getTime() - Date.parse(record.createdAt);
   const isExpired = record.status === WebTextStatus.Pending && waitedMs > WEB_TEXT_WAIT_LIMIT_MS;
   if (!isExpired) {
@@ -55,21 +38,12 @@ function expiredRecord(record: WebTextRecord, now: Date): WebTextRecord | null {
   return { ...record, revision: record.revision + 1, status: WebTextStatus.Fallback };
 }
 
-/** Một video cần metadata kèm bản ghi đang lưu. */
 interface SavedEntry {
-  /** Video. */
   candidate: WebTextCandidate;
-  /** Bản ghi đang lưu, null khi chưa có. */
   saved: WebTextRecord | null;
 }
 
-/**
- * Đọc hàng chờ bằng số truy vấn cố định: một cho video, một cho bản ghi của đúng các video đó.
- * @param videoIds - chỉ xét các video này; thiếu = mọi video xếp hàng
- * @param deps - phụ thuộc
- * @returns video cần metadata kèm bản ghi
- */
-async function readQueue(videoIds: number[] | undefined, deps: WebTextRecordDeps): Promise<SavedEntry[]> {
+async function readQueue({ videoIds, deps }: { videoIds: number[] | undefined; deps: WebTextRecordDeps }): Promise<SavedEntry[]> {
   const candidates = await deps.store.listCandidates(videoIds);
   const candidateIds = candidates.map((candidate) => candidate.videoId);
   const records = await deps.store.listRecords(candidateIds);
@@ -77,40 +51,31 @@ async function readQueue(videoIds: number[] | undefined, deps: WebTextRecordDeps
   const recordsByVideo = new Map(recordPairs);
   const entries = candidates.map((candidate) => ({ candidate, saved: recordsByVideo.get(candidate.videoId) ?? null }));
 
-  return entries.filter(({ candidate, saved }) => needsWebMetadata(candidate, saved));
+  return entries.filter(({ candidate, saved }) => needsWebMetadata({ candidate, record: saved }));
 }
 
-/**
- * Lời kể chỉ kéo về cho bản ghi sắp tạo mới mà chương có hồ sơ người kể phải xét bằng chứng.
- * @param entries - hàng chờ
- * @param deps - phụ thuộc
- * @returns video bị lượt dựng chặn
- */
-async function blockedVideoIds(entries: readonly SavedEntry[], deps: WebTextRecordDeps): Promise<Set<number>> {
-  const unchecked = entries.filter(({ candidate, saved }) => candidate.elderProfile && (!saved || isOutdated(saved, candidate)));
+async function blockedVideoIds({ entries, deps }: { entries: readonly SavedEntry[]; deps: WebTextRecordDeps }): Promise<Set<number>> {
+  const unchecked = entries.filter(({ candidate, saved }) => candidate.elderProfile && (!saved || isOutdated({ record: saved, candidate })));
   if (unchecked.length === 0) {
     return new Set();
   }
 
   const uncheckedIds = unchecked.map(({ candidate }) => candidate.videoId);
   const stories = await deps.store.loadStories(uncheckedIds);
-  const blocked = unchecked.filter(({ candidate }) => isRenderBlocked(candidate, stories.get(candidate.videoId) ?? ""));
+  const isBlocked = ({ candidate }: SavedEntry) => {
+    const content = stories.get(candidate.videoId) ?? "";
+
+    return isRenderBlocked({ candidate, content });
+  };
+  const blocked = unchecked.filter(isBlocked);
 
   const ids = blocked.map(({ candidate }) => candidate.videoId);
 
   return new Set(ids);
 }
 
-/**
- * Bản ghi mới, chương bị chặn thì lùi ngay để lượt dựng giữ nó như thường.
- * @param candidate - video
- * @param revision - số lần ghi
- * @param isBlocked - lượt dựng sẽ chặn
- * @param now - bây giờ
- * @returns bản ghi
- */
-function openedRecord(candidate: WebTextCandidate, revision: number, isBlocked: boolean, now: Date): WebTextRecord {
-  const record = freshRecord(candidate, now, revision);
+function openedRecord({ candidate, revision, isBlocked, now }: { candidate: WebTextCandidate; revision: number; isBlocked: boolean; now: Date }): WebTextRecord {
+  const record = freshRecord({ candidate, now, revision });
   if (!isBlocked) {
     return record;
   }
@@ -124,28 +89,28 @@ function openedRecord(candidate: WebTextCandidate, revision: number, isBlocked: 
  * @param deps - phụ thuộc
  * @returns video kèm bản ghi
  */
-export async function syncWebTextRecords(videoIds: number[] | undefined, deps: WebTextRecordDeps = defaultWebTextRecordDeps): Promise<WebTextEntry[]> {
+export async function syncWebTextRecords({ videoIds, deps = defaultWebTextRecordDeps }: { videoIds: number[] | undefined; deps?: WebTextRecordDeps }): Promise<WebTextEntry[]> {
   const isEnabled = await deps.store.isEnabled();
   if (!isEnabled) {
     return [];
   }
 
-  const queue = await readQueue(videoIds, deps);
-  const blockedIds = await blockedVideoIds(queue, deps);
+  const queue = await readQueue({ videoIds, deps });
+  const blockedIds = await blockedVideoIds({ entries: queue, deps });
   const entries: WebTextEntry[] = [];
   for (const { candidate, saved } of queue) {
     const now = deps.now();
     const isBlocked = blockedIds.has(candidate.videoId);
     if (!saved) {
-      const record = openedRecord(candidate, 1, isBlocked, now);
+      const record = openedRecord({ candidate, revision: 1, isBlocked, now });
       await deps.store.insertRecord(record);
       entries.push({ candidate, record });
       continue;
     }
 
-    const isStale = isOutdated(saved, candidate);
-    const revised = isStale ? openedRecord(candidate, saved.revision + 1, isBlocked, now) : expiredRecord(saved, now);
-    const isSaved = revised ? await deps.store.replaceRecord(revised, saved.revision) : false;
+    const isStale = isOutdated({ record: saved, candidate });
+    const revised = isStale ? openedRecord({ candidate, revision: saved.revision + 1, isBlocked, now }) : expiredRecord({ record: saved, now });
+    const isSaved = revised ? await deps.store.replaceRecord({ record: revised, expectedRevision: saved.revision }) : false;
     const record = isSaved && revised ? revised : saved;
 
     if (isStale && isSaved) {
@@ -165,7 +130,7 @@ export async function syncWebTextRecords(videoIds: number[] | undefined, deps: W
  */
 export async function waitingWebTextVideoIds(deps: WebTextRecordDeps = defaultWebTextRecordDeps): Promise<number[]> {
   try {
-    const entries = await syncWebTextRecords(undefined, deps);
+    const entries = await syncWebTextRecords({ videoIds: undefined, deps });
     const pending = entries.filter((entry) => entry.record.status === WebTextStatus.Pending);
 
     return pending.map((entry) => entry.record.videoId);
@@ -181,9 +146,9 @@ export async function waitingWebTextVideoIds(deps: WebTextRecordDeps = defaultWe
  * @param deps - phụ thuộc
  * @returns true nếu chưa được dựng vì đang chờ browser
  */
-export async function isAwaitingWebText(videoId: number, deps: WebTextRecordDeps = defaultWebTextRecordDeps): Promise<boolean> {
+export async function isAwaitingWebText({ videoId, deps = defaultWebTextRecordDeps }: { videoId: number; deps?: WebTextRecordDeps }): Promise<boolean> {
   try {
-    const entries = await syncWebTextRecords([videoId], deps);
+    const entries = await syncWebTextRecords({ videoIds: [videoId], deps });
 
     return entries.some((entry) => entry.record.status === WebTextStatus.Pending);
   } catch (error) {
@@ -200,7 +165,7 @@ export async function isAwaitingWebText(videoId: number, deps: WebTextRecordDeps
  * @param deps - phụ thuộc
  * @returns metadata, hoặc null khi phải sinh bằng AI dòng lệnh
  */
-export async function preparedWebMeta(videoId: number, storyHash: string, deps: WebTextRecordDeps = defaultWebTextRecordDeps): Promise<object | null> {
+export async function preparedWebMeta({ videoId, storyHash, deps = defaultWebTextRecordDeps }: { videoId: number; storyHash: string; deps?: WebTextRecordDeps }): Promise<object | null> {
   const isEnabled = await deps.store.isEnabled();
   if (!isEnabled) {
     return null;
@@ -221,7 +186,7 @@ export async function preparedWebMeta(videoId: number, storyHash: string, deps: 
  * @param videoId - video
  * @param deps - phụ thuộc
  */
-export async function releaseWebTextAfterRender(videoId: number, deps: WebTextRecordDeps = defaultWebTextRecordDeps): Promise<void> {
+export async function releaseWebTextAfterRender({ videoId, deps = defaultWebTextRecordDeps }: { videoId: number; deps?: WebTextRecordDeps }): Promise<void> {
   try {
     const record = await deps.store.findRecord(videoId);
     if (!record) {
@@ -235,7 +200,8 @@ export async function releaseWebTextAfterRender(videoId: number, deps: WebTextRe
     }
 
     if (record.result?.metadataIssues?.length) {
-      await deps.store.replaceRecord({ ...record, revision: record.revision + 1, status: WebTextStatus.Spent }, record.revision);
+      const spent = { ...record, revision: record.revision + 1, status: WebTextStatus.Spent };
+      await deps.store.replaceRecord({ record: spent, expectedRevision: record.revision });
     }
   } catch (error) {
     console.warn("⚠ Chưa dọn được việc chữ của video:", error);
@@ -258,7 +224,7 @@ export interface WebTextWait {
  * @param deps - phụ thuộc
  * @returns bước đang chờ theo video
  */
-export async function webTextProgress(videoIds: number[], deps: WebTextRecordDeps = defaultWebTextRecordDeps): Promise<Map<number, WebTextWait>> {
+export async function webTextProgress({ videoIds, deps = defaultWebTextRecordDeps }: { videoIds: number[]; deps?: WebTextRecordDeps }): Promise<Map<number, WebTextWait>> {
   const isEnabled = videoIds.length > 0 && await deps.store.isEnabled();
   if (!isEnabled) {
     return new Map();

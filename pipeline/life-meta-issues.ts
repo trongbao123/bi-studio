@@ -53,7 +53,6 @@ interface FilledFieldsAudit {
   draft: Partial<LifePublicationCopy>;
   /** Các trường cần kiểm. */
   fields: readonly LifePublicationField[];
-  /** Bộ AI thay bộ định tuyến. */
   ai?: RoutedTextProvider;
 }
 

@@ -5,10 +5,10 @@ import { currentElderReviewCopy } from "@/lib/story/life-elder-review-copy";
 import { LifeElderRewriteState } from "@/lib/story/enums/LifeElderRewriteState.enum";
 import type { WebTextCandidate, WebTextRecord } from "./web-text.types";
 
-/** Dạng viết dấu truyện; phải khớp `md5()` của Postgres. */
 const DIGEST_ENCODING = "hex";
 
-/** Phần nguồn quyết định metadata; lượt dựng đưa `content`, hàng việc đưa `contentDigest` tính ở DB. */
+const DIGEST_ALGORITHM = "sha256";
+
 type StorySource = Pick<WebTextCandidate, "content" | "chapterTitle" | "elderProfile" | "meta"> & Partial<Pick<WebTextCandidate, "contentDigest">>;
 
 /**
@@ -17,9 +17,17 @@ type StorySource = Pick<WebTextCandidate, "content" | "chapterTitle" | "elderPro
  */
 export function reviewedCopyOf({ content, chapterTitle, meta }: StorySource) {
   const isApproved = meta?.elderRewriteState === LifeElderRewriteState.Approved;
-  const evidence = isApproved ? meta?.elderReviewCopy : undefined;
+  const evidence = isApproved ? meta.elderReviewCopy : undefined;
 
   return currentElderReviewCopy({ title: chapterTitle, content, evidence });
+}
+
+/**
+ * @param content - lời kể
+ * @returns sha256 của lời kể theo UTF-8, cùng giá trị hàng việc tính ở DB
+ */
+export function contentDigestOf(content: string): string {
+  return createHash(DIGEST_ALGORITHM).update(content).digest(DIGEST_ENCODING);
 }
 
 /**
@@ -29,17 +37,13 @@ export function reviewedCopyOf({ content, chapterTitle, meta }: StorySource) {
 export function storyHashOf(source: StorySource): string {
   const reviewed = reviewedCopyOf(source) ?? null;
   const elder = source.elderProfile ?? null;
-  const digest = source.contentDigest ?? createHash("md5").update(source.content).digest(DIGEST_ENCODING);
-  const parts = JSON.stringify([digest, source.chapterTitle, elder, reviewed]);
+  const approval = source.meta?.editorialApproval ?? null;
+  const digest = source.contentDigest ?? contentDigestOf(source.content);
+  const parts = JSON.stringify([digest, source.chapterTitle, elder, reviewed, approval]);
 
-  return createHash("sha256").update(parts).digest(DIGEST_ENCODING);
+  return createHash(DIGEST_ALGORITHM).update(parts).digest(DIGEST_ENCODING);
 }
 
-/**
- * Video đời xếp hàng mà lượt dựng tới có thể làm metadata trên browser.
- * @param candidate - video
- * @returns false cho kênh khác, video đã đăng, đang viết lại, bị chặn hoặc chưa có truyện
- */
 function isEligible(candidate: WebTextCandidate): boolean {
   const { meta } = candidate;
   const isLifeChapter = candidate.genre === LIFE_GENRE && candidate.episodeChapters === 0;
@@ -57,18 +61,13 @@ function isEligible(candidate: WebTextCandidate): boolean {
  * @param content - lời kể
  * @returns true nếu lượt dựng sẽ chặn
  */
-export function isRenderBlocked(candidate: WebTextCandidate, content: string): boolean {
+export function isRenderBlocked({ candidate, content }: { candidate: WebTextCandidate; content: string }): boolean {
   const source = { id: candidate.chapterId, content, elderProfile: candidate.elderProfile, updatedAt: candidate.chapterUpdatedAt };
   const blocking = renderBlockingIssues(source, candidate.videoId, candidate.meta?.editorialApproval);
 
   return blocking.length > 0;
 }
 
-/**
- * Video đã có metadata từ lượt dựng trước thì để nguyên, trừ khi bản giữ đã xuất xong và được xếp hàng lại.
- * @param candidate - video chưa có bản ghi việc
- * @returns true nếu cần làm mới
- */
 function lacksMetadata({ meta, durationSec }: WebTextCandidate): boolean {
   if (!meta?.lifeMetadataVersion) {
     return true;
@@ -84,7 +83,7 @@ function lacksMetadata({ meta, durationSec }: WebTextCandidate): boolean {
  * @param record - bản ghi việc đã có
  * @returns true nếu việc metadata của video do hàng này quản
  */
-export function needsWebMetadata(candidate: WebTextCandidate, record: WebTextRecord | null): boolean {
+export function needsWebMetadata({ candidate, record }: { candidate: WebTextCandidate; record: WebTextRecord | null }): boolean {
   if (!isEligible(candidate)) {
     return false;
   }
@@ -92,16 +91,11 @@ export function needsWebMetadata(candidate: WebTextCandidate, record: WebTextRec
   return Boolean(record) || lacksMetadata(candidate);
 }
 
-/** Số ký tự dấu truyện đưa vào tên ô cache. */
 const CACHE_HASH_CHARS = 8;
 
-/** Phần quyết định tên ô cache tiêu đề của một lượt dựng. */
 interface RenderCacheSource {
-  /** Dấu prompt metadata, không chứa tên chương. */
   publicationTag: string;
-  /** Dấu truyện, có tên chương. */
   storyHash: string;
-  /** Metadata lấy từ browser. */
   isWebMeta: boolean;
 }
 

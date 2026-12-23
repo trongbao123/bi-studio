@@ -1,7 +1,6 @@
 import { ensurePromptPack } from "@/lib/prompts/store";
 import { claimNextWebText } from "@/lib/web-text/queue";
 
-/** HTTP 500: lỗi máy chủ. */
 const STATUS_SERVER_ERROR = 500;
 
 /**

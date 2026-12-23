@@ -11,7 +11,6 @@ export interface WebTextEnvelope {
   data: unknown;
 }
 
-/** Dấu gạch ngang trong UUID. */
 const UUID_DASH = /-/g;
 
 /**
@@ -23,11 +22,6 @@ export function newTurnId(): string {
   return uuid.slice(0, WEB_TEXT_TURN_ID_LENGTH);
 }
 
-/**
- * Luật trả lời nằm cuối prompt và tả mã lượt bằng lời, để prompt vọng lại không bị nhận nhầm là câu trả lời.
- * @param turnId - mã lượt
- * @returns khối luật
- */
 function answerRules(turnId: string): string {
   return [
     "ĐỊNH DẠNG TRẢ VỀ (bắt buộc): chỉ trả MỘT khối JSON, không lời dẫn trước hay sau.",
@@ -36,11 +30,8 @@ function answerRules(turnId: string): string {
   ].join("\n");
 }
 
-/** Bước và mã lượt để dựng prompt. */
 interface TurnPrompt {
-  /** Bước đang chờ. */
   step: WebTextStep;
-  /** Mã lượt. */
   turnId: string;
 }
 
@@ -56,11 +47,8 @@ export function composeTurnPrompt({ step, turnId }: TurnPrompt): string {
   return [step.system, `JSON Schema của khoá data:\n${schemaText}`, step.prompt, rules].join("\n\n");
 }
 
-/** Lỗi và mã lượt của lượt sửa. */
 interface RepairPrompt {
-  /** Lỗi của câu trả lời trước. */
   error: string;
-  /** Mã lượt mới. */
   turnId: string;
 }
 

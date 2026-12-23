@@ -72,7 +72,7 @@ async function insertQueuedVideo(chapterId: number, connection = db()): Promise<
  * @returns true nếu GitHub đã nhận lệnh
  */
 export async function dispatchRender(videoId: number) {
-  const isAwaiting = await isAwaitingWebText(videoId);
+  const isAwaiting = await isAwaitingWebText({ videoId });
   if (isAwaiting) {
     return false;
   }

@@ -7,7 +7,7 @@ import { buildFixturePack } from "../../../tests/fixtures/prompt-pack";
 import { replayMetadata } from "./replay";
 
 vi.mock("@/lib/ai", () => ({ textProvider: () => { throw new Error("không được gọi AI dòng lệnh"); } }));
-vi.mock("@/lib/crew/lessons", () => ({ lessonsFor: vi.fn(async () => []), withCrewLessons: ({ text }: { text: string }) => text }));
+vi.mock("@/lib/crew/lessons", () => ({ lessonsFor: vi.fn(() => Promise.resolve([])), withCrewLessons: ({ text }: { text: string }) => text }));
 vi.mock("@/lib/youtube", () => ({ loadLifeMetadataChannel: vi.fn() }));
 
 const series = { id: 1, title: "Kênh", genre: "Chuyện đời", channel: "chuyen-doi" } as unknown as Series;
@@ -51,30 +51,30 @@ afterEach(() => installPromptPack(buildFixturePack()));
 
 describe("AC-2 phát lại lifeMeta bằng câu trả lời đã lưu", () => {
   it("chưa có câu nào: chờ bước sinh", async () => {
-    const outcome = await replayMetadata(source, []);
+    const outcome = await replayMetadata({ source, answers: [] });
     expect(outcome.step).toMatchObject({ index: 0, job: "seo" });
     expect(outcome.result).toBeUndefined();
   });
 
   it("1 câu: chờ bước kiểm định", async () => {
-    const outcome = await replayMetadata(source, [draft("VỢ CŨ TRỞ VỀ")]);
+    const outcome = await replayMetadata({ source, answers: [draft("VỢ CŨ TRỞ VỀ")] });
     expect(outcome.step).toMatchObject({ index: 1, job: "fact-check" });
   });
 
   it("đạt ngay vòng 1: ra metadata có dấu đạt", async () => {
-    const outcome = await replayMetadata(source, [draft("VỢ CŨ TRỞ VỀ"), passed]);
+    const outcome = await replayMetadata({ source, answers: [draft("VỢ CŨ TRỞ VỀ"), passed] });
     expect(outcome.result?.lifePublicationAudit?.status).toBe("passed");
     expect(outcome.result?.metadataIssues).toBeUndefined();
   });
 
   it("3 câu, vòng 2 đang chờ kiểm: tín hiệu chờ không bị hiểu thành metadata hỏng", async () => {
-    const outcome = await replayMetadata(source, [badDraft, rejected, badDraft]);
+    const outcome = await replayMetadata({ source, answers: [badDraft, rejected, badDraft] });
     expect(outcome.result).toBeUndefined();
     expect(outcome.step).toMatchObject({ index: 3, job: "fact-check" });
   });
 
   it("AC-3 6 câu đều trượt: bản tốt nhất kèm lỗi để giữ video", async () => {
-    const outcome = await replayMetadata(source, [badDraft, rejected, badDraft, rejected, badDraft, rejected]);
+    const outcome = await replayMetadata({ source, answers: [badDraft, rejected, badDraft, rejected, badDraft, rejected] });
     expect(outcome.result?.metadataIssues?.join(" ")).toContain("Mẹ ép tái hợp");
     expect(outcome.result?.lifePublicationAudit).toBeUndefined();
   });

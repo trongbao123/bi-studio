@@ -91,7 +91,7 @@ async function beginTurn(record, prompt) {
  * @param waitMs - hạn chờ một lượt
  * @returns { ok: true, answer } | { ok: false, kind, message } (kind "stopped" khi chủ kênh bấm Dừng)
  */
-export async function awaitTurnOutcome(record, waitMs = WAIT_WRITE_MS) {
+export async function awaitTurnOutcome({ record, waitMs = WAIT_WRITE_MS }) {
   while (true) {
     const reply = await chrome.tabs.sendMessage(record.tabId, { type: "status", token: record.token }).catch(() => null);
     if (reply?.state === "done") {
@@ -228,7 +228,7 @@ async function driveWrite(start, firstPrompt) {
     }
 
     prompt = null;
-    outcome = outcome ?? (await awaitTurnOutcome(current));
+    outcome = outcome ?? (await awaitTurnOutcome({ record: current }));
     if (outcome.kind === STOPPED_KIND) {
       return stopWrite();
     }

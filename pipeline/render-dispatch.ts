@@ -212,7 +212,6 @@ type QueueRead = {
   includeCompilations?: boolean;
   /** Bộ truyện dựng tay được tính vào phạm vi. */
   manualSeriesId?: number;
-  /** Video còn chờ chữ từ browser, chưa được dựng. */
   awaitingText?: readonly number[];
 };
 

@@ -1,15 +1,11 @@
-/** Hàm thuần của việc chữ (tiêu đề, mô tả): đối chiếu ô chat, đọc câu trả lời, kế hoạch sau lượt. */
 import {
-  REPLY_TEXT_TAIL, STUDIO_RETRY_MS, WRITE_PAUSE_MS, isTransientStatus, newReplyText, scanJsonObject, writeVerdict,
+  LIMIT_NOTICE_MS, REPLY_TEXT_TAIL, STUDIO_RETRY_MS, WRITE_PAUSE_MS, isTransientStatus, newReplyText, scanJsonObject, writeVerdict,
 } from "./lib.mjs";
 
-/** Dòng kết của prompt chữ (khớp WEB_TEXT_SENTINEL của Studio). */
 const TEXT_SENTINEL = "HẾT YÊU CẦU";
 
-/** Khoảng trắng: ô soạn đổi xuống dòng thành đoạn nên so sánh bỏ hết. */
 const WHITESPACE = /\s+/g;
 
-/** Chỗ bắt đầu phong bì câu trả lời chữ. */
 const ENVELOPE_START = /\{\s*"bi_answer"\s*:/g;
 
 /**
@@ -18,19 +14,14 @@ const ENVELOPE_START = /\{\s*"bi_answer"\s*:/g;
  * @param actual - chữ đang có trong ô chat
  * @returns true nếu khớp hoàn toàn
  */
-export function isComposerComplete(expected, actual) {
+export function isComposerComplete({ expected, actual }) {
   const wanted = String(expected).replace(WHITESPACE, "");
   const typed = String(actual ?? "").replace(WHITESPACE, "");
 
   return typed === wanted;
 }
 
-/**
- * @param json - chuỗi JSON đã cân ngoặc
- * @param turnId - mã lượt
- * @returns true nếu là JSON hợp lệ mang đúng mã lượt
- */
-function carriesTurn(json, turnId) {
+function carriesTurn({ json, turnId }) {
   try {
     return JSON.parse(json).bi_answer === turnId;
   } catch {
@@ -43,10 +34,10 @@ function carriesTurn(json, turnId) {
  * @param turnId - mã lượt đang chờ
  * @returns JSON trả lời hoàn chỉnh của đúng lượt này, hoặc null
  */
-export function envelopeJson(text, turnId) {
+export function envelopeJson({ text, turnId }) {
   const starts = [...String(text ?? "").matchAll(ENVELOPE_START)].map((match) => match.index);
   const scanned = starts.map((start) => scanJsonObject(text, start));
-  const matching = scanned.filter((json) => json !== null && carriesTurn(json, turnId));
+  const matching = scanned.filter((json) => json !== null && carriesTurn({ json, turnId }));
 
   const latest = matching.at(-1) ?? null;
 
@@ -60,7 +51,7 @@ export function envelopeJson(text, turnId) {
  * @param turnId - mã lượt
  * @returns đuôi phần trả lời
  */
-export function replyAfterSentinel(baseline, current, turnId) {
+export function replyAfterSentinel({ baseline, current, turnId }) {
   const marker = `${TEXT_SENTINEL} ${turnId}`;
   const found = current.lastIndexOf(marker);
   if (found < 0) {
@@ -72,12 +63,20 @@ export function replyAfterSentinel(baseline, current, turnId) {
   return reply.slice(-REPLY_TEXT_TAIL);
 }
 
+const TOO_LONG_PATTERN = /(message|tin nhắn)[^.\n]{0,40}(too long|quá dài)/i;
+
 /**
  * Như writeVerdict, nhưng web còn đang nghĩ thì chữ đứng yên chưa phải câu trả lời.
  * @param observation - { json, tail, stableMs, isBusy }
- * @returns "json" | "limit" | "plain" | "wait"
+ * @returns "json" | "limit" | "plain" | "wait" | "too-long"
  */
 export function textVerdict(observation) {
+  const { json, tail, stableMs, isBusy } = observation;
+  const isSettledText = !json && !isBusy && stableMs >= LIMIT_NOTICE_MS;
+  if (isSettledText && TOO_LONG_PATTERN.test(tail)) {
+    return "too-long";
+  }
+
   const verdict = writeVerdict(observation);
   const isStillThinking = verdict === "plain" && observation.isBusy;
 
@@ -90,7 +89,7 @@ export function textVerdict(observation) {
  * @param replyBody - JSON trả về
  * @returns { kind: "job", job } | { kind: "done" } | { kind: "abandoned"|"rejected"|"retry", message }
  */
-export function interpretTextResult(status, replyBody) {
+export function interpretTextResult({ status, replyBody }) {
   const errorText = replyBody?.error ?? `Studio trả HTTP ${status}`;
   if (status === 409) {
     return { kind: "abandoned", message: errorText };
@@ -117,21 +116,16 @@ export function interpretTextResult(status, replyBody) {
  * @param now - Date.now()
  * @returns true nếu hỏi /api/web-text/next
  */
-export function shouldAskText(state, now) {
+export function shouldAskText({ state, now }) {
   return Number(state.textPausedUntil ?? 0) <= now;
 }
 
-/** Nghỉ sau một việc chữ hỏng trước khi hỏi lại, để viết và vẽ chạy. */
 const TEXT_RETRY_PAUSE_MS = 5 * 60_000;
 
-/** Số vòng giữ câu trả lời chờ Studio hết lỗi trước khi bỏ. */
+const TEXT_BACKOFF_STEPS = 6;
+
 const TEXT_STUDIO_RETRIES = 3;
 
-/**
- * Studio lỗi: giữ câu trả lời thử lại vài vòng, quá thì bỏ để việc khác không bị kẹt sau nó.
- * @param input - { outcome, state, now }
- * @returns { patch, stopMessage, retryAfterMs, dropActive }
- */
 function planAfterStudioError({ outcome, state, now }) {
   const retries = Number(state.textStudioRetries ?? 0) + 1;
   if (retries < TEXT_STUDIO_RETRIES) {
@@ -177,7 +171,7 @@ export function planAfterTextOutcome({ outcome, state, now }) {
   }
 
   const textFailures = Number(state.textFailures ?? 0) + 1;
-  const textPausedUntil = now + TEXT_RETRY_PAUSE_MS;
+  const textPausedUntil = now + TEXT_RETRY_PAUSE_MS * Math.min(textFailures, TEXT_BACKOFF_STEPS);
 
   return { ...settled, patch: { ...cleared, textFailures, textPausedUntil, lastError: outcome.message } };
 }
