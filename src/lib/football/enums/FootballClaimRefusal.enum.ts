@@ -8,6 +8,8 @@ export enum FootballClaimRefusal {
   FINISHED = "finished",
   /** Đã dùng hết số lần thử của bước đang cần. */
   ATTEMPTS_EXHAUSTED = "attempts_exhausted",
+  /** Chương của khung đã bị xoá, khung vừa được đóng. */
+  EPISODE_GONE = "episode_gone",
   /** Bản ghi của khung bị hỏng. */
   CORRUPT = "corrupt",
   /** Bộ không thuộc kênh bong-da. */

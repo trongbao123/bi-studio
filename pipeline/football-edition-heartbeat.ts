@@ -1,4 +1,4 @@
-import { EDITION_CLOSED_STATUSES, EDITION_HEARTBEAT_MS, EDITION_LEASE_MS } from "@/lib/football/constants/edition.constant";
+import { EDITION_BEAT_GRACE_MS, EDITION_CLOSED_STATUSES, EDITION_HEARTBEAT_MS, EDITION_LEASE_MS } from "@/lib/football/constants/edition.constant";
 import { FootballEditionStatus } from "@/lib/football/enums/FootballEditionStatus.enum";
 import { heartbeatFootballEdition, lostClaimError, readHeldStatus, type FootballClaim } from "./football-edition-store";
 
@@ -32,8 +32,10 @@ function watchFootballLease(claim: FootballClaim) {
     }
   };
   const beat = async () => {
-    abortIfStale();
     const sentAtMs = Date.now();
+    const leftMs = provenAtMs + EDITION_LEASE_MS - sentAtMs;
+    const graceMs = Math.max(leftMs, EDITION_BEAT_GRACE_MS);
+    const hungGuard = setTimeout(abortIfStale, graceMs);
     try {
       const owned = await isStillOwned(claim);
       if (owned) {
@@ -43,11 +45,14 @@ function watchFootballLease(claim: FootballClaim) {
       }
     } catch (error) {
       console.warn(`⚠ Không gửi được nhịp tim cho khung ${claim.key}`, error);
+      abortIfStale();
+    } finally {
+      clearTimeout(hungGuard);
     }
   };
+  const aborted = new Promise<void>((resolve) => controller.signal.addEventListener("abort", () => resolve(), { once: true }));
   const verify = async () => {
-    abortIfStale();
-    await beat();
+    await Promise.race([beat(), aborted]);
     controller.signal.throwIfAborted();
   };
 
@@ -63,8 +68,7 @@ function watchFootballLease(claim: FootballClaim) {
  */
 export async function withFootballHeartbeat<T>({ claim, work }: { claim: FootballClaim; work: (signal: AbortSignal) => Promise<T> }): Promise<T> {
   const lease = watchFootballLease(claim);
-  await lease.beat();
-  lease.signal.throwIfAborted();
+  await lease.verify();
   const timer = setInterval(() => void lease.beat(), EDITION_HEARTBEAT_MS);
   try {
     return await work(lease.signal).finally(lease.verify);

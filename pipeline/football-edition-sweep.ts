@@ -1,7 +1,8 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
+import { ChapterVideoStatus } from "@/lib/story/enums/ChapterVideoStatus.enum";
 import {
-  EDITION_CLOSED_STATUSES, EDITION_LEASE_MS, EDITION_MAX_ATTEMPTS, EDITION_NOTICE_SEND_LEASE_MS, EDITION_NOTICE_SUFFIX, EDITION_RETENTION_MS,
+  EDITION_CLOSED_STATUSES, EDITION_EXPIRED_VIDEO_REASON, EDITION_LEASE_MS, EDITION_MAX_ATTEMPTS, EDITION_NOTICE_SEND_LEASE_MS, EDITION_NOTICE_SUFFIX, EDITION_RETENTION_MS,
   EDITION_STALLED_REASON, EDITION_STOPPED_STATUSES,
 } from "@/lib/football/constants/edition.constant";
 import { vietnamDate } from "@/lib/football/edition";
@@ -17,8 +18,8 @@ export async function closeExhaustedEditions(seriesId: number): Promise<void> {
   await db().execute(sql`
     update app_settings set updated_at = now(), value = value || ${patchJson}::jsonb
     where starts_with(key, ${prefix}) and value->>'status' not in (${stopped})
-      and case when jsonb_typeof(value->${counter}) = 'number' then (value->>${counter})::int >= ${EDITION_MAX_ATTEMPTS} else false end
-      and case when jsonb_typeof(value->'heartbeatAtMs') = 'number' then (value->>'heartbeatAtMs')::bigint <= ${dbNowMs} - ${EDITION_LEASE_MS}::bigint else false end`);
+      and case when jsonb_typeof(value->${counter}) = 'number' then (value->>${counter})::numeric >= ${EDITION_MAX_ATTEMPTS} else false end
+      and case when jsonb_typeof(value->'heartbeatAtMs') = 'number' then (value->>'heartbeatAtMs')::numeric <= ${dbNowMs} - ${EDITION_LEASE_MS}::bigint else false end`);
 }
 
 /** Đánh dấu expired mọi khung quá hạn dựng mà chưa xong. */
@@ -29,7 +30,17 @@ export async function expireFootballEditions(seriesId: number): Promise<void> {
   await db().execute(sql`
     update app_settings set updated_at = now(), value = value || ${patchJson}::jsonb
     where starts_with(key, ${prefix}) and value->>'status' not in (${closed})
-      and case when jsonb_typeof(value->'expiresAtMs') = 'number' then (value->>'expiresAtMs')::bigint <= ${dbNowMs} else false end`);
+      and case when jsonb_typeof(value->'expiresAtMs') = 'number' then (value->>'expiresAtMs')::numeric <= ${dbNowMs} else false end`);
+}
+
+/** Video còn chờ dựng, chưa có file, của khung đã expired thì chuyển held để không nơi nào dựng tiếp. */
+export async function holdExpiredVideos(seriesId: number): Promise<void> {
+  const prefix = seriesPrefix(seriesId);
+  await db().execute(sql`
+    update videos set status = ${ChapterVideoStatus.Held}, error = ${EDITION_EXPIRED_VIDEO_REASON}, updated_at = now()
+    where status = ${ChapterVideoStatus.Queued} and assets = '{}'::jsonb and id::numeric in (
+      select case when jsonb_typeof(value->'videoId') = 'number' then (value->>'videoId')::numeric end from app_settings
+      where starts_with(key, ${prefix}) and value->>'status' = ${FootballEditionStatus.EXPIRED})`);
 }
 
 /** Dọn khoá khung và khoá tin báo cũ của đúng một bộ. */

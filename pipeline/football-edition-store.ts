@@ -7,7 +7,7 @@ import { footballPhaseAttempts, parseFootballEdition, type FootballEditionRecord
 import { FootballClaimRefusal } from "@/lib/football/enums/FootballClaimRefusal.enum";
 import { FootballEditionStatus } from "@/lib/football/enums/FootballEditionStatus.enum";
 import type { UsedStory } from "@/lib/football/stories";
-import { readFootballEpisode } from "./football-edition-episode";
+import { findFootballEpisode, footballEpisodeGoneReason } from "./football-edition-episode";
 import { claimFence, dbNowMs, footballEditionKey, statusList } from "./football-edition-sql";
 
 /** Quyền ghi vào một khung; `record` là bản ghi lúc vừa giữ được. */
@@ -91,24 +91,28 @@ function refusalOf({ record, nowMs }: { record: FootballEditionRecord; nowMs: nu
   return spent ? FootballClaimRefusal.ATTEMPTS_EXHAUSTED : FootballClaimRefusal.NOT_OPEN;
 }
 
-async function ensureEpisodeAlive(claim: FootballClaim): Promise<void> {
+async function closeGoneEpisode(claim: FootballClaim): Promise<boolean> {
   const { key, record } = claim;
-  const { chapterId, videoId } = record;
+  const { chapterId, videoId, renderAttempts } = record;
   if (chapterId === null || videoId === null) {
-    return;
+    return false;
   }
 
-  try {
-    await readFootballEpisode({ key, chapterId, videoId });
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    await failFootballEdition({ claim, reason });
-    throw error;
+  const query = { key, chapterId, videoId };
+  const episode = await findFootballEpisode(query);
+  if (episode) {
+    return false;
   }
+
+  const reason = footballEpisodeGoneReason(query);
+  const patch = { status: FootballEditionStatus.SKIPPED, reason, renderAttempts: renderAttempts - 1 };
+  await writeFootballEdition({ claim, patch });
+
+  return true;
 }
 
 /**
- * Giữ một khung bằng một câu upsert. Khung đã có kịch bản mà chương bị xoá thì tính một lượt hỏng và báo lỗi.
+ * Giữ một khung bằng một câu upsert. Khung đã có kịch bản mà chương bị xoá thì đóng ngay, không tính lượt dựng.
  * @param request - bộ và khung
  * @returns quyền ghi, hoặc lý do bị từ chối
  */
@@ -124,9 +128,9 @@ export async function claimFootballEdition({ seriesId, slot }: ClaimRequest): Pr
 
   const record = parseFootballEdition({ key, value: claimed });
   const claim = { key, seriesId, slot, token, record };
-  await ensureEpisodeAlive(claim);
+  const gone = await closeGoneEpisode(claim);
 
-  return { claim, refusal: null };
+  return gone ? { claim: null, refusal: FootballClaimRefusal.EPISODE_GONE } : { claim, refusal: null };
 }
 
 /** Giờ hiện tại của DB. */

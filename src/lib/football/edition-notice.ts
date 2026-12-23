@@ -64,7 +64,7 @@ function missedText({ slot, nowMs, sinceMs }: SlotNoticeQuery): string | null {
   }
 
   const name = slotName(slot);
-  const text = `⌛ Lỡ ${name}: không có nhịp nào chạy`;
+  const text = `⌛ Lỡ ${name}: không có nhịp nào chạy kịp giờ`;
 
   return text;
 }
@@ -108,6 +108,21 @@ export function footballSlotNotice(query: SlotNoticeQuery): string | null {
   }
 
   return missedText(query);
+}
+
+/** Khoảng thời gian không có nhịp nào. */
+export interface FootballOutage {
+  fromMs: number;
+  toMs: number;
+}
+
+/** Một câu báo gộp cho cả khoảng nghỉ nhịp. */
+export function footballOutageNotice({ fromMs, toMs }: FootballOutage): string {
+  const from = vietnamDate(fromMs);
+  const to = vietnamDate(toMs);
+  const text = `⌛ Bóng đá không có nhịp nào chạy kịp giờ từ ${from} đến ${to}: các khung trong khoảng này bị lỡ`;
+
+  return text;
 }
 
 /** Câu báo cho bản ghi khung không đọc được. */

@@ -1,6 +1,8 @@
 import { inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { videos } from "@/db/schema";
+import { videos, type Video } from "@/db/schema";
+import { YOUTUBE_UPLOAD_RESERVED_STATUS } from "@/lib/constants/youtube-upload.constant";
+import { isAwaitingUploadReconcile } from "@/lib/youtube-reconcile";
 import { EDITION_KEY_PREFIX, FOOTBALL_COMEDY_ENABLED } from "@/lib/football/constants/edition.constant";
 import { footballEditionAt, footballSlot, type FootballSlot } from "@/lib/football/edition";
 import { footballHistory, parseFootballEdition, type FootballHistory, type FootballVideoState } from "@/lib/football/edition-record";
@@ -10,11 +12,11 @@ import { FootballEditionStatus } from "@/lib/football/enums/FootballEditionStatu
 import type { FootballSlotReason } from "@/lib/football/enums/FootballSlotReason.enum";
 import { FOOTBALL_CHANNEL_KEY, isFootballStory } from "@/lib/football/football-story";
 import { notifyDelivered } from "@/lib/notify";
-import { clearFootballEnabledSince, listFootballEditions, readFootballEnabledSince, readFootballSeries } from "./football-edition-ledger";
+import { clearFootballEnabledSince, listFootballEditions, markFootballTick, readFootballSeries } from "./football-edition-ledger";
 import { announceFootballNotices, type FootballNotify } from "./football-edition-notices";
 import { dbNowMs, footballEditionKey } from "./football-edition-sql";
 import { claimFootballEdition, readDatabaseNow, writeFootballEdition, type FootballClaim, type FootballClaimResult } from "./football-edition-store";
-import { closeExhaustedEditions, expireFootballEditions, pruneFootballEditions } from "./football-edition-sweep";
+import { closeExhaustedEditions, expireFootballEditions, holdExpiredVideos, pruneFootballEditions } from "./football-edition-sweep";
 
 export type { FootballNotify };
 
@@ -48,19 +50,28 @@ async function claimSlot({ seriesId, slot, corruptKeys }: { seriesId: number; sl
   return claimFootballEdition({ seriesId, slot });
 }
 
-async function claimFirst({ seriesId, slots, corruptKeys }: ClaimRound): Promise<FootballClaimResult> {
+async function claimFirst({ seriesId, slots, corruptKeys }: ClaimRound) {
   let refusal: FootballClaimRefusal | null = null;
+  let closedSlot = false;
   for (const slot of slots) {
     const attempt = await claimSlot({ seriesId, slot, corruptKeys });
+    closedSlot ||= attempt.refusal === FootballClaimRefusal.EPISODE_GONE;
     if (attempt.claim) {
-      return attempt;
+      return { ...attempt, closedSlot };
     }
 
     const notable = attempt.refusal === FootballClaimRefusal.NOT_OPEN ? null : attempt.refusal;
     refusal ??= notable;
   }
 
-  return { claim: null, refusal };
+  return { claim: null, refusal, closedSlot };
+}
+
+async function sendRecordNotices({ seriesId, comedy, notify }: { seriesId: number; comedy: boolean; notify: FootballNotify }): Promise<void> {
+  const now = await readDatabaseNow();
+  const nowMs = now.getTime();
+  const stored = await listFootballEditions({ seriesId, nowMs });
+  await announceFootballNotices({ seriesId, stored, nowMs, tick: null, comedy, notify });
 }
 
 interface Settlement {
@@ -73,13 +84,14 @@ interface Settlement {
 async function settleEditions({ seriesId, notify, comedy, autopilot }: Settlement) {
   const now = await readDatabaseNow();
   const nowMs = now.getTime();
-  const sinceMs = autopilot ? await readFootballEnabledSince(seriesId) : null;
+  const tick = autopilot ? await markFootballTick({ seriesId, nowMs, comedy }) : null;
 
   await pruneFootballEditions({ seriesId, nowMs });
   await closeExhaustedEditions(seriesId);
   await expireFootballEditions(seriesId);
+  await holdExpiredVideos(seriesId);
   const stored = await listFootballEditions({ seriesId, nowMs });
-  await announceFootballNotices({ seriesId, stored, nowMs, sinceMs, comedy, notify });
+  await announceFootballNotices({ seriesId, stored, nowMs, tick, comedy, notify });
 
   return { now, corruptKeys: stored.corruptKeys };
 }
@@ -109,7 +121,11 @@ export async function beginFootballEdition({ seriesId, notify = notifyDelivered,
 
   const { now, corruptKeys } = await settleEditions({ seriesId, notify, comedy, autopilot });
   const { resumable, reason } = footballEditionAt({ now, comedy });
-  const { claim, refusal } = await claimFirst({ seriesId, slots: resumable, corruptKeys });
+  const { claim, refusal, closedSlot } = await claimFirst({ seriesId, slots: resumable, corruptKeys });
+  if (closedSlot) {
+    await sendRecordNotices({ seriesId, comedy, notify });
+  }
+
   const slotReason = claim ? null : reason;
 
   return { claim, refusal, slotReason };
@@ -120,11 +136,8 @@ export async function skipFootballEdition({ claim, reason, notify = notifyDelive
   const { seriesId, slot } = claim;
   const patch = { status: FootballEditionStatus.SKIPPED, reason };
   await writeFootballEdition({ claim, patch, scripted: false });
-  const now = await readDatabaseNow();
-  const nowMs = now.getTime();
-  const stored = await listFootballEditions({ seriesId, nowMs });
   const comedy = slot.edition === FootballEdition.COMEDY;
-  await announceFootballNotices({ seriesId, stored, nowMs, sinceMs: null, comedy, notify });
+  await sendRecordNotices({ seriesId, comedy, notify });
 }
 
 async function readVideoStates(videoIds: number[]): Promise<Map<number, FootballVideoState>> {
@@ -132,10 +145,17 @@ async function readVideoStates(videoIds: number[]): Promise<Map<number, Football
     return new Map();
   }
 
-  const rows = await db().select({ id: videos.id, youtubeVideoId: videos.youtubeVideoId }).from(videos).where(inArray(videos.id, videoIds));
-  const states = rows.map((row) => [row.id, { published: row.youtubeVideoId !== null }] as const);
+  const columns = { id: videos.id, youtubeVideoId: videos.youtubeVideoId, uploadStatus: videos.uploadStatus, uploadError: videos.uploadError };
+  const rows = await db().select(columns).from(videos).where(inArray(videos.id, videoIds));
+  const states = rows.map((row) => [row.id, { published: mayBeOnYoutube(row) }] as const);
 
   return new Map(states);
+}
+
+function mayBeOnYoutube({ youtubeVideoId, uploadStatus, uploadError }: Pick<Video, "youtubeVideoId" | "uploadStatus" | "uploadError">): boolean {
+  const uploading = uploadStatus === YOUTUBE_UPLOAD_RESERVED_STATUS;
+
+  return youtubeVideoId !== null || uploading || isAwaitingUploadReconcile(uploadError);
 }
 
 /**

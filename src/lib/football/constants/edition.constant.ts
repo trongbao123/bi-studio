@@ -66,6 +66,18 @@ export const EDITION_RETENTION_MS = 30 * MS_PER_DAY;
 /** Tin đang gửi quá ngần này coi như tiến trình đã chết và được gửi lại. */
 export const EDITION_NOTICE_SEND_LEASE_MS = 5 * MS_PER_MINUTE;
 
+/** Không có nhịp nào lâu hơn ngần này thì báo gộp một tin thay vì liệt kê từng khung lỡ. */
+export const EDITION_SILENCE_MS = MS_PER_DAY;
+
+/** Đuôi khoá của tin báo gộp: `football_edition:<seriesId>:<ngày VN>:outage`. */
+export const EDITION_OUTAGE_SUFFIX = ":outage";
+
+/** Một truy vấn nhịp tim luôn được chờ ít nhất ngần này trước khi coi là treo, kể cả khi lease đã gần hoặc quá hạn. */
+export const EDITION_BEAT_GRACE_MS = 30_000;
+
+/** Lý do ghi lên video chờ dựng của khung đã quá hạn. */
+export const EDITION_EXPIRED_VIDEO_REASON = "Khung bóng đá quá hạn dựng, không dựng nữa.";
+
 /** Lý do ghi cho khung mà lượt cuối chết không kịp báo lỗi. */
 export const EDITION_STALLED_REASON = "job dừng giữa chừng, không còn nhịp tim";
 
