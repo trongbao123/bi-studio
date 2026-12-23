@@ -1,15 +1,15 @@
 import { VN_OFFSET_HOURS } from "../home/constants/home.constant";
 import type { Dossier, DossierSource } from "../story/history-types";
 import { MS_PER_HOUR } from "../video-highlights";
-import { FPL_FIXTURES_URL, MAX_STORIES, MIN_STORIES, MIN_USEFUL_WORDS } from "./constants/news.constant";
+import { ARTICLE_MAX_CHARS, FPL_FIXTURES_URL, MAX_STORIES, MIN_STORIES, MIN_USEFUL_WORDS } from "./constants/news.constant";
 import { SENSITIVE_WORDS } from "./constants/news-matching.constant";
 import { stripScores } from "./dossier-scores";
 import { FootballEdition } from "./enums/FootballEdition.enum";
 import { NewsLang } from "./enums/NewsLang.enum";
 import type { FootballArticle } from "./feed";
-import { wordPattern } from "./feed-text";
+import { clipAtSentence, wordPattern } from "./feed-text";
 import { footballResults, footballUpcoming, type PremierLeagueFixture, type PremierLeagueResult } from "./fixtures";
-import type { FootballStory, IdentifiedArticle, NewsWindow } from "./stories";
+import { buildStory, type FootballStory, type IdentifiedArticle, type NewsWindow } from "./stories";
 
 export { stripScores } from "./dossier-scores";
 
@@ -48,7 +48,8 @@ function earlierHint({ earlier }: FootballStory): string[] {
 
 function reportText({ title, summary, body }: FootballArticle): string {
   const headline = stripScores(title);
-  const detail = stripScores(body || summary);
+  const excerpt = clipAtSentence({ text: body || summary, max: ARTICLE_MAX_CHARS });
+  const detail = stripScores(excerpt);
   const punctuated = /[.?!…]$/.test(headline);
   const stop = punctuated ? "" : ".";
   const report = `${headline}${stop} ${detail}`;
@@ -100,19 +101,31 @@ function fplSource({ title, lines }: { title: string; lines: string[] }): Dossie
   return [{ kind: "web", lang: NewsLang.VI, title, url: FPL_FIXTURES_URL, text }];
 }
 
-function isSensitive({ articles }: FootballStory): boolean {
-  const texts = articles.map(({ title, summary, body = "" }) => `${title} . ${summary} . ${body}`);
-
-  return texts.some((text) => SENSITIVE.test(text));
+function isSensitive({ title, summary, body = "" }: FootballArticle): boolean {
+  return SENSITIVE.test(`${title} . ${summary} . ${body}`);
 }
 
-/** Tin được phép vào khung: tập hài không đụng chuyện đau buồn hay miệt thị. */
+function withoutSensitive(story: FootballStory): FootballStory[] {
+  const allowed = story.articles.filter((article) => !isSensitive(article));
+  if (allowed.length === story.articles.length) {
+    return [story];
+  }
+  if (allowed.length === 0) {
+    return [];
+  }
+
+  const rebuilt = buildStory(allowed);
+
+  return [{ ...rebuilt, earlier: story.earlier }];
+}
+
+/** Tin được phép vào khung: tập hài bỏ từng bài đụng chuyện đau buồn hay miệt thị, giữ phần còn lại của tin. */
 export function selectFootballStories({ stories, edition }: { stories: FootballStory[]; edition: FootballEdition }): FootballStory[] {
   if (edition !== FootballEdition.COMEDY) {
     return stories;
   }
 
-  return stories.filter((story) => !isSensitive(story));
+  return stories.flatMap(withoutSensitive);
 }
 
 /** Số từ tư liệu (tít và thân bài đã gỡ tỉ số) của các tin vào hồ sơ, để co độ dài kịch bản. */

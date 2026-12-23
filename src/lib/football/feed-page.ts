@@ -1,5 +1,5 @@
 import { ARTICLE_MAX_CHARS } from "./constants/news.constant";
-import { cleanFeedText, dropHiddenBlocks } from "./feed-text";
+import { cleanFeedText, clipAtSentence, dropHiddenBlocks } from "./feed-text";
 import { ElementStack, HTML_TAG, tagName } from "./html-elements";
 
 /** Ngày đăng thật và thân bài đọc từ trang của một bài. */
@@ -19,6 +19,7 @@ const BODY_REGIONS: Readonly<Record<string, RegExp>> = {
   "espn.com": /class="article-body"/,
 };
 const LINKED = /https?:\/\//i;
+const BOILERPLATE = /^(?:>>\s*)?(?:xem thêm|đọc thêm|xem tiếp)(?!\p{L})|subscribe and listen|on BBC Sounds|home page\s*\||^highlights$|^pre-match, post-match/iu;
 const SKIPPED_ELEMENTS = new Set(["figure", "figcaption", "aside", "article", "nav", "footer"]);
 const SKIPPED_MARKS = /related|promo|caption|location-stamp|VCSortable/i;
 const CLASS_OR_ID = /\s(?:class|id)="[^"]*"/gi;
@@ -113,20 +114,6 @@ function regionParagraphs({ html, region }: { html: string; region: RegExp }): s
   return collector.paragraphs;
 }
 
-function capParagraphs(paragraphs: string[]): string {
-  let body = "";
-  for (const paragraph of paragraphs) {
-    const longer = body ? `${body} ${paragraph}` : paragraph;
-    if (longer.length > ARTICLE_MAX_CHARS) {
-      break;
-    }
-
-    body = longer;
-  }
-
-  return body || (paragraphs[0]?.slice(0, ARTICLE_MAX_CHARS) ?? "");
-}
-
 function parseJson(text: string): unknown {
   try {
     return JSON.parse(text) as unknown;
@@ -171,7 +158,7 @@ function isArticleNode(node: Record<string, unknown>): boolean {
 function cleanParagraphs(rawParagraphs: string[]): string[] {
   const cleaned = rawParagraphs.map(cleanFeedText);
 
-  return cleaned.filter((paragraph) => paragraph !== "" && !LINKED.test(paragraph));
+  return cleaned.filter((paragraph) => paragraph !== "" && !LINKED.test(paragraph) && !BOILERPLATE.test(paragraph));
 }
 
 function textProperty({ nodes, name }: { nodes: Record<string, unknown>[]; name: string }): string {
@@ -192,7 +179,8 @@ export function parseArticlePage({ html, url }: { html: string; url: string }): 
   const teaser = declared.length * 2 < scraped.join(" ").length;
   const rawParagraphs = declared && !teaser ? declared.split(/\n+/) : scraped;
   const paragraphs = cleanParagraphs(rawParagraphs);
-  const body = capParagraphs(paragraphs);
+  const whole = paragraphs.join(" ");
+  const body = clipAtSentence({ text: whole, max: ARTICLE_MAX_CHARS });
 
   return { publishedAt, body };
 }

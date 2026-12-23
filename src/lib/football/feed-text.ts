@@ -32,6 +32,22 @@ const ORDER_SENTENCES = [
 ];
 const INVISIBLE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u00ad\u200b-\u200f\u2060\ufeff]/g;
 
+/** Cắt chữ còn tối đa `max` ký tự, ưu tiên dừng ở cuối câu rồi mới tới cuối từ. */
+export function clipAtSentence({ text, max }: { text: string; max: number }): string {
+  if (text.length <= max) {
+    return text;
+  }
+
+  const head = text.slice(0, max + 1);
+  const sentences = [...head.matchAll(/[.!?…]["”’)]?(?=\s)/g)];
+  const last = sentences.at(-1);
+  const end = last ? last.index + last[0].length : head.lastIndexOf(" ");
+
+  const cut = end > 0 ? end : max;
+
+  return text.slice(0, cut);
+}
+
 /** Regex khớp nguyên từ (Unicode) một trong các mẫu đã cho. */
 export function wordPattern(words: readonly string[]): RegExp {
   const alternatives = words.join("|");

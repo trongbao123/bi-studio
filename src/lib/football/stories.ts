@@ -4,9 +4,9 @@ import { COMEDY_WINDOW_HOURS, NEWS_WINDOW_HOURS, NEWS_WINDOW_MAX_HOURS } from ".
 import { FootballEdition } from "./enums/FootballEdition.enum";
 import { NewsLang } from "./enums/NewsLang.enum";
 import type { FootballArticle } from "./feed";
-import { matchDayOf } from "./match-day";
+import { adjacentDays, matchKeyOf, type MatchKey } from "./match-day";
 import { rankFootballStories } from "./stories-rank";
-import { isNearDuplicate, isRelatedStory, isSameEvent, titleSignature, type TitleSignature } from "./stories-signature";
+import { isNearDuplicate, isOtherFixture, isRelatedStory, isSameEvent, titleSignature, type TitleSignature } from "./stories-signature";
 
 const SLOT_CLOCK: Readonly<Record<FootballEdition, string>> = {
   [FootballEdition.MORNING]: "08:00",
@@ -115,7 +115,7 @@ interface Cluster {
 function clusterArticles(articles: FootballArticle[]): Cluster[] {
   const clusters: Cluster[] = [];
   for (const article of articles) {
-    const signature = { ...titleSignature(article.title), day: matchDayOf(article) };
+    const signature = titleSignature(article.title);
     const home = clusters.find((cluster) => isSameEvent({ first: cluster.seed, second: signature }));
     if (home) {
       home.articles.push(article);
@@ -129,7 +129,8 @@ function clusterArticles(articles: FootballArticle[]): Cluster[] {
 
 const vietnameseFirst = (article: FootballArticle) => (article.lang === NewsLang.VI ? 0 : 1);
 
-function toStory({ articles }: Cluster): FootballStory {
+/** Dựng một tin từ các bài: mới nhất trước, tít theo bài mới nhất, mã không đổi theo thứ tự đầu vào. */
+export function buildStory(articles: FootballArticle[]): FootballStory {
   const newest = articles.toSorted((left, right) => right.publishedAt.getTime() - left.publishedAt.getTime() || vietnameseFirst(left) - vietnameseFirst(right));
   const identified = newest.map((article) => ({ ...article, id: stableId({ prefix: "b", url: article.url }) }));
   const [{ title, lang, publishedAt }] = identified;
@@ -141,6 +142,58 @@ function toStory({ articles }: Cluster): FootballStory {
   const id = stableId({ prefix: "t", url: firstUrl });
 
   return { id, title, lang, articles: identified, outlets, publishedAt };
+}
+
+interface MatchStory {
+  story: FootballStory;
+  key: MatchKey | null;
+  seed: TitleSignature;
+}
+
+function sameFixture({ home, next }: { home: MatchStory; next: MatchStory }): boolean {
+  const { key: known } = home;
+  const { key: added } = next;
+  if (!known || !added) {
+    return false;
+  }
+  if (known.pair !== added.pair) {
+    return false;
+  }
+
+  const close = adjacentDays({ first: known.day, second: added.day });
+
+  return close && !isOtherFixture({ first: home.seed, second: next.seed });
+}
+
+function joinStories({ first, second }: { first: FootballStory; second: FootballStory }): FootballStory {
+  const story = buildStory([...first.articles, ...second.articles]);
+  const earlier = first.earlier ?? second.earlier;
+
+  return earlier ? { ...story, earlier } : story;
+}
+
+function joinMatchStories(stories: FootballStory[]): FootballStory[] {
+  const joined: MatchStory[] = [];
+  for (const story of stories) {
+    const keys = story.articles.map(matchKeyOf);
+    const key = keys.find((found) => found !== null) ?? null;
+    const next = { story, key, seed: titleSignature(story.title) };
+    const home = joined.find((entry) => sameFixture({ home: entry, next }));
+    if (home) {
+      home.story = joinStories({ first: home.story, second: story });
+    } else {
+      joined.push(next);
+    }
+  }
+
+  return joined.map((entry) => entry.story);
+}
+
+/** Gộp các bài tường thuật cùng trận rồi xếp hạng; không bỏ bài nào. Gọi lại được sau khi có thân bài. */
+export function arrangeFootballStories(stories: FootballStory[]): FootballStory[] {
+  const joined = joinMatchStories(stories);
+
+  return rankFootballStories(joined);
 }
 
 interface ToldStory {
@@ -182,10 +235,10 @@ export function mergeFootballStories({ articles, window, used }: MergeOptions): 
   const unique = [...byUrl.values()];
   const fresh = unique.filter((article) => !alreadyTold({ article, told }));
   const oldestFirst = fresh.toSorted((left, right) => left.publishedAt.getTime() - right.publishedAt.getTime() || left.url.localeCompare(right.url));
-  const stories = clusterArticles(oldestFirst).map(toStory);
+  const stories = clusterArticles(oldestFirst).map((cluster) => buildStory(cluster.articles));
   const hinted = stories.map((story) => withEarlier({ story, told }));
 
-  return rankFootballStories(hinted);
+  return arrangeFootballStories(hinted);
 }
 
 /** Dấu vết cần lưu để bản sau không đưa lại tin này. */

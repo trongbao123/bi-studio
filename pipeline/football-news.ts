@@ -8,8 +8,8 @@ import { parseFootballFeed, type FootballArticle, type NewsFeed, type ParsedFeed
 import type { ArticlePage } from "@/lib/football/feed-page";
 import { footballResults, parsePremierLeagueFixtures, type PremierLeagueFixture } from "@/lib/football/fixtures";
 import { teamPairOf } from "@/lib/football/match-day";
-import { capStoriesPerMatch } from "@/lib/football/stories-rank";
-import { footballNewsWindow, mergeFootballStories, type FootballStory, type NewsWindow, type UsedStory } from "@/lib/football/stories";
+import { DropReason } from "@/lib/football/enums/DropReason.enum";
+import { arrangeFootballStories, footballNewsWindow, mergeFootballStories, type FootballStory, type NewsWindow, type UsedStory } from "@/lib/football/stories";
 import { fetchNewsText } from "./football-news-fetch";
 import { loadArticlePages, type PageStats } from "./football-news-pages";
 
@@ -144,6 +144,37 @@ const stampedFeeds = FOOTBALL_FEEDS.filter((feed) => feed.batchStamped);
 const stampedFeedIds = stampedFeeds.map((feed) => feed.id);
 const stampedIds = new Set(stampedFeedIds);
 
+/** Bài trong cửa sổ không vào tin nào, kèm lý do. */
+export interface DroppedArticle {
+  url: string;
+  outlet: string;
+  title: string;
+  reason: DropReason;
+}
+
+interface Stage {
+  before: FootballArticle[];
+  after: FootballArticle[];
+  reasonOf: (article: FootballArticle) => DropReason;
+}
+
+function droppedAt({ before, after, reasonOf }: Stage): DroppedArticle[] {
+  const keptUrls = after.map((article) => article.url);
+  const kept = new Set(keptUrls);
+  const missing = before.filter((article) => !kept.has(article.url));
+
+  const describe = (article: FootballArticle): DroppedArticle => {
+    const { url, outlet, title } = article;
+    const reason = reasonOf(article);
+
+    return { url, outlet, title, reason };
+  };
+
+  return missing.map(describe);
+}
+
+const articlesOf = (stories: FootballStory[]): FootballArticle[] => stories.flatMap((story) => story.articles);
+
 async function collectStories({ feeds, window, edition, used, now, fetchImpl }: StoryRequest) {
   const articles = feeds.flatMap((feed) => feed.articles);
   const isStamped = (article: FootballArticle) => stampedIds.has(article.sourceId);
@@ -160,12 +191,21 @@ async function collectStories({ feeds, window, edition, used, now, fetchImpl }: 
   const bodyPages = await loadArticlePages({ articles: unread, fetchImpl });
   const pages = new Map([...earlyPages, ...bodyPages]);
   const filled = selected.map((story) => withStoryBodies({ story, pages }));
-  const allowed = selectFootballStories({ stories: filled, edition });
-  const stories = capStoriesPerMatch(allowed);
+  const stories = arrangeFootballStories(selectFootballStories({ stories: filled, edition }));
   const requested = [...early, ...unread];
   const stats = pageStats({ requested, pages });
+  const inWindow = (article: FootballArticle) => article.publishedAt >= window.start && article.publishedAt <= window.end;
+  const offered = [...trusted.filter(inWindow), ...dated];
+  const dropped = [
+    ...droppedAt({ before: stamped, after: dated, reasonOf: () => DropReason.UNDATED }),
+    ...droppedAt({ before: offered, after: articlesOf(merged), reasonOf: (article) => (inWindow(article) ? DropReason.TOLD : DropReason.REDATED) }),
+    ...droppedAt({ before: articlesOf(merged), after: articlesOf(stories), reasonOf: () => DropReason.SENSITIVE }),
+  ];
+  for (const { reason, outlet, title } of dropped) {
+    console.warn(`⚠ bỏ bài (${reason}) ${outlet}: ${title}`);
+  }
 
-  return { stories, pages: stats };
+  return { stories, pages: stats, dropped };
 }
 
 /** Một khung cần gom tin. */
@@ -184,12 +224,12 @@ export async function collectFootballNews({ date, edition, used, lastEditionAt, 
   const window = footballNewsWindow({ date, edition, lastEditionAt });
   const loadingFeeds = FOOTBALL_FEEDS.map((feed) => loadFeed({ feed, now, fetchImpl }));
   const [feeds, { fixtures, fixturesError }] = await Promise.all([Promise.all(loadingFeeds), loadFixtures(fetchImpl)]);
-  const { stories, pages } = await collectStories({ feeds, window, edition, used, now, fetchImpl });
+  const { stories, pages, dropped } = await collectStories({ feeds, window, edition, used, now, fetchImpl });
   const dossier = buildFootballDossier({ date, edition, window, stories, fixtures, now, reportedResults });
   const results = footballResults({ fixtures, window, reported: reportedResults });
   const resultIds = results.map((result) => result.id);
   const usefulWords = footballUsefulWords(stories);
   const enough = hasEnoughFootballNews(stories);
 
-  return { window, feeds, stories, pages, fixtures, fixturesError, resultIds, dossier, usefulWords, enough };
+  return { window, feeds, stories, pages, dropped, fixtures, fixturesError, resultIds, dossier, usefulWords, enough };
 }

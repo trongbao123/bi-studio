@@ -12,8 +12,10 @@ const WOMEN = wordPattern(WOMEN_WORDS);
 const NOT_NAMES = new Set(NAME_STOPWORDS);
 const STOPWORDS = new Set(TITLE_STOPWORDS);
 const NEAR_DUPLICATE_RATIO = 0.75;
+const UNTITLED_TOPIC_RATIO = 0.4;
+const ROUNDUP_NAMES = 3;
 
-/** Đặc trưng của một tiêu đề; `day` là ngày đấu đọc từ thân bài, rỗng khi không rõ. */
+/** Đặc trưng của một tiêu đề. */
 export interface TitleSignature {
   teams: string[];
   names: string[];
@@ -23,7 +25,6 @@ export interface TitleSignature {
   leg: number | null;
   squad: string;
   round: string;
-  day: string;
 }
 
 interface TitlePair {
@@ -110,9 +111,9 @@ export function titleSignature(title: string): TitleSignature {
   const topics = matched.map(({ topic }) => topic);
   const leg = legOf(title);
   const squad = squadOf(title);
-  const round = /(?<!\p{L})(?:vòng|round) (\d+)/iu.exec(title)?.[1] ?? "";
+  const round = /(?<!\p{L})(?:vòng|round|thứ) (\d+)/iu.exec(title)?.[1] ?? "";
 
-  return { teams, names, competitions, topics, words, leg, squad, round, day: "" };
+  return { teams, names, competitions, topics, words, leg, squad, round };
 }
 
 const sameName = ({ left, right }: { left: string; right: string }) => {
@@ -134,12 +135,14 @@ function sharedValues<Value>({ left, right }: { left: Value[]; right: Value[] })
   return left.filter((value) => right.includes(value));
 }
 
-function isNearWording({ first, second }: TitlePair): boolean {
+function wordingRatio({ first, second }: TitlePair): number {
   const shared = sharedValues({ left: first.words, right: second.words }).length;
   const union = first.words.length + second.words.length - shared;
 
-  return union > 0 && shared >= union * NEAR_DUPLICATE_RATIO;
+  return union === 0 ? 0 : shared / union;
 }
+
+const isNearWording = (pair: TitlePair) => wordingRatio(pair) >= NEAR_DUPLICATE_RATIO;
 
 function differ({ left, right }: { left: string | number | null; right: string | number | null }): boolean {
   const both = left !== null && right !== null && left !== "" && right !== "";
@@ -155,7 +158,8 @@ function isMirrored(pair: TitlePair): boolean {
   return reversed && isNearWording(pair);
 }
 
-function otherFacts(pair: TitlePair): boolean {
+/** Khác giải, lượt, vòng, lứa đội, hoặc tít đảo ngược chủ khách: không thể là một trận. */
+export function isOtherFixture(pair: TitlePair): boolean {
   const { first, second } = pair;
   const bothCompetitions = first.competitions.length > 0 && second.competitions.length > 0;
   const otherCompetition = bothCompetitions && sharedValues({ left: first.competitions, right: second.competitions }).length === 0;
@@ -168,46 +172,56 @@ function otherFacts(pair: TitlePair): boolean {
 function otherSubjects({ first, second }: TitlePair): boolean {
   const teams = compare({ left: first.teams, right: second.teams });
   const names = compare({ left: first.names, right: second.names });
+
+  if (teams.bothHaveOwn) {
+    return true;
+  }
   if (teams.shared > 0 && names.shared > 0) {
     return false;
   }
 
-  const ownSubjects = teams.shared < 2 && (teams.bothHaveOwn || names.bothHaveOwn);
   const oneTransfer = first.topics.includes(FootballTopic.TRANSFER) !== second.topics.includes(FootballTopic.TRANSFER);
 
-  return ownSubjects || oneTransfer;
+  return names.bothHaveOwn || oneTransfer;
 }
 
-const isContradiction = (pair: TitlePair) => otherFacts(pair) || otherSubjects(pair);
+const isContradiction = (pair: TitlePair) => isOtherFixture(pair) || otherSubjects(pair);
 
-function isSameMatch({ first, second }: TitlePair): boolean {
-  const bothTeams = compare({ left: first.teams, right: second.teams }).shared >= 2;
+function isRoundup({ names, teams }: TitleSignature): boolean {
+  const manyTeams = names.length >= 2 && teams.length >= 2;
 
-  return bothTeams && first.day !== "" && first.day === second.day;
+  return manyTeams || names.length >= ROUNDUP_NAMES;
 }
 
-function isSameSubjectTopic({ first, second }: TitlePair): boolean {
+function isSameSubjectTopic(pair: TitlePair): boolean {
+  const { first, second } = pair;
   const teams = compare({ left: first.teams, right: second.teams }).shared;
   const names = compare({ left: first.names, right: second.names }).shared;
   const topics = sharedValues({ left: first.topics, right: second.topics }).length;
-
   const sameSubjects = teams > 0 && names > 0;
-  const enough = topics > 0 || teams + names >= STRONG_SUBJECTS;
+  const bridged = isRoundup(first) || isRoundup(second);
+  const strong = teams + names >= STRONG_SUBJECTS && wordingRatio(pair) >= UNTITLED_TOPIC_RATIO;
+  const enough = topics > 0 || strong;
 
-  return sameSubjects && enough;
+  return sameSubjects && enough && !bridged;
+}
+
+/** Hai tiêu đề có chia sẻ một tên riêng (nhân vật chính) không. */
+export function sharesName({ first, second }: { first: string[]; second: string[] }): boolean {
+  return compare({ left: first, right: second }).shared > 0;
 }
 
 /**
- * Hai tiêu đề có chắc là một sự kiện không: gần trùng tít, cùng cặp đội và ngày đấu, hoặc cùng người, đội và chủ đề.
+ * Hai tiêu đề có chắc là một sự kiện không: gần trùng tít, hoặc cùng người, đội và chủ đề.
  *
- * @remarks Không chắc thì để rời; lượt AI biên tập ở lát 4 gộp tiếp.
+ * @remarks Không chắc thì để rời; bài tường thuật cùng trận được gộp riêng theo cặp đội và ngày đấu.
  */
 export function isSameEvent(pair: TitlePair): boolean {
   if (isContradiction(pair)) {
     return false;
   }
 
-  return isNearWording(pair) || isSameMatch(pair) || isSameSubjectTopic(pair);
+  return isNearWording(pair) || isSameSubjectTopic(pair);
 }
 
 /** Hai tiêu đề gần như một câu chữ. */
