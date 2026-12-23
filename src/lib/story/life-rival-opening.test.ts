@@ -4,7 +4,7 @@ import { buildFixturePack } from "../../../tests/fixtures/prompt-pack";
 import { OpeningStyle } from "./enums/OpeningStyle.enum";
 import { RivalBodySample } from "./enums/RivalBodySample.enum";
 import { lifeNarratorFirstPerson } from "./life-teaser";
-import { rivalOpeningEvidenceIssues, isRivalOpeningStyle, lifeOpeningStyleFor, lifeRivalOpeningBlock, lifeRivalSample, RIVAL_OPENING_STYLES, storedOpeningStyle } from "./life-rival-opening";
+import { rivalOpeningEvidenceIssues, isRivalOpeningStyle, lifeOpeningStyleFor, lifeRivalOpeningBlock, lifeRivalSample, RIVAL_OPENING_STYLES, sceneOpeningOf, storedOpeningStyle } from "./life-rival-opening";
 
 beforeEach(() => installPromptPack(buildFixturePack()));
 afterEach(() => installPromptPack(buildFixturePack()));
@@ -62,6 +62,17 @@ describe("LIFE-RIVAL-STYLE AC-7 mẫu đối thủ ở một khoá", () => {
     expect(issue("Quý cô bác nghĩ sao, nên nhịn hay dạy lại một bài học?")).toEqual([]);
     expect(issue("Anh Quý hỏi: ai đó có ở nhà không? Trân quý từng bữa cơm, bà đáp.")).not.toEqual([]);
     expect(issue("Anh chị em trong nhà ngồi im. Bà hỏi: sao con không nói?")).not.toEqual([]);
+  });
+
+  it("thiếu khai cách mở cho kiểu được giao thì báo lỗi nêu tên kiểu", () => {
+    expect(() => sceneOpeningOf(OpeningStyle.TRAILER)).toThrow(/TRAILER/);
+  });
+
+  it.each([1, 2, 3, 4, 5, 6])("chương %i có khai cách mở và được dặn không chép tiêu đề", number => {
+    const block = lifeRivalOpeningBlock(number, "Tên");
+
+    expect(block).not.toContain("undefined");
+    expect(block).toMatch(/không lặp lại quá 4 chữ liền nhau[^.]*tiêu đề/u);
   });
 
   it("AC-4 dàn ý ngôi thứ ba không bị coi là ngôi tôi", () => {

@@ -54,7 +54,7 @@ describe("AC-6 dàn ý mới", () => {
     const { prompt } = lifeOutlinePrompt(SERIES, [], 2);
 
     expect(prompt).toContain(LIFE_SCENE_OUTLINE_RULE);
-    expect(prompt).toContain("~90 phút (~17.000 từ)");
+    expect(prompt).toContain("khoảng 90 phút (~17.000 từ)");
     expect(prompt).not.toContain("25.000");
     expect(LIFE_SCENE_OUTLINE_RULE).toMatch(/tiếp diễn[^\n]*cảnh/u);
     expect(LIFE_SCENE_OUTLINE_RULE).toMatch(/quá khứ đặt sau/u);
