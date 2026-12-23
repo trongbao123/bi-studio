@@ -9,7 +9,7 @@ import { SensitivityLevel } from "@/lib/football/enums/SensitivityLevel.enum";
 import { TransferState } from "@/lib/football/enums/TransferState.enum";
 import type { FootballStory } from "@/lib/football/stories";
 import { FootballPromptKey } from "@/lib/prompts/enums/FootballPromptKey.enum";
-import type { FactIssue } from "@/lib/story/history-types";
+import type { ConfirmedResult } from "@/lib/football/interfaces/confirmed-result.interface";
 import { factOf, quoteOf, result, story } from "../tests/fixtures/football-script";
 import { produceFootballScript } from "./football-script";
 
@@ -63,7 +63,6 @@ function draft({ extra = {}, ids = [1, 2, 3, 4], sentences = 16, title = "Bản 
 
 const issue = ({ quote, fix = "" }: { quote: string; fix?: string }): Flag => ({ quote, fix });
 
-/** Một câu mà lượt soát giả sẽ báo thiếu nguồn. */
 interface Flag {
   quote: string;
   fix: string;
@@ -74,6 +73,14 @@ interface Script {
   writer?: unknown[];
   review?: Flag[][];
   skip?: (sentence: string) => boolean;
+  isJoke?: (sentence: string) => boolean;
+}
+
+interface Reply {
+  prompt: string;
+  flags: Flag[];
+  skip: (sentence: string) => boolean;
+  isJoke: (sentence: string) => boolean;
 }
 
 const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "");
@@ -95,12 +102,13 @@ function scoreCitation(prompt: string) {
   return line ? [{ source: "fpl", quote: "Arsenal 2-1 Chelsea" + line.split("Arsenal 2-1 Chelsea")[1] }] : [];
 }
 
-function answerFor({ prompt, flags, skip }: { prompt: string; flags: Flag[]; skip: (sentence: string) => boolean }) {
+function answerFor({ prompt, flags, skip, isJoke }: Reply) {
   const evidence = [...citations(prompt), ...scoreCitation(prompt)];
   const numbered = [...prompt.matchAll(NUMBERED)].filter(([, , text]) => !skip(text));
   const sentences = numbered.map(([, n, text]) => {
     const flag = flags.find(({ quote }) => plain(text).includes(plain(quote)));
-    const base = { n: Number(n), kind: SentenceKind.FACT, supported: true, nonsense: false, evidence, fix: "", note: "" };
+    const kind = isJoke(text) ? SentenceKind.JOKE : SentenceKind.FACT;
+    const base = { n: Number(n), kind, supported: true, nonsense: false, evidence, fix: "", note: "" };
 
     return flag ? { ...base, supported: false, fix: flag.fix, note: "không có trong hồ sơ" } : base;
   });
@@ -108,14 +116,15 @@ function answerFor({ prompt, flags, skip }: { prompt: string; flags: Flag[]; ski
   return { sentences };
 }
 
-function fakeAi({ editorial = editorialOf([1, 2, 3, 4]), writer = [draft()], review = [[]], skip = () => false }: Script = {}) {
+function fakeAi(script: Script = {}) {
+  const { editorial = editorialOf([1, 2, 3, 4]), writer = [draft()], review = [[]], skip = () => false, isJoke = () => false } = script;
   const queues: Record<string, unknown[]> = { producer: [editorial], writer: [...writer], [REVIEW]: [...review] };
   const calls: RoutedJsonRequest<unknown>[] = [];
   const generateJson = vi.fn(async (request: RoutedJsonRequest<unknown>) => {
     calls.push(request);
     const queue = queues[request.job];
     const answer = queue.length > 1 ? queue.shift() : queue[0];
-    const reply = request.job === REVIEW ? answerFor({ prompt: request.prompt, flags: answer as Flag[], skip }) : answer;
+    const reply = request.job === REVIEW ? answerFor({ prompt: request.prompt, flags: answer as Flag[], skip, isJoke }) : answer;
 
     return request.schema.parse(reply);
   });
@@ -132,6 +141,7 @@ interface Run {
   authorize?: () => Promise<void>;
   signal?: AbortSignal;
   edition?: FootballEdition;
+  confirmed?: ConfirmedResult[];
 }
 
 function run(extra: Run) {
@@ -449,6 +459,34 @@ describe("AC-4 soát theo từng câu", () => {
     const replaced = await run({ ai: rejected.ai });
 
     expect(rejected.prompts(REVIEW)[1]).toContain(replaced.picks[0].headline);
+  });
+});
+
+describe("AC-4 giọng đùa và tỉ số đã xác nhận", () => {
+  const joke = "Nghe mà muốn mở tiệc ăn mừng.";
+
+  it("tin toà án: câu lượt soát xếp là đùa bị xoá khỏi lời đọc", async () => {
+    const editorial = { picks: [pick(1), { ...pick(2), court: true }, pick(3), pick(4)], skipped: [] };
+    const extra = { 2: joke };
+    const fake = fakeAi({ editorial, writer: [draft({ extra })], isJoke: (sentence) => sentence === joke });
+    const outcome = await run({ ai: fake.ai });
+
+    expect(outcome.content).not.toContain(joke);
+    expect(spokenIds(outcome)).toContain("t2");
+    expect(outcome.status).toBe(FootballScriptStatus.READY);
+  });
+
+  it("tỉ số giải khác trong danh sách xác nhận đi thẳng tới lời đọc", async () => {
+    const line = "Real Madrid thắng Barcelona 3-2.";
+    const confirmed = [{
+      home: "Real Madrid", away: "Barcelona", homeScore: 3, awayScore: 2,
+      kickoff: new Date("2026-12-22T19:00:00Z"), league: "La Liga", sources: ["VnExpress", "BBC"],
+    }];
+    const fake = fakeAi({ writer: [draft({ extra: { 1: line } })] });
+    const outcome = await run({ ai: fake.ai, confirmed });
+
+    expect(fake.prompts("writer")[0]).toContain("Real Madrid 3-2 Barcelona");
+    expect(outcome.content).toContain(line);
   });
 });
 

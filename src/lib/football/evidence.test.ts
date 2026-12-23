@@ -123,6 +123,47 @@ describe("AC-4 không bắt nhầm câu đúng", () => {
   });
 });
 
+describe("AC-4 câu đùa: không đòi nguồn cho lời đùa, vẫn đòi cho dữ kiện", () => {
+  const joke = (text: string) => state({ text, kind: SentenceKind.JOKE });
+
+  it.each([
+    "Hàng thủ Tottenham mà đóng cửa kiểu này thì trộm cũng ngại vào.",
+    "Cả nhà pha ấm trà đi, chuyện này xem không nhanh được đâu.",
+    "Ricardo xách vali nhanh như đi chợ cuối phiên.",
+  ])("lời đùa thuần: %s", (text) => {
+    expect(joke(text)).toBe(SentenceState.PROVEN);
+  });
+
+  it.each([
+    "Huấn luyện viên Marco Silvano cũng hài lòng với màn trình diễn.",
+    "Huấn luyện viên cũng hài lòng ra mặt cơ đấy.",
+    "Walter Kane chắc đang nghĩ bụng thôi ở lại cho lành.",
+    "Marco Silvano tuyên bố từ nay khỏi ngủ.",
+    "Thủ kiểu này thì thủng 12 bàn là còn may.",
+    "Tối qua hàng thủ đi vắng cả lượt.",
+    "Ricardo gia nhập Trabzonspor nhanh hơn người ta trả lời tin nhắn.",
+  ])("khai là đùa mà cài dữ kiện hay gán cảm xúc: %s", (text) => {
+    expect(joke(text)).toBe(SentenceState.DOUBT);
+  });
+
+  it("đùa bằng một tên không có trong bài nào của khối", () => {
+    expect(joke("Đá thế này thì Barcelona cũng phải gọi bằng cụ.")).toBe(SentenceState.DOUBT);
+  });
+
+  it("dữ kiện trong câu đùa có nguồn thì đạt", () => {
+    const text = "Ricardo gia nhập Trabzonspor nhanh hơn người ta trả lời tin nhắn.";
+
+    expect(state({ text, quotes: [JOIN], kind: SentenceKind.JOKE })).toBe(SentenceState.PROVEN);
+  });
+
+  it("tin toà án, chấn thương, cái chết thì câu đùa bị xoá", () => {
+    const verdict: SentenceVerdict = { n: 1, kind: SentenceKind.JOKE, supported: true, nonsense: false, evidence: [], fix: "", note: "" };
+    const judged = judgeSentence({ text: "Vui như Tết luôn.", verdict, sources: SOURCES, preamble: PREAMBLE, solemn: true });
+
+    expect(judged).toMatchObject({ state: SentenceState.PATCH, fix: "" });
+  });
+});
+
 describe("AC-4 code kiểm dẫn chứng", () => {
   const sale = "Tottenham đã đồng ý bán tiền đạo này.";
 
