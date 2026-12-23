@@ -135,6 +135,48 @@ describe("lời kể không được nêu tên nguồn tra cứu", () => {
 });
 
 
+describe("soát theo tham số riêng của kênh", () => {
+  const prompt = ({ script }: { script: string }) => ({ system: "S", prompt: script });
+  const recheck = {};
+  const threeRounds = () => fakeAi([issue("a", "b")], [issue("b", "c")], [issue("c", "d")]);
+
+  it("mặc định của lịch sử không đổi: lượt cuối vá thẳng, không soát thêm, không gửi signal", async () => {
+    const { ai, generateJson } = threeRounds();
+
+    expect(await factCheckScript(ai, "a", "HỒ SƠ")).toEqual({ script: "d", issues: [] });
+    expect(generateJson).toHaveBeenCalledTimes(3);
+    expect(generateJson.mock.calls[0][0]).not.toHaveProperty("signal");
+  });
+
+  it("soát lại bản vá: lượt cuối còn lỗi thì trả lỗi, không vá", async () => {
+    const { ai } = threeRounds();
+    const checked = await factCheckScript(ai, "a", "HỒ SƠ", { prompt, mentions: [], recheck });
+
+    expect(checked).toEqual({ script: "c", issues: [issue("c", "d")] });
+  });
+
+  it("dùng prompt và danh sách cấm truyền vào, không đọc khoá lịch sử", async () => {
+    installPromptPack(packWithout(StoryPromptKey.HistoryReferenceMentions), {});
+    const { ai, generateJson } = fakeAi([], []);
+    const checked = await factCheckScript(ai, "Trong mã tin có ghi. Theo BBC thì đúng.", "HỒ SƠ", { prompt, mentions: ["mã tin"], recheck });
+
+    expect(checked).toEqual({ script: " Theo BBC thì đúng.", issues: [] });
+    expect(generateJson.mock.calls[0][0]).toMatchObject({ system: "S", job: "fact-check" });
+  });
+
+  it("danh sách cấm rỗng không coi mọi câu là lỗi", () => {
+    expect(referenceMentionIssues("Một câu. Hai câu.", [])).toEqual([]);
+  });
+
+  it("gọi beforeCall trước mỗi lượt và lỗi của nó dừng vòng soát", async () => {
+    const { ai, generateJson } = fakeAi([issue("a", "b")], []);
+    const beforeCall = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("mất quyền"));
+
+    await expect(factCheckScript(ai, "a", "HỒ SƠ", { prompt, mentions: [], beforeCall })).rejects.toThrow("mất quyền");
+    expect(generateJson).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("không bắt nhầm từ thường", () => {
   it("'thời tuổi trẻ', 'thanh niên trai tráng' không phải tên báo", () => {
     expect(referenceMentionIssues("Thời tuổi trẻ, ông dẫn thanh niên trai tráng ra trận.")).toEqual([]);
