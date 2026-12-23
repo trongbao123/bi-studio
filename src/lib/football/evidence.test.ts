@@ -123,6 +123,45 @@ describe("AC-4 không bắt nhầm câu đúng", () => {
   });
 });
 
+describe("AC-4 ca bắt nhầm gặp khi soát lại bản chạy thật", () => {
+  const source = {
+    id: "b4",
+    text: "BBC, đăng 09:00 ngày 23/12: Lễ bốc thăm diễn ra vào ngày 11.5.2027. Thirty of the 34 sides in that spot were relegated. "
+      + "She won three League Cups in the Women's Super League. It was a first cup win for Vancouver. The club is based in Canada. "
+      + "A court in San Isidro convicted six people. Chân sút này đang chơi ở giải Ả Rập Xê Út. Old Trafford khó trả mức lương cao như vậy. "
+      + "Mức lương được cho là quá cao so với khả năng chi trả.",
+  };
+  const whole = source.text.slice(source.text.indexOf("Lễ"));
+
+  it.each([
+    "Ngày cần nhớ là 11 tháng 5 năm 2027.",
+    "Có 30 trong 34 đội đã xuống hạng.",
+    "Cô từng giành ba League Cup.",
+    "Đây là lần đầu câu lạc bộ Canada này vô địch.",
+    "Tòa án tại San Isidro đã kết tội sáu người.",
+    "Anh đang chơi ở giải Saudi Arabia.",
+    "Cô giành ba League Cup ở giải nữ Anh.",
+  ])("%s", (text) => {
+    const verdict: SentenceVerdict = {
+      n: 1, kind: SentenceKind.FACT, supported: true, nonsense: false, evidence: [{ source: "b4", quote: whole }], fix: "", note: "",
+    };
+
+    expect(judgeSentence({ text, verdict, sources: [source], preamble: PREAMBLE })).toMatchObject({ state: SentenceState.PROVEN, note: "" });
+  });
+
+  it("câu trích không nhắc tên, nhưng bài được dẫn có tên", () => {
+    const evidence = [{ source: "b4", quote: "Mức lương được cho là quá cao so với khả năng chi trả." }];
+    const verdict: SentenceVerdict = { n: 1, kind: SentenceKind.FACT, supported: true, nonsense: false, evidence, fix: "", note: "" };
+    const judged = judgeSentence({ text: "Mức lương đó quá sức với đội chủ sân Old Trafford.", verdict, sources: [source], preamble: PREAMBLE });
+
+    expect(judged.state).toBe(SentenceState.PROVEN);
+  });
+
+  it("câu hỏi chuyển đoạn không phải khẳng định", () => {
+    expect(state({ text: "Còn đêm qua ở Italy thì sao?", kind: SentenceKind.LEAD })).toBe(SentenceState.PROVEN);
+  });
+});
+
 describe("AC-4 câu đùa: không đòi nguồn cho lời đùa, vẫn đòi cho dữ kiện", () => {
   const joke = (text: string) => state({ text, kind: SentenceKind.JOKE });
 
