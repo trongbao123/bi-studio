@@ -4,7 +4,7 @@ import { DEFAULT_QC_THRESHOLDS } from "@/lib/crew/qc-score";
 import type { ReviewBatchFn } from "./qc-kaggle-review";
 import { reviewFinalExport } from "./revision";
 
-const engine = vi.hoisted(() => ({ issues: [] as unknown[], scores: {} as Record<string, number> }));
+const engine = vi.hoisted(() => ({ issues: [] as unknown[], scores: {} as Record<string, number>, machineInputs: [] as unknown[] }));
 
 vi.mock("../crew", () => ({
   CrewRecorder: class {
@@ -21,7 +21,11 @@ vi.mock("./qc-kaggle-review", () => ({
       engine: "cpu", reviewedWindows: windows, failures: [],
       verdicts: windows.map((window) => verdictAt(window.from)),
     });
-    const machineQc = async () => ({ pass: true, technicalScore: 100, problems: [] });
+    const machineQc = async (input: unknown) => {
+      engine.machineInputs.push(input);
+
+      return { pass: true, technicalScore: 100, problems: [] };
+    };
 
     return { reviewBatch, machineQc };
   },
@@ -63,6 +67,11 @@ describe("QC video radio", () => {
     const result = await review(true, [found("visualMatch"), found("technical")]);
     expect(result.decision).toBe("held");
     expect(result.issues.map((entry) => entry.criterion)).toEqual(["technical"]);
+  });
+
+  it("AC-1 QC máy được báo là video radio để đo riêng vùng nền", async () => {
+    await review(true, []);
+    expect(engine.machineInputs.at(-1)).toMatchObject({ radio: true });
   });
 
   it("AC-3 video không phải radio giữ nguyên cách chấm khớp lời kể", async () => {

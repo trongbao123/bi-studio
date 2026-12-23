@@ -116,3 +116,67 @@ it("AC-5 nhạc mở đầu đo tới hết câu thoại kể cả khi phụ đ�
   expect(seconds).toBeGreaterThan(0);
   expect(seconds).toBeLessThan(4);
 });
+
+const PROLOGUE = "Bà Thu đứng trước cửa căn hộ.";
+
+it.each([['“', '”'], ['"', '"'], ['«', '»']])("AC-4 câu thoại nhân vật bắt đầu bằng lời chào (%s) không bị coi là lời chào kênh", async (open, close) => {
+  const greetingLine = "Chào cô bác, con mới về.";
+  const source = `${open}${greetingLine}${close} Lan cúi đầu.\n\n${BUS_STATION}`;
+  const turns = [line("Lan", greetingLine), narration("Lan cúi đầu."), narration(BUS_STATION)];
+  const result = await directLifeOpening(scriptOf(turns), source, vi.fn());
+  expect(result?.script.turns).toEqual(turns);
+  expect(result?.quote).toBe(greetingLine);
+});
+
+it.each([['“', '”'], ['"', '"'], ['«', '»']])("AC-5 lời chào đi trước thoại trong ngoặc %s vẫn được dời, không nhấc câu khác", async (open, close) => {
+  const reply = "Tôi không đi đâu hết.";
+  const source = `${GREETING} ${open}${SPOKEN_LINE}${close} ${AFTERMATH}\n\n${BUS_STATION} ${open}${reply}${close}`;
+  const turns = [narration(GREETING), line("Trâm", SPOKEN_LINE), narration(AFTERMATH), narration(BUS_STATION), line("Sen", reply)];
+  const pick = vi.fn(async () => reply);
+  const result = await directLifeOpening(scriptOf(turns), source, pick);
+  expect(textsOf(result)).toEqual([SPOKEN_LINE, AFTERMATH, GREETING, BUS_STATION, reply]);
+  expect(result?.quote).toBe(SPOKEN_LINE);
+  expect(pick).not.toHaveBeenCalled();
+});
+
+it("AC-6 nhấc được câu thoại trong ngoặc « » nằm trong lời người dẫn", async () => {
+  const source = `${BUS_STATION} «${SPOKEN_LINE}»`;
+  const result = await directLifeOpening(scriptOf([narration(source)]), source, vi.fn());
+  expect(result?.quote).toBe(SPOKEN_LINE);
+});
+
+it("AC-5 câu thoại đứng riêng một đoạn thì đoạn dẫn ngay sau đọc liền, lời chào xuống sau đoạn dẫn", async () => {
+  const echo = "Câu nói ấy rơi xuống giữa hành lang.";
+  const source = `${GREETING}\n\n«${SPOKEN_LINE}»\n\n${echo}\n\n${PROLOGUE}`;
+  const turns = [narration(GREETING), line("Trâm", SPOKEN_LINE), narration(echo), narration(PROLOGUE)];
+  const result = await directLifeOpening(scriptOf(turns), source, vi.fn());
+  expect(textsOf(result)).toEqual([SPOKEN_LINE, echo, GREETING, PROLOGUE]);
+});
+
+it("AC-5 nội dung viết thoại, lời chào, rồi câu dẫn thì lời chào cũng được dời", async () => {
+  const source = `«${SPOKEN_LINE}» ${GREETING} ${AFTERMATH}\n\n${BUS_STATION}`;
+  const turns = [line("Trâm", SPOKEN_LINE), narration(GREETING), narration(AFTERMATH), narration(BUS_STATION)];
+  const result = await directLifeOpening(scriptOf(turns), source, vi.fn());
+  expect(textsOf(result)).toEqual([SPOKEN_LINE, AFTERMATH, GREETING, BUS_STATION]);
+});
+
+it("AC-5 lời chào bị chia nhiều lượt thì dời hết", async () => {
+  const hello = "Mến chào quý cô bác.";
+  const listening = "Quý vị đang lắng nghe kênh Chuyện Đời Lắng Đọng.";
+  const source = `${hello} ${listening} «${SPOKEN_LINE}» ${AFTERMATH}\n\n${BUS_STATION}`;
+  const turns = [narration(hello), narration(listening), line("Trâm", SPOKEN_LINE), narration(AFTERMATH), narration(BUS_STATION)];
+  const result = await directLifeOpening(scriptOf(turns), source, vi.fn());
+  expect(textsOf(result)).toEqual([SPOKEN_LINE, AFTERMATH, `${hello} ${listening}`, BUS_STATION]);
+});
+
+it.each([
+  "Mến chào quý cô bác. Mời cô bác cùng lắng nghe.",
+  "Mến chào quý cô bác. Hôm nay kênh xin gửi tới cô bác một câu chuyện.",
+  "Xin chào tất cả quý vị.",
+  "Xin kính chào quý khán giả.",
+])("AC-5 nhận lời chào «%s»", async (hello) => {
+  const source = `${hello} “${SPOKEN_LINE}” ${AFTERMATH}\n\n${BUS_STATION}`;
+  const turns = [narration(hello), line("Trâm", SPOKEN_LINE), narration(AFTERMATH), narration(BUS_STATION)];
+  const result = await directLifeOpening(scriptOf(turns), source, vi.fn());
+  expect(textsOf(result)).toEqual([SPOKEN_LINE, AFTERMATH, hello, BUS_STATION]);
+});
