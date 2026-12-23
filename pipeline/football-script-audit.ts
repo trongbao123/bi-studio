@@ -8,7 +8,9 @@ import { blockIssues } from "@/lib/football/script-checks";
 import { dropPick, fallbackHeadline, neutralHeadline, patchText, rebuiltOpening } from "@/lib/football/script-patch";
 import { scoredResults } from "@/lib/football/script-prompts";
 import type { FactIssue } from "@/lib/story/history-types";
-import { questionSentence, reopenFollowing, reviewBatches, reviewSentences, unprovenBlocks, type SentenceFault, type SentenceReview } from "./football-script-sentences";
+import {
+  logUnproven, provenOpening, questionSentence, reopenFollowing, reviewBatches, reviewSentences, unprovenBlocks, type SentenceFault, type SentenceReview,
+} from "./football-script-sentences";
 import type { Bulletin } from "./football-script-writer";
 
 /** Kịch bản sau vòng soát: mọi câu còn lại đều đã được soát đúng nguyên văn. */
@@ -189,9 +191,29 @@ async function reopen({ bulletin, blocks }: { bulletin: Bulletin; blocks: Script
   return rebuilt.with(at, neutral);
 }
 
+function salvageStories({ review, broken }: { review: SentenceReview; broken: Set<number> }): Converged {
+  const { blocks, bulletin } = review;
+  const trimBlock = (at: number): ScriptSegment => {
+    const block = blocks[at];
+    const cut = broken.has(at) && block.kind === ScriptSegmentKind.STORY;
+    const text = cut ? provenOpening({ review, at }) : block.text;
+
+    return text === "" ? block : { ...block, text };
+  };
+  const places = [...blocks.keys()];
+  const trimmed = places.map(trimBlock);
+  const coded = codeFindings({ bulletin, blocks: trimmed });
+  const isSaved = (at: number) => trimmed[at].text !== blocks[at].text && !coded.has(at);
+  const positions = [...broken];
+  const lost = positions.filter((at) => !isSaved(at));
+  const remaining = new Set(lost);
+
+  return { blocks: trimmed, broken: remaining };
+}
+
 /**
- * Soát từng câu của cả bài một lượt rồi chỉ soát câu chưa đạt; khối tin còn câu chưa đạt thì bỏ trọn tin,
- * khối khác thì thay bằng câu không có khẳng định. Không câu nào đi tiếp mà chưa được chứng minh.
+ * Soát từng câu của cả bài một lượt rồi chỉ soát câu chưa đạt; tin còn câu chưa đạt thì cắt từ câu đó trở đi, phần còn lại
+ * quá ngắn thì bỏ trọn tin; khối khác thì thay bằng câu không có khẳng định. Không câu nào đi tiếp mà chưa được chứng minh.
  */
 export async function auditBulletin({ bulletin, segments }: { bulletin: Bulletin; segments: ScriptSegment[] }): Promise<AuditVerdict> {
   const { picks } = bulletin;
@@ -199,7 +221,10 @@ export async function auditBulletin({ bulletin, segments }: { bulletin: Bulletin
   const headings = headlineSegments(picks);
   const start = [title, ...headings, ...body];
   const review = { bulletin, blocks: start, targets: [], proven: new Set<string>(), notes: new Map<string, string>() };
-  const { blocks, broken } = await convergeBlocks(review);
+  const converged = await convergeBlocks(review);
+  const settled = { ...review, blocks: converged.blocks };
+  logUnproven(settled);
+  const { blocks, broken } = salvageStories({ review: settled, broken: converged.broken });
   const failed = failedPicks({ blocks, broken, picks });
   const placed = [...blocks.entries()];
   const mended = placed.map(([at, block]) => repairedBlock({ block, failed: broken.has(at) }));

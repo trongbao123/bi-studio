@@ -1,5 +1,7 @@
 import { QuotaExhaustedError } from "@/lib/ai/gemini";
-import { REVIEW_BATCH_SENTENCES, REVIEW_CONCURRENCY, REVIEW_JOB, REVIEW_MAX_CALLS, REVIEW_MAX_OUTPUT_TOKENS } from "@/lib/football/constants/script.constant";
+import {
+  MIN_SALVAGED_SENTENCES, REVIEW_BATCH_SENTENCES, REVIEW_CONCURRENCY, REVIEW_JOB, REVIEW_MAX_CALLS, REVIEW_MAX_OUTPUT_TOKENS,
+} from "@/lib/football/constants/script.constant";
 import type { FootballPick } from "@/lib/football/editorial";
 import { FootballAiStep } from "@/lib/football/enums/FootballAiStep.enum";
 import { ScriptSegmentKind } from "@/lib/football/enums/ScriptSegmentKind.enum";
@@ -96,6 +98,35 @@ export function unprovenBlocks({ blocks, proven }: Pick<SentenceReview, "blocks"
   const positions = [...blocks.keys()];
 
   return positions.filter(isOpen);
+}
+
+/**
+ * Phần đầu của khối gồm toàn câu đã đạt, dừng ngay trước câu đầu tiên chưa đạt. Câu đứng trước không phụ thuộc câu bị cắt
+ * nên không phải soát lại. Tin toà án hoặc nhạy cảm không được cắt dở: trả rỗng.
+ */
+export function provenOpening({ review, at }: { review: SentenceReview; at: number }): string {
+  const { blocks, bulletin, proven } = review;
+  if (isSolemn({ blocks, at, picks: bulletin.picks })) {
+    return "";
+  }
+
+  const sentences = sentencesOf({ blocks, at });
+  const stop = sentences.findIndex((sentence) => !proven.has(keyOf({ at, sentence })));
+  const kept = stop < 0 ? sentences : sentences.slice(0, stop);
+  const text = kept.length < MIN_SALVAGED_SENTENCES ? "" : kept.join(" ");
+
+  return text;
+}
+
+/** In câu chưa đạt kèm lý do để tra được vì sao một tin bị cắt hoặc bị bỏ. */
+export function logUnproven(review: SentenceReview): void {
+  const { blocks, notes, proven } = review;
+  const targets = unprovenBlocks(review);
+  for (const { at, sentence } of numberedSentences({ ...review, blocks, proven, targets })) {
+    const { kind, storyIds } = blocks[at];
+    const note = notes.get(keyOf({ at, sentence })) ?? "chưa được soát";
+    console.warn(`  ✂ ${BLOCK_NAMES[kind]} ${storyIds.join("+")}: “${sentence}” — ${note}`);
+  }
 }
 
 function scopeOf({ blocks, at, picks }: BlockScope): FootballPick[] {

@@ -446,6 +446,33 @@ describe("AC-4 soát theo từng câu", () => {
     expect(fake.count(REVIEW)).toBeLessThanOrEqual(5);
   });
 
+  describe("câu không chứng minh được nằm giữa tin", () => {
+    const stubborn = "Chi tiết h của đội 2";
+    const isStubborn = (sentence: string) => sentence.startsWith(stubborn);
+    const five = { editorial: editorialOf([1, 2, 3, 4, 5]), writer: [draft({ ids: [1, 2, 3, 4, 5] })], skip: isStubborn };
+
+    it("cắt từ câu đó trở đi, giữ phần trước, không bỏ cả tin", async () => {
+      const outcome = await run({ ai: fakeAi(five).ai });
+      const told = outcome.segments.find((segment) => segment.storyIds.includes("t2"));
+
+      expect(outcome.status).toBe(FootballScriptStatus.READY);
+      expect(told?.text).toContain(lineOf(2));
+      expect(told?.text).toContain("Chi tiết g của đội 2");
+      expect(outcome.content).not.toContain(stubborn);
+      expect(outcome.content).not.toContain("Chi tiết i của đội 2");
+      expect(spokenIds(outcome)).toEqual(["t1", "t2", "t3", "t4", "t5"]);
+    });
+
+    it("tin nhạy cảm không cắt dở mà bỏ trọn", async () => {
+      const picks = [1, 2, 3, 4, 5].map(pick);
+      picks[1] = { ...picks[1], sensitivity: { level: SensitivityLevel.GRAVE, ...quoteOf(2) } };
+      const outcome = await run({ ai: fakeAi({ ...five, editorial: { picks, skipped: [] } }).ai });
+
+      expect(spokenIds(outcome)).not.toContain("t2");
+      expect(outcome.content).not.toContain("đội 2");
+    });
+  });
+
   it("câu thiếu trong câu trả lời là chưa soát: hỏi lại, vẫn thiếu thì không được lên hình", async () => {
     const fake = fakeAi({
       editorial: editorialOf([1, 2, 3, 4, 5]), writer: [draft({ ids: [1, 2, 3, 4, 5] })], skip: (sentence) => sentence === lineOf(2),

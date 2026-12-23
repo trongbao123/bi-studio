@@ -20,6 +20,8 @@ export const REVIEW_CONCURRENCY = 3;
 export const REVIEW_JOB: AiJobId = "script-critic";
 /** Số lượt soát được vá tiếp; sau đó chỉ còn một lượt xác nhận bản vá. */
 export const REVIEW_PATCH_ROUNDS = 3;
+/** Tin còn câu không chứng minh được vẫn được giữ khi phần đứng trước câu đó đã đạt và dài ít nhất ngần này câu. */
+export const MIN_SALVAGED_SENTENCES = 3;
 /** Chỗ cho câu trả lời của lượt soát. */
 export const REVIEW_MAX_OUTPUT_TOKENS = 32_000;
 /** Độ dài bản tin đầy đủ (từ). */
