@@ -83,6 +83,50 @@ describe("CLAUDE-ACC-FALLBACK: lỗi riêng của một tài khoản thì thử 
     await expect(claude.generateText(request)).rejects.toThrow("Prompt quá dài");
     expect(state.seen).toEqual(["phu-2"]);
   });
+
+  it("AC-4 chứng chỉ mạng hết hạn không loại tài khoản", async () => {
+    state.errors = { "phu-2": "SSL certificate has expired" };
+    const claude = await provider();
+    await expect(claude.generateText(request)).rejects.toThrow("SSL certificate has expired");
+    expect(state.seen).toEqual(["phu-2"]);
+  });
+
+  it.each(["OAuth token revoked · Please run /login", "OAuth token has been revoked"])("AC-1 token bị thu hồi (%s) thì chuyển tài khoản", async (revoked) => {
+    state.errors = { "phu-2": revoked };
+    const claude = await provider();
+    expect(await claude.generateText(request)).toBe("từ phu-3");
+  });
+
+  it("AC-2 lượt chạy song song không thử lại tài khoản mà lượt khác vừa đánh dấu hỏng", async () => {
+    const { generateWithClaudeAccounts } = await import("./claude-accounts");
+    const { AccountUnavailableError } = await import("./cli-output");
+    const slowSeen: string[] = [];
+    const slowGate = Promise.withResolvers<void>();
+    const slow = generateWithClaudeAccounts("chinh", async (account) => {
+      slowSeen.push(account);
+      await slowGate.promise;
+      if (account !== "chinh") throw new AccountUnavailableError("hỏng");
+      return account;
+    });
+    await generateWithClaudeAccounts("chinh", async (account) => {
+      if (account !== "chinh") throw new AccountUnavailableError("hỏng");
+      return account;
+    });
+    slowGate.resolve();
+    expect(await slow).toBe("chinh");
+    expect(slowSeen).toEqual(["phu-2", "chinh"]);
+  });
+
+  it("AC-6 log chuyển tài khoản không in nội dung lỗi vì lỗi có thể lặp lại yêu cầu riêng tư", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    state.errors = { "phu-2": `${DISABLED} NỘI DUNG RIÊNG TƯ` };
+    const claude = await provider();
+    await claude.generateText(request);
+    const logged = warn.mock.calls.flat().join(" ");
+    warn.mockRestore();
+    expect(logged).toContain("tài khoản 1/3");
+    expect(logged).not.toContain("RIÊNG TƯ");
+  });
 });
 
 describe("CLAUDE-ACC-FALLBACK: log CLI nêu lý do thật", () => {
@@ -95,6 +139,15 @@ describe("CLAUDE-ACC-FALLBACK: log CLI nêu lý do thật", () => {
     const error = classifyRun("codex", { ...failure, stderr });
     expect(error.message).toContain("The requested model is not supported");
     expect(error.message).not.toContain("PATH aliases");
+  });
+
+  it("AC-5 bỏ các dòng đang nối lại để lộ dòng lỗi cuối", async () => {
+    const { classifyRun } = await import("./cli-output");
+    const reconnecting = [1, 2, 3, 4, 5].map((attempt) => `ERROR: Reconnecting... ${attempt}/5`);
+    const stderr = [...banner, ...reconnecting, "ERROR: stream disconnected before completion"].join("\n");
+    const error = classifyRun("codex", { ...failure, stderr });
+    expect(error.message).toContain("stream disconnected before completion");
+    expect(error.message).not.toContain("Reconnecting");
   });
 
   it("AC-5 token bị thu hồi thì báo cần đăng nhập lại", async () => {
