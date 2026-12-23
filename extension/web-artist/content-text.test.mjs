@@ -1,0 +1,70 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import vm from "node:vm";
+import { readFileSync } from "node:fs";
+import * as lib from "./lib.mjs";
+
+const read = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
+
+/** Trang giả: ô chat cắt chữ quá `limit`; ô tệp nhận tệp khi `canAttach`. */
+function fakePage({ limit, canAttach }) {
+  const page = { sent: [], attached: null, text: "" };
+  class Area {
+    set value(next) { this.current = next.slice(0, limit); }
+    get value() { return this.current ?? ""; }
+    focus() {}
+    dispatchEvent() {}
+    closest() { return { get textContent() { return page.attached?.name ?? ""; } }; }
+  }
+  const composer = new Area();
+  const send = { disabled: false, click() { page.sent.push({ text: composer.value, file: page.attached }); page.text = `${composer.value}\n{"bi_answer":"abc","data":{}}`; } };
+  const input = { set files(list) { page.attached = list[0]; }, dispatchEvent() {} };
+  const document = {
+    querySelector: (selector) => {
+      if (selector === "#composer") return composer;
+      if (selector === "#send") return send;
+      if (selector === 'input[type="file"]') return canAttach ? input : null;
+      if (selector === "main") return { get innerText() { return page.text; } };
+      return null;
+    },
+    querySelectorAll: () => [],
+    body: { textContent: "" },
+  };
+  let clock = 0;
+  const context = vm.createContext({
+    document, console, HTMLTextAreaElement: Area, Event: class {}, KeyboardEvent: class {},
+    Date: { now: () => (clock += 4000) }, setTimeout: (run) => queueMicrotask(run), clearInterval: () => {}, setInterval: () => 0,
+    File: class { constructor(parts, name) { this.name = name; this.content = parts.join(""); } },
+    DataTransfer: class { constructor() { this.files = []; this.items = { add: (file) => this.files.push(file) }; } },
+  });
+  vm.runInContext(`${read("content-common.js")}\n${read("content-text.js")}\nlibPromise = Promise.resolve(injectedLib); this.ask = askTextOnPage;`, Object.assign(context, { injectedLib: lib }));
+
+  return { page, ask: (job) => context.ask(job, { name: "ChatGPT", composer: "#composer", send: "#send", busy: "#busy" }) };
+}
+
+const prompt = `${"x".repeat(120_000)}\nHẾT YÊU CẦU abc`;
+
+test("AC-7 ô chat nhận đủ thì gửi thẳng", async () => {
+  const { page, ask } = fakePage({ limit: 1_000_000, canAttach: true });
+  const outcome = await ask({ prompt, turnId: "abc" });
+  assert.equal(outcome.ok, true);
+  assert.equal(page.sent[0].text, prompt);
+  assert.equal(page.sent[0].file, null);
+});
+
+test("AC-7 ô chat cắt chữ thì gửi truyện dạng tệp đủ nội dung", async () => {
+  const { page, ask } = fakePage({ limit: 100_000, canAttach: true });
+  const outcome = await ask({ prompt, turnId: "abc" });
+  assert.equal(outcome.ok, true);
+  assert.equal(page.sent.length, 1);
+  assert.equal(page.sent[0].file.content, prompt);
+  assert.ok(page.sent[0].text.includes("HẾT YÊU CẦU abc"));
+  assert.ok(page.sent[0].text.length < 2000);
+});
+
+test("AC-7 không đính kèm được thì báo lỗi, không gửi bản cụt", async () => {
+  const { page, ask } = fakePage({ limit: 100_000, canAttach: false });
+  const outcome = await ask({ prompt, turnId: "abc" });
+  assert.equal(outcome.ok, false);
+  assert.equal(page.sent.length, 0);
+});

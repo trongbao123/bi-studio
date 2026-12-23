@@ -1,0 +1,45 @@
+import { PgDialect } from "drizzle-orm/pg-core";
+import type { SQL } from "drizzle-orm";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const captured = vi.hoisted(() => ({ conditions: [] as unknown[], waiting: [] as number[] }));
+
+vi.mock("@/lib/web-artist/routing", () => ({ isWebArtistPrimary: async () => false }));
+vi.mock("@/lib/web-text/records", () => ({ waitingWebTextVideoIds: async () => captured.waiting }));
+vi.mock("@/lib/ai/studio-pause", () => ({ studioAiPaused: vi.fn().mockResolvedValue(false) }));
+vi.mock("@/db/transaction", () => ({
+  withReservedTransaction: async (work: (tx: unknown) => Promise<unknown>) => {
+    const query = {
+      from: () => query,
+      innerJoin: () => query,
+      where: (condition: unknown) => {
+        captured.conditions.push(condition);
+
+        return Promise.resolve([]);
+      },
+    };
+
+    return work({ execute: async () => undefined, select: () => query });
+  },
+}));
+
+const queuedSql = async () => {
+  const { reserveRenderJobs } = await import("./render-dispatch");
+  await reserveRenderJobs();
+
+  return new PgDialect().sqlToQuery(captured.conditions[0] as SQL);
+};
+
+beforeEach(() => { captured.conditions.length = 0; });
+
+describe("AC-1 hàng đợi render bỏ video đang chờ chữ từ browser", () => {
+  it("loại đúng video đang chờ", async () => {
+    captured.waiting = [987654];
+    expect((await queuedSql()).params).toContain(987654);
+  });
+
+  it("AC-6 không ai chờ thì điều kiện như cũ", async () => {
+    captured.waiting = [];
+    expect((await queuedSql()).sql).not.toMatch(/not in/i);
+  });
+});
