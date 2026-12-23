@@ -65,6 +65,7 @@ vi.mock("@/lib/youtube", () => ({
   getYoutubeAuth: async () => mocks.connected ? { refreshToken: "r", channel: "c" } : null,
   cleanTags: () => [], noAngle: (value: string) => value, YoutubeAuthError: class extends Error {},
 }));
+vi.mock("./football-edition", () => ({ isFootballEditionExpired: async () => false }));
 vi.mock("./schedule", () => ({ keepOrNextSlot: async () => new Date("2027-01-01T12:00:00Z") }));
 vi.mock("./companion-short", () => ({ companionMeta: () => "companion", queueCompanion: () => ({}), publishCompanionShort: async () => ({ total: 0, youtubeIds: [] }) }));
 vi.mock("./progress", () => ({ Tracker: class {
@@ -102,7 +103,7 @@ const inTurn = (...answers: (() => Response)[]) => {
 };
 const gone = (status: number) => () => new Response("no", { status });
 let file = "";
-const publish = () => publishToYoutube(1, { long: file, longAssetId: 17 });
+const publish = () => publishToYoutube(1, { long: file, longAssetId: 17, ownerPublication: true });
 const posts = () => mocks.post.mock.calls.length;
 const everythingShown = () => JSON.stringify([mocks.patches, vi.mocked(notify).mock.calls, vi.mocked(console.warn).mock.calls, vi.mocked(console.log).mock.calls, vi.mocked(console.error).mock.calls]);
 

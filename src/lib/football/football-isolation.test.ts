@@ -138,9 +138,11 @@ describe("nhận diện kênh bóng đá", () => {
     expect([ALL_CHANNELS_LABEL, ALL_CHANNELS_HINT]).toEqual(["Tất cả kênh", "Các kênh chủ lực"]);
   });
 
-  it("Trả lại video bóng đá bị từ chối, không đưa về hàng đợi", async () => {
-    await expect(returnVideo(7, "sửa lại mở đầu", 17)).resolves.toEqual({ error: expect.stringContaining("pipeline riêng") });
-    expect(mocks.updated).not.toHaveBeenCalled();
+  it("Trả lại video bóng đá là bỏ bản đó, không đưa về hàng đợi", async () => {
+    await returnVideo(7, "sửa lại mở đầu", 17);
+
+    expect(mocks.updated).toHaveBeenCalledWith(expect.objectContaining({ status: "failed", uploadStatus: "none" }));
+    expect(mocks.updated).not.toHaveBeenCalledWith(expect.objectContaining({ status: "queued" }));
   });
 
   it("Render lại từ chối bộ thể loại khác trên kênh bóng đá, đọc đúng cột thể loại và kênh", async () => {

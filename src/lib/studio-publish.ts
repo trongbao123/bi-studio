@@ -10,6 +10,8 @@ import { dispatchPublish } from "@/lib/story/videos";
 import { elderPublicationHeld } from "@/lib/story/life-elder-publication";
 import { LIFE_ELDER_REWRITE_QUEUE_LOCK } from "@/lib/story/constants/life-elder-rewrite.constant";
 import { notAwaitingUploadReconcile } from "@/lib/youtube-reconcile";
+import { videoOwnerColumns } from "@/lib/video-owner-columns";
+import { assertPublishable } from "@/../pipeline/football-publication";
 
 type PublishReservation = { videoId: number; reviewedAssetId?: number };
 
@@ -35,7 +37,12 @@ export async function reserveVideoPublish({ videoId, reviewedAssetId }: PublishR
   const claimed = await withReservedTransaction(async (connection) => {
     await connection.execute(sql`select pg_advisory_xact_lock(${LIFE_ELDER_REWRITE_QUEUE_LOCK})`);
     // Draft writers lock the video row before writing. Read the draft after acquiring that lock.
-    const [video] = await connection.select({ assets: videos.assets, qc: videos.qc }).from(videos).where(eq(videos.id, videoId)).for("update");
+    const columns = { assets: videos.assets, qc: videos.qc, chapterId: videos.chapterId, ...videoOwnerColumns };
+    const [video] = await connection.select(columns).from(videos).where(eq(videos.id, videoId)).for("update");
+    if (video) {
+      await assertPublishable(video);
+    }
+
     const assetId = video?.assets["long.mp4"];
     if (!passesPublicationReview({ qc: video?.qc, assetId, passScore })) throw new Error(PUBLICATION_REVIEW_REQUIRED);
     const [setting] = await connection.select({ value: appSettings.value }).from(appSettings)

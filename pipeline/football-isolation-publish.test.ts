@@ -52,6 +52,7 @@ vi.mock("@/lib/youtube", () => ({
   accessToken: async () => "bearer", channelOfVideo: async () => mocks.channel, getYoutubeAuth: async () => ({ refreshToken: "r", channel: "c" }),
   cleanTags: () => [], noAngle: (value: string) => value, YoutubeAuthError: class extends Error {},
 }));
+vi.mock("./football-edition", () => ({ isFootballEditionExpired: async () => false }));
 vi.mock("./schedule", () => ({ keepOrNextSlot: mocks.slot }));
 vi.mock("./progress", () => ({ Tracker: class {
   start() {}
@@ -111,8 +112,8 @@ afterEach(() => {
 
 describe("duyệt video bóng đá thì công khai ngay, không Short", () => {
   it("không lấy khung ngày, không xếp companionShort; hai video cùng ngày đều lên", async () => {
-    await publishToYoutube(1, { long: file, longAssetId: 17 });
-    await publishToYoutube(1, { long: file, longAssetId: 17 });
+    await publishToYoutube(1, { long: file, longAssetId: 17, ownerPublication: true });
+    await publishToYoutube(1, { long: file, longAssetId: 17, ownerPublication: true });
     expect(mocks.slot).not.toHaveBeenCalled();
     expect(mocks.bodies.map((body) => JSON.parse(body).status.privacyStatus)).toEqual(["public", "public"]);
     expect(mocks.bodies.some((body) => body.includes("publishAt"))).toBe(false);
@@ -132,7 +133,7 @@ describe("duyệt video bóng đá thì công khai ngay, không Short", () => {
 
   it("bộ thể loại khác trên kênh bóng đá cũng công khai ngay, không Short", async () => {
     mocks.genre = "Tiên hiệp";
-    await publishToYoutube(1, { long: file, longAssetId: 17 });
+    await publishToYoutube(1, { long: file, longAssetId: 17, ownerPublication: true });
     expect(mocks.slot).not.toHaveBeenCalled();
     expect(JSON.parse(mocks.bodies[0]).status.privacyStatus).toBe("public");
     expect(uploaded()).not.toHaveProperty("meta");

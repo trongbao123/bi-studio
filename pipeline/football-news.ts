@@ -9,7 +9,7 @@ import type { ArticlePage } from "@/lib/football/feed-page";
 import { footballResults, parsePremierLeagueFixtures, type PremierLeagueFixture } from "@/lib/football/fixtures";
 import { teamPairOf } from "@/lib/football/match-day";
 import { DropReason } from "@/lib/football/enums/DropReason.enum";
-import { confirmFootballResults } from "@/lib/football/match-scores";
+import { confirmFootballResults, unreportedResults } from "@/lib/football/match-scores";
 import { arrangeFootballStories, buildStory, footballNewsWindow, mergeFootballStories, type FootballStory, type IdentifiedArticle, type NewsWindow, type UsedStory } from "@/lib/football/stories";
 import { fetchNewsText } from "./football-news-fetch";
 import { loadArticlePages, type PageStats } from "./football-news-pages";
@@ -227,17 +227,19 @@ export interface FootballNewsRequest {
   used: UsedStory[];
   lastEditionAt?: Date;
   reportedResults?: number[];
+  reportedMatches?: string[];
   now?: Date;
   fetchImpl?: typeof fetch;
 }
 
 /** Tải song song mọi feed, FPL và trang bài rồi dựng hồ sơ; một nguồn hỏng không làm hỏng lượt. */
-export async function collectFootballNews({ date, edition, used, lastEditionAt, reportedResults, now = new Date(), fetchImpl = fetch }: FootballNewsRequest) {
+export async function collectFootballNews({ date, edition, used, lastEditionAt, reportedResults, reportedMatches, now = new Date(), fetchImpl = fetch }: FootballNewsRequest) {
   const window = footballNewsWindow({ date, edition, lastEditionAt });
   const loadingFeeds = FOOTBALL_FEEDS.map((feed) => loadFeed({ feed, now, fetchImpl }));
   const [feeds, { fixtures, fixturesError }] = await Promise.all([Promise.all(loadingFeeds), loadFixtures(fetchImpl)]);
   const { stories, pages, dropped } = await collectStories({ feeds, window, edition, used, now, fetchImpl });
-  const confirmedResults = confirmFootballResults({ articles: scoreArticles({ feeds, stories }), window, fixtures });
+  const confirmable = confirmFootballResults({ articles: scoreArticles({ feeds, stories }), window, fixtures });
+  const confirmedResults = unreportedResults({ results: confirmable, reported: reportedMatches });
   const dossier = buildFootballDossier({ date, edition, window, stories, fixtures, now, reportedResults, confirmedResults });
   const results = footballResults({ fixtures, window, reported: reportedResults });
   const resultIds = results.map((result) => result.id);

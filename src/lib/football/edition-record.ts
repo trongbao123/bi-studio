@@ -30,6 +30,7 @@ const recordSchema = z
     videoId: rowId,
     usedStories: z.array(usedStorySchema),
     resultIds: z.array(z.int()),
+    matchKeys: z.array(z.string()).optional(),
     reason: z.string().nullable(),
   })
   .refine((record) => (record.chapterId === null) === (record.videoId === null), { error: "chapterId và videoId phải đi cùng nhau" })
@@ -78,12 +79,16 @@ export function isFootballEditionExhausted(record: FootballEditionRecord): boole
 export interface FootballHistory {
   used: UsedStory[];
   reportedResults?: number[];
+  /** Khoá trận giải ngoài Ngoại hạng Anh đã nêu. */
+  reportedMatches?: string[];
   lastEditionAt?: Date;
 }
 
 /** Trạng thái thật của video; thiếu trong bảng nghĩa là video đã bị xoá. */
 export interface FootballVideoState {
   published: boolean;
+  /** Chủ kênh đã bỏ bản này: tin của nó được dùng lại. */
+  dropped?: boolean;
 }
 
 interface HistoryQuery {
@@ -107,7 +112,7 @@ function stillPublishable({ entry, nowMs }: { entry: FootballEditionEntry; nowMs
 function reachedAudience({ entry, query }: { entry: FootballEditionEntry; query: HistoryQuery }): boolean {
   const { videoId } = entry.record;
   const video = videoId === null ? undefined : query.videos.get(videoId);
-  if (!video) {
+  if (!video || video.dropped) {
     return false;
   }
 
@@ -142,6 +147,9 @@ export function footballHistory(query: HistoryQuery): FootballHistory {
   const starts = aired.map((entry) => entry.record.startsAtMs);
   const latestStart = Math.max(...starts);
   const lastEditionAt = new Date(latestStart);
+  const matchKeys = aired.flatMap((entry) => entry.record.matchKeys ?? []);
+  const uniqueMatches = new Set(matchKeys);
+  const reportedMatches = uniqueMatches.size > 0 ? [...uniqueMatches] : undefined;
 
-  return { used, reportedResults, lastEditionAt };
+  return { used, reportedResults, reportedMatches, lastEditionAt };
 }

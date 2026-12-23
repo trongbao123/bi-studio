@@ -148,6 +148,8 @@ export const chapterFeedback = pgTable("chapter_feedback", {
 ]);
 
 export type VideoMeta = {
+  /** Lý do chủ kênh bỏ bản tin bóng đá này; có thì không dựng lại, không đăng. */
+  footballDropped?: string;
   /** Phiên bản của hợp đồng metadata truyện đời đã kiểm, vắng trên video cũ. */
   lifeMetadataVersion?: 1;
   /** Khung đăng đã đặt theo thứ tự hàng render song song. */

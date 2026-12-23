@@ -30,6 +30,7 @@ vi.mock("@/lib/web-artist/routing", () => ({ isWebArtistPrimary: async () => fal
 vi.mock("@/lib/secrets", () => ({ loadSecrets: vi.fn() }));
 vi.mock("@/lib/notify", () => ({ WEB_URL: "http://localhost", escapeHtml: String, notify: vi.fn() }));
 vi.mock("@/lib/yt-units", () => ({ recordYoutubeUnits: async () => undefined }));
+vi.mock("../../../pipeline/football-edition", () => ({ isFootballEditionExpired: async () => false }));
 vi.mock("@/lib/crew/publish-evidence", async (original) => ({ ...(await original<object>()), passesPublicationReview: () => true }));
 vi.mock("@/lib/youtube", async (original) => ({ ...(await original<object>()), accessToken: async () => "t", getYoutubeAuth: async () => ({ refreshToken: "r", channel: "c" }) }));
 vi.mock("../../../pipeline/playlist", () => ({ addToSeriesPlaylist: async () => "pl", playlistUrl: () => "url" }));
@@ -183,7 +184,7 @@ describe.skipIf(!TEST_DATABASE_URL)("cách ly kênh bóng đá trên Postgres th
     const meta = { title: "a", description: "b", tags: [], shortTitle: "", shortDescription: "" };
     const video = await makeVideo({ chapterId: chapter.id, status: "ready", uploadStatus: "uploading", assets: { "long.mp4": 17 }, meta });
     current.db = databaseLosingYoutubeId();
-    await publishToYoutube(video.id, { long: file, longAssetId: 17 });
+    await publishToYoutube(video.id, { long: file, longAssetId: 17, ownerPublication: true });
     current.db = database;
 
     const expectStillLocked = async () => {
@@ -193,7 +194,7 @@ describe.skipIf(!TEST_DATABASE_URL)("cách ly kênh bóng đá trên Postgres th
       await expect(reserveVideoPublish({ videoId: video.id })).rejects.toThrow();
     };
     await expectStillLocked();
-    await publishToYoutube(video.id, { long: file, longAssetId: 17 });
+    await publishToYoutube(video.id, { long: file, longAssetId: 17, ownerPublication: true });
     await expect(publishFromRelease(video.id, true)).rejects.toThrow(`video_id = reconcile:${video.id}:`);
     await expectStillLocked();
     await holdEpisodes([video.id]);

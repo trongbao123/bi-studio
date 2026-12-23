@@ -351,7 +351,7 @@ export async function optimizeSeoAction(videoId: number): Promise<ActionState> {
       if (fresh?.meta) row.v.meta = fresh.meta;
     }
     const { v, c, s } = row;
-    const life = isLifeStory(s);
+    const life = isLifeStory(assertCommonWriting(s));
     const existing = v.meta!;
     const regenerate = async () => {
       const meta = await refreshLifeMetadata({ series: s, chapter: c, existing });

@@ -42,8 +42,8 @@ export const COMEDY_WEEKDAYS: readonly number[] = [2, 5];
  * duyệt và đăng: GIẢ ĐỊNH của agent, chủ kênh chưa chốt (sáng tới 16:00, tối tới 10:00 hôm sau, hài 96 giờ).
  */
 export const EDITION_DEADLINES: Readonly<Record<FootballEdition, { buildMs: number; publishMs: number }>> = {
-  [FootballEdition.MORNING]: { buildMs: 4 * MS_PER_HOUR, publishMs: 8 * MS_PER_HOUR },
-  [FootballEdition.EVENING]: { buildMs: 4 * MS_PER_HOUR, publishMs: 14 * MS_PER_HOUR },
+  [FootballEdition.MORNING]: { buildMs: 6 * MS_PER_HOUR, publishMs: 10 * MS_PER_HOUR },
+  [FootballEdition.EVENING]: { buildMs: 6 * MS_PER_HOUR, publishMs: 16 * MS_PER_HOUR },
   [FootballEdition.COMEDY]: { buildMs: 72 * MS_PER_HOUR, publishMs: 96 * MS_PER_HOUR },
 };
 

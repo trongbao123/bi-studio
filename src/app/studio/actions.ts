@@ -13,9 +13,13 @@ import { CREW_OVERRIDES_KEY, normalizeCrewOverrides, pruneOverrideToChanges, set
 import { isCrewRoleId, roleById } from "@/lib/crew/roster";
 import { QC_CRITERIA, type QcCriterion, type QcIssue } from "@/lib/crew/qc-types";
 import { isHistoryStory } from "@/lib/story/history";
-import { assertCommonWriting } from "@/lib/football/football-story";
+import { assertCommonWriting, isFootballStory } from "@/lib/football/football-story";
+import { FOOTBALL_DROP_REFUSED_MESSAGE, FOOTBALL_DROPPED_DONE_MESSAGE, FOOTBALL_DROPPED_PREFIX } from "@/lib/football/constants/publication.constant";
+import { assertPublishable } from "@/../pipeline/football-publication";
+import { YOUTUBE_UPLOAD_FAILED_STATUS } from "@/lib/constants/youtube-upload.constant";
 import { videoOwnerColumns } from "@/lib/video-owner-columns";
 import { dispatchPublish } from "@/lib/story/videos";
+import { ChapterVideoStatus } from "@/lib/story/enums/ChapterVideoStatus.enum";
 import { composeReturnNote, returnNoteTooLong } from "@/lib/storyboard/return-notes";
 import { MAX_RETURN_NOTE_CHARS } from "@/lib/storyboard/constants/storyboard.constant";
 
@@ -94,12 +98,15 @@ export async function approveVideo(videoId: number, reviewedAssetId: number | nu
   return attempt(async () => {
     if (!Number.isSafeInteger(videoId) || videoId < 1) throw new Error("ID video không hợp lệ.");
 
-    const [v] = await db().select({ qc: videos.qc, meta: videos.meta, assets: videos.assets, genre: series.genre })
+    const [v] = await db().select({ qc: videos.qc, meta: videos.meta, assets: videos.assets, chapterId: videos.chapterId, genre: series.genre, channel: series.channel })
       .from(videos)
       .innerJoin(chapters, eq(chapters.id, videos.chapterId))
       .innerJoin(series, eq(series.id, chapters.seriesId))
       .where(eq(videos.id, videoId));
     if (!v) throw new Error(`Không có video #${videoId}.`);
+
+    await assertPublishable(v);
+
     if (!reviewedAssetId || !Number.isSafeInteger(reviewedAssetId) || v.assets["long.mp4"] !== reviewedAssetId) {
       throw new Error("Bản xuất đã đổi. Hãy mở lại video trước khi duyệt.");
     }
@@ -207,6 +214,36 @@ function buildReturnNoteText(notes: ReturnNoteInput[]): string {
   return isSingleUntimedNote ? firstNote.note : composeReturnNote(notes);
 }
 
+interface FootballDiscard {
+  videoId: number;
+  note: string;
+  sourceAssetId: number | undefined;
+}
+
+async function discardFootballVideo({ videoId, note, sourceAssetId }: FootballDiscard): Promise<string> {
+  const reason = `${FOOTBALL_DROPPED_PREFIX}${note}`;
+  const dropped = JSON.stringify({ footballDropped: note });
+  const meta = sql`coalesce(${videos.meta}, '{}'::jsonb) || ${dropped}::jsonb`;
+  const sourceAssetText = sourceAssetId === undefined ? null : String(sourceAssetId);
+  const stillReviewable = and(
+    eq(videos.id, videoId), reviewableVideo(), isNull(videos.youtubeVideoId), inArray(videos.uploadStatus, [UPLOAD_STATUS_NONE, YOUTUBE_UPLOAD_FAILED_STATUS]),
+    sql`${videos.assets}->>'long.mp4' is not distinct from ${sourceAssetText}::text`,
+  );
+  const claimed = await db().update(videos)
+    .set({ status: ChapterVideoStatus.Failed, error: reason, meta, uploadStatus: UPLOAD_STATUS_NONE, uploadError: null, updatedAt: new Date() })
+    .where(stillReviewable)
+    .returning({ id: videos.id });
+  if (!claimed.length) {
+    throw new Error(FOOTBALL_DROP_REFUSED_MESSAGE);
+  }
+
+  revalidatePath("/videos", "layout");
+  revalidatePath("/studio");
+  revalidatePath("/studio/inbox");
+
+  return FOOTBALL_DROPPED_DONE_MESSAGE;
+}
+
 /**
  * Trả một video đang `awaiting_approval`/`held` về hàng sửa kèm các ghi chú theo đoạn (§8.4).
  *
@@ -232,10 +269,12 @@ async function applyVideoReturn({ videoId, notes, reviewedAssetId }: ReturnVideo
     const [v] = await db().select({ qc: videos.qc, assets: videos.assets, meta: videos.meta, ...videoOwnerColumns }).from(videos).where(eq(videos.id, videoId));
     if (!v) throw new Error(`Không có video #${videoId}.`);
 
-    assertCommonWriting(v);
     const sourceAssetId = v.assets?.["long.mp4"];
     const isReviewedAssetCurrent = (sourceAssetId ?? null) === reviewedAssetId;
     if (!isReviewedAssetCurrent) throw new Error("Bản xuất đã đổi. Hãy mở lại video trước khi trả lại.");
+    if (isFootballStory(v)) return discardFootballVideo({ videoId, note: returnNote, sourceAssetId });
+
+    assertCommonWriting(v);
 
     const issues: QcIssue[] = trimmedNotes.map(({ at, until, note }) => ({ at, until, criterion: "pacing", severity: "major", note, suggestion: note }));
     const isCompilation = Boolean(v.meta?.compilation);

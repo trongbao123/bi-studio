@@ -3,9 +3,11 @@ import { db } from "@/db";
 import { videos, type Video } from "@/db/schema";
 import { YOUTUBE_UPLOAD_RESERVED_STATUS } from "@/lib/constants/youtube-upload.constant";
 import { isAwaitingUploadReconcile } from "@/lib/youtube-reconcile";
-import { EDITION_KEY_PREFIX, FOOTBALL_COMEDY_ENABLED } from "@/lib/football/constants/edition.constant";
-import { footballEditionAt, footballSlot, type FootballSlot } from "@/lib/football/edition";
-import { footballHistory, parseFootballEdition, type FootballHistory, type FootballVideoState } from "@/lib/football/edition-record";
+import { EDITION_CLOSED_STATUSES, EDITION_KEY_PREFIX, EDITION_LEASE_MS, EDITION_MAX_ATTEMPTS, FOOTBALL_COMEDY_ENABLED } from "@/lib/football/constants/edition.constant";
+import { footballEditionAt, footballSlot, latestFootballStart, type FootballSlot } from "@/lib/football/edition";
+import {
+  footballHistory, footballPhaseAttempts, parseFootballEdition, type FootballEditionRecord, type FootballHistory, type FootballVideoState,
+} from "@/lib/football/edition-record";
 import { FootballClaimRefusal } from "@/lib/football/enums/FootballClaimRefusal.enum";
 import { FootballEdition } from "@/lib/football/enums/FootballEdition.enum";
 import { FootballEditionStatus } from "@/lib/football/enums/FootballEditionStatus.enum";
@@ -16,7 +18,9 @@ import { clearFootballEnabledSince, listFootballEditions, markFootballTick, read
 import { announceFootballNotices, type FootballNotify } from "./football-edition-notices";
 import { dbNowMs, footballEditionKey } from "./football-edition-sql";
 import { claimFootballEdition, readDatabaseNow, writeFootballEdition, type FootballClaim, type FootballClaimResult } from "./football-edition-store";
-import { closeExhaustedEditions, expireFootballEditions, holdExpiredVideos, pruneFootballEditions } from "./football-edition-sweep";
+import {
+  closeExhaustedEditions, expireFootballEditions, failAbandonedRenders, holdExpiredVideos, pruneFootballEditions, retireOverdueFootballVideos,
+} from "./football-edition-sweep";
 
 export type { FootballNotify };
 
@@ -90,10 +94,59 @@ async function settleEditions({ seriesId, notify, comedy, autopilot }: Settlemen
   await closeExhaustedEditions(seriesId);
   await expireFootballEditions(seriesId);
   await holdExpiredVideos(seriesId);
+  await failAbandonedRenders(seriesId);
   const stored = await listFootballEditions({ seriesId, nowMs });
+  await retireOverdueFootballVideos({ entries: stored.entries, nowMs });
   await announceFootballNotices({ seriesId, stored, nowMs, tick, comedy, notify });
 
-  return { now, corruptKeys: stored.corruptKeys };
+  return { now, entries: stored.entries, corruptKeys: stored.corruptKeys };
+}
+
+function isStillClaimable({ record, slot, nowMs }: { record: FootballEditionRecord | null; slot: FootballSlot; nowMs: number }): boolean {
+  const scripted = record?.chapterId != null;
+  const inTime = nowMs <= latestFootballStart({ slot, scripted }).getTime();
+  if (!record) {
+    return inTime;
+  }
+
+  const stopped = record.status === FootballEditionStatus.FAILED || record.heartbeatAtMs <= nowMs - EDITION_LEASE_MS;
+  const open = !EDITION_CLOSED_STATUSES.includes(record.status);
+  const spare = footballPhaseAttempts(record) < EDITION_MAX_ATTEMPTS;
+
+  return inTime && open && stopped && spare;
+}
+
+/**
+ * Nhịp kiểm việc rẻ: dọn, đóng khung quá hạn, gửi tin còn nợ rồi cho biết có khung nào giữ được không. Không giữ khung.
+ * @param tick - bộ, nơi nhận tin và cờ tập hài
+ * @returns true khi đáng chạy job dựng
+ */
+export async function hasFootballWork({ seriesId, notify = notifyDelivered, comedy = FOOTBALL_COMEDY_ENABLED }: FootballTick): Promise<boolean> {
+  const owner = await readFootballSeries(seriesId);
+  if (owner?.channel !== FOOTBALL_CHANNEL_KEY) {
+    return false;
+  }
+
+  const { autopilot } = owner;
+  if (!autopilot) {
+    await clearFootballEnabledSince(seriesId);
+
+    return false;
+  }
+
+  const { now, entries, corruptKeys } = await settleEditions({ seriesId, notify, comedy, autopilot });
+  const nowMs = now.getTime();
+  const { resumable } = footballEditionAt({ now, comedy });
+
+  const claimable = (slot: FootballSlot) => {
+    const key = footballEditionKey({ seriesId, slot });
+    const record = entries.find((entry) => entry.key === key)?.record ?? null;
+    const readable = !corruptKeys.has(key);
+
+    return readable && isStillClaimable({ record, slot, nowMs });
+  };
+
+  return resumable.some(claimable);
 }
 
 const refused = (refusal: FootballClaimRefusal): FootballTickResult => ({ claim: null, refusal, slotReason: null });
@@ -145,9 +198,10 @@ async function readVideoStates(videoIds: number[]): Promise<Map<number, Football
     return new Map();
   }
 
-  const columns = { id: videos.id, youtubeVideoId: videos.youtubeVideoId, uploadStatus: videos.uploadStatus, uploadError: videos.uploadError };
+  const dropped = sql<boolean>`coalesce(${videos.meta} ? 'footballDropped', false)`;
+  const columns = { id: videos.id, youtubeVideoId: videos.youtubeVideoId, uploadStatus: videos.uploadStatus, uploadError: videos.uploadError, dropped };
   const rows = await db().select(columns).from(videos).where(inArray(videos.id, videoIds));
-  const states = rows.map((row) => [row.id, { published: mayBeOnYoutube(row) }] as const);
+  const states = rows.map((row) => [row.id, { published: mayBeOnYoutube(row), dropped: row.dropped }] as const);
 
   return new Map(states);
 }

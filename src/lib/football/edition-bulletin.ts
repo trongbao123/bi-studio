@@ -8,13 +8,25 @@ import { ScriptSegmentKind } from "./enums/ScriptSegmentKind.enum";
 import { SensitivityLevel } from "./enums/SensitivityLevel.enum";
 import { TransferState } from "./enums/TransferState.enum";
 import type { PremierLeagueFixture, PremierLeagueResult } from "./fixtures";
+import type { ConfirmedResult } from "./interfaces/confirmed-result.interface";
 import type { ScriptSegment } from "./script";
+
+/** Bài báo nguồn của một tin, để mô tả video ghi công kèm link. */
+export interface FootballSourceLink {
+  /** Tên báo. */
+  outlet: string;
+  /** Đường dẫn bài. */
+  url: string;
+}
 
 /** Phần của tin biên tập mà bước dựng cần; thân bài không lưu. */
 export type FootballBulletinPick = Pick<
   FootballPick,
   "id" | "storyIds" | "headline" | "outlets" | "transfer" | "sensitivity" | "region" | "court" | "unconfirmed"
->;
+> & {
+  /** Bài nguồn của tin; bản tin cũ không có. */
+  links?: FootballSourceLink[];
+};
 
 /** Mọi thứ cần để dựng lại đúng hình một bản tin, lưu ở `chapters.dossier.bulletin`. */
 export interface FootballBulletinSnapshot {
@@ -27,12 +39,18 @@ export interface FootballBulletinSnapshot {
   results: PremierLeagueResult[];
   upcoming: PremierLeagueFixture[];
   fixtures?: PremierLeagueFixture[];
+  /** Tỉ số giải ngoài Ngoại hạng Anh; `kickoff` chỉ đúng ngày, không in giờ. */
+  confirmed?: ConfirmedResult[];
 }
 
 const instant = z.iso.datetime().transform((text) => new Date(text));
 const fixtureShape = { id: z.int(), kickoff: instant, finished: z.boolean(), started: z.boolean(), home: z.string(), away: z.string() };
 const fixture = z.object({ ...fixtureShape, homeScore: z.int().nullable(), awayScore: z.int().nullable() });
 const result = z.object({ ...fixtureShape, homeScore: z.int(), awayScore: z.int() });
+
+const confirmedResult = z.object({
+  home: z.string(), away: z.string(), homeScore: z.int(), awayScore: z.int(), kickoff: instant, league: z.string(), sources: z.array(z.string()),
+});
 
 const segment = z.object({ kind: z.enum(ScriptSegmentKind), storyIds: z.array(z.string()), text: z.string() });
 
@@ -46,6 +64,7 @@ const pick = z.object({
   region: z.enum(FootballRegion),
   court: z.boolean(),
   unconfirmed: z.boolean(),
+  links: z.array(z.object({ outlet: z.string(), url: z.url() })).optional(),
 });
 
 const bulletinSchema = z.object({
@@ -58,6 +77,7 @@ const bulletinSchema = z.object({
   results: z.array(result),
   upcoming: z.array(fixture),
   fixtures: z.array(fixture).optional(),
+  confirmed: z.array(confirmedResult).optional(),
 });
 
 /**

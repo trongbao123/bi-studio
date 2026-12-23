@@ -9,9 +9,9 @@ import { rankFootballStories } from "./stories-rank";
 import { isNearDuplicate, isOtherFixture, isRelatedStory, isSameEvent, titleSignature, type TitleSignature } from "./stories-signature";
 
 const SLOT_CLOCK: Readonly<Record<FootballEdition, string>> = {
-  [FootballEdition.MORNING]: "08:00",
-  [FootballEdition.EVENING]: "20:00",
-  [FootballEdition.COMEDY]: "20:00",
+  [FootballEdition.MORNING]: "06:00",
+  [FootballEdition.EVENING]: "18:00",
+  [FootballEdition.COMEDY]: "18:00",
 };
 const ID_LENGTH = 8;
 

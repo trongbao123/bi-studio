@@ -3030,7 +3030,7 @@ if (process.argv[1]?.endsWith("render.ts")) {
     if (arg === "trends") return import("./trends").then((x) => Promise.all([x.scanTrends("chuyen-doi"), x.scanTrends("lich-su")]));
 
     // Lệnh về bộ truyện: newseries:, newlife[:kênh], newhistory[:kênh], historyscript:<id>, historyauto:<id>, pov:, series — xem new-series.ts.
-    if (/^(newseries:|newlife(:|$)|newhistory(:|$)|newfootball$|historyscript:|factcheck:|historyvideo:|historyauto:|pov:|series$)/.test(arg)) {
+    if (/^(newseries:|newlife(:|$)|newhistory(:|$)|newfootball$|footballauto:|historyscript:|factcheck:|historyvideo:|historyauto:|pov:|series$)/.test(arg)) {
       const command = import("./new-series").then((x) => x.seriesCommand(arg));
 
       return command;

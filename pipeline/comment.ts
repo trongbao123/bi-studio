@@ -5,11 +5,12 @@
 //
 // GHIM bình luận: YouTube Data API KHÔNG có chức năng ghim (không endpoint, không trường nào trong
 // commentThreads). Ghim chỉ làm tay được trong Studio / web. Ở đây chỉ tự ĐĂNG bình luận.
-import { and, eq, isNotNull, lte } from "drizzle-orm";
+import { and, eq, isNotNull, lte, ne } from "drizzle-orm";
 import { db } from "@/db";
 import { chapters, series, videos } from "@/db/schema";
 import { escapeHtml, notify } from "@/lib/notify";
 import { channelProfile, publishHourLabel } from "@/lib/channel-profile";
+import { FOOTBALL_CHANNEL_KEY } from "@/lib/football/football-story";
 import { accessToken, channelUrlOf, getYoutubeAuth, noAngle } from "@/lib/youtube";
 import { recordYoutubeUnits } from "@/lib/yt-units";
 import { playlistUrl, seriesPlaylist } from "./playlist";
@@ -115,7 +116,7 @@ export async function commentOnPublished(now = new Date()): Promise<void> {
     .from(videos)
     .innerJoin(chapters, eq(chapters.id, videos.chapterId))
     .innerJoin(series, eq(series.id, chapters.seriesId))
-    .where(and(isNotNull(videos.publishAt), lte(videos.publishAt, now)));
+    .where(and(isNotNull(videos.publishAt), lte(videos.publishAt, now), ne(series.channel, FOOTBALL_CHANNEL_KEY)));
   const todo = rows
     .map((r) => ({ row: r, targets: commentTargets({ youtubeVideoId: r.ytId, youtubeShortId: r.shortId, publishAt: r.publishAt, meta: r.meta }, now) }))
     .filter((x) => x.targets.length);

@@ -63,7 +63,7 @@ export const EDITION_NAMES: Readonly<Record<FootballEdition, string>> = {
 };
 /** Giờ phát của từng khung, giờ VN. */
 export const SLOT_HOURS: Readonly<Record<FootballEdition, string>> = {
-  [FootballEdition.MORNING]: "08:00",
-  [FootballEdition.EVENING]: "20:00",
-  [FootballEdition.COMEDY]: "20:00",
+  [FootballEdition.MORNING]: "06:00",
+  [FootballEdition.EVENING]: "18:00",
+  [FootballEdition.COMEDY]: "18:00",
 };

@@ -1,0 +1,129 @@
+name: football
+# Khung bản tin mở 06:00 và 18:00 giờ VN, còn bắt đầu/làm tiếp được tới 10:30 và 22:30 (UTC dưới đây).
+# Cron GitHub hay trễ hàng giờ nên route Vercel cron cũng dispatch workflow này. Nhịp không có việc thoát ở job check.
+on:
+  schedule:
+    - cron: "*/10 23,0-2,11-14 * * *"
+    - cron: "0,10,20,30 3,15 * * *"
+    # Dọn và báo sau hạn dựng (12:00, 24:00 VN) và hạn đăng sáng (16:00 VN); hạn đăng tối 10:00 nằm trong nhịp 03:00 UTC.
+    - cron: "5 5,9,17 * * *"
+  workflow_dispatch:
+    inputs:
+      series_id:
+        description: "Chạy tay một bộ bóng đá (kể cả khi đang tắt tự chạy). Trống = chỉ kiểm khung đang mở."
+        required: false
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ${{ vars.RUNNER_LABEL || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    outputs:
+      series: ${{ inputs.series_id && format('["{0}:manual"]', inputs.series_id) || steps.due.outputs.series }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - id: due
+        if: ${{ !inputs.series_id }}
+        run: pnpm exec tsx pipeline/football-due.ts
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SECRETS_KEY: ${{ secrets.SECRETS_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          VAPID_SUBJECT: ${{ secrets.VAPID_SUBJECT }}
+  produce:
+    needs: check
+    if: needs.check.outputs.series != '[]' && needs.check.outputs.series != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        series_id: ${{ fromJSON(needs.check.outputs.series) }}
+    concurrency:
+      group: football-${{ matrix.series_id }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    runs-on: ${{ vars.RUNNER_LABEL || 'ubuntu-latest' }}
+    timeout-minutes: 180 # viết ~30 phút + dựng ≤ 90 phút + cài đặt; khung có hạn dựng 6 giờ kể từ lúc mở
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - uses: ./.github/actions/setup-ffmpeg
+      - uses: ./.github/actions/setup-vieneu
+      - run: pnpm install --frozen-lockfile
+      - run: which google-chrome || pnpm exec playwright-core install chromium --with-deps
+        continue-on-error: true
+      - run: sudo apt-get install -y -qq --no-install-recommends fonts-dejavu-core fonts-noto-core || true
+      - id: cli-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cli
+          key: cli-${{ runner.arch }}-claude2.1.311-codex0.166.0-gemini0.65.0
+      - if: steps.cli-cache.outputs.cache-hit != 'true'
+        run: npm i -g --prefix ~/.cli @anthropic-ai/claude-code@2.1.311 @openai/codex@0.166.0 @google/gemini-cli@0.65.0
+        continue-on-error: true
+      - run: echo "$HOME/.cli/bin" >> "$GITHUB_PATH"
+      - id: agy-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/bin/agy
+          key: agy-${{ runner.os }}-${{ runner.arch }}-v1
+      - name: Antigravity CLI (Gemini gói Pro)
+        continue-on-error: true
+        env:
+          AGY_OAUTH_TOKEN: ${{ secrets.AGY_OAUTH_TOKEN }}
+          AGY_CACHED: ${{ steps.agy-cache.outputs.cache-hit }}
+        run: |
+          [ -n "$AGY_OAUTH_TOKEN" ] || { echo "Chưa có secret AGY_OAUTH_TOKEN — bỏ qua Antigravity"; exit 0; }
+          [ "$AGY_CACHED" = "true" ] && [ -x ~/.local/bin/agy ] || curl -fsSL https://antigravity.google/cli/install.sh | bash
+          mkdir -p ~/.gemini/antigravity-cli
+          printf '%s' "$AGY_OAUTH_TOKEN" > ~/.gemini/antigravity-cli/antigravity-oauth-token
+          chmod 600 ~/.gemini/antigravity-cli/antigravity-oauth-token
+          echo "MATON_AGY_BIN=$HOME/.local/bin/agy" >> "$GITHUB_ENV"
+      # Giữ giọng và cảnh đã xong để job chạy lại không làm lại từ đầu.
+      - uses: actions/cache/restore@v4
+        with:
+          path: .render
+          key: football-${{ matrix.series_id }}-${{ github.run_id }}
+          restore-keys: football-${{ matrix.series_id }}-
+      - run: node scripts/migrate.mjs || (sleep 15 && node scripts/migrate.mjs)
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - timeout-minutes: 150
+        run: pnpm exec tsx pipeline/render.ts "footballauto:$SERIES_ARG"
+        env:
+          SERIES_ARG: ${{ matrix.series_id }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SECRETS_KEY: ${{ secrets.SECRETS_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          CLAUDE_CODE_OAUTH_TOKEN_2: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_2 }}
+          CLAUDE_CODE_OAUTH_TOKEN_3: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_3 }}
+          CODEX_AUTH_JSON: ${{ secrets.CODEX_AUTH_JSON }}
+          CODEX_TEXT_AUTH_JSON: ${{ secrets.CODEX_TEXT_AUTH_JSON }}
+          GROK_AUTH_JSON: ${{ secrets.GROK_AUTH_JSON }}
+          GOOGLE_CLOUD_PROJECT: ${{ vars.GOOGLE_CLOUD_PROJECT }}
+          GEMINI_OAUTH_CREDS: ${{ secrets.GEMINI_OAUTH_CREDS }}
+          MATON_AGY_BIN: ${{ vars.MATON_AGY_BIN || env.MATON_AGY_BIN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          VAPID_SUBJECT: ${{ secrets.VAPID_SUBJECT }}
+      - if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .render
+          key: football-${{ matrix.series_id }}-${{ github.run_id }}

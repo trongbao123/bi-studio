@@ -47,6 +47,7 @@ vi.mock("@/db", () => ({ db: () => fake.db }));
 vi.mock("./football-news", () => ({ collectFootballNews: fake.collect }));
 vi.mock("./football-script", async (original) => ({ ...(await original<object>()), produceFootballScript: fake.produce }));
 vi.mock("./football-render", () => ({ renderFootballVideo: fake.render }));
+vi.mock("./football-render-voice", () => ({ vieneuSpeak: async () => ({ audio: "a.wav", seconds: 30, cues: [] }) }));
 vi.mock("./release", async (original) => ({ ...(await original<object>()), ensureRelease: fake.ensureRelease, uploadAsset: fake.upload }));
 vi.mock("@/lib/notify", async (original) => ({ ...(await original<object>()), notify: fake.notify, notifyDelivered: fake.notify }));
 vi.mock("@/lib/secrets", () => ({ loadSecrets: async () => undefined }));
@@ -203,7 +204,13 @@ describe.skipIf(!TEST_DATABASE_URL)("FOOTBALL-CHANNEL lát 6a: điều phối, d
     fake.paused.mockResolvedValue(false);
     fake.collect.mockImplementation(async () => news());
     fake.produce.mockImplementation(produceAs(FootballScriptStatus.READY));
-    fake.render.mockImplementation(async () => rendered());
+    fake.render.mockImplementation(async ({ input, speak }: { input: { segments: { text: string }[] }; speak: (request: { text: string }) => Promise<unknown> }) => {
+      for (const { text } of input.segments) {
+        await speak({ text });
+      }
+
+      return rendered();
+    });
     fake.ensureRelease.mockResolvedValue(7);
     fake.upload.mockImplementation(storeAsset);
     fake.notify.mockResolvedValue(true);
@@ -223,6 +230,7 @@ describe.skipIf(!TEST_DATABASE_URL)("FOOTBALL-CHANNEL lát 6a: điều phối, d
     expect(video.meta.title).toBe("Bản tin sáng 23/12");
     expect(video.meta.description).toContain("https://www.bbc.co.uk/sport/s1");
     expect(video.meta.description).toContain("Nhạc nền: thử");
+    expect(video.meta.description).toContain("00:00 Mở đầu\n00:30 Arsenal tin s1\n01:00 Arsenal tin s2 (tin đồn)");
     expect(await edition()).toMatchObject({ status: "done", renderAttempts: 1, writeAttempts: 1 });
     expect((await edition()).usedStories).toHaveLength(4);
     expect(aiTurns).toBe(2);
@@ -279,6 +287,7 @@ describe.skipIf(!TEST_DATABASE_URL)("FOOTBALL-CHANNEL lát 6a: điều phối, d
     expect(bulletin.confirmed).toEqual([expect.objectContaining({ home: "Inter Milan", league: "Serie A" })]);
     expect((await edition()).matchKeys).toHaveLength(1);
 
+    await client`update videos set youtube_video_id = 'yt-sang'`;
     await setClock(footballSlot({ date: "2026-12-23", edition: FootballEdition.EVENING }).startsAt);
     await run();
 

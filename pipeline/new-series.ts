@@ -173,6 +173,13 @@ export function seriesCommand(arg: string): Promise<unknown> | null {
   if (arg === "newlife" || arg.startsWith("newlife:")) return newLifeSeries(arg.slice(8) || undefined);
   if (arg === "newhistory" || arg.startsWith("newhistory:")) return newHistorySeries(arg.slice(11) || undefined);
   if (arg === "newfootball") return newFootballSeries();
+
+  if (arg.startsWith("footballauto:")) {
+    const command = import("./football-auto").then((x) => x.footballAutoCommand(arg));
+
+    return command;
+  }
+
   if (arg.startsWith("historyscript:")) return import("./history-script").then((x) => x.writeHistoryScript(Number(arg.slice(14))));
   // Soát lại kịch bản lịch sử (sau khi chủ kênh sửa tay đoạn sai) rồi chốt — đạt thì gỡ cờ "chờ sửa".
   if (arg.startsWith("historyvideo:")) return import("./history-script").then((x) => x.buildHistoryVideo(Number(arg.slice(13))));

@@ -190,9 +190,17 @@ export async function readHeldStatus({ key, token }: Pick<FootballClaim, "key" |
   return typeof status === "string" ? status : null;
 }
 
-/** Lưu tin đã chọn và id trận trước khi viết kịch bản. */
-export function saveFootballCollection({ claim, usedStories, resultIds }: { claim: FootballClaim; usedStories: UsedStory[]; resultIds: number[] }) {
-  const patch = { status: FootballEditionStatus.COLLECTED, usedStories, resultIds };
+/** Phần đã gom của một khung. */
+export interface FootballCollection {
+  claim: FootballClaim;
+  usedStories: UsedStory[];
+  resultIds: number[];
+  matchKeys?: string[];
+}
+
+/** Lưu tin đã chọn, id trận FPL và khoá trận giải khác trước khi viết kịch bản. */
+export function saveFootballCollection({ claim, usedStories, resultIds, matchKeys }: FootballCollection) {
+  const patch = { status: FootballEditionStatus.COLLECTED, usedStories, resultIds, matchKeys };
 
   return writeFootballEdition({ claim, patch, scripted: false });
 }

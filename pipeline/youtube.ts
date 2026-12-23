@@ -8,7 +8,7 @@ import { addToSeriesPlaylist, playlistUrl } from "./playlist";
 import { readFile, stat } from "node:fs/promises";
 import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { chapters, series, videos } from "@/db/schema";
+import { chapters, series, videos, type VideoMeta } from "@/db/schema";
 import { escapeHtml, notify, WEB_URL } from "@/lib/notify";
 import { requiresEditorApproval } from "@/lib/radio-editor/publication";
 import { accessToken, channelOfVideo, cleanTags, getYoutubeAuth, noAngle, YoutubeAuthError } from "@/lib/youtube";
@@ -19,7 +19,11 @@ import { Tracker } from "./progress";
 import { isLifeStory } from "@/lib/story/life";
 import { METADATA_HOLD_REASON } from "@/lib/story/metadata-hold";
 import { keepOrNextSlot } from "./schedule";
-import { isFootballStory } from "@/lib/football/football-story";
+import { isFootballStory, type StoryOwner } from "@/lib/football/football-story";
+import { FOOTBALL_OWNER_ONLY_MESSAGE } from "@/lib/football/constants/publication.constant";
+import { footballTags } from "@/lib/football/youtube-meta";
+import { videoOwnerColumns } from "@/lib/video-owner-columns";
+import { assertPublishable } from "./football-publication";
 import { isAwaitingUploadReconcile } from "@/lib/youtube-reconcile";
 import { recordPublicationFailure, type UploadReceipt } from "./youtube-publication-failure";
 import { PublicationStateUnrecorded } from "./youtube-publication-unrecorded";
@@ -121,13 +125,17 @@ export async function autoPublishEligible(videoId: number, currentQc?: typeof vi
   if (!process.env.GITHUB_ACTIONS) return false;
 
   const [row] = await db()
-    .select({ ytId: videos.youtubeVideoId, manualPublication: elderManualPublication, autoPublish: series.autoPublish, episodeChapters: series.episodeChapters, meta: videos.meta, channel: series.channel, qc: videos.qc, assets: videos.assets, uploadError: videos.uploadError })
+    .select({ ytId: videos.youtubeVideoId, manualPublication: elderManualPublication, autoPublish: series.autoPublish, episodeChapters: series.episodeChapters, meta: videos.meta, genre: series.genre, channel: series.channel, qc: videos.qc, assets: videos.assets, uploadError: videos.uploadError })
     .from(videos)
     .innerJoin(chapters, eq(chapters.id, videos.chapterId))
     .innerJoin(series, eq(series.id, chapters.seriesId))
     .where(eq(videos.id, videoId));
   const requiresOwnerPublication = row?.manualPublication || row?.meta?.elderRewriteState || row?.meta?.slimRewriting || row?.meta?.metadataIssues?.length;
   if (requiresOwnerPublication || isAwaitingUploadReconcile(row?.uploadError)) {
+    return false;
+  }
+
+  if (isFootballStory(row)) {
     return false;
   }
 
@@ -235,10 +243,24 @@ interface ReservedUploadCheck {
   ownerPublication?: true;
 }
 
+async function assertContentPublishable({ video, ownerPublication }: ReservedUploadCheck): Promise<void> {
+  const [owner] = await db().select(videoOwnerColumns).from(videos).where(eq(videos.id, video.id));
+  if (!owner) {
+    return;
+  }
+
+  await assertPublishable({ chapterId: video.chapterId, ...owner });
+
+  if (!ownerPublication && isFootballStory(owner)) {
+    throw new Error(FOOTBALL_OWNER_ONLY_MESSAGE);
+  }
+}
+
 /** Release declined reservations while preserving their rendered assets and status. */
 async function retainUploadReservation({ video: v, ownerPublication }: ReservedUploadCheck): Promise<boolean> {
   const reservation = unclaimedUpload(v.id);
   try {
+    await assertContentPublishable({ video: v, ownerPublication });
     if (v.meta?.slimRewriting || await hasLifeElderRewriteHold(v.chapterId)) {
       throw new Error("Chương đang giữ viết lại, bỏ qua đăng video cùng chương.");
     }
@@ -261,6 +283,27 @@ async function retainUploadReservation({ video: v, ownerPublication }: ReservedU
   }
 
   return true;
+}
+
+interface UploadTagSource {
+  owner: StoryOwner | undefined;
+  tags: string[];
+  life: boolean;
+  publicationChannel: string | null | undefined;
+}
+
+function uploadTags({ owner, tags, life, publicationChannel }: UploadTagSource): string[] {
+  if (isFootballStory(owner)) {
+    return footballTags(tags);
+  }
+
+  return cleanTags(tags, life, publicationChannel);
+}
+
+function joinsSeriesPlaylist({ owner, meta }: { owner: StoryOwner | undefined; meta: VideoMeta }): boolean {
+  const singleOrEpisode = !meta.compilation || Boolean(meta.compilation.episode);
+
+  return singleOrEpisode && !isFootballStory(owner);
 }
 
 /**
@@ -305,7 +348,7 @@ export async function publishToYoutube(videoId: number, files: YoutubePublicatio
     track.log("youtube", "Upload video dài");
     const life = isLifeStory(ser);
     const publicationChannel = meta.lifeMetadataVersion ? auth.channel : undefined;
-    const tags = cleanTags(meta.tags, life, publicationChannel);
+    const tags = uploadTags({ owner: ser, tags: meta.tags, life, publicationChannel });
     const upload = { file: files.long, title: noAngle(meta.title), description: noAngle(meta.description), tags, publishAt };
     const id = await uploadVideo(token, upload, markBeforeTransfer({ videoId, receipt }));
     // Lưu id ngay: lỗi ở bước sau cũng không upload trùng lần nữa.
@@ -317,7 +360,7 @@ export async function publishToYoutube(videoId: number, files: YoutubePublicatio
     track.tick("youtube", "long", `Video dài: youtu.be/${id}`);
 
     // Video chương tự vào danh sách phát của bộ truyện (bản gộp 5 chương cũ thì không — tránh lặp nội dung; tập ngày thì có).
-    if (!meta.compilation || meta.compilation.episode) {
+    if (joinsSeriesPlaylist({ owner: ser, meta })) {
       const [ch] = await db().select({ seriesId: chapters.seriesId }).from(chapters).where(eq(chapters.id, v.chapterId));
       await addToSeriesPlaylist(ch.seriesId, id).then(
         (pl) => track.log("youtube", `Đã thêm vào danh sách phát ${playlistUrl(pl)}`),

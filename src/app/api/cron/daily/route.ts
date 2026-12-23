@@ -46,6 +46,29 @@ async function pruneCallLogQuietly(): Promise<number> {
 /** Hạn chót (từ lúc route bắt đầu) cho bước đọc lượt xem 2 ngày đầu, trước `maxDuration` 300s. */
 const EARLY_VIEWS_DEADLINE_MS = 260_000;
 
+const FOOTBALL_DISPATCH_TIMEOUT_MS = 10_000;
+
+async function dispatchFootball(token: string): Promise<void> {
+  const url = dispatchUrl(process.env.GITHUB_REPOSITORY ?? process.env.GH_REPO, "football.yml");
+  if (!url) {
+    return;
+  }
+
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "Content-Type": "application/json" },
+      body: JSON.stringify({ ref: "main" }),
+      signal: AbortSignal.timeout(FOOTBALL_DISPATCH_TIMEOUT_MS),
+    });
+    if (!response.ok) {
+      console.warn(`Không gọi được football.yml: GitHub ${response.status}`);
+    }
+  } catch (error) {
+    console.warn("Không gọi được football.yml:", error);
+  }
+}
+
 export async function GET(req: Request) {
   const startedAt = Date.now();
   const why = cronAuth(req.headers.get("authorization"), process.env.CRON_SECRET);
@@ -60,6 +83,10 @@ export async function GET(req: Request) {
   if (!url || !token) return Response.json({ error: "thiếu GH_TOKEN hoặc GITHUB_REPOSITORY" }, { status: 503 });
 
   const maintenanceOnly = await studioAiPaused().catch(() => true);
+  if (!maintenanceOnly) {
+    await dispatchFootball(token);
+  }
+
   const inputs = maintenanceOnly ? { maintenance_only: true } : undefined;
   const res = await fetch(url, {
     method: "POST",

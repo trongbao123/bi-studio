@@ -242,6 +242,28 @@ function confirmPair({ pair, claims, window, fixtures }: PairRequest): Confirmed
 }
 
 /**
+ * Khoá một trận đã nêu: cặp đội không phân thứ tự và ngày đá, để bản sau không kể lại như tin mới.
+ * @param result - trận đã xác nhận
+ * @returns khoá lưu cùng khung
+ */
+export function confirmedMatchKey({ home, away, day }: Pick<ConfirmedMatch, "home" | "away" | "day">): string {
+  const pair = [home, away].toSorted().join("|");
+
+  return `${pair}:${day}`;
+}
+
+/**
+ * Trận chưa bản nào nêu.
+ * @param query - trận đã xác nhận và khoá các trận đã nêu
+ * @returns các trận còn mới, giữ thứ tự
+ */
+export function unreportedResults<Result extends Pick<ConfirmedMatch, "home" | "away" | "day">>({ results, reported = [] }: { results: Result[]; reported?: string[] }): Result[] {
+  const told = new Set(reported);
+
+  return results.filter((result) => !told.has(confirmedMatchKey(result)));
+}
+
+/**
  * Tỉ số giải ngoài Ngoại hạng Anh mà ít nhất hai báo nêu khớp; trận có trong FPL thì để FPL.
  *
  * @remarks Đọc chữ gốc của báo, trước khi gỡ tỉ số. Báo dịch hay chép nhau mà không dẫn nguồn và không trùng nguyên câu vẫn bị tính là hai nguồn.
