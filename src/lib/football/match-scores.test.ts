@@ -3,7 +3,7 @@ import { buildFootballDossier, stripScores } from "./dossier";
 import { FootballEdition } from "./enums/FootballEdition.enum";
 import { NewsLang } from "./enums/NewsLang.enum";
 import type { PremierLeagueFixture } from "./fixtures";
-import { confirmFootballResults } from "./match-scores";
+import { confirmedMatchKey, confirmFootballResults, unreportedResults } from "./match-scores";
 import { buildStory, footballNewsWindow, type IdentifiedArticle } from "./stories";
 import { detectFootballTeams } from "./teams";
 
@@ -201,6 +201,24 @@ describe("hồ sơ", () => {
     expect(confirmed.title).toBe("Kết quả đã xác nhận");
     expect(confirmed.text).toContain("Hoàng Anh Gia Lai 1-0 Hồng Lĩnh Hà Tĩnh");
     expect(confirmed.text).toContain("Một, Hai");
+  });
+});
+
+describe("bản sau không kể lại tỉ số bản trước đã nêu", () => {
+  const results = confirm(pairOfReports(HAGL_A, HAGL_B));
+  const [key] = results.map(confirmedMatchKey);
+
+  it("khoá gồm cặp đội (không phân thứ tự) và ngày đá", () => {
+    const [first] = results;
+
+    expect(confirmedMatchKey({ ...first, home: first.away, away: first.home })).toBe(key);
+    expect(confirmedMatchKey({ ...first, day: "01/01" })).not.toBe(key);
+  });
+
+  it("trận đã nêu thì loại, chưa nêu thì giữ", () => {
+    expect(unreportedResults({ results, reported: [key] })).toEqual([]);
+    expect(unreportedResults({ results, reported: ["khác"] })).toEqual(results);
+    expect(unreportedResults({ results })).toEqual(results);
   });
 });
 

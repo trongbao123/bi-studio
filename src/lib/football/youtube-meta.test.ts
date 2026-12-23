@@ -11,7 +11,7 @@ import type { FootballScene } from "./scenes";
 import { footballTags, footballVideoMeta } from "./youtube-meta";
 
 const pick = ({ id, ...patch }: Partial<FootballBulletinPick> & { id: string }): FootballBulletinPick => ({
-  id, storyIds: [id], headline: `Arsenal và Man Utd tin ${id}`, outlets: ["BBC"], transfer: TransferState.NOT_TRANSFER, sensitivity: SensitivityLevel.NORMAL,
+  id, storyIds: [id], headline: `Arsenal và Man Utd tin ${id}`, outlets: ["BBC"], transfer: TransferState.NONE, sensitivity: SensitivityLevel.NORMAL,
   region: FootballRegion.ENGLAND, court: false, unconfirmed: false, links: [{ outlet: "BBC", url: `https://www.bbc.co.uk/sport/${id}` }], ...patch,
 });
 

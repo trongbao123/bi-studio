@@ -70,6 +70,10 @@ const MINUTE = 60_000;
 const morning = footballSlot({ date: "2026-12-23", edition: FootballEdition.MORNING });
 const at = (minutes: number) => new Date(morning.startsAt.getTime() + minutes * MINUTE);
 const STORY_IDS = ["s1", "s2", "s3", "s4", "s5"];
+const CONFIRMED = {
+  home: "Inter Milan", away: "AC Milan", homeScore: 1, awayScore: 0, kickoff: new Date("2026-12-22T05:00:00.000Z"), league: "Serie A", sources: ["BBC", "ESPN"],
+  venueKnown: true, penalties: null, day: "22/12", articleIds: ["s1a"],
+};
 
 let client: ReturnType<typeof postgres>;
 let database: ReturnType<typeof drizzle<typeof schema>>;
@@ -92,7 +96,7 @@ const onlyVideo = async () => {
   return rows[0];
 };
 const sentTexts = () => fake.notify.mock.calls.map(([text]) => String(text));
-const run = () => footballAuto(seriesId);
+const run = () => footballAuto({ seriesId });
 
 const story = (id: string) => ({
   id, title: `Arsenal tin ${id}`, lang: NewsLang.EN, outlets: ["BBC"], publishedAt: new Date("2026-12-22T20:00:00.000Z"),
@@ -106,10 +110,10 @@ const news = ({ enough = true }: { enough?: boolean } = {}) => {
   const dossier = { topic: "Bản tin", sources: [], fetchedAt: "2026-12-23T01:00:00.000Z" };
   const window = { start: new Date("2026-12-22T11:00:00.000Z"), end: morning.startsAt };
 
-  return { window, stories, fixtures: [], resultIds: [], dossier, enough };
+  return { window, stories, fixtures: [], resultIds: [], confirmedResults: [CONFIRMED], dossier, enough };
 };
 const pick = (id: string) => ({
-  id, storyIds: [id], headline: `Arsenal tin ${id}`, outlets: ["BBC"], transfer: id === "s2" ? TransferState.RUMOUR : TransferState.NOT_TRANSFER,
+  id, storyIds: [id], headline: `Arsenal tin ${id}`, outlets: ["BBC"], transfer: id === "s2" ? TransferState.RUMOUR : TransferState.NONE,
   sensitivity: SensitivityLevel.NORMAL, region: FootballRegion.ENGLAND, court: false, unconfirmed: false,
 });
 const outcome = (status = FootballScriptStatus.READY) => {
@@ -264,6 +268,23 @@ describe.skipIf(!TEST_DATABASE_URL)("FOOTBALL-CHANNEL lát 6a: điều phối, d
     expect(input.stories).toHaveLength(4);
   });
 
+  it("tỉ số giải ngoài FPL: vào khâu viết, lưu trong bản tin để dựng lại, bản tối được báo là đã nêu", async () => {
+    fake.render.mockRejectedValueOnce(new Error("ffmpeg lỗi"));
+    await expect(run()).rejects.toThrow("ffmpeg lỗi");
+    await run();
+
+    const [{ confirmed }] = fake.produce.mock.calls[0];
+    expect(confirmed).toEqual([expect.objectContaining({ home: "Inter Milan", homeScore: 1 })]);
+    const [{ bulletin }] = await client`select dossier->'bulletin' as bulletin from chapters`;
+    expect(bulletin.confirmed).toEqual([expect.objectContaining({ home: "Inter Milan", league: "Serie A" })]);
+    expect((await edition()).matchKeys).toHaveLength(1);
+
+    await setClock(footballSlot({ date: "2026-12-23", edition: FootballEdition.EVENING }).startsAt);
+    await run();
+
+    expect(fake.collect.mock.calls.at(-1)?.[0].reportedMatches).toEqual((await edition()).matchKeys);
+  });
+
   it("AC-1 hai job cùng lúc: một job làm, job kia thoát", async () => {
     const outcomes = await Promise.all([run(), run()]);
 
@@ -360,7 +381,7 @@ describe.skipIf(!TEST_DATABASE_URL)("FOOTBALL-CHANNEL lát 6a: điều phối, d
     await expect(run()).resolves.toBe(FootballAutoOutcome.PAUSED);
     fake.paused.mockResolvedValue(false);
     const other = await addSeries({ genre: "chuyện đời", channel: "chuyen-doi" });
-    await expect(footballAuto(other)).resolves.toBe(FootballAutoOutcome.IDLE);
+    await expect(footballAuto({ seriesId: other })).resolves.toBe(FootballAutoOutcome.IDLE);
     expect(await edition()).toBeUndefined();
     expect(fake.collect).not.toHaveBeenCalled();
   });
@@ -478,7 +499,7 @@ describe.skipIf(!TEST_DATABASE_URL)("FOOTBALL-CHANNEL lát 6a: điều phối, d
   });
 
   const historyVideo = async () => {
-    const historyId = await addSeries({ genre: "lịch sử", channel: "lich-su", autopilot: false });
+    const historyId = await addSeries({ genre: "Lịch sử", channel: "lich-su", autopilot: false });
     const [chapter] = await database.insert(schema.chapters).values({ seriesId: historyId, number: 1, title: "t", outline: "o", content: "c", status: "approved" }).returning();
     const [video] = await database.insert(schema.videos).values({
       chapterId: chapter.id, status: "ready", uploadStatus: "uploading", assets: { "long.mp4": 17 },

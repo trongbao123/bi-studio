@@ -34,6 +34,14 @@ describe("bản tin lưu cùng chương", () => {
     expect(parse(bare).fixtures).toBeUndefined();
   });
 
+  it("tỉ số giải ngoài FPL khứ hồi được; bản cũ không có trường vẫn đọc được", () => {
+    const confirmed = [{ home: "Inter", away: "Milan", homeScore: 1, awayScore: 0, kickoff, league: "Serie A", sources: ["BBC", "ESPN"] }];
+    const value = JSON.parse(JSON.stringify({ ...bulletin, confirmed }));
+
+    expect(parse(value).confirmed).toEqual(confirmed);
+    expect(parse(stored()).confirmed).toBeUndefined();
+  });
+
   it("bỏ trường thừa của tin biên tập để không lưu cả bài báo", () => {
     const fat = { ...stored(), picks: [{ ...pick, stories: [{ body: "x" }], evidence: [], notes: [] }] };
     expect(parse(fat).picks).toEqual([pick]);

@@ -147,6 +147,14 @@ describe("AC-2 M7 lịch sử cho khung sau", () => {
     expect(footballHistory({ entries, slot, nowMs, videos: videoStates([[1, false]]) })).toEqual(nothing);
   });
 
+  it("khoá trận giải ngoài FPL của bản đã nêu đi theo lịch sử; bản ghi cũ thiếu trường vẫn đọc được", () => {
+    const entries = [entry({ date: "2026-12-22", edition: FootballEdition.EVENING, patch: { ...used, matchKeys: ["a|b:22/12"] } })];
+
+    expect(footballHistory({ entries, slot, nowMs, videos: videoStates([[1, true]]) }).reportedMatches).toEqual(["a|b:22/12"]);
+    const old = [entry({ date: "2026-12-22", edition: FootballEdition.EVENING, patch: used })];
+    expect(footballHistory({ entries: old, slot, nowMs, videos: videoStates([[1, true]]) }).reportedMatches).toBeUndefined();
+  });
+
   it("bản chưa đăng còn hạn đăng thì tính; video đã bị xoá thì không", () => {
     const morningNow = footballSlot({ date: "2026-12-23", edition: FootballEdition.MORNING }).buildBy.getTime();
     const later = footballSlot({ date: "2026-12-23", edition: FootballEdition.EVENING });

@@ -120,7 +120,7 @@ describe("m2 m3 m4 chữ và tên đội", () => {
 
 describe("m5 trận xác nhận muộn", () => {
   const fixtures = parsePremierLeagueFixtures({
-    rows: [{ id: 9, kickoff_time: "2026-12-22T20:00:00Z", finished: true, started: true, team_h: 6, team_a: 2, team_h_score: 0, team_a_score: 2 }],
+    rows: [{ id: 9, kickoff_time: "2026-12-22T18:00:00Z", finished: true, started: true, team_h: 6, team_a: 2, team_h_score: 0, team_a_score: 2 }],
     bootstrap: { teams: [{ id: 2, name: "Aston Villa" }, { id: 6, name: "Chelsea" }] },
   });
   const textWith = (reportedResults?: number[]) =>
