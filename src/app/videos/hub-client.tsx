@@ -6,6 +6,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, u
 import type { ActionState } from "@/app/actions";
 import { rerenderAction, retryPublishAction } from "@/app/actions";
 import { approveVideo, returnVideo } from "@/app/studio/actions";
+import { bulkPublishQuestion, confirmMetadataPublish } from "@/lib/story/metadata-hold";
 import { useVideoTool, VideoToolResultNote, VIDEO_TOOL_COPY } from "@/components/flow/video-tools";
 import type { VideoToolId } from "@/lib/flow/video-tools";
 
@@ -33,11 +34,11 @@ function pressHotkeyButton(key: string) {
 }
 
 /**
- * Vỏ client của trang Video: giữ tập video đang chọn (bulk) và phím tắt J/K (lên/xuống), X (chọn),
- * A (duyệt), R (trả về), Enter (mở tiến trình), Esc (bỏ chọn). Danh sách vẫn render ở server.
- * `filterQuery`: query string bộ lọc hiện tại (không có `v`) — để J/K đổi video mà giữ bộ lọc.
+ * Bọc danh sách video: chọn nhiều, phím tắt và thanh thao tác hàng loạt.
+ * @param props - thứ tự video đang hiện, video đang mở, query lọc và video còn lỗi metadata
+ * @returns danh sách kèm thanh thao tác
  */
-export function VideoHub({ order, active, filterQuery, children }: { order: number[]; active: number | null; filterQuery: string; children: React.ReactNode }) {
+export function VideoHub({ order, active, filterQuery, metadataPending = [], children }: { order: number[]; active: number | null; filterQuery: string; metadataPending?: readonly number[]; children: React.ReactNode }) {
   const [picked, setIds] = useState<Set<number>>(new Set());
   const router = useRouter();
   // Chỉ tính những video còn trên trang (đổi tab/trang) để thanh bulk không đếm sai.
@@ -90,7 +91,7 @@ export function VideoHub({ order, active, filterQuery, children }: { order: numb
     document.querySelector(`[data-video-row="${active}"]`)?.scrollIntoView({ block: "nearest" });
   }, [active]);
 
-  return <SelectionContext.Provider value={selection}>{children}<BulkBar /></SelectionContext.Provider>;
+  return <SelectionContext.Provider value={selection}>{children}<BulkBar metadataPending={metadataPending} /></SelectionContext.Provider>;
 }
 
 /** Ô chọn của một dòng/thẻ. */
@@ -127,8 +128,12 @@ async function runEach(ids: number[], run: (id: number) => Promise<ActionState>)
   return { ok, errors };
 }
 
-/** Thanh nổi khi chọn ≥1 video: render lại / đăng lại hàng loạt. Duyệt KHÔNG làm hàng loạt — duyệt cần xem bản xuất. */
-function BulkBar() {
+/**
+ * Thanh nổi khi chọn ≥1 video: render lại / đăng lại hàng loạt. Duyệt KHÔNG làm hàng loạt — duyệt cần xem bản xuất.
+ * @param props - video còn lỗi metadata trên trang
+ * @returns thanh thao tác, null khi không chọn và không có kết quả
+ */
+function BulkBar({ metadataPending }: { metadataPending: readonly number[] }) {
   const { ids, clear } = useSelection();
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -136,14 +141,21 @@ function BulkBar() {
   const count = ids.size;
   if (!count && !message) return null;
 
-  const run = (label: string, action: (id: number) => Promise<ActionState>) => {
-    if (!window.confirm(`${label} ${count} video?`)) return;
+  const run = (label: string, action: (id: number) => Promise<ActionState>, question = `${label} ${count} video?`) => {
+    if (!window.confirm(question)) return;
     startTransition(async () => {
       const { ok, errors } = await runEach([...ids], action);
       setMessage(`${label}: ${ok}/${count} video.${errors.length ? ` Lỗi — ${errors.slice(0, 3).join("; ")}` : ""}`);
       clear();
       router.refresh();
     });
+  };
+
+  const republishQuestion = () => {
+    const selected = [...ids];
+    const pendingIds = new Set(metadataPending);
+
+    return bulkPublishQuestion(selected, pendingIds);
   };
 
   return (
@@ -156,7 +168,7 @@ function BulkBar() {
           <button type="button" disabled={pending} onClick={() => run("Render lại", rerenderAction)} className="btn-secondary inline-flex items-center gap-1.5 !px-2.5 !py-1 text-xs max-lg:!min-h-11">
             {pending ? <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> : <RotateCcw className="size-3.5" aria-hidden="true" />} Render lại
           </button>
-          <button type="button" disabled={pending} onClick={() => run("Đăng lại", retryPublishAction)} className="btn-secondary inline-flex items-center gap-1.5 !px-2.5 !py-1 text-xs max-lg:!min-h-11">
+          <button type="button" disabled={pending} onClick={() => run("Đăng lại", retryPublishAction, republishQuestion())} className="btn-secondary inline-flex items-center gap-1.5 !px-2.5 !py-1 text-xs max-lg:!min-h-11">
             <Send className="size-3.5" aria-hidden="true" /> Đăng lại
           </button>
           <button type="button" onClick={clear} className="icon-btn ml-auto !size-7 text-muted max-lg:!size-11" aria-label="Bỏ chọn (Esc)" title="Bỏ chọn (Esc)">
@@ -192,10 +204,16 @@ type PanelActionProps = {
   canRepublish: boolean;
   /** Video chờ duyệt/giữ lại và chưa đăng: chạy lại riêng bước chấm QC. */
   canRequc?: boolean;
+  /** Lỗi metadata còn lại; có thì hỏi lại trước khi duyệt/đăng. */
+  metadataIssues?: readonly string[] | null;
 };
 
-/** Nút hành động trong panel phải. `data-hotkey` để phím A/R bấm đúng nút này. Người gọi đặt `key={videoId}` để đổi video là reset form. */
-export function PanelActions({ videoId, canApprove, assetId, canRerender, canRepublish, canRequc = false }: PanelActionProps) {
+/**
+ * Nút hành động trong panel phải. `data-hotkey` để phím A/R bấm đúng nút này. Người gọi đặt `key={videoId}` để đổi video là reset form.
+ * @param props - video, các việc được phép và lỗi metadata còn lại
+ * @returns cụm nút, null khi không có việc
+ */
+export function PanelActions({ videoId, canApprove, assetId, canRerender, canRepublish, canRequc = false, metadataIssues }: PanelActionProps) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [result, setResult] = useState<ActionState>({});
@@ -208,13 +226,18 @@ export function PanelActions({ videoId, canApprove, assetId, canRerender, canRep
     if (next.ok) router.refresh();
   });
 
+  const publish = (run: () => Promise<ActionState>) => {
+    if (confirmMetadataPublish(metadataIssues, (message) => window.confirm(message))) act(run);
+  };
+
   if (!canApprove && !canRerender && !canRepublish && !canRequc) return null;
+
   return (
     <div className={ACTIONS_BAR}>
       <div className="flex gap-2 lg:flex-wrap">
         {canApprove && (
           <>
-            <button type="button" data-hotkey="approve" disabled={pending || !assetId} onClick={() => act(() => approveVideo(videoId, assetId))}
+            <button type="button" data-hotkey="approve" disabled={pending || !assetId} onClick={() => publish(() => approveVideo(videoId, assetId))}
               title={assetId ? "Duyệt đăng (A)" : "Chưa có bản xuất long.mp4"} className={`btn-primary ${ACTION_BUTTON}`}>
               Duyệt đăng <kbd className="rounded bg-black/25 px-1 text-xs max-lg:hidden">A</kbd>
             </button>
@@ -237,7 +260,7 @@ export function PanelActions({ videoId, canApprove, assetId, canRerender, canRep
           </button>
         )}
         {canRepublish && (
-          <button type="button" disabled={pending} onClick={() => act(() => retryPublishAction(videoId))}
+          <button type="button" disabled={pending} onClick={() => publish(() => retryPublishAction(videoId))}
             className={`btn-secondary ${ACTION_BUTTON}`}>
             <Send className="size-3.5" aria-hidden="true" /> Đăng lại
           </button>

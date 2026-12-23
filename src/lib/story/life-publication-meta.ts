@@ -354,6 +354,17 @@ export function composeLifePublication(publication: LifePublicationInput) {
     throw new Error(issues.join(" "));
   }
 
+  const composed = assembleLifePublication(publication);
+
+  return composed;
+}
+
+/**
+ * Ghép như `composeLifePublication` nhưng không chặn lỗi; chỉ dùng cho bản chủ kênh sẽ sửa tay trước khi đăng.
+ * @param publication - Bản nháp, truyện, kênh và bộ thẻ thể loại.
+ * @returns Tiêu đề, mô tả và thẻ đã ghép.
+ */
+export function assembleLifePublication(publication: LifePublicationInput) {
   const title = publication.draft.title.trim();
   const marks = lifeTimestampLines(publication.timestamps ?? []);
   const description = composedDescription(publication, marks);

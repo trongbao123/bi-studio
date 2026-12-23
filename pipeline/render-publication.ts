@@ -49,7 +49,7 @@ async function reserveNextOrderedUpload(channel: string): Promise<number | null>
     for (const row of prefix) {
       const publishAt = slots.get(row.id)!;
       const assetId = row.meta?.renderAutoPublishAsset;
-      const requiresOwnerPublication = row.manualPublication || row.meta?.slimRewriting || row.meta?.elderRewriteState || requiresEditorApproval(row);
+      const requiresOwnerPublication = row.manualPublication || row.meta?.slimRewriting || row.meta?.elderRewriteState || row.meta?.metadataIssues?.length || requiresEditorApproval(row);
       const readyForUpload = row.status === READY_VIDEO_STATUS && !requiresOwnerPublication;
       const upload = readyForUpload && row.autoPublish && row.uploadStatus === UNRESERVED_UPLOAD_STATUS && assetId && assetId === row.assets[LONG_VIDEO_ASSET];
       await tx.update(videos).set({

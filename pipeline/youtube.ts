@@ -19,6 +19,7 @@ import { aiDisclosedStatus } from "@/lib/youtube-status";
 import { CrewRecorder, runUrl } from "./crew";
 import { Tracker } from "./progress";
 import { isLifeStory } from "@/lib/story/life";
+import { METADATA_HOLD_REASON } from "@/lib/story/metadata-hold";
 import { keepOrNextSlot } from "./schedule";
 import { DEFAULT_THUMB, pickBestThumb, type ThumbId, type ThumbScores } from "./thumb-plan";
 import { scoreThumbnail } from "./vidiq";
@@ -119,7 +120,7 @@ export async function autoPublishEligible(videoId: number, currentQc?: typeof vi
     .innerJoin(chapters, eq(chapters.id, videos.chapterId))
     .innerJoin(series, eq(series.id, chapters.seriesId))
     .where(eq(videos.id, videoId));
-  const requiresOwnerPublication = row?.manualPublication || row?.meta?.elderRewriteState || row?.meta?.slimRewriting;
+  const requiresOwnerPublication = row?.manualPublication || row?.meta?.elderRewriteState || row?.meta?.slimRewriting || row?.meta?.metadataIssues?.length;
   if (requiresOwnerPublication) {
     return false;
   }
@@ -167,6 +168,9 @@ async function retainUploadReservation({ video: v, ownerPublication }: ReservedU
     }
     if (!ownerPublication && v.meta?.elderRewriteState) {
       throw new Error("Video viết lại chờ chủ kênh đăng tay.");
+    }
+    if (!ownerPublication && v.meta?.metadataIssues?.length) {
+      throw new Error(`${METADATA_HOLD_REASON} — chỉ đăng khi chủ kênh tự bấm Đăng.`);
     }
     if (await hasLifeElderVideoPublicationHold({ videoId: v.id, ownerPublication })) {
       throw new Error("Video hoặc bản gộp đang giữ, đã thu hồi hoặc chờ chủ kênh đăng tay.");

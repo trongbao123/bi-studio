@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import type { ActionState } from "@/app/actions";
+import { confirmMetadataPublish } from "@/lib/story/metadata-hold";
 import type { EditorPublishKind } from "@/lib/radio-editor/desk-policy";
 import { queueRadioExport } from "../edit/export-action";
 import { reviewRadioExport } from "../edit/publish-action";
@@ -19,6 +20,8 @@ export interface WorkbenchActionsSource {
   assetId: number | null;
   /** Dữ liệu biên tập Chuyện đời, null với kênh khác. */
   editor: WorkbenchEditorBundle | null;
+  /** Lỗi metadata còn lại; có thì Duyệt/Đăng phải được xác nhận. */
+  metadataIssues?: readonly string[] | null;
 }
 
 /** Thông báo kết quả gần nhất của một việc. */
@@ -44,9 +47,9 @@ const EXPORT_QUEUED_MESSAGE = "Đã xếp hàng xuất video.";
  * @param source - Video, bản xuất và dữ liệu biên tập.
  * @returns Việc cho từng loại nút chính, cờ bận và thông báo gần nhất.
  */
-export function useWorkbenchActions({ videoId, assetId, editor }: WorkbenchActionsSource) {
+export function useWorkbenchActions({ videoId, assetId, editor, metadataIssues }: WorkbenchActionsSource) {
   const router = useRouter();
-  const owner = useOwnerActions(videoId, assetId);
+  const owner = useOwnerActions(videoId, assetId, metadataIssues);
   const [isPending, startTransition] = useTransition();
   const [notice, setNotice] = useState<ActionNotice>(NO_NOTICE);
 
@@ -66,6 +69,8 @@ export function useWorkbenchActions({ videoId, assetId, editor }: WorkbenchActio
   };
   const review = (kind: EditorPublishKind) => {
     if (!editor || editor.desk.assetId === null) return;
+
+    if (!confirmMetadataPublish(metadataIssues, (message) => window.confirm(message))) return;
 
     const reviewedAssetId = editor.desk.assetId;
     runEditorAction(() => reviewRadioExport({ videoId, assetId: reviewedAssetId, kind }));

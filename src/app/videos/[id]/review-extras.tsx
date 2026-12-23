@@ -1,4 +1,5 @@
 import { CircleAlert } from "lucide-react";
+import { MetadataHoldNotice } from "@/components/flow/metadata-hold-notice";
 import { OwnerFeedback } from "@/components/owner-feedback";
 import { RewriteHoldNotice } from "@/components/flow/rewrite-hold-notice";
 import { availableVideoTools } from "@/lib/flow/video-tools";
@@ -48,6 +49,7 @@ export async function ReviewExtras({ detail, hold }: ReviewExtrasProps) {
           <p className="text-sm leading-relaxed">{extras.scriptIssuesText}</p>
         </section>
       )}
+      <MetadataHoldNotice issues={panel.metadataIssues} />
       {extras.showHold && <QcHoldNotice hold={hold} canJump={Boolean(longAssetId)} />}
       {extras.showFeedback && <OwnerFeedback chapterId={panel.chapterId} />}
       {extras.showTools && (

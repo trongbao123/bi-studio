@@ -74,10 +74,11 @@ export function describeWorkbenchView(detail: VideoDetail): WorkbenchViewParts {
   const rows = describeQcRows({ byCriterion, passScore, issues });
   const cpuBudgetExhausted = Boolean(qc?.cpuBudgetExhausted);
   const hold = describeQcHold({ score, passScore, aiUnavailable, cpuBudgetExhausted, issues });
-  const box = describeOwnerBox({
+  const ownerBox = describeOwnerBox({
     flow, phase, videoId: card.id, chapterId: panel.chapterId, hasExport: Boolean(longAssetId),
     canApprove: detail.canApprove, canRerender: detail.canRerender, canRepublish: detail.canRepublish, isLoginExpired: detail.isLoginExpired, qcRows: rows, editChapterHref: detail.editChapterHref, now,
   });
+  const box = { ...ownerBox, metadataIssues: panel.metadataIssues };
   const poster = card.ytThumb ?? (card.hasThumb ? assetUrl(card.id, card.thumbFile, card.thumbVersion) : undefined);
   const title = detail.title ?? videoTitle(card);
   const refreshMs = pipelineRefreshMs({ progress: detail.progress, status: card.status, updatedAt: panel.updatedAt, nowMs: now.getTime() });

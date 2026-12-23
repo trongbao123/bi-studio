@@ -13,6 +13,7 @@ import { pageList } from "@/lib/paging";
 import { type VideoKind, videoCards, videoCount, videoSeriesFacets } from "@/lib/studio";
 import { readVideoInsightsSnapshot } from "@/lib/video-insights-snapshot";
 import { readStatsSnapshot } from "@/lib/youtube-stats";
+import { metadataPendingIds } from "@/lib/story/metadata-hold-store";
 import { SelectAll, VideoHub } from "./hub-client";
 import { PanelSheet } from "./panel-sheet";
 import { groupVideoErrors } from "./video-error";
@@ -238,11 +239,12 @@ async function ListView({ q, channel, total }: { q: Query; channel: string | nul
   const active = q.open ?? list[0].id;
   const order = list.map((v) => v.id);
   const scores = await reviewScores(order);
+  const metadataPending = await metadataPendingIds(order);
   const now = new Date();
   const filterQuery = href(q, { page: q.page }).split("?")[1] ?? "";
 
   return (
-    <VideoHub order={order} active={active} filterQuery={filterQuery}>
+    <VideoHub order={order} active={active} filterQuery={filterQuery} metadataPending={metadataPending}>
       <LiveRefresh initial={stats.metaAt} />
       {q.status.id === "failed" && <Suspense fallback={null}><FailedErrorBanner q={q} channel={channel} /></Suspense>}
       <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(360px,420px)] 2xl:grid-cols-[minmax(0,1fr)_480px]">
@@ -289,8 +291,10 @@ async function Board({ q, channel }: { q: Query; channel: string | null }) {
     list: await videoCards({ ...filter, statuses: col.statuses, limit: BOARD_COLUMN_SIZE }),
   })));
   const order = columns.flatMap((c) => c.list.map((v) => v.id));
+  const metadataPending = await metadataPendingIds(order);
+
   return (
-    <VideoHub order={order} active={null} filterQuery="">
+    <VideoHub order={order} active={null} filterQuery="" metadataPending={metadataPending}>
       <div className="grid snap-x auto-cols-[minmax(240px,1fr)] grid-flow-col gap-3 overflow-x-auto pb-2">
         {columns.map(({ col, total, list }) => (
           <section key={col.id} aria-label={col.label} className="flex min-h-40 snap-start flex-col rounded-lg border border-border bg-surface-1/60">

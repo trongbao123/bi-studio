@@ -176,6 +176,8 @@ export interface OwnerBox {
   secondary: OwnerButton | null;
   /** Hiện lối "Trả về kèm ghi chú". */
   canReturn: boolean;
+  /** Lỗi metadata còn lại; có thì hỏi lại trước khi duyệt/đăng. */
+  metadataIssues?: readonly string[] | null;
 }
 
 /** Đầu vào dựng hộp Việc của bạn. */

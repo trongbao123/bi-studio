@@ -15,7 +15,8 @@ import { PanelActions, PanelTools } from "./hub-client";
 import { QcJumpButton } from "./panel-sheet";
 import { PanelShorts } from "./panel-shorts";
 import { ScoreTile } from "./score-chips";
-import { classifyVideoError } from "./video-error";
+import { MetadataHoldNotice } from "@/components/flow/metadata-hold-notice";
+import { classifyVideoError, METADATA_HOLD_CLASS, QC_REVIEW_CLASS } from "./video-error";
 import { STAGE, formatDuration } from "./video-row";
 
 const VN_TIME: Intl.DateTimeFormatOptions = { timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" };
@@ -84,18 +85,21 @@ export async function VideoPanel({ id }: { id: number }) {
           </section>
         )}
 
-        {!panel.editableChapter && error && !(hold && classifyVideoError(error).id === "qc-review") && <ErrorNotice message={error} />}
+        {showsErrorNotice(panel, error, Boolean(hold)) && error && <ErrorNotice message={error} />}
 
         <div className="flex gap-3">
           {longAssetId && <ScoreTile label="Điểm QC" value={scores?.qc ?? null} />}
           <ScoreTile label="Lần chấm kịch bản gần nhất" value={scores?.doctor ?? null} />
         </div>
 
+        <MetadataHoldNotice issues={panel.metadataIssues} />
+
         {/* Key riêng từng khối: hai con anh em cùng key={video.id} làm router.refresh nhân bản cụm nút (RCA PANEL-DUP-KEY). */}
         <PanelActions
           key={`actions-${video.id}`}
           videoId={video.id}
           assetId={longAssetId}
+          metadataIssues={panel.metadataIssues}
           canApprove={canApprove}
           canRerender={!panel.editableChapter && tools.includes("rerender")}
           canRepublish={!published && video.status === "ready" && video.uploadStatus === "failed"}
@@ -129,10 +133,29 @@ export async function VideoPanel({ id }: { id: number }) {
   );
 }
 
+/**
+ * Lý do đã có khối riêng (QC giữ, metadata chưa đạt) thì không lặp trong khung lỗi.
+ * @param panel - chương sửa được và lỗi metadata của video
+ * @param error - lỗi đang lưu
+ * @param hasHold - đã hiện khối "Vì sao bị giữ"
+ * @returns còn cần khung lỗi
+ */
+function showsErrorNotice(panel: { editableChapter: boolean; metadataIssues: readonly string[] | null }, error: string | null, hasHold: boolean): boolean {
+  if (panel.editableChapter || !error) {
+    return false;
+  }
+
+  const { id } = classifyVideoError(error);
+  const hasIssues = Boolean(panel.metadataIssues?.length);
+  const shownElsewhere = new Set([hasHold && QC_REVIEW_CLASS, hasIssues && METADATA_HOLD_CLASS]);
+
+  return !shownElsewhere.has(id);
+}
+
 /** Lỗi: nhãn + cách sửa tiếng Việt là dòng chính; chuỗi gốc kỹ thuật gập trong "Chi tiết lỗi gốc". */
 function ErrorNotice({ message }: { message: string }) {
   const cls = classifyVideoError(message);
-  const review = cls.id === "qc-review";
+  const review = cls.id === QC_REVIEW_CLASS || cls.id === METADATA_HOLD_CLASS;
   const Icon = review ? TriangleAlert : CircleAlert;
   const tone = review ? "border-amber-400/30 bg-amber-500/10 text-amber-100" : "border-danger/30 bg-danger/10 text-red-200";
   return (

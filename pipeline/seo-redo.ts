@@ -15,6 +15,7 @@ import { PUBLIC_TITLE_LIMIT } from "@/lib/story/constants/life-publication.const
 import { loadSecrets } from "@/lib/secrets";
 import { updateYoutubeSnippet } from "@/lib/youtube";
 import { isLifeStory } from "@/lib/story/life";
+import { saveRefreshedMeta } from "@/lib/story/metadata-hold-store";
 import { enrichDescription, segmentsFromText } from "./description";
 import { playlistUrl, seriesPlaylist } from "./playlist";
 import { refreshLifeMetadata, videoMeta } from "./prompts";
@@ -34,7 +35,7 @@ export async function redoSeo(videoId: number) {
     if (v.youtubeVideoId) {
       await updateYoutubeSnippet(v.youtubeVideoId, meta, true);
     }
-    await db().update(videos).set({ meta, updatedAt: new Date() }).where(eq(videos.id, videoId));
+    await saveRefreshedMeta({ videoId, meta, previous: v });
     console.log(`✔ Đã cập nhật metadata theo bản học đối thủ cho video #${videoId}.`);
     return;
   }

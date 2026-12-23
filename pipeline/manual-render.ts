@@ -15,6 +15,7 @@ import { loadSecrets } from "@/lib/secrets";
 import { capOutput, runUrl } from "./crew";
 import { qcDecisionStatus, qcKeptProblems } from "./crew/qc-outcome";
 import { buildHistoryVideo } from "./history-script";
+import { metadataHold, metadataHoldReasons } from "./life-meta-hold";
 import { dedupeArtImages } from "./history-meta";
 import { lifeMusicCredit } from "./render";
 import { lifeMusicPlan } from "./life-score";
@@ -113,8 +114,11 @@ async function persistManualRender({ videoId, jobId, exportName, saved, source, 
     return undefined;
   });
   const { revision } = rendered;
-  const problems = qcKeptProblems(revision);
-  const status = qcDecisionStatus(revision.decision);
+  const metadataIssues = saved.meta?.metadataIssues;
+  const keptProblems = qcKeptProblems(revision);
+  const gate = metadataHold({ decision: revision.decision, issues: metadataIssues, problems: keptProblems });
+  const { problems } = gate;
+  const status = qcDecisionStatus(gate.decision);
   const finishHistory = rendered.kind === "lich-su" && status !== "held";
   const qc = videoQcFromRevision(revision);
   const historyCredits: VideoMeta["historyCredits"] = rendered.kind === "lich-su" ? {
@@ -270,10 +274,13 @@ export async function runOwnerReturn(videoId: number, expectedSourceAssetId?: nu
   } catch (error) {
     const unavailable = error instanceof OwnerReturnSourceUnavailableError;
     const status = error instanceof OwnerReturnUnresolvedError ? "held" : "queued";
+    const failure = error instanceof Error ? error.message.slice(0, 1000) : String(error).slice(0, 1000);
+    const reasons = metadataHoldReasons(saved.meta.metadataIssues);
+    const reason = [failure, ...reasons].join("\n");
     const [released] = await db().update(videos).set({
       status,
       meta: sql`${videos.meta} #- '{qcReturn,lease}'`,
-      error: error instanceof Error ? error.message.slice(0, 1000) : String(error).slice(0, 1000),
+      error: reason,
       updatedAt: new Date(),
     }).where(owned).returning({ id: videos.id });
     if (unavailable) return !released;

@@ -25,6 +25,7 @@ import { matchesEditorFormat } from "@/lib/radio-editor/publication";
 import { RADIO_PICTURE } from "./constants/radio-assets.constant";
 import { RadioMediaFile } from "@/lib/radio-editor/enums/RadioMediaFile.enum";
 import { LIFE_STORY_CHANNEL } from "@/lib/story/constants/visual-format.constant";
+import { heldExportPatch } from "./life-meta-hold";
 import { qcDecisionStatus } from "./crew/qc-outcome";
 import { RADIO_ENCODER } from "./constants/radio-compositor.constant";
 import { runUrl } from "./crew";
@@ -420,6 +421,7 @@ export async function runRadioEditorJob(jobId: number) {
       sql`${videos.status} not in ('rendering','published') and ${videos.uploadStatus} in ('none','failed') and ${videos.youtubeVideoId} is null`,
       sql`coalesce(${videos.meta}->>'renderPublicationPending', 'false') <> 'true'`,
       sql`(${videos.assets}->>'long.mp4') IS NOT DISTINCT FROM ${expectedSource}`);
+    const held = heldExportPatch(video.meta?.metadataIssues);
     await withReservedTransaction(async connection => {
       const [owned] = await connection.select({ status: crewJobs.status }).from(crewJobs).where(eq(crewJobs.id, jobId)).for("update");
       if (owned?.status !== RadioJobStatus.Running) {
@@ -429,7 +431,7 @@ export async function runRadioEditorJob(jobId: number) {
       const [accepted] = await connection.update(videos).set({
         status: qcDecisionStatus(qc.decision), uploadStatus: "none", uploadError: null, updatedAt: new Date(), qc, radioClipIds: clipIds,
         assets: sql`${videos.assets} || ${JSON.stringify(aliases)}::jsonb`,
-        meta: sql`(coalesce(${videos.meta}, '{}'::jsonb) - 'renderAutoPublishAsset' - 'renderPublicationPending') || ${revisionMeta}::jsonb`,
+        meta: sql`(coalesce(${videos.meta}, '{}'::jsonb) - 'renderAutoPublishAsset' - 'renderPublicationPending') || ${revisionMeta}::jsonb`, ...held,
       }).where(eligibleVideo).returning({ id: videos.id });
       if (!accepted) {
         throw new RadioEditConflict("Nguồn hoặc trạng thái video đã đổi trước khi hoàn thành.");

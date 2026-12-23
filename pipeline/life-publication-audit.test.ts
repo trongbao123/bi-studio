@@ -1,11 +1,11 @@
 import { fixturePlaybook } from "../tests/fixtures/life-meta-playbook";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Chapter, Series } from "@/db/schema";
-import { textProvider } from "@/lib/ai";
+import { QuotaExhaustedError, textProvider } from "@/lib/ai";
 import { videoMeta, refreshLifeMetadata } from "./prompts";
 
 vi.mock("@/db", () => ({ db: () => ({ select: () => ({ from: () => ({ where: async () => [{ key: "life_meta_playbook_default_v1", value: fixturePlaybook }] }) }) }) }));
-vi.mock("@/lib/ai", () => ({ textProvider: vi.fn() }));
+vi.mock("@/lib/ai", async (original) => ({ ...await original<typeof import("@/lib/ai")>(), textProvider: vi.fn() }));
 vi.mock("@/lib/crew/lessons", () => ({ lessonsFor: vi.fn(async () => []), withCrewLessons: ({ text }: { text: string }) => text }));
 vi.mock("@/lib/youtube", () => ({ loadLifeMetadataChannel: vi.fn(async () => ({ name: "Kênh", url: "https://youtube.com/@kenh" })) }));
 
@@ -97,10 +97,27 @@ describe("LIFE-META-FROM-RIVALS AC5 independent final copy audit", () => {
     expect(result.thumbnailText).toBe(draft.thumbnailText);
   });
 
-  it("blocks unresolved captions after exactly two rewrites", async () => {
+  it("META-GATE-HOLD AC-1 keeps best copy with issues after exactly two rewrites instead of throwing", async () => {
     generateJson.mockImplementation(async (request: { system: string }) => request.system.includes("KIỂM ĐỊNH ĐỘC LẬP") ? { ...passed, thumbnailTextReversal: ["Sai người hành động"] } : draft);
-    await expect(videoMeta({ series, chapter, publication })).rejects.toThrow(/Sai người hành động/u);
+    const result = await videoMeta({ series, chapter, publication });
     expect(generateJson).toHaveBeenCalledTimes(6);
+    expect(result.metadataIssues?.join(" ")).toContain("Sai người hành động");
+    expect(result.title).toBe(draft.title);
+    expect(result.lifePublicationAudit).toBeUndefined();
+  });
+
+  it("META-GATE-HOLD AC-1 falls back to the approved chapter title when the AI title fails audit", async () => {
+    generateJson.mockImplementation(async (request: { system: string }) => request.system.includes("KIỂM ĐỊNH ĐỘC LẬP") ? { ...passed, title: ["Tiêu đề sai chi tiết"] } : draft);
+    const result = await videoMeta({ series, chapter, publication });
+    expect(result.title).toBe(chapter.title);
+    expect(result.metadataIssues?.join(" ")).toContain("Tiêu đề AI không đạt");
+  });
+
+  it("META-GATE-HOLD AC-3 passing metadata carries no issues", async () => {
+    generateJson.mockImplementation(async (request: { system: string }) => request.system.includes("KIỂM ĐỊNH ĐỘC LẬP") ? passed : draft);
+    const result = await videoMeta({ series, chapter, publication });
+    expect(result.metadataIssues).toBeUndefined();
+    expect(result.lifePublicationAudit).toBeDefined();
   });
 
   it("fails closed if the audit omits a field", async () => {
@@ -197,5 +214,78 @@ describe("LIFE-META-FROM-RIVALS AC5 independent final copy audit", () => {
     expect(request.prompt).not.toContain(chapter.summary);
     expect(request.system).not.toContain("[life.meta_system]");
     expect(lifeMetaSchema(fixturePlaybook).shape.titleAlternatives.description).not.toContain("[meta.life_schema_title_alts]");
+  });
+});
+
+describe("META-GATE-HOLD bản công khai chưa đạt", () => {
+  const isAudit = (request: { system: string }) => request.system.includes("KIỂM ĐỊNH ĐỘC LẬP");
+  const rejecting = (finding: Record<string, string[]>) => async (request: { system: string }) => (isAudit(request) ? { ...passed, ...finding } : draft);
+
+  it("AC-12 làm lại SEO mà còn lỗi thì ném, không trả metadata để ghi", async () => {
+    generateJson.mockImplementation(rejecting({ description: ["Sai nguyên nhân"] }));
+    const existing = { title, description: draft.description, tags: draft.tags, shortTitle: "s", shortDescription: "s" };
+    await expect(refreshLifeMetadata({ series, chapter, existing })).rejects.toThrow(/Metadata chưa đạt/u);
+  });
+
+  it("AC-4 bản chủ kênh duyệt còn lỗi khuôn sau mọi lượt thì vẫn ném", async () => {
+    generateJson.mockImplementation(rejecting({}));
+    const reviewedCopy = { title: "Chuyện", description: draft.description, thumbnailText: "CON ĐÓNG CỔNG", thumbnailTextConfront: "CHA TRỞ VỀ", thumbnailTextReversal: "TÔI TRẮNG TAY" };
+    await expect(videoMeta({ series, chapter, publication: { ...publication, reviewedCopy } })).rejects.toThrow(/Metadata chưa đạt/u);
+  });
+
+  it("AC-13 lượt sửa sau ném lỗi thường thì dùng bản đã có kèm lỗi", async () => {
+    generateJson.mockResolvedValueOnce(draft).mockResolvedValueOnce({ ...passed, description: ["Sai nguyên nhân"] }).mockRejectedValueOnce(new Error("schema"));
+    const result = await videoMeta({ series, chapter, publication });
+    expect(result.metadataIssues?.join(" ")).toContain("Sai nguyên nhân");
+  });
+
+  it("AC-13 hết lượt AI thì vẫn ném để video về hàng đợi", async () => {
+    generateJson.mockResolvedValueOnce(draft).mockResolvedValueOnce({ ...passed, description: ["Sai"] }).mockRejectedValueOnce(new QuotaExhaustedError("hết lượt"));
+    await expect(videoMeta({ series, chapter, publication })).rejects.toThrow("hết lượt");
+  });
+
+  it("AC-10 chỉ câu trượt bị loại khỏi danh sách chữ ảnh đã đạt", async () => {
+    generateJson.mockImplementation(rejecting({ thumbnailTextReversal: ["Sai người hành động"] }));
+    const result = await videoMeta({ series, chapter, publication });
+    expect(result.passedCaptionFields).toEqual(["thumbnailText", "thumbnailTextConfront"]);
+  });
+
+  it("AC-14 tiêu đề bị thay thì lỗi nói về tiêu đề đang lưu", async () => {
+    generateJson.mockImplementation(rejecting({ title: ["Tiêu đề bịa nhân vật"] }));
+    const result = await videoMeta({ series, chapter, publication });
+    const issues = result.metadataIssues?.join(" ");
+    expect(issues).not.toContain("Tiêu đề bịa nhân vật");
+    expect(issues).toContain("Dùng số xuất hiện trong truyện");
+    expect(issues).toContain("Tiêu đề AI không đạt");
+  });
+});
+
+describe("META-GATE-HOLD trường metadata rỗng và lỗi chữ ảnh", () => {
+  const isAudit = (request: { system: string }) => request.system.includes("KIỂM ĐỊNH ĐỘC LẬP");
+  const blank = { ...draft, title: "", description: "  ", thumbnailText: "", thumbnailTextConfront: "", thumbnailTextReversal: "" };
+  const always = (copy: typeof draft) => async (request: { system: string }) => (isAudit(request) ? passed : copy);
+
+  it("AC-1 trường rỗng ở lượt đầu vẫn còn lượt sửa", async () => {
+    generateJson.mockResolvedValueOnce({ ...draft, thumbnailTextReversal: "" }).mockResolvedValueOnce(passed).mockResolvedValueOnce(draft).mockResolvedValueOnce(passed);
+    const result = await videoMeta({ series, chapter, publication });
+    expect(result.metadataIssues).toBeUndefined();
+    expect(generateJson.mock.calls[2][0].prompt).toContain("Trường đang trống");
+  });
+
+  it("AC-1 mọi trường rỗng ở mọi lượt: không ném, giữ chờ chủ kênh với phần ghép được", async () => {
+    generateJson.mockImplementation(always(blank));
+    const result = await videoMeta({ series, chapter, publication });
+    expect(generateJson).toHaveBeenCalledTimes(3);
+    expect(result.title).toBe(chapter.title);
+    expect(result.description).toContain("Đăng ký kênh");
+    expect(result.passedCaptionFields).toEqual([]);
+    expect(result.metadataIssues?.join(" ")).toContain("Mô tả: Trường đang trống");
+  });
+
+  it("AC-8 lỗi chữ ảnh ghi rõ ảnh nào và không trùng dòng", async () => {
+    generateJson.mockImplementation(always({ ...draft, thumbnailText: "A", thumbnailTextConfront: "B", thumbnailTextReversal: "C" }));
+    const issues = (await videoMeta({ series, chapter, publication })).metadataIssues ?? [];
+    for (const image of ["Ảnh A", "Ảnh B", "Ảnh C"]) expect(issues.some(issue => issue.startsWith(image))).toBe(true);
+    expect(new Set(issues).size).toBe(issues.length);
   });
 });

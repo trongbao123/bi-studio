@@ -28,6 +28,7 @@ import { VOICES } from "@/lib/flow/voices";
 import { isValidNarrator, NARRATORS_KEY, type NarratorSlot } from "@/lib/tts/vieneu-voices";
 import { availableProviders, canRun, providerFor } from "@/lib/ai";
 import { reserveVideoPublish } from "@/lib/studio-publish";
+import { saveRefreshedMeta } from "@/lib/story/metadata-hold-store";
 import { isStudioAuthorized } from "@/lib/studio-auth";
 import { loadSecrets, saveSecret } from "@/lib/secrets";
 import { IMAGE_ROUTING_KEY, normalizeImageRouting, type ImageRoute, type ProviderId } from "@/lib/ai/routing";
@@ -358,7 +359,8 @@ export async function optimizeSeoAction(videoId: number): Promise<ActionState> {
     };
     const r = life ? await regenerate() : await optimizeMeta(existing, { channel: s.channel, seriesTitle: s.title, chapterNumber: c.number, chapterTitle: c.title, summary: c.summary });
     if (!life && r.score <= r.from) return `Đã thử ${r.rounds} lượt nhưng chưa tăng được điểm (đang ${r.from}). Thử lại hoặc đổi AI viết tiêu đề/mô tả.`;
-    await db().update(videos).set({ meta: r.meta, updatedAt: new Date() }).where(eq(videos.id, videoId));
+
+    await saveRefreshedMeta({ videoId, meta: r.meta, previous: v });
     const notes: string[] = [];
     if (v.youtubeVideoId) {
       try {

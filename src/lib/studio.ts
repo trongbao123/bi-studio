@@ -179,6 +179,7 @@ export async function videoPanel(id: number) {
       heldContent: sql<string | null>`case when ${editableHeldChapter} then ${chapters.content} end`,
       elderProfile: chapters.elderProfile,
       elderOpeningWarning: sql<string | null>`${videos.meta}->>'elderOpeningWarning'`,
+      metadataIssues: sql<string[] | null>`${videos.meta}->'metadataIssues'`,
       slimRewriting: sql<boolean>`coalesce(${videos.meta}->>'slimRewriting', '') = 'true'`,
       qcScore: sql<number | null>`case when jsonb_typeof(${videos.qc}->'score') = 'number' then (${videos.qc}->>'score')::double precision end`,
       qcEngine: sql<"cpu" | "kaggle" | null>`${videos.qc}->>'engine'`,
@@ -198,15 +199,19 @@ export async function videoPanel(id: number) {
     .limit(1);
   if (!row) return null;
 
-  const { heldContent, elderProfile, elderOpeningWarning, ...panelRow } = row;
+  const { heldContent, elderProfile, elderOpeningWarning, metadataIssues, ...panelRow } = row;
   const editableChapter = heldContent !== null && elderProfile !== null;
   const scriptIssues = editableChapter ? lifeElderIssues({ profile: elderProfile, content: heldContent }) : [];
   const { seriesId, chapterId, genre, slimRewriting, qcScore, qcEngine, cpuBudgetExhausted, qcAiUnavailable, qcIssues, uploadError, updatedAt, shorts, ...card } = panelRow;
 
+  const publicCard = toVideoCard(card);
+  const pendingIssues = card.youtubeVideoId ? null : metadataIssues;
+
   return {
-    card: toVideoCard(card),
+    card: publicCard,
     editableChapter, scriptIssues,
     elderOpeningWarning,
+    metadataIssues: pendingIssues,
     seriesId, chapterId, life: isLifeStory({ genre }), slimRewriting, qcScore, qcEngine, qcAiUnavailable, cpuBudgetExhausted, qcIssues: qcIssues ?? [], aiQcGap: cpuBudgetExhausted || qcAiUnavailable === "cpu" || qcAiUnavailable === "quota" || qcAiUnavailable === "kaggle" || qcAiUnavailable === "disabled", uploadError, updatedAt: updatedAt.toISOString(), shorts,
     longAssetId: card.assets["long.mp4"] ?? null,
   };

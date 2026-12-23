@@ -1,5 +1,6 @@
 "use client";
 
+import { failureBeforeHold, isMetadataHoldError } from "@/lib/story/metadata-hold";
 import { videoEditorHref } from "@/lib/studio/editor-href";
 import { CalendarClock, CheckCircle2, ChevronRight, ExternalLink, Film, Grid2x2, History, OctagonExclamationPoint, TriangleExclamationPoint, Users } from "lucide-react";
 import Link from "next/link";
@@ -97,19 +98,40 @@ function Hero({ data, scores }: Pick<TopProps, "data" | "scores">) {
   );
 }
 
+/** Dòng nhắc riêng theo trạng thái. */
+const REVIEW_HEADLINE: Record<string, string> = { held: "QC giữ video lại — cần bạn xem rồi quyết định" };
+
+/**
+ * @param status - trạng thái video đang chờ chủ kênh
+ * @param error - lý do đã lưu
+ * @returns dòng nhắc việc duyệt
+ */
+function reviewHeadline(status: string, error: string | null): string {
+  if (failureBeforeHold(error)) {
+    return "Lượt sửa chưa chạy được — xem lỗi gần nhất bên dưới";
+  }
+
+  if (isMetadataHoldError(error)) {
+    return "Tiêu đề/mô tả/thẻ chưa đạt — cần bạn xem rồi quyết định";
+  }
+
+  return REVIEW_HEADLINE[status] ?? "Video chờ bạn xem và duyệt";
+}
+
 /** "Việc cần làm": khoá hàng (nếu có), lỗi/cảnh báo của flow, hoặc báo gọn rằng không có gì cần làm. */
 function TodoSection({ data, summary, onPick }: Pick<TopProps, "data" | "summary" | "onPick">) {
   const locked = Boolean(data.video.meta?.slimRewriting);
   const { status, error } = data.video;
   const needsReview = REVIEW_STATUSES.includes(status);
   const empty = !locked && !needsReview && !error && summary.issues.length === 0;
+
   return (
     <Section title="Việc cần làm">
       {empty && <p className="flex items-center gap-2 text-base text-muted"><CheckCircle2 size={ICON_SIZE} className="shrink-0 text-emerald-300" aria-hidden="true" /> Không có việc nào cần xử lý. {summary.headline}.</p>}
       {needsReview && (
         <Link href={videoHubHref(status, data.video.id)} className="flex min-h-12 items-center gap-2 rounded-xl border border-amber-400/30 bg-amber-400/[.07] px-3 py-3 text-base">
           <TriangleExclamationPoint size={ICON_SIZE} className="shrink-0 text-amber-300" aria-hidden="true" />
-          <span className="min-w-0 flex-1">{status === "held" ? "QC giữ video lại — cần bạn xem rồi quyết định" : "Video chờ bạn xem và duyệt"}</span>
+          <span className="min-w-0 flex-1">{reviewHeadline(status, error)}</span>
           <ChevronRight size={CHEVRON_SIZE} className="shrink-0 text-muted" aria-hidden="true" />
         </Link>
       )}

@@ -12,17 +12,23 @@ type Props = {
   /** Lớp thêm cho nút gửi (vd cao ≥48px, rộng hết hàng trên điện thoại). */
   buttonClassName?: string;
   children?: ReactNode;
+  /** Hỏi lại trước khi gửi; trả false thì không gửi. */
+  confirmSubmit?: () => boolean;
 };
 
-/** Form gọi server action, hiện trạng thái chờ và kết quả. Việc gọi AI có thể mất 1–3 phút. */
-export function ActionForm({ action, submitLabel, pendingLabel, variant = "primary", className, buttonClassName = "", children }: Props) {
+/**
+ * Form gọi server action, hiện trạng thái chờ và kết quả. Việc gọi AI có thể mất 1–3 phút.
+ * @param props - action, chữ nút và câu hỏi xác nhận tuỳ chọn
+ * @returns form
+ */
+export function ActionForm({ action, submitLabel, pendingLabel, variant = "primary", className, buttonClassName = "", confirmSubmit, children }: Props) {
   const [state, formAction, pending] = useActionState(action, {});
 
   return (
     <form action={formAction} className={className}>
       {children}
       <div className="flex flex-wrap items-center gap-3">
-        <button type="submit" disabled={pending} className={`${variant === "primary" ? "btn-primary" : "btn-secondary"} ${buttonClassName}`}>
+        <button type="submit" disabled={pending} onClick={(event) => { if (confirmSubmit && !confirmSubmit()) event.preventDefault(); }} className={`${variant === "primary" ? "btn-primary" : "btn-secondary"} ${buttonClassName}`}>
           {pending ? (pendingLabel ?? "Đang xử lý…") : submitLabel}
         </button>
         {!pending && state.error && (
