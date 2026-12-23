@@ -4,9 +4,14 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { match, scriptInput } from "../tests/fixtures/football-scene";
-import { ffmpeg } from "./ffmpeg";
-import { renderFootballVideo } from "./football-render";
 import type { FootballSpeak } from "./football-render-voice";
+
+const { ffmpeg, ffmpegLog } = await import("./ffmpeg");
+const filters = await ffmpegLog(["-filters"]);
+if (!filters.includes(" ass ")) {
+  process.env.BURN_TEXT = "0";
+}
+const { renderFootballVideo } = await import("./football-render");
 
 const SECONDS = 6;
 
@@ -26,7 +31,7 @@ const workdir = () => mkdtemp(path.join(os.tmpdir(), "bong-da-"));
 
 function childProcesses(dir: string): string {
   try {
-    return execFileSync("pgrep", ["-f", dir]).toString().trim();
+    return execFileSync("/usr/bin/pgrep", ["-f", dir]).toString().trim();
   } catch (error) {
     const { status } = error as { status?: number };
     if (status === 1) {
@@ -49,7 +54,6 @@ async function finishedScenes(dir: string): Promise<string[]> {
 
 describe("AC-8 AC-9 renderFootballVideo", () => {
   it("abort giữa chừng dừng cả ffmpeg con; chạy lại dùng lại cảnh đã xong, chỉ một video dài", async () => {
-    vi.stubEnv("BURN_TEXT", "0");
     const dir = await workdir();
     const controller = new AbortController();
     const watcher = setInterval(async () => {

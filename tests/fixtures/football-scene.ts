@@ -5,7 +5,7 @@ import type { FootballScriptInput, SegmentTiming } from "@/lib/football/scene-in
 const CUE_SECONDS = 3;
 
 /** Mốc giọng giả: các đoạn nối tiếp, mỗi cue khoảng 3 giây. */
-export function timingsOf(seconds: number[], text = "Một câu lời đọc ngắn."): SegmentTiming[] {
+export function timingsOf({ seconds, text = "Một câu lời đọc ngắn." }: { seconds: number[]; text?: string }): SegmentTiming[] {
   let start = 0;
 
   return seconds.map((length) => {
