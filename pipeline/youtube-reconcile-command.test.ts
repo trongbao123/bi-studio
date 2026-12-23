@@ -80,7 +80,9 @@ describe("reconcile:<videoId>:<youtubeId|none>", () => {
     const lookup = new PgDialect().sqlToQuery(mocks.lookup.mock.calls[0][0] as SQL);
     expect(lookup.sql).toContain(`"videos"."youtube_video_id" =`);
     expect(lookup.sql).toContain(`"videos"."youtube_short_id" =`);
-    expect(lookup.params).toEqual([12, "abcDEF12345", "abcDEF12345"]);
+    expect(lookup.sql).toContain(`"videos"."meta"->'companionShort'->>'youtubeId' =`);
+    expect(lookup.sql).toContain(`"videos"."meta"->'companionShort'->'clips' @>`);
+    expect(lookup.params).toEqual([12, "abcDEF12345", "abcDEF12345", "abcDEF12345", '[{"youtubeId":"abcDEF12345"}]']);
     expect(mocks.set).not.toHaveBeenCalled();
     expect(mocks.notify).not.toHaveBeenCalled();
   });

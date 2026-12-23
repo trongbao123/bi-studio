@@ -14,7 +14,7 @@ const RECONCILE = "CẦN ĐỐI SOÁT YOUTUBE:";
 const mocks = vi.hoisted(() => ({
   row: {} as Record<string, unknown>, genre: "Bóng đá", channel: "bong-da", connected: true,
   patches: [] as Record<string, unknown>[], reject: vi.fn(), put: vi.fn(), query: vi.fn(), post: vi.fn(), events: [] as string[],
-  wait: vi.fn(),
+  wait: vi.fn(), rewriteHold: vi.fn(),
 }));
 vi.mock("./youtube-upload-wait", () => ({ waitBeforeRecheck: mocks.wait }));
 const qc = { decision: "publish", sourceAssetId: 17, issues: [], score: 96, editorialFloor: 96, machinePass: true, aiCoverage: 1, machineProblems: [] };
@@ -42,7 +42,8 @@ async function write(patch: Record<string, unknown>) {
 
 function updated({ patch, condition }: { patch: Record<string, unknown>; condition: SQL }) {
   const isClaim = new PgDialect().sqlToQuery(condition).sql.includes("not like");
-  const taken = isClaim && String(mocks.row.uploadError).startsWith(RECONCILE);
+  const held = String(mocks.row.uploadError).startsWith(RECONCILE) || Boolean(mocks.row.youtubeVideoId);
+  const taken = isClaim && held;
   const written = taken ? Promise.resolve([]) : write(patch);
 
   return Object.assign(written, { returning: () => written });
@@ -80,7 +81,7 @@ vi.mock("./playlist", () => ({ addToSeriesPlaylist: async () => "pl", playlistUr
 vi.mock("./release", () => ({ downloadReleaseAsset: async (...[, target]: [number, string]) => writeFile(target, "video"), canonicalLongAssetName: () => "long.mp4", canonicalThumbnailAssetName: () => "thumbnail.jpg" }));
 vi.mock("@/lib/notify", () => ({ WEB_URL: "http://localhost", escapeHtml: String, notify: vi.fn() }));
 vi.mock("@/lib/yt-units", () => ({ recordYoutubeUnits: async () => undefined }));
-vi.mock("@/lib/story/life-elder-hold", () => ({ hasLifeElderRewriteHold: async () => false, hasLifeElderVideoPublicationHold: async () => false }));
+vi.mock("@/lib/story/life-elder-hold", () => ({ hasLifeElderRewriteHold: mocks.rewriteHold, hasLifeElderVideoPublicationHold: async () => false }));
 vi.mock("@/lib/crew/publish-evidence", () => ({ passesPublicationReview: () => true, PUBLICATION_REVIEW_REQUIRED: "review" }));
 vi.mock("@/lib/crew/qc-score", async (original) => ({ ...(await original<object>()), loadQcThresholds: async () => ({ pass: 90 }) }));
 
@@ -116,6 +117,7 @@ beforeEach(async () => {
   };
   mocks.reject.mockReset().mockReturnValue(false);
   mocks.wait.mockReset().mockResolvedValue(undefined);
+  mocks.rewriteHold.mockReset().mockResolvedValue(false);
   mocks.post.mockReset().mockImplementation(() => new Response(null, { status: 200, headers: { location: SESSION } }));
   mocks.put.mockReset().mockImplementation(accepted);
   mocks.query.mockReset().mockImplementation(accepted);
@@ -228,6 +230,39 @@ describe.each([["Bóng đá", "bong-da"], ["Chuyện đời", "chuyen-doi"]])("k
     mocks.query.mockImplementation(inTurn(askedToWait("7"), askedToWait("600"), askedToWait("soon"), received(2)));
     await publish();
     expect(mocks.wait.mock.calls.map(([ms]) => ms)).toEqual([7000, 30_000, 10_000]);
+  });
+
+  it("Retry-After nhỏ hơn khoảng chờ mặc định thì vẫn chờ đủ mặc định", async () => {
+    mocks.put.mockImplementation(lost);
+    mocks.query.mockImplementation(inTurn(askedToWait("0"), askedToWait("1"), askedToWait("0"), received(2)));
+    await publish();
+    expect(mocks.wait.mock.calls.map(([ms]) => ms)).toEqual([2000, 5000, 10_000]);
+  });
+
+  it.each([
+    ["đang tải", { uploadError: `${RECONCILE} đang tải lên, nhịp 2026-12-23T00:00:00.000Z` }],
+    ["đã lưu id", { youtubeVideoId: "yt-A" }],
+  ])("lượt B bị 403 khi lượt A %s: không ghi, không báo, dừng như thua giành dấu", async (_, takenByA) => {
+    mocks.post.mockImplementation(() => {
+      Object.assign(mocks.row, takenByA);
+
+      return new Response("no", { status: 403 });
+    });
+    await expect(publish()).rejects.toMatchObject({ constructor: { name: "YoutubeUploadClaimed" } });
+    expect(mocks.row).toMatchObject({ uploadStatus: "uploading", ...takenByA });
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("lượt B bị giữ lại trước khi giành dấu thì không xoá dấu của lượt A", async () => {
+    const marker = `${RECONCILE} đang tải lên, nhịp 2026-12-23T00:00:00.000Z`;
+    mocks.rewriteHold.mockImplementation(async () => {
+      mocks.row.uploadError = marker;
+
+      return true;
+    });
+    await publish();
+    expect(mocks.row).toMatchObject({ uploadStatus: "uploading", uploadError: marker });
+    expect(posts()).toBe(0);
   });
 
   it("hai lượt cùng một video: chỉ một lượt gửi tệp, lượt thua không đụng dấu của lượt thắng", async () => {
