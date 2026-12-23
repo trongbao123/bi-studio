@@ -1,0 +1,163 @@
+import { describe, expect, it } from "vitest";
+import { SentenceKind } from "./enums/SentenceKind.enum";
+import { SentenceState } from "./enums/SentenceState.enum";
+import { judgeSentence, type SentenceVerdict } from "./evidence";
+import { hedgePrefix } from "./script-patch";
+
+const SOURCES = [
+  {
+    id: "b1",
+    text: "VnExpress, đăng 21:30 ngày 22/12: Câu lạc bộ Sông Xanh thắng Đá Đỏ. Phút 49, hậu vệ Đá Đỏ phá bóng không tốt, tạo cơ hội cho Tavares sút vào góc gần. "
+      + "Đến phút 80, chủ nhà còn mất nhạc trưởng Quang Huy vì chấn thương. Văn Bình sau đó được giao đá phạt và bóng đi vào lưới. Đội lên hạng 10 với 13 điểm.",
+  },
+  {
+    id: "b2",
+    text: "BBC, đăng 20:27 ngày 22/12: Ricardo agrees to join Trabzonspor from Tottenham. Tottenham agreed to sell the forward for about £10m on Monday. "
+      + "The 29-year-old has not played for six months. Ricardo was the only Brazilian in the squad.",
+  },
+  {
+    id: "b3",
+    text: "Dân trí, đăng 08:42 ngày 23/12: Huấn luyện viên Marco Silvano cho biết đội sẽ hoạt động tích cực khi chợ mở cửa. "
+      + "Tiền đạo Walter Kane chia sẻ: \"Tôi thực sự rất hài lòng ở đội bóng hiện tại.\"",
+  },
+];
+const PREAMBLE = "Bản tin bóng đá sáng ngày 23/12/2026. VnExpress, BBC, Dân trí";
+
+interface Claim {
+  text: string;
+  quotes?: [string, string][];
+  kind?: SentenceKind;
+  supported?: boolean;
+  nonsense?: boolean;
+  fix?: string;
+}
+
+function judge({ text, quotes = [], kind = SentenceKind.FACT, supported = true, nonsense = false, fix = "" }: Claim) {
+  const evidence = quotes.map(([source, quote]) => ({ source, quote }));
+  const verdict: SentenceVerdict = { n: 1, kind, supported, nonsense, evidence, fix, note: "ghi chú" };
+
+  return judgeSentence({ text, verdict, sources: SOURCES, preamble: PREAMBLE });
+}
+
+const state = (claim: Claim) => judge(claim).state;
+const PLAN: [string, string] = ["b3", "Huấn luyện viên Marco Silvano cho biết đội sẽ hoạt động tích cực"];
+const HAPPY: [string, string] = ["b3", "Tôi thực sự rất hài lòng ở đội bóng hiện tại."];
+const INJURY: [string, string] = ["b1", "Đến phút 80, chủ nhà còn mất nhạc trưởng Quang Huy vì chấn thương."];
+const FREE_KICK: [string, string] = ["b1", "Văn Bình sau đó được giao đá phạt và bóng đi vào lưới."];
+const GOAL: [string, string] = ["b1", "Phút 49, hậu vệ Đá Đỏ phá bóng không tốt, tạo cơ hội cho Tavares sút vào góc gần."];
+const SALE: [string, string] = ["b2", "Tottenham agreed to sell the forward for about £10m on Monday."];
+const IDLE: [string, string] = ["b2", "The 29-year-old has not played for six months."];
+const JOIN: [string, string] = ["b2", "Ricardo agrees to join Trabzonspor from Tottenham."];
+
+describe("AC-4 bảng ca lọt lưới của bản chạy thật", () => {
+  const praise = "Huấn luyện viên Marco Silvano cũng hài lòng với màn trình diễn.";
+
+  it("cảm xúc gán cho người không nói: trích thật về người đó vẫn không đạt", () => {
+    expect(state({ text: praise, quotes: [PLAN] })).toBe(SentenceState.DOUBT);
+  });
+
+  it("cảm xúc của người khác không chứng minh cho người này", () => {
+    expect(state({ text: praise, quotes: [PLAN, HAPPY] })).toBe(SentenceState.DOUBT);
+  });
+
+  it("khai lời dẫn để né thì không được miễn", () => {
+    expect(state({ text: praise, kind: SentenceKind.LEAD })).toBe(SentenceState.DOUBT);
+  });
+
+  it("câu vô nghĩa bị áp câu sửa dù khai là có nguồn", () => {
+    const judged = judge({ text: "Đội phó mặc lời hứa vào niềm tin thì chưa đủ.", kind: SentenceKind.LEAD, nonsense: true, fix: "Lời nói thôi chưa đủ." });
+
+    expect(judged).toMatchObject({ state: SentenceState.PATCH, fix: "Lời nói thôi chưa đủ." });
+  });
+
+  it("'bàn duy nhất' phải có trong câu trích", () => {
+    expect(state({ text: "Tavares ghi bàn duy nhất ở phút 49.", quotes: [GOAL] })).toBe(SentenceState.DOUBT);
+  });
+
+  it("'duy nhất' có bản tiếng Anh tương ứng thì đạt", () => {
+    const quote: [string, string] = ["b2", "Ricardo was the only Brazilian in the squad."];
+
+    expect(state({ text: "Ricardo là người Brazil duy nhất trong đội.", quotes: [quote] })).toBe(SentenceState.PROVEN);
+  });
+
+  it("mốc phút ghép sai người: câu trích chứa phút đó không nhắc người này", () => {
+    expect(state({ text: "Phút 80, Văn Bình đá phạt, bóng đi vào lưới.", quotes: [INJURY, FREE_KICK] })).toBe(SentenceState.DOUBT);
+  });
+
+  it("không câu trích nào có mốc phút thì không đạt", () => {
+    expect(state({ text: "Phút 80, Văn Bình đá phạt.", quotes: [FREE_KICK] })).toBe(SentenceState.DOUBT);
+  });
+
+  it.each([
+    ["Tin chuyển nhượng: Ricardo sắp rời Tottenham", "Tin chưa xác nhận: Ricardo sắp rời Tottenham"],
+    ["Tin đồn: Ricardo sắp đi", "Tin chưa xác nhận: Ricardo sắp đi"],
+    ["Ricardo sắp đi", "Tin chưa xác nhận: Ricardo sắp đi"],
+  ])("không chồng hai tiền tố: %s", (headline, expected) => {
+    expect(hedgePrefix(headline)).toBe(expected);
+  });
+});
+
+describe("AC-4 không bắt nhầm câu đúng", () => {
+  it.each<[string, [string, string][]]>([
+    ["Hàng thủ Đá Đỏ phá bóng lỗi ở phút 49, và Tavares không bỏ lỡ.", [GOAL]],
+    ["Phút 80, chủ nhà mất Quang Huy vì đau, rồi Văn Bình đá phạt thành bàn.", [INJURY, FREE_KICK]],
+    ["Tottenham đã đồng ý bán tiền đạo này với giá khoảng 10 triệu bảng.", [SALE]],
+    ["Anh đã sáu tháng không ra sân dù mới 29 tuổi.", [IDLE]],
+    ["Theo BBC, Ricardo đã đồng ý sang Trabzonspor.", [JOIN]],
+    ["Ricardo, chân sút 29 tuổi, chuẩn bị rời Tottenham.", [IDLE, JOIN]],
+    ["Đội bóng leo lên hạng 10 nhờ có 13 điểm.", [["b1", "Đội lên hạng 10 với 13 điểm."]]],
+    ["Walter Kane nói anh rất vui ở đội hiện tại.", [HAPPY, ["b3", "Tiền đạo Walter Kane chia sẻ"]]],
+  ])("%s", (text, quotes) => {
+    expect(judge({ text, quotes })).toMatchObject({ state: SentenceState.PROVEN });
+  });
+
+  it.each([
+    "Chào cả nhà, sáng nay có chuyện vui cho người phố núi.",
+    "Nghe cũng tiếc thật!",
+    "Còn ở sân cỏ trong nước thì sao?",
+    "Tin cuối đến từ Argentina.",
+    "Rời nước Anh, mình ghé qua Tây Ban Nha một chút.",
+    "Chúc mọi người một ngày thật vui!",
+  ])("lời dẫn: %s", (text) => {
+    expect(judge({ text, kind: SentenceKind.LEAD })).toMatchObject({ state: SentenceState.PROVEN });
+  });
+});
+
+describe("AC-4 code kiểm dẫn chứng", () => {
+  const sale = "Tottenham đã đồng ý bán tiền đạo này.";
+
+  it("không có trả lời cho câu thì coi là chưa soát", () => {
+    expect(judgeSentence({ text: sale, verdict: undefined, sources: SOURCES, preamble: PREAMBLE }).state).toBe(SentenceState.DOUBT);
+  });
+
+  it.each<[string, [string, string][]]>([
+    ["không trích gì", []],
+    ["câu trích bịa", [["b2", "Tottenham has officially sold the forward today."]]],
+    ["sai bài", [["b1", SALE[1]]]],
+    ["mã bài lạ", [["b9", SALE[1]]]],
+    ["trích quá ngắn", [["b2", "Tottenham agreed"]]],
+    ["trích thật nhưng không liên quan", [INJURY]],
+  ])("%s", (_name, quotes) => {
+    expect(state({ text: sale, quotes })).toBe(SentenceState.DOUBT);
+  });
+
+  it("số trong câu lệch số trong bài", () => {
+    expect(state({ text: "Tottenham đồng ý bán với giá 12 triệu bảng.", quotes: [SALE] })).toBe(SentenceState.DOUBT);
+  });
+
+  it("tên riêng không có trong bài được dẫn", () => {
+    expect(state({ text: "Tottenham đồng ý bán Ricardo cho Barcelona.", quotes: [SALE] })).toBe(SentenceState.DOUBT);
+  });
+
+  it.each([
+    "Đội còn hai trận đá bù vào ngày 25 tháng 12.",
+    "Ricardo đã gia nhập Trabzonspor.",
+    "Tối qua mọi chuyện đã khác.",
+  ])("khai lời dẫn mà có dữ kiện: %s", (text) => {
+    expect(state({ text, kind: SentenceKind.LEAD })).toBe(SentenceState.DOUBT);
+  });
+
+  it("thiếu nguồn thì áp câu sửa của lượt soát, rỗng là xoá", () => {
+    expect(judge({ text: sale, supported: false })).toMatchObject({ state: SentenceState.PATCH, fix: "" });
+  });
+});

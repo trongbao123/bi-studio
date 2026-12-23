@@ -3,6 +3,7 @@ import type { RoutedJsonRequest, RoutedTextProvider } from "@/lib/ai/types";
 import { FootballEdition } from "@/lib/football/enums/FootballEdition.enum";
 import { FootballRegion } from "@/lib/football/enums/FootballRegion.enum";
 import { FootballScriptStatus } from "@/lib/football/enums/FootballScriptStatus.enum";
+import { SentenceKind } from "@/lib/football/enums/SentenceKind.enum";
 import { NoveltyState } from "@/lib/football/enums/NoveltyState.enum";
 import { SensitivityLevel } from "@/lib/football/enums/SensitivityLevel.enum";
 import { TransferState } from "@/lib/football/enums/TransferState.enum";
@@ -13,10 +14,20 @@ import { factOf, quoteOf, result, story } from "../tests/fixtures/football-scrip
 import { produceFootballScript } from "./football-script";
 
 const NAMES = ["", "Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot"];
-const STORIES = [1, 2, 3, 4, 5].map((n) => story(n));
+const STORIES = [1, 2, 3, 4, 5].map((n) => storyOf(n));
 const RESULTS = [result({ home: "Arsenal", away: "Chelsea", homeScore: 2, awayScore: 1 })];
 const OPENING = "Xin chào các bạn đến với bản tin.";
-const REVIEW = "fact-check";
+const REVIEW = "script-critic";
+const NUMBERED = /^\[#(\d+)\] (.*)$/gm;
+const SOURCE_IDS = /^\[(b\d+)\]/gm;
+
+function storyOf(n: number) {
+  const base = story(n);
+  const [article] = base.articles;
+  const named = { ...article, body: `${article.body} Vụ ${NAMES[n] ?? ""} đang được Arsenal và Chelsea theo dõi.` };
+
+  return { ...base, articles: [named] };
+}
 
 function pick(n: number) {
   return {
@@ -30,7 +41,7 @@ const rumour = (n: number) => ({ ...pick(n), transfer: { state: TransferState.RU
 const editorialOf = (numbers: number[]) => ({ picks: numbers.map(pick), skipped: [] });
 const lineOf = (n: number) => `Đội số ${n} có chuyện đáng kể hôm nay.`;
 const padding = ({ n, count }: { n: number; count: number }) =>
-  Array.from({ length: count }, (_item, index) => `Chi tiết thứ ${index} của đội ${n} khiến ai cũng phải để mắt theo dõi.`).join(" ");
+  Array.from({ length: count }, (_item, index) => `Chi tiết ${String.fromCharCode(97 + index)} của đội ${n} khiến ai cũng phải để mắt theo dõi.`).join(" ");
 
 interface Draft {
   extra?: Record<number, string>;
@@ -50,23 +61,63 @@ function draft({ extra = {}, ids = [1, 2, 3, 4], sentences = 16, title = "Bản 
   return { title, opening, segments, closing: "Hẹn gặp lại các bạn." };
 }
 
-const issue = ({ quote, fix = "" }: { quote: string; fix?: string }): FactIssue => ({ quote, verdict: "khong-co", note: "không có trong hồ sơ", fix });
+const issue = ({ quote, fix = "" }: { quote: string; fix?: string }): Flag => ({ quote, fix });
+
+/** Một câu mà lượt soát giả sẽ báo thiếu nguồn. */
+interface Flag {
+  quote: string;
+  fix: string;
+}
 
 interface Script {
   editorial?: unknown;
   writer?: unknown[];
-  review?: FactIssue[][];
+  review?: Flag[][];
+  skip?: (sentence: string) => boolean;
 }
 
-function fakeAi({ editorial = editorialOf([1, 2, 3, 4]), writer = [draft()], review = [[]] }: Script = {}) {
-  const queues: Record<string, unknown[]> = { producer: [editorial], writer: [...writer], [REVIEW]: review.map((issues) => ({ issues })) };
+const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "");
+
+function citations(prompt: string) {
+  const ids = [...prompt.matchAll(SOURCE_IDS)].map((match) => match[1]);
+  const lines = prompt.split("\n");
+
+  return ids.map((source) => {
+    const line = lines.find((candidate) => candidate.startsWith(`[${source}]`)) ?? "";
+
+    return { source, quote: line.slice(line.indexOf(": ") + 2) };
+  });
+}
+
+function scoreCitation(prompt: string) {
+  const line = prompt.split("\n").find((candidate) => candidate.includes("Arsenal 2-1 Chelsea"));
+
+  return line ? [{ source: "fpl", quote: "Arsenal 2-1 Chelsea" + line.split("Arsenal 2-1 Chelsea")[1] }] : [];
+}
+
+function answerFor({ prompt, flags, skip }: { prompt: string; flags: Flag[]; skip: (sentence: string) => boolean }) {
+  const evidence = [...citations(prompt), ...scoreCitation(prompt)];
+  const numbered = [...prompt.matchAll(NUMBERED)].filter(([, , text]) => !skip(text));
+  const sentences = numbered.map(([, n, text]) => {
+    const flag = flags.find(({ quote }) => plain(text).includes(plain(quote)));
+    const base = { n: Number(n), kind: SentenceKind.FACT, supported: true, nonsense: false, evidence, fix: "", note: "" };
+
+    return flag ? { ...base, supported: false, fix: flag.fix, note: "không có trong hồ sơ" } : base;
+  });
+
+  return { sentences };
+}
+
+function fakeAi({ editorial = editorialOf([1, 2, 3, 4]), writer = [draft()], review = [[]], skip = () => false }: Script = {}) {
+  const queues: Record<string, unknown[]> = { producer: [editorial], writer: [...writer], [REVIEW]: [...review] };
   const calls: RoutedJsonRequest<unknown>[] = [];
   const generateJson = vi.fn(async (request: RoutedJsonRequest<unknown>) => {
     calls.push(request);
     const queue = queues[request.job];
     const answer = queue.length > 1 ? queue.shift() : queue[0];
+    const reply = request.job === REVIEW ? answerFor({ prompt: request.prompt, flags: answer as Flag[], skip }) : answer;
 
-    return request.schema.parse(answer);
+    return request.schema.parse(reply);
   });
   const ai = { name: "fake", generateText: vi.fn(), generateJson } as unknown as RoutedTextProvider;
   const prompts = (job: string) => calls.filter((call) => call.job === job).map((call) => call.prompt);
@@ -276,7 +327,7 @@ describe("M3 ngưỡng cứng và viết lại", () => {
 
   it("kể dưới 75% số tin đã chọn không được dựng dù vẫn đủ 4 tin và đủ độ dài", async () => {
     const numbers = [1, 2, 3, 4, 5, 6];
-    const stories = numbers.map((n) => story(n));
+    const stories = numbers.map((n) => storyOf(n));
     const fake = fakeAi({ editorial: editorialOf(numbers), writer: [draft({ ids: [1, 2, 3, 4], sentences: 20 })] });
     const outcome = await run({ ai: fake.ai, stories });
 
@@ -347,6 +398,57 @@ describe("M8 rào tin đồn", () => {
 
     expect(outcome.title).toContain("chưa xác nhận");
     expect(outcome.content).not.toContain("Alpha đã sang đội mới.");
+  });
+});
+
+describe("AC-4 soát theo từng câu", () => {
+  const invented = "Huấn luyện viên Marco cũng hài lòng với màn trình diễn.";
+
+  it("tiêu đề, tít và lời đọc được đánh số thành câu; lượt soát dùng việc khác lượt viết", async () => {
+    const fake = fakeAi();
+    await run({ ai: fake.ai });
+    const [prompt] = fake.prompts(REVIEW);
+
+    expect(prompt).toMatch(/^\[#1\] Bản tin sáng nay$/m);
+    expect(prompt).toMatch(/^\[#\d+\] Vụ Alpha$/m);
+    expect(prompt).toMatch(new RegExp(`^\\[#\\d+\\] ${lineOf(1)}$`, "m"));
+  });
+
+  it("câu bị máy bắt thì hỏi lại kèm lý do, không tự xoá; vẫn không chứng minh được thì bỏ trọn tin", async () => {
+    const fake = fakeAi({ editorial: editorialOf([1, 2, 3, 4, 5]), writer: [draft({ ids: [1, 2, 3, 4, 5], extra: { 2: invented } })] });
+    const outcome = await run({ ai: fake.ai });
+
+    expect(fake.prompts(REVIEW)[1]).toContain(invented);
+    expect(fake.prompts(REVIEW)[1]).toContain("hài lòng");
+    expect(fake.prompts(REVIEW)[1]).not.toContain(lineOf(3));
+    expect(spokenIds(outcome)).toEqual(["t1", "t3", "t4", "t5"]);
+    expect(outcome.content).not.toContain("hài lòng");
+    expect(fake.count(REVIEW)).toBeLessThanOrEqual(5);
+  });
+
+  it("câu thiếu trong câu trả lời là chưa soát: hỏi lại, vẫn thiếu thì không được lên hình", async () => {
+    const fake = fakeAi({
+      editorial: editorialOf([1, 2, 3, 4, 5]), writer: [draft({ ids: [1, 2, 3, 4, 5] })], skip: (sentence) => sentence === lineOf(2),
+    });
+    const outcome = await run({ ai: fake.ai });
+
+    expect(fake.count(REVIEW)).toBeGreaterThan(1);
+    expect(spokenIds(outcome)).toEqual(["t1", "t3", "t4", "t5"]);
+    expect(outcome.status).toBe(FootballScriptStatus.READY);
+  });
+
+  it("tít dự phòng lấy từ tít báo cũng được soát, không chồng tiền tố", async () => {
+    const editorial = { picks: [{ ...rumour(1), headline: "Tin chuyển nhượng: Alpha đổi đội" }, pick(2), pick(3), pick(4)], skipped: [] };
+    const extra = { 1: "Theo BBC, đây mới là tin đồn." };
+    const fake = fakeAi({ editorial, writer: [draft({ extra })] });
+    const outcome = await run({ ai: fake.ai });
+
+    expect(outcome.picks[0].headline).toBe("Tin chưa xác nhận: Alpha đổi đội");
+
+    const rejected = fakeAi({ editorial, writer: [draft({ extra })], review: [[issue({ quote: "Alpha đổi đội" })], []] });
+    const replaced = await run({ ai: rejected.ai });
+
+    expect(rejected.prompts(REVIEW)[1]).toContain(replaced.picks[0].headline);
   });
 });
 
