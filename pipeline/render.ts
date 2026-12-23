@@ -161,24 +161,40 @@ async function cached<T>(file: string, make: () => Promise<T>): Promise<T> {
 
 const cacheKeyOf = (file: string) => `render_cache:${path.relative(process.cwd(), file)}`;
 
+/** Ô tạm mỗi video một cái, để nhánh lỗi xoá được mà không cần biết phiên bản truyện/prompt. */
+const PENDING_META_FILE = "meta-held.json";
+
+/** Hai ô cache của metadata một lượt dựng. */
+interface MetadataSlots {
+  /** Ô cache chính, chỉ chứa bản đạt. */
+  file: string;
+  /** Ô tạm của lượt dựng đang dở. */
+  pending: string;
+  /** Dấu phiên bản truyện/prompt. */
+  tag: string;
+}
+
 /**
  * Chỉ cache metadata đạt kiểm định. Bản trượt nằm ở ô tạm để lượt dựng tiếp (chờ ảnh, hết lượt AI) giữ nguyên
- * tiêu đề và prompt ảnh; ô tạm bị xoá khi xuất xong nên lần dựng lại sau viết mới.
- * @param file - Ô cache chính.
- * @param pending - Ô tạm của lượt dựng đang dở.
+ * tiêu đề và prompt ảnh; ô tạm bị xoá khi xuất xong hoặc hỏng hẳn nên lần dựng lại sau viết mới.
+ * @param slots - Ô cache chính, ô tạm của lượt dựng đang dở và dấu phiên bản truyện/prompt.
  * @param make - Sinh metadata.
  * @returns Metadata.
  */
-async function cachedMetadata<T extends { metadataIssues?: string[] }>(file: string, pending: string, make: () => Promise<T>): Promise<T> {
+async function cachedMetadata<T extends { metadataIssues?: string[] }>({ file, pending, tag }: MetadataSlots, make: () => Promise<T>): Promise<T> {
   const stored = await readCached<T>(file);
   if (stored !== undefined && !stored.metadataIssues?.length) return stored;
 
-  const unfinished = await readCached<T>(pending);
-  if (unfinished !== undefined) return unfinished;
+  const unfinished = await readCached<{ tag: string; value: T }>(pending);
+  if (unfinished?.tag === tag) return unfinished.value;
 
   const value = await make();
-  const slot = value.metadataIssues?.length ? pending : file;
-  await writeCached(slot, value);
+  const isHeld = Boolean(value.metadataIssues?.length);
+  if (isHeld) {
+    await writeCached(pending, { tag, value });
+  } else {
+    await writeCached(file, value);
+  }
 
   return value;
 }
@@ -2318,8 +2334,9 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
     const trackedMetaPrompt = clip(metaPrompt);
 
     track.set({ prompts: { meta: trackedMetaPrompt } });
-    const pendingMetaFile = path.join(dir, `meta-held${publicationTag}.json`);
-    const m = await cachedMetadata(path.join(dir, `meta-v2${publicationTag}.json`), pendingMetaFile, () => videoMeta(metadataSource));
+    const pendingMetaFile = path.join(dir, PENDING_META_FILE);
+    const metaSlots = { file: path.join(dir, `meta-v2${publicationTag}.json`), pending: pendingMetaFile, tag: publicationTag };
+    const m = await cachedMetadata(metaSlots, () => videoMeta(metadataSource));
     track.model("agent", textProvider().lastModel);
     const options = life ? lifeTitleOptions(m.title, m.titleAlternatives) : [m.title, ...(m.titleAlternatives ?? [])].filter(Boolean);
     const scoresName = life ? `vidiq-titles-${publicationTag}.json` : "vidiq-titles-v2.json";
@@ -2836,6 +2853,8 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
     await (status === "queued" ? track.pause(msg) : track.fail(msg));
     await db().update(videos).set({ status, error: msg.slice(0, 2000), updatedAt: new Date(), ...(metaPatch ? { meta: metaPatchSql(metaPatch) } : {}) }).where(eq(videos.id, videoId));
     await releaseWebArtistQueueAfterRender(videoId, status);
+    const abandonedMetaFile = path.join(dir, PENDING_META_FILE);
+    if (!retryable) await forgetCached(abandonedMetaFile).catch((error: unknown) => console.warn("⚠ Chưa xoá được ô metadata tạm:", error));
     if (lifePass) await afterLifePass({ videoId, giveUp: lifePass.giveUp, chapterNumber: c.number, runUrl });
     else if (voiceFail?.notifyOwner) {
       await notify(`🔇 <b>Giọng đọc hỏng ${voiceFail.streak} lượt liên tiếp</b> — video #${videoId}, chương ${c.number}. Dừng chờ, cần xem VieNeu.\n${escapeHtml(msg.slice(0, 300))}\n${runUrl ?? ""}\n👉 ${WEB_URL}/videos/${videoId}`);
