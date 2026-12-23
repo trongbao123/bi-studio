@@ -2,8 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Chapter, Series } from "@/db/schema";
 import { installPromptPack } from "@/lib/prompts/store";
 import { buildFixturePack } from "../../../tests/fixtures/prompt-pack";
-import { lifeChapterPrompt } from "./life";
-import { currentLifeWording, staleLifeWording } from "./life-wording";
+import { lifeChapterPrompt, lifeOpeningCheck, lifeOutlinePrompt } from "./life";
+import { lifeDoctorCriteria } from "./life-doctor";
+import { LifePromptKey } from "@/lib/prompts/enums/LifePromptKey.enum";
+import { currentLifeWording, staleLifeWording, warnStaleLifePrompt } from "./life-wording";
 
 const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
 
@@ -22,18 +24,19 @@ describe("câu chữ cũ trong kho được thay theo mục tiêu của truyện
   });
 
   it.each([
-    "truyện dài hai tiếng, chừng 25 nghìn chữ",
-    "tóm việc sốc rồi Mọi chuyện bắt đầu từ đó",
-  ])("không còn khớp thì cảnh báo: %s", source => {
-    currentLifeWording({ source, targetWords: 17000 });
+    ["truyện dài hai tiếng, BÍ-MẬT-KHO", "độ dài tính bằng giờ"],
+    ["chừng 25 nghìn chữ, BÍ-MẬT-KHO", "độ dài tính bằng từ"],
+    ["BÍ-MẬT-KHO rồi Mọi chuyện bắt đầu từ đó", "cụm mở quay ngược"],
+  ])("không còn khớp thì cảnh báo tên khoá và loại, không in nội dung: %s", (source, kind) => {
+    installPromptPack({ ...buildFixturePack(), "life.opening_editor": { t: source } });
+
+    warnStaleLifePrompt(LifePromptKey.OpeningEditor);
 
     expect(warn).toHaveBeenCalledOnce();
-  });
-
-  it("nguồn không nhắc độ dài hay cụm cũ thì im lặng", () => {
-    currentLifeWording({ source: "chỉ dặn viết liền mạch, trong ~1.800 từ đầu có 2 sự việc", targetWords: 17000 });
-
-    expect(warn).not.toHaveBeenCalled();
+    const logged = warn.mock.calls.flat().join(" ");
+    expect(logged).toContain("life.opening_editor");
+    expect(logged).toContain(kind);
+    expect(logged).not.toContain("BÍ-MẬT-KHO");
   });
 
   it("trang theo dõi liệt kê đúng nguồn còn câu chữ cũ", () => {
@@ -49,5 +52,37 @@ describe("câu chữ cũ trong kho được thay theo mục tiêu của truyện
     installPromptPack({ ...buildFixturePack(), "life.chapter_prompt": buildFixturePack()["life.chapter_prompt"] });
 
     expect(lifeChapterPrompt(series, chapter).prompt).toContain("khoảng 90 phút (~17.000 từ)");
+  });
+});
+
+describe("log công khai không mang chữ prompt, dàn ý hay định hướng kênh", () => {
+  const SECRET = "BÍ-MẬT-KHO";
+  const spies = (["log", "info", "warn", "error"] as const).map(level => vi.spyOn(console, level).mockImplementation(() => undefined));
+  const logged = () => spies.flatMap(spy => spy.mock.calls.flat()).join(" ");
+  const series = { genre: "Chuyện đời", title: "Kênh", bible: `${SECRET} dài hai tiếng`, style: "", targetWords: 17000 } as unknown as Series;
+
+  beforeEach(() => spies.forEach(spy => spy.mockClear()));
+
+  it("mọi đường dựng prompt chỉ nêu tên nguồn", () => {
+    const stale = { t: `${SECRET} 25 nghìn chữ` };
+    const fixture = buildFixturePack();
+    const outline = fixture["life.outline_prompt"] as { t: string };
+    installPromptPack({ ...fixture, "life.opening_editor": stale, "life.outline_prompt": { t: `${outline.t} ${stale.t}` }, "life.doctor_criteria": { list: Array.from({ length: 6 }, () => stale.t) } });
+
+    lifeOpeningCheck();
+    lifeDoctorCriteria();
+    lifeOutlinePrompt(series, [], 1);
+
+    expect(logged()).toContain("life.outline_prompt");
+    expect(logged()).toContain("Định hướng kênh");
+    expect(logged()).not.toContain(SECRET);
+  });
+
+  it("dàn ý truyện có chữ hai giờ không kích cảnh báo", () => {
+    const clean = { ...series, bible: "Định hướng" } as Series;
+
+    lifeOutlinePrompt(clean, [{ number: 1, title: "Đợi hai giờ", outline: "chờ 3 giờ ở bến" }], 1);
+
+    expect(logged()).toBe("");
   });
 });

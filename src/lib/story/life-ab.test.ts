@@ -8,7 +8,7 @@ describe("độ dài chuyện đời", () => {
     expect(lifeLengthVariant(8)).toBe(60);
   });
   it("số phút ước tính trong prompt khớp nhánh", () => {
-    expect(lifeMinutes(17000)).toBe(95);
+    expect(lifeMinutes(17000)).toBe(90);
     expect(lifeMinutes(11000)).toBe(60);
   });
 });

@@ -23,6 +23,12 @@ describe("AC-4 nhận ra hồi đầu quay ngược thời gian", () => {
     "Ba tuần trước ông Tâm còn đang sơn lại cổng.",
     "Mọi chuyện bắt đầu cách đây ba tuần, lúc ông rút tiền.",
     "Xin quay lại buổi sáng hôm đó cho rõ đầu đuôi.",
+    "Vào ba tuần trước, ông Tâm còn giữ sổ.",
+    "Hồi ba tuần trước ông còn đi làm thuê.",
+    "Cách đó ba tuần, ông đã ký giấy vay.",
+    "Ba tháng về trước, ông còn khoẻ.",
+    "Câu chuyện bắt đầu khi ông Tâm còn giữ tiệm hồi đó.",
+    "Câu chuyện bắt đầu khi người con về nhà ba tuần trước.",
   ])("bắt câu: %s", sentence => {
     expect(openingTimeJump(`${SCENE}\n\n${sentence}`)).toBe(sentence);
   });
@@ -39,6 +45,9 @@ describe("AC-4 nhận ra hồi đầu quay ngược thời gian", () => {
     "«Ba tuần trước, ba đã hứa với con rồi!» Người con nói lớn.",
     "Người con nói: \"Mọi chuyện bắt đầu từ ba đó.\"",
     "Bà hẹn mai quay lại ngày giỗ trước.",
+    "Câu chuyện bắt đầu khi ông Tâm bước vào sân.",
+    "Năm năm về trước, ông góp vốn mở tiệm.",
+    "Vào ba tuần trước khi giỗ, bà thường dọn nhà.",
     "Ngày trước, người trong xóm hay qua lại.",
     "Ba ngày trước khi giỗ, bà thường lau bàn thờ.",
     "Người con hỏi: «Mười sáu ngày trước, ba đã nói gì?»",

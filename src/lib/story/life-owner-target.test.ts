@@ -3,8 +3,8 @@ import type { SQL } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { pasteStoryAction } from "@/app/chapters/[id]/actions";
 import { rememberNewStoryTarget, sizedLifeStory } from "./life-target";
-import { acceptOwnerRewrite } from "./owner-feedback";
-import type { Series } from "@/db/schema";
+import { acceptOwnerRewrite, commitOwnerRewrite } from "./owner-feedback";
+import type { Chapter, Series } from "@/db/schema";
 
 const mocks = vi.hoisted(() => ({ rows: vi.fn<() => Promise<unknown[]>>(), upsert: vi.fn<(row: unknown) => Promise<void>>(), execute: vi.fn<(query: unknown) => Promise<unknown[]>>(), save: vi.fn<() => Promise<void>>() }));
 
@@ -18,8 +18,9 @@ vi.mock("@/db/transaction", () => ({
   withReservedTransaction: (work: (connection: unknown) => unknown) => {
     const locked = Promise.resolve([{ id: 40, seriesId: 3, number: 40, content: "bản cũ" }]);
     const selection = { from: () => selection, where: () => selection, for: () => locked };
+    const update = () => ({ set: () => ({ where: () => Promise.resolve() }) });
 
-    return Promise.resolve(work({ execute: mocks.execute, select: () => selection }));
+    return Promise.resolve(work({ execute: mocks.execute, select: () => selection, update }));
   },
 }));
 vi.mock("@/lib/studio-auth", () => ({ isStudioAuthorized: () => Promise.resolve(true) }));
@@ -76,5 +77,34 @@ describe("AC-5 truyện chủ kênh dán và viết lại theo góp ý theo mứ
 
     await expect(sizedLifeStory({ story, chapterId: 40, startsNewStory: false, rewriteTarget: 17000 })).resolves.toMatchObject({ targetWords: 17000 });
     expect(mocks.rows).not.toHaveBeenCalled();
+  });
+});
+
+describe("AC-5 ghi mục tiêu khi bản viết lại theo góp ý được lưu", () => {
+  const source = { id: 40, seriesId: 3, number: 40, content: "bản cũ" } as unknown as Chapter;
+
+  it.each([
+    { recordsLifeTarget: true, times: 1 },
+    { recordsLifeTarget: false, times: 0 },
+  ])("truyện đời $recordsLifeTarget thì ghi mục tiêu $times lần", async ({ recordsLifeTarget, times }) => {
+    const statements: unknown[][] = [];
+    mocks.execute.mockImplementation(query => {
+      const { sql: text, params } = new PgDialect().sqlToQuery(query as SQL);
+      if (params.includes("lifeTargetWords:40")) {
+        statements.push(params);
+      }
+      const replies: [string, unknown[]][] = [
+        ["pg_try_advisory_xact_lock", [{ acquired: true }]],
+        ["from chapter_feedback", [{ id: 2, body: "Góp ý", used_at: null }]],
+        ["delete from app_settings", [{ key: "claim" }]],
+      ];
+
+      return Promise.resolve(replies.find(([part]) => text.includes(part))?.[1] ?? []);
+    });
+    const claim = { source, token: "claim", targetWords: 17000, recordsLifeTarget, body: "Góp ý" };
+
+    await expect(commitOwnerRewrite({ chapterId: 40, feedbackId: 2 }, claim, source)).resolves.toBe(true);
+
+    expect(statements).toHaveLength(times);
   });
 });
