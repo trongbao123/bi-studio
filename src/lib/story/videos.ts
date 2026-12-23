@@ -8,6 +8,7 @@ import { studioAiPaused } from "@/lib/ai/studio-pause";
 import { db } from "@/db";
 import { chapters, series, videos } from "@/db/schema";
 import { newVideoFormat } from "./visual-format";
+import { isAwaitingWebText } from "@/lib/web-text/records";
 import { withReservedTransaction } from "@/db/transaction";
 import { metaWithoutKeysSql } from "@/../pipeline/video-meta";
 
@@ -65,7 +66,17 @@ async function insertQueuedVideo(chapterId: number, connection = db()): Promise<
   return v.id;
 }
 
-export function dispatchRender(videoId: number) {
+/**
+ * Bắn render một video; video còn chờ chữ từ browser thì để hàng đợi, xong chữ mới bắn.
+ * @param videoId - video
+ * @returns true nếu GitHub đã nhận lệnh
+ */
+export async function dispatchRender(videoId: number) {
+  const isAwaiting = await isAwaitingWebText({ videoId });
+  if (isAwaiting) {
+    return false;
+  }
+
   return dispatch("render.yml", videoId);
 }
 

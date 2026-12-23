@@ -538,7 +538,7 @@ export function planAfterWriteOutcome({ outcome, state, now }) {
  * @param start - vị trí dấu { đầu
  * @returns chuỗi JSON đã chuẩn hoá, hoặc null khi chưa đóng ngoặc
  */
-function scanJsonObject(text, start) {
+export function scanJsonObject(text, start) {
   let depth = 0;
   let inString = false;
   let isEscaped = false;
@@ -696,6 +696,10 @@ export function activeKindOf(active) {
     return "none";
   }
 
+  if (active.kind === "text") {
+    return "text";
+  }
+
   return active.kind === "write" ? "write" : "draw";
 }
 
@@ -708,7 +712,9 @@ export function summarizeProgress(state) {
   const imageLine = Number(state.total) > 0 ? `Ảnh: ${state.done}/${state.total}` : "";
   const doneLine = Number(state.storiesDone) > 0 ? `Đã viết xong ${state.storiesDone} truyện` : "";
 
-  return { imageLine, writeLine: writeLineOf(state.write), doneLine, errorLine: state.lastError ?? "" };
+  const writeLine = writeLineOf(state.write) || textLineOf(state.text);
+
+  return { imageLine, writeLine, doneLine, errorLine: state.lastError ?? "" };
 }
 
 /**
@@ -744,6 +750,12 @@ export function badgeLabelFor(state) {
     return `H${part}`;
   }
 
+  if (state.work === "text") {
+    const step = state.text?.step ?? 1;
+
+    return `C${step}`;
+  }
+
   return state.work === "image" ? progressLabel(state.done, state.total) : "";
 }
 
@@ -771,4 +783,13 @@ export function writeSiteUrl(site, settings) {
   }
 
   return settings.chatgptUrl || CHATGPT_HOME_URL;
+}
+
+/**
+ * Dòng "đang làm chữ" của popup.
+ * @param text - { title, step } hoặc null
+ * @returns dòng chữ, rỗng khi không làm
+ */
+function textLineOf(text) {
+  return text ? `Đang làm tiêu đề, mô tả: ${text.title} — lượt ${text.step} trên ChatGPT` : "";
 }

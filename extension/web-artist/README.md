@@ -37,3 +37,9 @@ Mọi selector DOM của Gemini nằm trong `gemini.js` (hằng `GEMINI`, `MODEL
 
 ## Kiểm thử
 `node --test extension/web-artist/lib.test.mjs extension/web-artist/write-flow.test.mjs` (hàm thuần: chọn việc viết/vẽ, đọc JSON truyện từ chữ trang, phán quyết lượt viết, tiến độ popup; và luồng viết nhiều hồi với chrome/Studio giả). Vitest của repo không quét thư mục này.
+
+## Việc chữ (tiêu đề, mô tả, thẻ, chữ ảnh bìa)
+
+Bật bằng khoá `web_text_jobs = ["seo"]` trong `app_settings` của Studio (mặc định tắt). Khi bật, extension hỏi việc chữ trước việc viết và vẽ; mỗi lượt mở một chat ChatGPT mới.
+Prompt dài được đối chiếu độ dài và đoạn cuối trong ô chat; thiếu thì gửi dạng tệp `.txt`, vẫn không được thì dừng, không gửi bản cụt.
+Sau khi cập nhật mã, mở `chrome://extensions` và bấm Tải lại, rồi tải lại tab ChatGPT đang mở.

@@ -88,9 +88,10 @@ async function beginTurn(record, prompt) {
  * Kết quả đã xong luôn được trả, bất kể hạn 30 phút (hạn chỉ áp khi web còn đang viết) và bất kể Dừng (hồi đã viết xong thì gửi trước rồi mới dừng).
  * Không xoá kết quả ở content script: chỉ ackTurn sau khi Studio đã nhận, để worker dậy lại còn gửi lại được.
  * @param record - bản ghi việc viết đã giao lượt
+ * @param waitMs - hạn chờ một lượt
  * @returns { ok: true, answer } | { ok: false, kind, message } (kind "stopped" khi chủ kênh bấm Dừng)
  */
-async function awaitTurnOutcome(record) {
+export async function awaitTurnOutcome({ record, waitMs = WAIT_WRITE_MS }) {
   while (true) {
     const reply = await chrome.tabs.sendMessage(record.tabId, { type: "status", token: record.token }).catch(() => null);
     if (reply?.state === "done") {
@@ -105,9 +106,9 @@ async function awaitTurnOutcome(record) {
       return { ok: false, kind: "failed", message: "Tab web bị tải lại hoặc đóng khi đang viết" };
     }
 
-    const plan = planActiveWait(record, Date.now(), WAIT_WRITE_MS);
+    const plan = planActiveWait(record, Date.now(), waitMs);
     if (plan.action === "expired") {
-      return { ok: false, kind: "failed", message: "Hết hạn chờ web viết (30 phút)" };
+      return { ok: false, kind: "failed", message: "Hết hạn chờ web trả lời" };
     }
 
     await new Promise((resolve) => setTimeout(resolve, Math.min(POLL_STATUS_MS, plan.remainingMs)));
@@ -227,7 +228,7 @@ async function driveWrite(start, firstPrompt) {
     }
 
     prompt = null;
-    outcome = outcome ?? (await awaitTurnOutcome(current));
+    outcome = outcome ?? (await awaitTurnOutcome({ record: current }));
     if (outcome.kind === STOPPED_KIND) {
       return stopWrite();
     }
