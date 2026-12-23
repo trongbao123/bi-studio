@@ -237,7 +237,7 @@ describe("M7 hội tụ, không bản vá nào qua mà chưa soát", () => {
     const wrong = [1, 2, 3, 4, 5].map((round) => [issue({ quote: `Lỗi vòng ${round} của Bravo.`, fix: `Lỗi vòng ${round + 1} của Bravo.` })]);
     const review = [[issue({ quote: lineOf(2), fix: "Lỗi vòng 1 của Bravo." })], ...wrong.slice(0, 3), []];
     const opening = `${OPENING} Lát nữa là chuyện Bravo.`;
-    const fake = fakeAi({ editorial: editorialOf([1, 2, 3, 4, 5]), writer: [draft({ ids: [1, 2, 3, 4, 5], opening })], review });
+    const fake = fakeAi({ editorial: editorialOf([1, 2, 3, 4, 5]), writer: [draft({ ids: [1, 2, 3, 4, 5], sentences: 13, opening })], review });
     const outcome = await run({ ai: fake.ai });
 
     expect(outcome.status).toBe(FootballScriptStatus.READY);
@@ -250,7 +250,7 @@ describe("M7 hội tụ, không bản vá nào qua mà chưa soát", () => {
   it("mất tin mở đầu thì dựng lại mở đầu và soát riêng", async () => {
     const stuck = [1, 2, 3].map((round) => [issue({ quote: `Lỗi vòng ${round}.`, fix: `Lỗi vòng ${round + 1}.` })]);
     const review = [[issue({ quote: lineOf(1), fix: "Lỗi vòng 1." })], ...stuck, []];
-    const fake = fakeAi({ editorial: editorialOf([1, 2, 3, 4, 5]), writer: [draft({ ids: [1, 2, 3, 4, 5] })], review });
+    const fake = fakeAi({ editorial: editorialOf([1, 2, 3, 4, 5]), writer: [draft({ ids: [1, 2, 3, 4, 5], sentences: 13 })], review });
     const outcome = await run({ ai: fake.ai });
 
     expect(spokenIds(outcome)).toEqual(["t2", "t3", "t4", "t5"]);
@@ -488,6 +488,30 @@ describe("AC-4 giọng đùa và tỉ số đã xác nhận", () => {
 
     expect(fake.prompts("writer")[0]).toContain("Real Madrid 3-2 Barcelona");
     expect(outcome.content).toContain(line);
+  });
+});
+
+describe("AC-4 bài nhiều câu thì chia lượt soát", () => {
+  it("mỗi lượt không quá 100 câu, không câu nào bị bỏ, lượt gọi thật được đếm", async () => {
+    const numbers = [1, 2, 3, 4, 5];
+    const fake = fakeAi({ editorial: editorialOf(numbers), writer: [draft({ ids: numbers, sentences: 20 })] });
+    const outcome = await run({ ai: fake.ai });
+    const sizes = fake.prompts(REVIEW).map((prompt) => [...prompt.matchAll(NUMBERED)].length);
+
+    expect(sizes).toHaveLength(2);
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(100);
+    expect(sizes.reduce((sum, size) => sum + size, 0)).toBe(113);
+    expect(outcome.calls.soat).toBe(2);
+    expect(spokenIds(outcome)).toEqual(["t1", "t2", "t3", "t4", "t5"]);
+  });
+
+  it("câu cứ sai ở bài dài cũng không vượt trần lượt soát", async () => {
+    const numbers = [1, 2, 3, 4, 5];
+    const stuck = [issue({ quote: "Chi tiết a của đội", fix: "Chi tiết a của đội 2 khiến ai cũng phải để mắt theo dõi." })];
+    const fake = fakeAi({ editorial: editorialOf(numbers), writer: [draft({ ids: numbers, sentences: 20 })], review: [stuck] });
+    await run({ ai: fake.ai });
+
+    expect(fake.count(REVIEW)).toBeLessThanOrEqual(8);
   });
 });
 
