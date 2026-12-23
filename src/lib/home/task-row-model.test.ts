@@ -84,3 +84,31 @@ describe("buildTaskRow", () => {
     expect(buildTaskRow(rowOf(), NO_SCORES, NOW).steps).toHaveLength(8);
   });
 });
+
+describe("buildTaskRow: thanh bước và hạn (UI-POLISH)", () => {
+  it("AC-2: bước hiện tại là 7/8 'Dựng' khi chương ở bước dựng", () => {
+    const model = buildTaskRow(rowOf({ stage: StoryStage.Render, state: StageState.Blocked }), NO_SCORES, NOW);
+
+    expect(model.stepProgress).toEqual({ position: 7, total: 8, name: "Dựng" });
+  });
+
+  it("AC-2: chờ vẽ ảnh trên web thì đứng ở bước 6/8 'Ảnh'", () => {
+    const model = buildTaskRow(rowOf({ stage: StoryStage.Render, state: StageState.Waiting, waitingForWebArt: true }), NO_SCORES, NOW);
+
+    expect(model.stepProgress).toEqual({ position: 6, total: 8, name: "Ảnh" });
+  });
+
+  it("AC-2: chương đã đăng xong thì dừng ở bước cuối 8/8", () => {
+    const model = buildTaskRow(rowOf({ stage: StoryStage.Publish, state: StageState.Done }), NO_SCORES, NOW);
+
+    expect(model.stepProgress).toEqual({ position: 8, total: 8, name: "Đăng" });
+  });
+
+  it("AC-3: quá hẹn từ một ngày trở lên ghi 'Quá hẹn N ngày'", () => {
+    const publishAt = new Date(NOW.getTime() - 5 * 24 * HOUR_MS - HOUR_MS);
+
+    const model = buildTaskRow(rowOf({ isOverdue: true, publishAt }), NO_SCORES, NOW);
+
+    expect(model.deadline).toEqual({ text: "Quá hẹn 5 ngày", isOverdue: true });
+  });
+});

@@ -42,6 +42,11 @@
   --ui-r-card: 2px;
   --ui-r-btn: 2px;
   --ui-r-chip: 2px;
+  --st-published: #d9cbc2;
+  --st-running: #6a4d5a;
+  --st-review: var(--ui-accent);
+  --st-writing: #8f6e7d;
+  --st-outline: var(--ui-line-strong);
   --ui-side-w: 232px;
   --ui-right-w: 340px;
 }

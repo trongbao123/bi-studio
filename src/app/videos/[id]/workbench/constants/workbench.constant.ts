@@ -212,3 +212,13 @@ export const NOTE_ROWS = 3;
 
 /** Gợi ý trong ô ghi chú theo đoạn. */
 export const NOTE_PLACEHOLDER = "Ví dụ: ảnh lệch, câu đọc sai…";
+
+/** Ba bước kế tiếp hiện trong khung xem trước khi video chưa có nguồn dựng. */
+export const NO_SOURCE_NEXT_STEPS: readonly string[] = [
+  "Làm việc đang chờ bạn ở tab Cả video của cột chi tiết",
+  "Máy đọc giọng và chia mốc đoạn",
+  "Máy dựng cảnh, khung xem trước hiện ngay ở đây",
+];
+
+/** Cỡ biểu tượng ở đầu khung trống của vùng giữa. */
+export const NO_SOURCE_ICON_SIZE = 22;

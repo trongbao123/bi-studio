@@ -7,6 +7,12 @@ import type { PrimaryAction, WorkbenchChip } from "./primary-action";
 /** Cỡ biểu tượng trên thanh trên, pixel. */
 const ICON_SIZE = 16;
 
+/** Đầu đường dẫn trang chương. */
+const CHAPTER_PATH_PREFIX = "/chapters/";
+
+/** Chữ lối phụ tới trang chương. */
+const CHAPTER_LINK_LABEL = "Sửa chương";
+
 /** Một lối vào của menu Nâng cao. */
 export interface WorkbenchMenuLink {
   /** Khoá ổn định của mục. */
@@ -35,6 +41,8 @@ export interface WorkbenchTopBarProps {
   onPrimary: (() => void) | null;
   /** Một thao tác khác đang chạy. */
   isBusy: boolean;
+  /** Hộp Việc ở cột chi tiết đang giữ nút chính nên thanh trên chỉ để lối phụ. */
+  isPrimaryInPane?: boolean;
   /** Đường tải bản dài, null khi chưa có bản xuất. */
   downloadHref: string | null;
   /** Lối vào của menu Nâng cao. */
@@ -59,6 +67,18 @@ function PrimaryLink({ href, label }: { href: string; label: string }) {
   }
 
   return <Link href={href} data-wb-primary="" className="wb-btn wb-cta">{label}</Link>;
+}
+
+/**
+ * Lối phụ tới trang chương khi nút chính đã nằm ở hộp Việc; việc khác thì hộp Việc lo trọn.
+ *
+ * @param props - Đích của nút trong hộp Việc.
+ * @returns Liên kết phụ, hoặc null khi đích không phải trang chương.
+ */
+function SecondaryChapterLink({ href }: { href: string | null }) {
+  if (!href?.startsWith(CHAPTER_PATH_PREFIX)) return null;
+
+  return <Link href={href} className="wb-btn">{CHAPTER_LINK_LABEL}</Link>;
 }
 
 /**
@@ -118,7 +138,9 @@ export function WorkbenchTopBar(props: WorkbenchTopBarProps) {
         </div>
       </details>
       <span className="wb-vr" />
-      <PrimaryButton videoId={videoId} primary={props.primary} onPrimary={props.onPrimary} isBusy={props.isBusy} />
+      {props.isPrimaryInPane
+        ? <SecondaryChapterLink href={props.primary.ownerButton?.href ?? null} />
+        : <PrimaryButton videoId={videoId} primary={props.primary} onPrimary={props.onPrimary} isBusy={props.isBusy} />}
     </header>
   );
 }

@@ -154,3 +154,25 @@ export function workbenchChip({ phase, jobStatus, hasExportChanges }: WorkbenchC
 
   return CHIP_BY_PHASE[phase];
 }
+
+/** Dữ kiện xét nút chính nằm ở thanh trên hay ở cột chi tiết. */
+export interface PrimaryPlacementInput {
+  /** Xưởng chưa có nguồn dựng nên cột chi tiết mở sẵn hộp Việc. */
+  hasNoSource: boolean;
+  /** Nút chính đã chọn cho thanh trên. */
+  primary: PrimaryAction;
+  /** Hộp Việc của bạn. */
+  box: OwnerBox | null;
+}
+
+/**
+ * Hộp Việc đang hiện cùng việc với thanh trên thì hộp giữ nút chính (AC-6: chỉ một nút chính).
+ *
+ * @param input - Cờ chưa có nguồn, nút thanh trên và hộp Việc.
+ * @returns Đúng khi thanh trên phải nhường nút chính.
+ */
+export function isPrimaryInPane({ hasNoSource, primary, box }: PrimaryPlacementInput): boolean {
+  const hasBoxButton = Boolean(box?.primary);
+
+  return hasNoSource && hasBoxButton && primary.kind === PrimaryActionKind.Owner;
+}

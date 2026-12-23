@@ -332,3 +332,63 @@
   .ch .ch-tl-track { overflow-x: auto; }
 }
 .ch .ch-cols.ch-measure { position: absolute; left: 0; top: 0; visibility: hidden; pointer-events: none; transform: none; }
+
+/* Trình sửa kịch bản kiểu notebook (UI-POLISH): mục lục hồi dính trái, cột chữ ≤88ch, thanh Lưu dính đáy. */
+.ch .ch-held { width: 100%; min-width: 0; padding: 0 var(--ch-s5); }
+.ch .ch-held[hidden] { display: none; }
+.ch .ch-nb-wrap { width: 100%; display: grid; grid-template-columns: minmax(0, 88ch); justify-content: center; align-content: start; column-gap: var(--ch-s5); padding-top: var(--ch-s4); }
+.ch .ch-nb-wrap:has(> .ch-nb-toc) { grid-template-columns: 248px minmax(0, 88ch); }
+.ch .ch-nb-warn, .ch .ch-nb-meta, .ch .ch-nb-text { grid-column: -2 / -1; min-width: 0; }
+.ch .ch-nb-warn { display: flex; align-items: center; justify-content: space-between; gap: var(--ch-s4); padding: var(--ch-s3) var(--ch-s4); border-left: 3px solid var(--bad); background: color-mix(in srgb, var(--bad) 8%, var(--ch-panel)); }
+.ch .ch-nb-warn p { margin: 0; font-size: 15px; }
+.ch .ch-nb-meta { margin: var(--ch-s3) 0 var(--ch-s4); color: var(--muted); font-size: 13.5px; }
+.ch .ch-nb-text { max-width: 88ch; display: grid; gap: var(--ch-s5); }
+.ch .ch-nb-act { display: grid; gap: var(--ch-s2); min-width: 0; }
+.ch .ch-nb-act-head { display: flex; align-items: center; gap: var(--ch-s3); width: 100%; min-height: 44px; padding: 0 var(--ch-s3); border: 1px solid var(--ch-line); border-radius: var(--ch-r); background: var(--ch-panel); text-align: left; min-width: 0; overflow: hidden; }
+.ch .ch-nb-act-head:hover { background: var(--ch-panel-2); }
+.ch .ch-nb-act-head b { min-width: 0; font-size: 17px; font-weight: 700; overflow-wrap: anywhere; }
+.ch .ch-nb-act-head svg { flex: none; transform: rotate(-90deg); color: var(--muted); }
+.ch .ch-nb-act[data-open="true"] .ch-nb-act-head { border-color: transparent; background: none; padding-left: 0; }
+.ch .ch-nb-act[data-open="true"] .ch-nb-act-head svg { transform: none; }
+.ch .ch-nb-words { flex: none; color: var(--muted); font-size: 13.5px; }
+.ch .ch-nb-excerpt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 15px/1.4 var(--font-ch-read), Georgia, serif; color: var(--ch-dim); }
+.ch .ch-nb-mark { flex: none; width: 8px; height: 8px; margin-left: auto; background: var(--muted); }
+.ch .ch-nb-mark[data-kind="warning"] { background: var(--bad); }
+.ch .ch-nb-mark[data-kind="edited"] { background: var(--accent); margin-left: 0; }
+.ch .ch-nb-group { display: grid; gap: 8px; }
+.ch .ch-nb-block { position: relative; padding: 4px var(--ch-s3); margin-inline: calc(-1 * var(--ch-s3)); border-radius: var(--ch-r); font-family: var(--font-ch-read), Georgia, serif; font-size: 17px; line-height: 1.6; color: var(--ch-text); white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; }
+.ch .ch-nb-block[role="button"]:hover, .ch .ch-nb-block[role="button"]:focus-visible { box-shadow: inset 0 0 0 1px var(--ch-line-strong); }
+.ch .ch-nb-block[data-warning="true"] { box-shadow: inset 3px 0 0 var(--bad); background: color-mix(in srgb, var(--bad) 5%, transparent); }
+.ch .ch-nb-block[data-edited="true"]::before { content: ""; position: absolute; left: 3px; top: 12px; width: 6px; height: 6px; background: var(--accent); }
+.ch .ch-nb-block[data-editing="true"] { background: var(--ch-panel); box-shadow: inset 3px 0 0 var(--accent); cursor: auto; }
+.ch .ch-nb-field { display: block; width: 100%; margin: 0; padding: 0; border: 0; background: transparent; resize: none; overflow: hidden; font: inherit; line-height: inherit; color: inherit; outline: none; }
+.ch .ch-nb-keys { margin: var(--ch-s2) 0 0; font: 400 13.5px/1.4 var(--font-ch-ui), sans-serif; color: var(--muted); }
+.ch .ch-nb-keys kbd { padding: 0 6px; border: 1px solid var(--ch-line-strong); border-radius: var(--ch-r); font: inherit; color: var(--foreground); }
+.ch .ch-nb-toc { grid-column: 1; grid-row: 1 / span 3; position: sticky; top: var(--ch-s4); align-self: start; display: grid; gap: var(--ch-s3); max-height: calc(100dvh - 240px); overflow: auto; }
+.ch .ch-nb-toc-title { margin: 0; font-size: 17px; font-weight: 700; }
+.ch .ch-nb-toc-actions { display: flex; gap: var(--ch-s2); flex-wrap: wrap; }
+.ch .ch-nb-toc ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.ch .ch-nb-toc-item { display: block; width: 100%; padding: var(--ch-s2) var(--ch-s3); border: 0; border-left: 2px solid transparent; background: none; text-align: left; font-size: 15px; color: var(--muted); }
+.ch .ch-nb-toc-item small { display: block; font-size: 13.5px; color: var(--ch-dim); }
+.ch .ch-nb-toc-item:hover { background: var(--ch-panel-2); }
+.ch .ch-nb-toc-item[data-current="true"] { color: var(--foreground); background: var(--ch-panel-2); border-left-color: var(--accent); }
+.ch .ch-nb-toc-item[data-warning="true"] { box-shadow: inset -3px 0 0 var(--bad); }
+.ch .ch-nb-bar { grid-column: 1 / -1; position: sticky; bottom: var(--tabbar-h); z-index: 3; display: flex; align-items: center; flex-wrap: wrap; gap: var(--ch-s4); margin-top: var(--ch-s5); padding: var(--ch-s3) var(--ch-s5); border-top: 1px solid var(--ch-line-strong); background: var(--ch-bg); }
+.ch .ch-nb-agree { display: flex; align-items: flex-start; gap: var(--ch-s3); flex: 1 1 360px; cursor: pointer; }
+.ch .ch-nb-agree input { flex: none; width: 20px; height: 20px; margin-top: 2px; }
+.ch .ch-nb-agree small { display: block; font-size: 13.5px; color: var(--muted); }
+.ch .ch-nb-error { flex-basis: 100%; margin: 0; color: var(--bad); }
+.ch .ch-nb-bar .ch-cta { margin-left: auto; }
+@media (min-width: 1280px) and (max-width: 1599px) {
+  .ch:has(.ch-held:not([hidden])) .ch-work { grid-template-columns: minmax(0, 1fr) var(--ch-right-w); }
+  .ch:has(.ch-held:not([hidden])) .ch-left { display: none; }
+  .ch:has(.ch-held:not([hidden])) .ch-stage { grid-column: 1; }
+  .ch:has(.ch-held:not([hidden])) .ch-right { grid-column: 2; }
+}
+@media (max-width: 1279px) {
+  .ch .ch-nb-wrap:has(> .ch-nb-toc) { grid-template-columns: minmax(0, 88ch); }
+  .ch .ch-nb-toc { display: none; }
+  .ch .ch-held { padding: 0 var(--ch-s3); }
+  .ch .ch-nb-warn { flex-wrap: wrap; }
+  .ch .ch-nb-bar { padding-inline: var(--ch-s3); }
+}

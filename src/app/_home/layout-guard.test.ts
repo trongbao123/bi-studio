@@ -53,3 +53,13 @@ describe("fixture thẻ kênh luôn đủ trường ảnh", () => {
     expect(lines.filter((line) => !line.includes("coverUrl"))).toEqual([]);
   });
 });
+
+describe("thẻ việc ở điện thoại", () => {
+  it("AC-8 [YC-2]: ẩn ô ảnh 56px để chữ thumbnail không bẻ giữa từ, thẻ thành một cột", () => {
+    const css = readHome("home.css");
+    const phone = css.slice(css.indexOf("@media (max-width: 720px)"));
+
+    expect(ruleOf(phone, ".ui-task")).toContain("grid-template-columns: minmax(0, 1fr)");
+    expect(ruleOf(phone, ".ui-tw")).toContain("display: none");
+  });
+});

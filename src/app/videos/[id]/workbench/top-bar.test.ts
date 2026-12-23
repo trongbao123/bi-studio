@@ -89,3 +89,17 @@ describe("WorkbenchTopBar", () => {
     expect(bar(NONE, { onHistory: vi.fn() })).toContain("Lịch sử");
   });
 });
+
+describe("WorkbenchTopBar khi hộp Việc đã giữ nút chính (AC-6)", () => {
+  const ownerButton = { kind: OwnerActionKind.Link, label: "Sửa chương và dựng lại", href: "/chapters/38#edit-held", lockedReason: null };
+  const owner: PrimaryAction = { ...NONE, kind: PrimaryActionKind.Owner, label: ownerButton.label, ownerButton };
+
+  it("AC-6 thanh trên chỉ để nút phụ chữ ngắn", () => {
+    const markup = bar(owner, { isPrimaryInPane: true });
+
+    expect(primaryCount(markup)).toBe(0);
+    expect(markup).not.toContain("wb-cta");
+    expect(markup).not.toContain("Sửa chương và dựng lại");
+    expect(markup).toMatch(/<a href="\/chapters\/38#edit-held"[^>]*>Sửa chương<\/a>/);
+  });
+});

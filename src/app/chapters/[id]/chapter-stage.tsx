@@ -218,7 +218,7 @@ function renderBody(facts: BodyFacts): ReactNode {
 
   return (
     <>
-      {facts.heldMounted && <div key={`held-${props.chapterId}`} hidden={!showHeld} className="ch-page" style={{ maxWidth: 760 }}>{props.heldEditor}</div>}
+      {facts.heldMounted && <div key={`held-${props.chapterId}`} hidden={!showHeld} className="ch-held">{props.heldEditor}</div>}
       {facts.editMounted && (
         <div key={`edit-${props.chapterId}`} hidden={!editing}>
           <ChapterEditForm key={`edit-form-${props.chapterId}-${props.formKey ?? ""}`} action={props.saveAction} title={props.title} outline={props.outline} content={props.content} summary={props.summary} onCancel={facts.onCancelEdit} />

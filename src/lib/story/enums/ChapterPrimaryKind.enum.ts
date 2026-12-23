@@ -4,8 +4,6 @@ export enum ChapterPrimaryKind {
   Busy = "busy",
   /** Gọi AI viết hoặc viết lại chương. */
   Write = "write",
-  /** Lưu bản sửa và dựng lại video đang giữ. */
-  SaveHeld = "save-held",
   /** Duyệt chương. */
   Approve = "approve",
   /** Mở video của chương. */

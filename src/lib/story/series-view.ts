@@ -32,6 +32,8 @@ export async function latestCriticScores(chapterIds: number[]): Promise<Map<numb
 export type ChapterMainVideo = {
   /** Safe to edit the approved script before the first export. */
   editableChapter: boolean;
+  /** Lý do bị giữ đã lưu cùng video (`meta.holdReason`, không có thì lỗi gần nhất). */
+  holdReason: string | null;
   /** Video route identity. */
   id: number;
   /** Current render state. */
@@ -47,7 +49,8 @@ export type ChapterMainVideo = {
 /** Video dài mới nhất của chương (bỏ bản gộp và Short) + cờ đang chờ viết lại truyện (`meta.slimRewriting`); null = chương chưa có video. */
 export async function chapterMainVideo(chapterId: number): Promise<ChapterMainVideo | null> {
   const [row] = await db()
-    .select({ id: videos.id, status: videos.status, editableChapter: editableHeldChapter, rewriteHeld: sql<boolean>`coalesce(${videos.meta}->>'slimRewriting' = 'true', false)
+    .select({ id: videos.id, status: videos.status, editableChapter: editableHeldChapter,
+      holdReason: sql<string | null>`coalesce(${videos.meta}->>'holdReason', ${videos.error})`, rewriteHeld: sql<boolean>`coalesce(${videos.meta}->>'slimRewriting' = 'true', false)
       or exists (select 1 from life_elder_rewrites q where q.chapter_id=${videos.chapterId} and q.state<>'approved')`,
       elderOpeningWarning: sql<string | null>`${videos.meta}->>'elderOpeningWarning'`,
       rewriteState: sql<string | null>`coalesce((select q.state from life_elder_rewrites q where q.chapter_id=${videos.chapterId} and q.state<>'approved'),${videos.meta}->>'elderRewriteState')` })

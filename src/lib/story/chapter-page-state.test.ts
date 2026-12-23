@@ -100,7 +100,7 @@ describe("AC-1 chapterPrimaryAction: đúng một nút chính theo bảng", () =
   it("Error → Viết lại; Outline → Viết chương; Held → Lưu và dựng lại", () => {
     expect(chapterPrimaryAction({ ...base, state: ChapterPageState.Error })).toMatchObject({ kind: ChapterPrimaryKind.Write, label: "Viết lại", disabled: false });
     expect(chapterPrimaryAction({ ...base, state: ChapterPageState.Outline })).toMatchObject({ kind: ChapterPrimaryKind.Write, label: "Viết chương", disabled: false });
-    expect(chapterPrimaryAction({ ...base, state: ChapterPageState.Held })).toMatchObject({ kind: ChapterPrimaryKind.SaveHeld, label: "Lưu và dựng lại", disabled: false });
+    expect(chapterPrimaryAction({ ...base, state: ChapterPageState.Held })).toMatchObject({ kind: ChapterPrimaryKind.None, label: "" });
   });
 
   it("PendingReview: Duyệt chương; lỗi sự thật → disabled kèm lý do; không chữ → disabled", () => {
@@ -129,7 +129,7 @@ describe("AC-2 chapterMenuItems và AC-5 canEditChapter", () => {
   it("Approved có video: Bỏ duyệt, Bảng chương; Xem tiến trình video khi nút chính không phải Xem video", () => {
     expect(chapterMenuItems({ state: ChapterPageState.Approved, primaryKind: ChapterPrimaryKind.ViewVideo, videoId: 9 }))
       .toEqual([ChapterMenuItem.Unapprove, ChapterMenuItem.SeriesBoard]);
-    expect(chapterMenuItems({ state: ChapterPageState.Held, primaryKind: ChapterPrimaryKind.SaveHeld, videoId: 9 }))
+    expect(chapterMenuItems({ state: ChapterPageState.Held, primaryKind: ChapterPrimaryKind.None, videoId: 9 }))
       .toEqual([ChapterMenuItem.SeriesBoard, ChapterMenuItem.VideoProgress]);
   });
 

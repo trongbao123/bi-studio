@@ -7,6 +7,7 @@ import { SegmentState } from "@/lib/storyboard/enums/SegmentState.enum";
 import { automaticScaleFor } from "./lane-layout";
 import { ResourcePane } from "./resource-pane";
 import { countScriptWords } from "./stage-model";
+import { isPrimaryInPane } from "./primary-action";
 import { WorkbenchStage } from "./stage";
 import { TimelineLanes } from "./timeline-lanes";
 import { adjacentSegmentIndex } from "./timeline-model";
@@ -131,7 +132,7 @@ export function Workbench({ view, tracks, editor, narrationUrl, subtitle, review
     <div className="wb-root" style={sheetStyle}>
       <WorkbenchTopBar
         videoId={view.videoId} title={view.title} subtitle={subtitle} chip={chrome.chip} reviewLabel={reviewLabel} primary={chrome.primary} onPrimary={chrome.onPrimary}
-        isBusy={actions.isBusy} downloadHref={downloadHref} menuLinks={menuLinksOf(view, editor)} onRepublish={chrome.onRepublish}
+        isBusy={actions.isBusy} isPrimaryInPane={isPrimaryInPane({ hasNoSource: Boolean(noSource), primary: chrome.primary, box: view.box })} downloadHref={downloadHref} menuLinks={menuLinksOf(view, editor)} onRepublish={chrome.onRepublish}
         onHistory={editor ? () => setIsHistoryOpen((open) => !open) : null} isHistoryOpen={isHistoryOpen}
       />
       <div><WorkbenchStatusBar view={chrome.stripView} onJumpToRetell={jumpToRetell} /></div>

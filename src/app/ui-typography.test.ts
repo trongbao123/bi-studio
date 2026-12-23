@@ -1,9 +1,36 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const HOME_CSS = readFileSync(new URL("./_home/home.css", import.meta.url), "utf8");
 const TOKEN_CSS = readFileSync(new URL("./ui-tokens.css", import.meta.url), "utf8");
 const SHELL_CSS = readFileSync(new URL("./studio/shell.css", import.meta.url), "utf8");
+
+/** Thư mục gốc của các trang trong app. */
+const APP_DIR = path.dirname(new URL(import.meta.url).pathname.replace(/^\/(\w:)/u, "$1"));
+
+/** CSS và nguồn của các màn đã đổi trong UI-POLISH. */
+const POLISHED_CSS: Record<string, string> = {
+  "xưởng video": "videos/[id]/workbench/workbench.css",
+  "trang Truyện": "stories/stories.css",
+  "trang chương": "chapters/[id]/chapter.css",
+};
+
+/** Thư mục chứa mã của các màn đã đổi, để soát select gốc và chữ Tailwind nhỏ. */
+const POLISHED_DIRS = ["videos/[id]/workbench", "stories", "chapters/[id]", "_home"];
+
+/**
+ * Mọi file mã (không phải test) trong một thư mục app.
+ * @param dir - thư mục tương đối so với app
+ * @returns đường dẫn và nội dung
+ */
+function sourcesIn(dir: string): { file: string; text: string }[] {
+  const base = path.join(APP_DIR, dir);
+
+  return readdirSync(base)
+    .filter((name) => /\.(tsx|css)$/u.test(name))
+    .map((name) => ({ file: `${dir}/${name}`, text: readFileSync(path.join(base, name), "utf8") }));
+}
 
 /** Mọi cỡ chữ px nhỏ hơn 13,5 trong một đoạn CSS. */
 function tooSmallSizes(css: string): string[] {
@@ -31,10 +58,10 @@ describe("cỡ chữ tối thiểu của dashboard", () => {
   });
 });
 
-describe("bố cục dòng việc ở màn laptop", () => {
-  it("≤1500px đưa điểm/chip/nút xuống hàng dưới (tw main / foot foot) để tiêu đề đọc đủ", () => {
-    const block = HOME_CSS.match(/@media \(max-width: 1500px\) \{\s*\.ui-task[^}]*\}/)?.[0] ?? "";
-    expect(block).toMatch(/grid-template-areas:\s*"tw main" "foot foot"/);
+describe("bố cục thẻ việc", () => {
+  it("thẻ việc xếp thumbnail+nội dung trên, chân thẻ (điểm/hạn/nút) dưới toàn chiều ngang", () => {
+    const rule = HOME_CSS.match(/\.ui-task \{([^}]*)\}/)?.[1] ?? "";
+    expect(rule).toMatch(/grid-template-areas:\s*"tw main" "foot foot"/);
   });
 });
 
@@ -43,5 +70,28 @@ describe("menu thu gọn vẫn báo cảnh báo", () => {
     const rule = SHELL_CSS.match(/data-collapsed=true\] \.ui-machine-alert \{([^}]*)\}/)?.[1] ?? "";
     expect(rule).not.toContain("display: none");
     expect(rule).toContain("font-size: 0");
+  });
+});
+
+describe("cỡ chữ và điều khiển của các màn đã đổi (AC-8)", () => {
+  it.each(Object.entries(POLISHED_CSS))("%s: không chữ nào nhỏ hơn 13,5px trong CSS", (_name, file) => {
+    const css = readFileSync(path.join(APP_DIR, file), "utf8");
+
+    expect(tooSmallSizes(css)).toEqual([]);
+  });
+
+  it("không dùng select gốc của trình duyệt ở các màn đã đổi", () => {
+    const withSelect = POLISHED_DIRS.flatMap(sourcesIn).filter(({ text }) => /<select[\s>]/u.test(text)).map(({ file }) => file);
+
+    expect(withSelect).toEqual([]);
+  });
+
+  it("không có cỡ chữ Tailwind text-[Npx] nhỏ hơn 13,5px ở các màn đã đổi", () => {
+    const small = POLISHED_DIRS.flatMap(sourcesIn)
+      .filter(({ file }) => file.endsWith(".tsx"))
+      .filter(({ text }) => [...text.matchAll(/text-\[([\d.]+)px\]/gu)].some((match) => Number(match[1]) < 13.5))
+      .map(({ file }) => file);
+
+    expect(small).toEqual([]);
   });
 });

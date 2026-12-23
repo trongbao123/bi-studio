@@ -193,7 +193,7 @@ export function chapterPrimaryAction(primaryFacts: ChapterPrimaryInput): Chapter
     case ChapterPageState.Error:
       return simpleAction(ChapterPrimaryKind.Write, CHAPTER_PRIMARY_LABELS.rewrite);
     case ChapterPageState.Held:
-      return simpleAction(ChapterPrimaryKind.SaveHeld, CHAPTER_PRIMARY_LABELS.saveHeld);
+      return { kind: ChapterPrimaryKind.None, label: "", disabled: true, reason: null, href: null };
     case ChapterPageState.Outline:
       return simpleAction(ChapterPrimaryKind.Write, CHAPTER_PRIMARY_LABELS.write);
     case ChapterPageState.PendingReview:

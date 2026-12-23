@@ -15,6 +15,16 @@ export interface FlowStep {
   state: FlowStepState;
 }
 
+/** Vị trí bước hiện tại trong dải quy trình, dùng cho dòng "Bước N/8 · tên". */
+export interface FlowStepProgress {
+  /** Số thứ tự bước hiện tại, tính từ 1. */
+  position: number;
+  /** Tổng số bước. */
+  total: number;
+  /** Tên bước hiện tại. */
+  name: string;
+}
+
 /** Phần vòng đời đủ để dựng dải quy trình. */
 export type FlowStepsInput = Pick<StoryFlow, "stage" | "state" | "waitingForWebArt">;
 
@@ -90,4 +100,17 @@ export function flowStepsOf(flow: FlowStepsInput): FlowStep[] {
   };
 
   return FLOW_STEP_ORDER.map(toStep);
+}
+
+/**
+ * Bước đang đứng của dải; không có bước đang chạy thì là bước cuối (chương đã xong).
+ * @param steps - dải tám bước
+ * @returns vị trí, tổng và tên bước hiện tại
+ */
+export function stepProgressOf(steps: FlowStep[]): FlowStepProgress {
+  const activeIndex = steps.findIndex((step) => step.state === FlowStepState.Current || step.state === FlowStepState.Failed);
+  const lastIndex = steps.length - 1;
+  const index = activeIndex >= 0 ? activeIndex : lastIndex;
+
+  return { position: index + 1, total: steps.length, name: steps[index].label };
 }

@@ -1,31 +1,26 @@
-import { BookOpen, Radio } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { SeriesPauseControl } from "@/components/series-pause-control";
 import { channelName } from "@/lib/channel-filter";
 import type { StoryRow } from "@/lib/story-flow/board";
+import { Urgency } from "@/lib/story-flow/enums/Urgency.enum";
 import type { SeriesCard } from "@/lib/studio";
-import { BUCKET_STYLE, WORD_COUNT_FORMAT } from "./constants/stories.constant";
+import { WORD_COUNT_FORMAT } from "./constants/stories.constant";
+import { ProgressBucket } from "./enums/ProgressBucket.enum";
 import { coverUrlOf, nextTaskOf, progressOf, type SeriesInsight } from "./shelf-view";
 import { ProgressBar } from "./progress-bar";
+import { ShelfPosterImage } from "./shelf-poster-image";
 import { PRIMARY_BUTTON_CLASS } from "./story-style";
+import "./stories.css";
 
-/** Chiều rộng bìa (px). */
-const COVER_WIDTH = 132;
+/** Cỡ mũi tên trên nút chính. */
+const ARROW_SIZE = 16;
 
-/** Chiều cao bìa (px), tỉ lệ 3:4. */
-const COVER_HEIGHT = 176;
+/** Số từ đầu của tên bộ làm chữ trên bìa khi chưa có ảnh. */
+const POSTER_WORDS = 2;
 
-/** Cỡ biểu tượng bìa trống. */
-const COVER_ICON_SIZE = 28;
-
-/** Cỡ biểu tượng chip tự viết. */
-const CHIP_ICON_SIZE = 13;
-
-/** Màu chấm của kênh. */
-const CHANNEL_DOT: Record<string, string> = { "chuyen-doi": "var(--ch-a,#8b6cff)", "lich-su": "var(--ch-b,#f4a259)" };
-
-/** Màu chấm của kênh khác. */
-const OTHER_CHANNEL_DOT = "var(--ch-c,#7d8aa5)";
+/** Chữ khi chưa có số lượt xem. */
+const NO_VIEWS_TEXT = "—";
 
 /** Thuộc tính thẻ một bộ truyện. */
 interface ShelfCardProps {
@@ -38,23 +33,18 @@ interface ShelfCardProps {
 }
 
 /**
- * Bìa dọc 3:4 cắt từ thumbnail 16:9 của video mới nhất; chưa có thì bìa chữ.
+ * Bìa dọc 2:3 cắt từ thumbnail của video mới nhất; chưa có thì bìa chữ tên bộ.
  * @param props - bộ truyện
- * @returns khung bìa
+ * @returns bìa
  */
-function Cover(props: { card: SeriesCard }) {
-  const { card } = props;
+function Poster({ card }: { card: SeriesCard }) {
   const src = coverUrlOf(card);
+  const posterText = card.title.split(" ").slice(0, POSTER_WORDS).join(" ");
 
   return (
-    <div className="relative grid aspect-[3/4] w-[132px] shrink-0 place-items-center overflow-hidden rounded-[var(--r-cover,6px)] bg-[var(--panel-2,#181c26)] text-muted">
-      {src ? (
-        // eslint-disable-next-line @next/next/no-img-element -- thumbnail GitHub Release qua redirect
-        <img src={src} alt="" width={COVER_WIDTH} height={COVER_HEIGHT} loading="lazy" decoding="async" className="size-full object-cover" />
-      ) : (
-        <BookOpen size={COVER_ICON_SIZE} aria-hidden="true" />
-      )}
-      <span className="absolute inset-x-0 bottom-0 bg-black/55 px-2 py-1 text-[13.5px] font-semibold text-white">{card.total} chương</span>
+    <div className="st-poster">
+      <ShelfPosterImage key={src} src={src} text={posterText} />
+      <span className="st-poster-count">{`${card.total} chương`}</span>
     </div>
   );
 }
@@ -65,48 +55,79 @@ function Cover(props: { card: SeriesCard }) {
  * @returns câu hiển thị
  */
 function idleTextOf(total: number): string {
-  return total === 0 ? "Chưa có chương nào" : `Đã đủ ${total} chương`;
+  if (total === 0) {
+    return "Chưa có chương nào";
+  }
+
+  return `Đã đủ ${total} chương`;
 }
 
 /**
- * Khối việc kế tiếp; viền vàng khi cần bạn.
+ * Hàng "Việc kế tiếp": lý do ở trái, đúng một nút chính ở phải.
  * @param props - các chương của bộ
- * @returns khối việc
+ * @returns hàng việc
  */
 function NextTask(props: { rows: StoryRow[]; total: number; seriesId: number }) {
   const task = nextTaskOf(props.rows);
-  const borderClass = task?.isMine ? "border-[var(--warn,#fbbf24)]" : "border-[var(--line,#232835)]";
   const text = task?.text ?? idleTextOf(props.total);
   const action = task?.action ?? (props.total === 0 ? { label: "Lên dàn ý", href: `/series/${props.seriesId}` } : null);
+  const isUrgent = props.rows.some((row) => row.flow.urgency === Urgency.Urgent);
 
   return (
-    <div className={`flex items-center justify-between gap-3 rounded-[var(--r-box,12px)] border ${borderClass} bg-[var(--panel-2,#181c26)] px-3 py-2 text-[14px]`}>
-      <span className="min-w-0 truncate">{text}</span>
-      {action && <Link href={action.href} className={`${PRIMARY_BUTTON_CLASS} !min-h-9 shrink-0`}>{action.label}</Link>}
+    <div className="st-next" data-mine={task?.isMine ?? false} data-urgent={isUrgent}>
+      <div className="st-next-tx">
+        <span className="st-k">Việc kế tiếp</span>
+        <b>{text}</b>
+      </div>
+      {action && <Link href={action.href} className={`${PRIMARY_BUTTON_CLASS} shrink-0 gap-2`}>{action.label}<ArrowRight size={ARROW_SIZE} aria-hidden="true" /></Link>}
     </div>
   );
 }
 
 /**
- * Thẻ một bộ truyện trên Kệ: bìa, tên, kênh, tiến độ, việc kế tiếp.
- * @param props - bộ truyện và chương
+ * Ba số liệu thẳng cột: số chương, đã đăng, lượt xem 28 ngày.
+ * @param props - bộ truyện, tiến độ và số liệu YouTube
+ * @returns hàng số liệu
+ */
+function ShelfFacts({ card, progress, insight }: { card: SeriesCard; progress: Record<ProgressBucket, number>; insight: SeriesInsight | null }) {
+  const views = insight?.views == null ? NO_VIEWS_TEXT : WORD_COUNT_FORMAT.format(insight.views);
+
+  return (
+    <div className="st-facts">
+      <div className="st-fact"><div className="st-k">Chương</div><div className="st-v">{card.total}</div></div>
+      <div className="st-fact"><div className="st-k">Đã đăng</div><div className="st-v">{progress[ProgressBucket.Published]}</div></div>
+      <div className="st-fact"><div className="st-k">Lượt xem 28 ngày</div><div className="st-v">{views}</div></div>
+    </div>
+  );
+}
+
+/**
+ * Thẻ một bộ truyện trên Kệ: poster, tên, ba số liệu thẳng cột, tỷ lệ chương, việc kế tiếp, công tắc Tự viết.
+ * @param props - bộ truyện, chương và số liệu
  * @returns thẻ
  */
 export function ShelfCard(props: ShelfCardProps) {
   const { card, rows, insight } = props;
-  const dot = CHANNEL_DOT[card.channel] ?? OTHER_CHANNEL_DOT;
+  const progress = progressOf(rows);
+  const autoWriteText = `Tự viết ${card.chaptersPerDay} chương mỗi ngày`;
 
   return (
-    <article className="flex gap-4 rounded-[var(--r-card,16px)] border border-[var(--line,#232835)] bg-[var(--panel,#12151c)] p-4">
-      <Link href={`/series/${card.id}`} aria-label={card.title} className="shrink-0"><Cover card={card} /></Link>
-      <div className="flex min-w-0 flex-1 flex-col gap-2.5">
-        <Link href={`/series/${card.id}`} className="line-clamp-2 text-[15px] font-bold hover:underline">{card.title}</Link>
-        <p className="flex items-center gap-2 text-[13.5px] text-muted"><span className="size-2 rounded-full" style={{ background: dot }} />{channelName(card.channel)} · {card.genre}</p>
-        {card.autopilot && <span className="inline-flex w-fit items-center gap-1 rounded-full bg-[var(--ok,#34d399)]/15 px-2.5 py-1 text-[13.5px] font-semibold text-[var(--ok,#34d399)]"><Radio size={CHIP_ICON_SIZE} aria-hidden="true" />Tự viết {card.chaptersPerDay}/ngày</span>}
-        {rows.length > 0 && <ProgressBar progress={progressOf(rows)} total={rows.length} />}
+    <article className="st-book">
+      <Link href={`/series/${card.id}`} aria-label={card.title} className="st-poster-link"><Poster card={card} /></Link>
+      <div className="st-info">
+        <div>
+          <h2 className="st-name"><Link href={`/series/${card.id}`}>{card.title}</Link></h2>
+          <p className="st-sub">{channelName(card.channel)} · {card.genre}</p>
+        </div>
+        <ShelfFacts card={card} progress={progress} insight={insight} />
+        {rows.length > 0 && <ProgressBar progress={progress} total={rows.length} />}
+      </div>
+      <div className="st-bottom">
         <NextTask rows={rows} total={card.total} seriesId={card.id} />
-        {insight?.views != null && <p className="text-[13.5px] text-muted"><span className="font-semibold text-foreground tabular-nums">{WORD_COUNT_FORMAT.format(insight.views)}</span> lượt xem 28 ngày</p>}
-        <SeriesPauseControl seriesId={card.id} autopilot={card.autopilot} />
+        <div className="st-bfoot">
+          <span className="st-auto" data-on={card.autopilot}><i aria-hidden="true" />{autoWriteText}<b>{card.autopilot ? "đang bật" : "đang tắt"}</b></span>
+          <SeriesPauseControl seriesId={card.id} autopilot={card.autopilot} />
+        </div>
       </div>
     </article>
   );

@@ -26,7 +26,7 @@ interface KpiCardProps {
  */
 function KpiCard(props: KpiCardProps) {
   return (
-    <div className="rounded-[var(--r-card,16px)] border border-[var(--line,#232835)] bg-[var(--panel,#12151c)] p-5">
+    <div className="rounded-[var(--ui-r-card)] border border-[var(--ui-line)] bg-[var(--ui-panel)] p-5">
       <p className="text-[13.5px] text-muted">{props.label}</p>
       <p className="mt-1 text-[30px] leading-tight font-bold tabular-nums">{props.value}</p>
       <p className="mt-1 text-[13.5px] text-muted">{props.hint}</p>
