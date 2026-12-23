@@ -27,6 +27,13 @@ describe("thân bài theo từng báo", () => {
     expect(parseArticlePage({ html, url: "https://vnexpress.net/a.html" }).body).toBe(paragraph);
   });
 
+  it("bỏ đoạn quảng cáo có đường dẫn", () => {
+    const advert = "<p>Xem giải đấu trọn vẹn trên FPT Play, tại https://fptplay.vn</p>";
+    const html = page({ body: `<div class="detail-content"><p>${paragraph}</p>${advert}</div>` });
+
+    expect(parseArticlePage({ html, url: "https://thanhnien.vn/a.htm" }).body).toBe(paragraph);
+  });
+
   it("ưu tiên JSON-LD articleBody và đọc datePublished", () => {
     const head = ld({ "@type": "NewsArticle", articleBody: paragraph, datePublished: "2026-12-22T15:54:57Z" });
     const html = page({ body: `<div class="article-body"><p>${related}</p></div>`, head });

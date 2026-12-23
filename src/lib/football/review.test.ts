@@ -226,4 +226,10 @@ describe("m6 tập hài", () => {
     expect(dossierOf({ articles, edition: FootballEdition.COMEDY }).sources.map((s) => s.title)).toEqual(["Man Utd đứng cuối bảng"]);
     expect(dossierOf({ articles }).sources).toHaveLength(2);
   });
+
+  it("chuyện hành hung nằm trong thân bài cũng loại", () => {
+    const articles = [article({ title: "Man Utd cân nhắc chiêu mộ Ivan Toney", body: "Toney từng bị cáo buộc hành hung một người." })];
+
+    expect(dossierOf({ articles, edition: FootballEdition.COMEDY }).sources).toEqual([]);
+  });
 });
