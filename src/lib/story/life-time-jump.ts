@@ -13,11 +13,11 @@ const UNIT = "(?:ngày|hôm|bữa|tuần|tháng)(?:\\s+(?:lễ|trời))?";
 
 const APPROXIMATELY = "(?:(?:đúng|hơn|gần|khoảng|chừng|độ)\\s+)?";
 
-const BEFORE = "trước(?!\\p{L}|\\s+(?:khi|ngày|lúc|giờ|mặt|mắt|cửa|nhà|sân|tết|lễ)(?!\\p{L}))(?:\\s+(?:đó|đây))?";
+const BEFORE = "(?:về\\s+)?trước(?!\\p{L}|\\s+(?:khi|ngày|lúc|giờ|mặt|mắt|cửa|nhà|sân|tết|lễ)(?!\\p{L}))(?:\\s+(?:đó|đây))?";
 
-const CONNECTOR = "(?:(?:bởi|vì|số là|chuyện là|thật ra|thì ra|nhưng|mà|còn)\\s+)?(?:(?:mới|chỉ)\\s+)?(?:có\\s+)?";
+const CONNECTOR = "(?:(?:bởi|vì|số là|chuyện là|thật ra|thì ra|nhưng|mà|còn)\\s+)?(?:(?:vào|hồi)\\s+)?(?:(?:mới|chỉ)\\s+)?(?:có\\s+)?";
 
-const SINCE_THEN = `(?:cách đây|trước đó)\\s+${APPROXIMATELY}${COUNT}\\s+${UNIT}(?!\\p{L})`;
+const SINCE_THEN = `(?:cách đây|cách đó|trước đó)\\s+${APPROXIMATELY}${COUNT}\\s+${UNIT}(?!\\p{L})`;
 
 const COUNTED_BEFORE = `${APPROXIMATELY}${COUNT}\\s+${UNIT}\\s+${BEFORE}`;
 
@@ -30,6 +30,11 @@ const BACK_TO_NOW = /(?<!\p{L})(?:vậy mà|bây giờ|giờ đây|còn giờ)(?
 const STORY_START =
   /^(?:(?:và|thế rồi|thật ra|thì ra)\s+)?(?:mọi chuyện|mọi sự|chuyện|câu chuyện|tất cả)\s+(?:thật ra\s+)?(?:đã\s+)?(?:bắt đầu|khởi đầu|khởi nguồn)\s+(?:từ|vào|cách đây)(?!\p{L})/iu;
 
+const STORY_SINCE_WHEN =
+  /^(?:(?:và|thế rồi|thật ra|thì ra)\s+)?(?:mọi chuyện|chuyện|câu chuyện)\s+(?:thật ra\s+)?(?:đã\s+)?(?:bắt đầu|khởi đầu|khởi nguồn)\s+(?:khi|lúc)(?!\p{L})/iu;
+
+const PAST_MARKER = new RegExp(`(?<!\\p{L})(?:hồi đó|hồi ấy|ngày đó|ngày ấy|năm ngoái|trước đó|trước đây|cách đây|cách đó|${COUNTED_BEFORE}|${LAST_PERIOD})`, "iu");
+
 const TOLD_REWIND = /quay ngược (?:dòng )?thời gian|ngược dòng thời gian/iu;
 
 const NARRATOR_REWIND =
@@ -40,7 +45,12 @@ function jumpsBack(sentence: string): boolean {
 
   const isToldRewind = TOLD_REWIND.test(sentence) || NARRATOR_REWIND.test(sentence);
 
-  return isCountedLead || STORY_START.test(sentence) || isToldRewind;
+  const isPastStory = STORY_SINCE_WHEN.test(sentence) && PAST_MARKER.test(sentence);
+  const isStoryStart = STORY_START.test(sentence) || isPastStory;
+
+  const signals = [isCountedLead, isStoryStart, isToldRewind];
+
+  return signals.includes(true);
 }
 
 function scannedOpening(content: string): string {

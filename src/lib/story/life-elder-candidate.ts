@@ -21,7 +21,7 @@ import { lifeOpeningStyleFor } from "./life-rival-opening";
 import { LIFE_ELDER_UNGRADED_GATE_STATUS, LIFE_ELDER_BODY_STAGE, LIFE_ELDER_MAX_PARTS, LIFE_ELDER_PREVIEW_WORDS, LIFE_ELDER_CHANNEL, LIFE_ELDER_AI_TIER, LIFE_ELDER_AI_JOBS, LIFE_ELDER_OUTLINE_ENDINGS } from "./constants/life-elder.constant";
 import { combineOpeningGate, openingGateVerdict, polishOpening } from "./editor";
 import { isLifeStory, lifeChapterPrompt, lifeOpeningCheck, LIFE_TARGET_WORDS } from "./life";
-import { currentLifeWording } from "./life-wording";
+import { currentLifeWording, warnStaleLifePrompt } from "./life-wording";
 import { LIFE_SCENE_OUTLINE_RULE } from "./constants/life-opening.constant";
 import { lifeElderIssues, lifeElderProfileBlock, lifeElderRule, proposeLifeElderProfile, type LifeElderProfile, type LifeElderEvidenceInput } from "./life-elder";
 import { draftLifeStoryBible } from "./life-architect";
@@ -282,6 +282,8 @@ interface ReplanElderSourceInput {
 /** Keep the original story only as source material; rewritten facts come from the returned outline. */
 async function replanElderSource({ input, ai, profile }: ReplanElderSourceInput) {
   const context = lifeElderProfileBlock(profile);
+
+  warnStaleLifePrompt(LifePromptKey.ElderRewritePrompt);
   const request = promptText(LifePromptKey.ElderRewritePrompt, { context, title: input.chapter.title, outline: input.chapter.outline });
   const prompt = `${currentLifeWording({ source: request, targetWords: LIFE_TARGET_WORDS })}\n\n${LIFE_SCENE_OUTLINE_RULE}`;
   const system = `${lifeElderRule()}\n${lifeTitleRule(true)}`;

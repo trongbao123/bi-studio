@@ -1,8 +1,9 @@
+import { LIFE_WORDS_PER_MINUTE } from "./constants/listen-speed.constant";
 import { describe, expect, it } from "vitest";
 import { LIFE_PART_WORDS, LIFE_TARGET_WORDS, lifeContinueTask, lifeEnding, lifeIsFinalPart } from "./life";
 
 describe("truyện chuyện đời ~1 tiếng", () => {
-  it("mục tiêu ~1 tiếng 30 ở ~177 từ/phút", () => expect(LIFE_TARGET_WORDS / 177).toBeGreaterThan(90));
+  it("mục tiêu ~1 tiếng 30 ở tốc độ đọc của kênh", () => expect(LIFE_TARGET_WORDS / LIFE_WORDS_PER_MINUTE).toBeGreaterThan(90));
 
   it("các lượt giữa chưa kết, lượt kết khi phần còn thiếu vừa một lượt", () => {
     expect(lifeIsFinalPart(3000)).toBe(false);
@@ -14,7 +15,7 @@ describe("truyện chuyện đời ~1 tiếng", () => {
     // Lượt kết sớm nhất bắt đầu khi còn thiếu LIFE_PART_WORDS × 1,4; lượt kết viết tối thiểu LIFE_PART_WORDS.
     const earliestFinal = LIFE_TARGET_WORDS - LIFE_PART_WORDS * 1.4;
     expect(lifeIsFinalPart(Math.ceil(earliestFinal))).toBe(true);
-    expect((earliestFinal + LIFE_PART_WORDS) / 177).toBeGreaterThan(85);
+    expect((earliestFinal + LIFE_PART_WORDS) / LIFE_WORDS_PER_MINUTE).toBeGreaterThan(85);
   });
 
   it("lượt giữa dặn chưa kết; lượt cuối dặn kết trọn vẹn", () => {

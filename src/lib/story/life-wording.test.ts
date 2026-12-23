@@ -58,7 +58,7 @@ describe("câu chữ cũ trong kho được thay theo mục tiêu của truyện
 describe("log công khai không mang chữ prompt, dàn ý hay định hướng kênh", () => {
   const SECRET = "BÍ-MẬT-KHO";
   const spies = (["log", "info", "warn", "error"] as const).map(level => vi.spyOn(console, level).mockImplementation(() => undefined));
-  const logged = () => spies.flatMap(spy => spy.mock.calls.flat()).join(" ");
+  const logged = () => spies.flatMap(spy => spy.mock.calls.map(call => call.map(String).join(" "))).join(" ");
   const series = { genre: "Chuyện đời", title: "Kênh", bible: `${SECRET} dài hai tiếng`, style: "", targetWords: 17000 } as unknown as Series;
 
   beforeEach(() => spies.forEach(spy => spy.mockClear()));

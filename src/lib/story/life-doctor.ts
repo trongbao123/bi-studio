@@ -7,7 +7,7 @@ import { scriptCritiqueSchema, type Ai, type Prompt, type ScriptCritique, type S
 import { LifePromptKey } from "@/lib/prompts/enums/LifePromptKey.enum";
 import { promptList, promptText } from "@/lib/prompts/store";
 import { lifeScriptRules, LIFE_TARGET_WORDS } from "./life";
-import { currentLifeWording } from "./life-wording";
+import { currentLifeWording, warnStaleLifePrompt } from "./life-wording";
 import { titleInBodyIssues } from "./life-story-name";
 import { bannedPhraseHits, lifeClichePhrases, lifeClosingIssues } from "./life-anti-template";
 import { LIFE_ACT_SHARES, LIFE_DISQUALIFIER_IDS, lifeDisqualifiers, lifeForbiddenTropes, lifeStyleMaster } from "./life-direction";
@@ -49,6 +49,7 @@ export const LIFE_DOCTOR_RUBRIC = [
 
 /** Thang chấm hiện hành kèm tiêu chí (tiêu chí lấy từ kho prompt, cùng thứ tự `LIFE_DOCTOR_RUBRIC`). */
 export function lifeDoctorCriteria(): { id: LifeDoctorAxisId; max: number; criterion: string }[] {
+  warnStaleLifePrompt(LifePromptKey.DoctorCriteria);
   const criteria = promptList(LifePromptKey.DoctorCriteria);
 
   const wordingOf = (source = "") => currentLifeWording({ source, targetWords: LIFE_TARGET_WORDS });

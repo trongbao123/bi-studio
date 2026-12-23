@@ -21,7 +21,7 @@ import { lifeStoryNameOf } from "./life-story-name";
 import { currentLifeBible } from "./life-bible";
 import { lifeRivalBodySamples, lifeRivalOpeningBlock } from "./life-rival-opening";
 import { LIFE_SCENE_CRITIC_RULE, LIFE_SCENE_OUTLINE_RULE } from "./constants/life-opening.constant";
-import { currentLifeWording } from "./life-wording";
+import { currentLifeWording, warnStaleChannelBible, warnStaleLifePrompt } from "./life-wording";
 
 export { lifeActs, lifeTitleRule, lifeThumbTextRule };
 
@@ -40,7 +40,7 @@ export const lifeLengthVariant = (_chapterNumber: number): 60 | 90 => 60;
 export const LIFE_TURNS_TARGET = 16;
 
 /**
- * Số phút nghe ước tính để ghi vào prompt (~177 từ/phút).
+ * Số phút nghe ước tính để ghi vào prompt (tốc độ đọc đo từ video thật).
  * @param words - số từ
  * @returns số phút, làm tròn 5
  */
@@ -99,6 +99,8 @@ export function lifeScriptRules(elderAudience = true): string[] {
 
 /** Biên tập viên AI cho chuyện đời: chấm 450 từ đầu theo luật mở đầu. */
 export function lifeOpeningCheck(elderAudience = true): OpeningCheck {
+  warnStaleLifePrompt(LifePromptKey.OpeningEditor);
+
   const openingCheck: OpeningCheck = {
     rules: [...lifeOpeningRules(), LIFE_SCENE_CRITIC_RULE, ...(elderAudience ? [lifeElderRule()] : [])],
     openingWords: LIFE_OPENING_WORDS,
@@ -251,6 +253,7 @@ function conflictLines(): string {
 
 /** Hết cốt truyện đã lên sẵn: nghĩ thêm truyện mới theo định hướng LIFE_DIRECTION_BRIEF, luân phiên cơ chế/nhóm so với các truyện gần nhất. */
 export function lifeOutlinePrompt(s: Series, previous: LifePreviousStory[], count: number, { avoid, audience = "" }: LifeOutlineSignals = {}) {
+  warnStaleLifePrompt(LifePromptKey.OutlinePrompt);
   const system = lifeWriterSystem({ ...s, targetWords: LIFE_TARGET_WORDS });
   const base = promptText(LifePromptKey.OutlinePrompt, outlineVars({ s: { ...s, targetWords: LIFE_TARGET_WORDS }, previous, count, avoid, audience }));
   const prompt = `${currentLifeWording({ source: base, targetWords: LIFE_TARGET_WORDS })}\n\n${LIFE_SCENE_OUTLINE_RULE}`;
@@ -277,6 +280,7 @@ const CHANNEL_BIBLE_CHARS = 2000;
 
 /** Biến tên kênh và định hướng kênh dùng chung cho prompt viết/dàn ý. */
 function channelVars(s: Series): Record<string, string> {
+  warnStaleChannelBible(s.bible);
   const vars = { channelTitle: s.title, channelBible: currentLifeWording({ source: s.bible, targetWords: s.targetWords }).slice(0, CHANNEL_BIBLE_CHARS) };
 
   return vars;

@@ -2,7 +2,6 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { PageHeader } from "@/components/ui/page-header";
-import { ensurePromptPack } from "@/lib/prompts/store";
 import { WebWriteEventKind } from "@/lib/story/enums/WebWriteEventKind.enum";
 import { loadWebWriterBoard, type ActiveWebWrite, type WebWriteChapterRef, type WebWriterBoard } from "@/lib/story/web-writer-board";
 import type { WebWriteEvent } from "@/lib/story/web-writer-log";
@@ -166,7 +165,11 @@ function EventLog({ board }: { board: WebWriterBoard }) {
   );
 }
 
-function StaleWordingNotice({ sources }: Readonly<{ sources: string[] }>) {
+function StaleWordingNotice({ sources, failure }: Readonly<{ sources: string[]; failure: string | null }>) {
+  if (failure) {
+    return <p role="alert" className={`${PANEL} border-amber-300/40 text-sm text-amber-200`}>Chưa soi được câu chữ trong kho prompt: {failure}.</p>;
+  }
+
   if (sources.length === 0) {
     return null;
   }
@@ -184,7 +187,6 @@ function StaleWordingNotice({ sources }: Readonly<{ sources: string[] }>) {
  */
 async function WebWriterContent() {
   await connection();
-  await ensurePromptPack();
   const board = await loadWebWriterBoard();
   const idleText = board.queueCount > 0
     ? "Không có lượt viết nào đang chạy. Mở Studio trong Chrome có cài extension là nó tự nhận chương kế tiếp."
@@ -195,7 +197,7 @@ async function WebWriterContent() {
       <WebWriterAutoRefresh />
       <PageHeader title="Viết bằng web" backHref="/studio" />
       <p className="text-base text-muted">Extension viết truyện trên Gemini / ChatGPT trong cửa sổ thu nhỏ. Trang tự cập nhật mỗi 10 giây.</p>
-      <StaleWordingNotice sources={board.staleWording} />
+      <StaleWordingNotice sources={board.staleWording} failure={board.wordingCheckFailure} />
       <section className="space-y-3">
         <h2 className="text-lg font-semibold">Đang viết</h2>
         {board.active.length === 0 && <p className={`${PANEL} text-sm text-muted`}>{idleText}</p>}

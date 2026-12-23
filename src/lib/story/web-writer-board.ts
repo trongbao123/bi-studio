@@ -8,6 +8,8 @@ import {
 import { WebWriteEventKind } from "./enums/WebWriteEventKind.enum";
 import { readLifeTarget } from "./life-target";
 import { staleLifeWording } from "./life-wording";
+import { ensurePromptPack } from "@/lib/prompts/store";
+import { PromptPackError } from "@/lib/prompts/errors";
 import { wordCount } from "./prompts";
 import { listWebWriteCandidates } from "./web-writer";
 import { readWebWriteLog, type WebWriteEvent } from "./web-writer-log";
@@ -119,6 +121,26 @@ export interface WebWriterBoard {
   log: WebWriteLogLine[];
   /** Nguồn prompt còn câu chữ cũ mà code không thay được. */
   staleWording: string[];
+  /** Lý do chưa soi được câu chữ trong kho prompt; null khi đã soi. */
+  wordingCheckFailure: string | null;
+}
+
+type WordingCheck = Pick<WebWriterBoard, "staleWording" | "wordingCheckFailure">;
+
+async function loadWordingState(channelBibles: string[]): Promise<WordingCheck> {
+  try {
+    await ensurePromptPack();
+
+    return { staleWording: staleLifeWording(channelBibles), wordingCheckFailure: null };
+  } catch (error) {
+    if (!(error instanceof PromptPackError)) {
+      throw error;
+    }
+
+    const keys = [...error.missing, ...error.invalid].join(", ");
+
+    return { staleWording: [], wordingCheckFailure: keys || "không đọc được kho" };
+  }
 }
 
 /**
@@ -240,7 +262,7 @@ export async function loadWebWriterBoard(now: Date = new Date()): Promise<WebWri
   const logLines = log.map((event) => ({ ...event, title: chapterById.get(event.chapterId)?.title ?? "" }));
 
   const channelBibles = candidates.map((candidate) => candidate.series.bible);
-  const staleWording = staleLifeWording(channelBibles);
+  const wordingCheck = await loadWordingState(channelBibles);
 
-  return { active, queueCount: waiting.length, queue, awaitingApproval, log: logLines, staleWording };
+  return { active, queueCount: waiting.length, queue, awaitingApproval, log: logLines, ...wordingCheck };
 }
