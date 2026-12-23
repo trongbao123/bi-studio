@@ -39,6 +39,8 @@ const ROW_STAGGER = 0.3;
 const TABLE_TOP = 298;
 const TABLE_PITCH = 54;
 const TABLE_STAGGER = 0.12;
+const CELL_HEIGHT = 62;
+const CELL_OVERHANG = 5;
 
 /** Một chu kỳ sọc nền (px); nền trượt đúng chu kỳ này thì liền mạch. */
 export const STRIPE_PERIOD = 320;
@@ -140,7 +142,7 @@ function introLayers(scene: FootballScene): SceneLayer[] {
   const title = { box: titleBox, text: scene.title, family: FONT_HEADLINE, size: 200, minSize: 90, maxLines: 1, color: SCENE_COLORS.text };
   const ruleBox = { x: LEFT, y: 492, width: 620, height: 16 };
   const rule = rect({ box: ruleBox, fill: accent });
-  const dateBox = { x: LEFT, y: 525, width: CONTENT_WIDTH, height: 95 };
+  const dateBox = { x: LEFT, y: 520, width: CONTENT_WIDTH, height: 108 };
   const date = { box: dateBox, text: scene.note, family: FONT_HEADLINE, size: 66, minSize: 40, maxLines: 1, color: accent };
   const bodyBox = { x: LEFT, y: 640, width: CONTENT_WIDTH, height: 195 };
   const body = { box: bodyBox, text: scene.body, family: FONT_BODY, size: 64, minSize: 36, maxLines: 2, color: SCENE_COLORS.text };
@@ -284,7 +286,7 @@ function matchLayers(scene: FootballScene): SceneLayer[] {
 
 function tableCell({ text, column, y, color }: { text: string; column: Column; y: number; color: string }): TextBlock {
   const { x, width, anchor } = column;
-  const box = { x, y, width, height: 54 };
+  const box = { x, y, width, height: CELL_HEIGHT };
 
   return { box, text, family: FONT_HEADLINE, size: 42, minSize: 26, maxLines: 1, color, anchor };
 }
@@ -296,6 +298,8 @@ function tableCells({ cells, y, color }: { cells: string[]; y: number; color: st
 function tableRow({ row, at }: { row: TableRow; at: number }): SceneLayer {
   const y = TABLE_TOP + at * TABLE_PITCH;
   const box = { x: LEFT, y, width: CONTENT_WIDTH, height: 52 };
+  const inkTop = y - CELL_OVERHANG;
+  const inkBox = { x: LEFT, y: inkTop, width: CONTENT_WIDTH, height: CELL_HEIGHT };
   const stripeBox = { x: 240, y, width: 14, height: 52 };
   const color = teamColor(row.team);
   const back = rect({ box, fill: SCENE_COLORS.panel, opacity: 0.94 });
@@ -303,14 +307,14 @@ function tableRow({ row, at }: { row: TableRow; at: number }): SceneLayer {
   const shapes = `${back}${edge}`;
   const difference = row.goalDiff > 0 ? `+${row.goalDiff}` : String(row.goalDiff);
   const cells = [String(row.rank), row.team, String(row.played), difference, String(row.points)];
-  const blocks = tableCells({ cells, y: y - 1, color: SCENE_COLORS.text });
+  const blocks = tableCells({ cells, y: inkTop, color: SCENE_COLORS.text });
   const delay = ROW_DELAY + at * TABLE_STAGGER;
 
-  return layer({ box, at: delay, shapes, blocks });
+  return layer({ box: inkBox, at: delay, shapes, blocks });
 }
 
 function tableLayers(scene: FootballScene): SceneLayer[] {
-  const box = { x: LEFT, y: 244, width: CONTENT_WIDTH, height: 54 };
+  const box = { x: LEFT, y: TABLE_TOP - CELL_HEIGHT, width: CONTENT_WIDTH, height: CELL_HEIGHT };
   const cells = ["#", "ĐỘI", "TRẬN", "HIỆU SỐ", "ĐIỂM"];
   const blocks = tableCells({ cells, y: box.y, color: SCENE_COLORS.muted });
   const header = layer({ box, at: 0, blocks });

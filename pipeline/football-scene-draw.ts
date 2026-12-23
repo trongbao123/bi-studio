@@ -3,7 +3,8 @@ import { Resvg, renderAsync } from "@resvg/resvg-js";
 import { FONT_BODY, SCENE_FONT_FILES } from "@/lib/football/constants/scene-style.constant";
 import { TextAnchor } from "@/lib/football/enums/TextAnchor.enum";
 
-const LINE_HEIGHT_RATIO = 1.28;
+const ASCENT_RATIO = 1.2;
+const LINE_HEIGHT_RATIO = 1.45;
 const SIZE_STEP = 4;
 const ELLIPSIS = "…";
 const MEASURE_CANVAS = 8;
@@ -200,7 +201,7 @@ function textElement({ line, at, placement }: { line: string; at: number; placem
   const { family, color, anchor = TextAnchor.START } = block;
   const x = anchorX(block);
   const offset = at * size * LINE_HEIGHT_RATIO;
-  const baseline = top + size + offset;
+  const baseline = top + size * ASCENT_RATIO + offset;
   const y = Math.round(baseline);
   const content = escapeXml(line);
 
