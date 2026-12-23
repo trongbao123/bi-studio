@@ -5,11 +5,14 @@ import { db } from "@/db";
 import { chapters, series, videos } from "@/db/schema";
 import { loadSecrets } from "@/lib/secrets";
 import { resettableChapters, systemStyle, withSystemSection } from "@/lib/story/system";
+import { assertCommonWriting } from "@/lib/football/football-story";
 
 export async function applySystem(seriesId: number) {
   await loadSecrets(true);
   const [s] = await db().select().from(series).where(eq(series.id, seriesId));
   if (!s) throw new Error(`Không có bộ truyện #${seriesId}`);
+
+  assertCommonWriting(s);
   const bible = withSystemSection(s.bible);
   await db().update(series).set({ bible, style: systemStyle() }).where(eq(series.id, seriesId));
   console.log(bible === s.bible ? "  Bible đã có mục hệ thống — giữ nguyên" : "✔ Đã thêm mục THẦN ẤN — HỆ THỐNG vào bible");

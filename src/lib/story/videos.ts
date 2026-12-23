@@ -35,19 +35,25 @@ interface QueueVideoApproval {
  * Đưa video của chương vào hàng dựng và báo GitHub Actions render (không có GH_TOKEN thì job hằng ngày sẽ nhặt).
  * Bản tuổi già tạo video thay thế sau duyệt tay, giữ nguyên release gốc; yêu cầu lặp trả cùng ID thay thế.
  */
-export async function queueVideo(chapterId: number, approval?: QueueVideoApproval) {
-  const approvedVideo = approval?.ownerApproval ? await queueOwnerApprovedChapter(chapterId) : null;
-  if (approvedVideo) {
-    if (approvedVideo.dispatchRequired && !(await studioAiPaused().catch(() => true))) await dispatchRender(approvedVideo.videoId);
+export async function queueVideo(chapterId: number, _approval: QueueVideoApproval) {
+  const approvedVideo = await queueOwnerApprovedChapter(chapterId);
+  if (approvedVideo.dispatchRequired && !(await studioAiPaused().catch(() => true))) await dispatchRender(approvedVideo.videoId);
 
-    return approvedVideo.videoId;
+  return approvedVideo.videoId;
+}
+
+interface ApprovedChapter {
+  chapterId: number;
+  connection: ReturnType<typeof db>;
+}
+
+async function queueReleasedOrNewVideo({ chapterId, connection }: ApprovedChapter): Promise<QueuedVideo> {
+  const releasedId = await releaseHeldRewrite(chapterId, connection);
+  if (releasedId !== null) {
+    return { videoId: releasedId, dispatchRequired: true };
   }
 
-  const heldVideo = await releaseHeldRewrite(chapterId);
-  const queued = heldVideo === null ? await insertQueuedVideo(chapterId) : { videoId: heldVideo, dispatchRequired: true };
-  if (queued.dispatchRequired && !(await studioAiPaused().catch(() => true))) await dispatchRender(queued.videoId);
-
-  return queued.videoId;
+  return insertQueuedVideo(chapterId, connection);
 }
 
 /**
@@ -134,8 +140,7 @@ async function queueOwnerApprovedChapter(chapterId: number): Promise<QueuedVideo
       from life_elder_rewrites q join chapters c on c.id=q.chapter_id join series s on s.id=c.series_id where q.chapter_id=${chapterId} for update of q`);
     if (!jobs.length) {
       await connection.update(chapters).set({ status: "approved", updatedAt: new Date() }).where(eq(chapters.id, chapterId));
-      const legacyVideo = await releaseHeldRewrite(chapterId, connection);
-      const queued = legacyVideo === null ? await insertQueuedVideo(chapterId, connection) : { videoId: legacyVideo, dispatchRequired: true };
+      const queued = await queueReleasedOrNewVideo({ chapterId, connection });
 
       return queued;
     }

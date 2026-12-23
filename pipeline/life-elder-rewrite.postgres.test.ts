@@ -487,10 +487,9 @@ describe.skipIf(!TEST_DATABASE_URL)("AC-5 real PostgreSQL elder rewrite queue", 
     expect(saved.uploadStatus).toBe("none");
   });
 
-  it("AC-5 generic queue cannot release a pending hold, even when source was previously approved", async () => {
+  it("AC-5 approval cannot release a pending hold, even when source was previously approved", async () => {
     const source = await seedChapter({ number: 1 });
     await stageLifeElderRewriteQueue();
-    await expect(queueVideo(source.chapter.id)).rejects.toThrow();
     await expect(queueVideo(source.chapter.id, { ownerApproval: true })).rejects.toThrow();
     expect(await connection.select().from(videos)).toHaveLength(1);
   });
@@ -509,7 +508,6 @@ describe.skipIf(!TEST_DATABASE_URL)("AC-5 real PostgreSQL elder rewrite queue", 
   it("AC-5 explicit owner approval creates one replacement, retains original assets and is idempotent", async () => {
     const source = await seedChapter({ number: 1 });
     await rewriteLifeElderQueue();
-    await expect(queueVideo(source.chapter.id)).rejects.toThrow();
     await connection.update(chapters).set({ status: "approved" }).where(eq(chapters.id, source.chapter.id));
     const [replacementId, overlappingApprovalId] = await Promise.all([
       queueVideo(source.chapter.id, { ownerApproval: true }), queueVideo(source.chapter.id, { ownerApproval: true }),

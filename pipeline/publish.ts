@@ -13,13 +13,30 @@ import { loadPromptPack } from "@/lib/prompts/store";
 import { canonicalLongAssetName, downloadReleaseAsset, canonicalThumbnailAssetName } from "./release";
 import { THUMB_IDS, thumbFile } from "./thumb-plan";
 import { publishToYoutube } from "./youtube";
+import { notAwaitingUploadReconcile } from "@/lib/youtube-reconcile";
+import { YOUTUBE_UPLOAD_FAILED_STATUS, YOUTUBE_UPLOAD_RESERVED_STATUS } from "@/lib/constants/youtube-upload.constant";
 
 const run = promisify(execFile);
 
+const READY_VIDEO_STATUS = "ready" satisfies typeof videos.$inferSelect.status;
+
+function reservedUpload(videoId: number) {
+  const condition = and(
+    eq(videos.id, videoId), eq(videos.status, READY_VIDEO_STATUS), eq(videos.uploadStatus, YOUTUBE_UPLOAD_RESERVED_STATUS),
+    isNull(videos.youtubeVideoId), notAwaitingUploadReconcile,
+  );
+
+  return condition;
+}
+
+function warnStillReserved(error: unknown) {
+  console.warn("⚠ Không nhả được chỗ giữ đăng:", error);
+}
+
 /** Đăng lại YouTube cho video đã render (vd lần trước token hỏng): tải file từ release về rồi upload, không render lại. */
 async function uploadReservedVideo(videoId: number, ownerPublication?: true) {
-  const [video] = await db().select({ qc: videos.qc, assets: videos.assets }).from(videos)
-    .where(and(eq(videos.id, videoId), eq(videos.status, "ready"), eq(videos.uploadStatus, "uploading"), isNull(videos.youtubeVideoId)));
+  const reservation = reservedUpload(videoId);
+  const [video] = await db().select({ qc: videos.qc, assets: videos.assets }).from(videos).where(reservation);
   if (!video) return;
   const longAssetId = video.assets["long.mp4"];
   if (!passesPublicationReview({ qc: video.qc, assetId: longAssetId, passScore: (await loadQcThresholds()).pass })) {
@@ -55,8 +72,10 @@ export async function publishFromRelease(videoId: number, ownerPublication?: tru
     await uploadReservedVideo(videoId, ownerPublication);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    await db().update(videos).set({ uploadStatus: "failed", uploadError: message.slice(0, 1000) })
-      .where(and(eq(videos.id, videoId), eq(videos.status, "ready"), eq(videos.uploadStatus, "uploading"), isNull(videos.youtubeVideoId))).catch(() => undefined);
+    const reservation = reservedUpload(videoId);
+    const uploadError = message.slice(0, 1000);
+    await db().update(videos).set({ uploadStatus: YOUTUBE_UPLOAD_FAILED_STATUS, uploadError })
+      .where(reservation).catch(warnStillReserved);
     throw error;
   }
 }

@@ -11,6 +11,7 @@ import { channelRenderLimit } from "./render-limits";
 import { metaPatchSql, metaWithoutKeysSql, sameHeldRevision } from "./video-meta";
 import { studioAiPaused } from "@/lib/ai/studio-pause";
 import { HISTORY_GENRE } from "@/lib/story/history";
+import { notAwaitingUploadReconcile } from "@/lib/youtube-reconcile";
 import { FOOTBALL_CHANNEL_KEY, FOOTBALL_GENRE, sharedPipelineSeries } from "@/lib/football/football-story";
 import { WEB_ARTIST_ITEM_PREFIX } from "@/lib/web-artist/constants/web-artist.constant";
 import { WebArtistItemStatus } from "@/lib/web-artist/enums/WebArtistItemStatus.enum";
@@ -372,7 +373,7 @@ export async function claimRenderJob({ heldRevision, videoId, seriesId, channel,
       meta: metaWithoutKeysSql(["renderPauseKind", "renderDispatchedAt"]),
       uploadStatus: sql`case when ${videos.youtubeVideoId} is null then 'none' else ${videos.uploadStatus} end`,
       uploadError: sql`case when ${videos.youtubeVideoId} is not null then ${videos.uploadError} end`,
-    }).where(and(eq(videos.id, videoId), sameHeldRevision(heldRevision), sql`${videos.meta}->'manualEditLease' is null`, withoutRunningLegacyEdit(),
+    }).where(and(eq(videos.id, videoId), sameHeldRevision(heldRevision), sql`${videos.meta}->'manualEditLease' is null`, withoutRunningLegacyEdit(), notAwaitingUploadReconcile,
       or(eq(videos.status, "queued"), eq(videos.status, "failed"), and(eq(videos.status, "rendering"), lt(videos.updatedAt, staleBefore)))))
       .returning({ publishAt: videos.publishAt, youtubeId: videos.youtubeVideoId, reservedSlot: sql<string | null>`${videos.meta}->>'renderQueuePublishAt'` });
     if (!row) return { state: "unavailable" } as const;

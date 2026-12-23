@@ -37,7 +37,7 @@ export async function saveWorkflowSettings(_: ActionState, form: FormData): Prom
       { key: PUBLISH_POLICY_KEY, value: { "lich-su": historyPolicy, "chuyen-doi": lifePolicy } },
     ]).onConflictDoUpdate({
       target: appSettings.key,
-      set: { value: sql`${appSettings.value} || excluded.value`, updatedAt: new Date() },
+      set: { value: sql`case when jsonb_typeof(${appSettings.value}) = 'object' then ${appSettings.value} || excluded.value else excluded.value end`, updatedAt: new Date() },
     });
     revalidatePath("/studio/workflow");
 

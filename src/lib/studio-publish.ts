@@ -9,6 +9,7 @@ import { loadQcThresholds } from "@/lib/crew/qc-score";
 import { dispatchPublish } from "@/lib/story/videos";
 import { elderPublicationHeld } from "@/lib/story/life-elder-publication";
 import { LIFE_ELDER_REWRITE_QUEUE_LOCK } from "@/lib/story/constants/life-elder-rewrite.constant";
+import { notAwaitingUploadReconcile } from "@/lib/youtube-reconcile";
 
 type PublishReservation = { videoId: number; reviewedAssetId?: number };
 
@@ -18,7 +19,7 @@ function claimPublish(connection: ReturnType<typeof db>, { videoId, reviewedAsse
     eq(videos.id, videoId), sql`${videos.status} = 'ready'`, isNull(videos.youtubeVideoId),
     inArray(videos.uploadStatus, ["none", "failed"]),
     sql`${videos.meta}->>'slimRewriting' is distinct from 'true'`,
-    sql`not ${elderPublicationHeld}`, sourceAssetMatches,
+    sql`not ${elderPublicationHeld}`, sourceAssetMatches, notAwaitingUploadReconcile,
   );
   const claim = connection.update(videos)
     .set({ uploadStatus: "uploading", uploadError: null })

@@ -116,18 +116,19 @@ describe("nhận diện kênh bóng đá", () => {
   });
 
   it("câu duyệt chương bóng đá không nói đang render", () => {
-    const base = { approved: true, openingStatus: undefined };
+    const base = { approved: true, openingGate: null };
     expect(chapterApprovalMessage({ ...base, genre: "Bóng đá", channel: "bong-da" })).toBe("Đã duyệt — kênh bóng đá chưa có đường dựng, video đang chờ.");
     expect(chapterApprovalMessage({ ...base, genre: "Chuyện đời", channel: "chuyen-doi" })).toBe("Đã duyệt — đang render video.");
     expect(chapterApprovalMessage({ ...base, approved: false, genre: "Bóng đá", channel: "bong-da" })).toBe("Đã bỏ duyệt.");
-    expect(chapterApprovalMessage({ approved: true, openingStatus: "blocked", genre: "Chuyện đời", channel: "chuyen-doi" })).toBe("Đã duyệt tay — bỏ qua cổng mở đầu/kịch bản trượt luật, đang render video.");
+    expect(chapterApprovalMessage({ approved: true, openingGate: { status: "blocked" }, genre: "Chuyện đời", channel: "chuyen-doi" })).toBe("Đã duyệt tay — bỏ qua cổng mở đầu/kịch bản trượt luật, đang render video.");
   });
 
   it("công cụ video: bóng đá không có nút dựng lại, kênh khác giữ nguyên", () => {
     const video = { status: "ready" as const, uploadStatus: "none" as const, youtubeVideoId: null, slimRewriting: false, life: false, hasExport: true };
-    expect(availableVideoTools({ ...video, genre: "Bóng đá", channel: "bong-da" })).toEqual(["requc"]);
-    expect(availableVideoTools({ ...video, genre: "Tiên hiệp", channel: "bong-da" })).toEqual(["requc"]);
-    expect(availableVideoTools({ ...video, genre: "Tiên hiệp", channel: "main" })).toEqual(["requc", "rerender"]);
+    expect(availableVideoTools({ ...video, genre: "Bóng đá", channel: "bong-da" })).toEqual([]);
+    expect(availableVideoTools({ ...video, genre: "Tiên hiệp", channel: "bong-da" })).toEqual([]);
+    expect(availableVideoTools({ ...video, genre: "Tiên hiệp", channel: "main" })).toEqual(["rerender"]);
+    expect(availableVideoTools({ ...video, status: "held", genre: "Bóng đá", channel: "bong-da" })).toEqual(["requc"]);
     expect(canQuickRerender({ status: "failed", slimRewriting: false, genre: "Bóng đá" }, true)).toBe(false);
     expect(canQuickRerender({ status: "failed", slimRewriting: false, genre: "Chuyện đời" }, false)).toBe(true);
   });

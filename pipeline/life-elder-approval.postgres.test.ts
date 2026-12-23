@@ -80,7 +80,7 @@ describe.skipIf(!TEST_DATABASE_URL)("AC-5 approval version and writer fencing", 
     expect(await queueVideo(source.chapter.id, { ownerApproval: true })).toBe(id);
     const [retried] = await connection.select().from(videos).where(eq(videos.id, id));
     expect(retried).toMatchObject({ status: "queued", error: null, meta: { thumbnailText: "CON ĐÒI NHÀ", elderReviewCopy: { copy: { title: "68 Tuổi, Con Đòi Nhà, Tôi Giữ Sổ Đỏ" } } } });
-    expect(await queueVideo(source.chapter.id)).not.toBe(source.video.id);
+    expect(await queueVideo(source.chapter.id, { ownerApproval: true })).not.toBe(source.video.id);
   });
 
   it("AC-8 an ordered upload skips the current export awaiting editor approval", async () => {

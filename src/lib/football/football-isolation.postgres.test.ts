@@ -149,7 +149,7 @@ describe.skipIf(!TEST_DATABASE_URL)("cách ly kênh bóng đá trên Postgres th
     for (const combination of CASES) {
       const chapter = await makeChapter(combination);
       const companionShort = { status: "queued" as const, youtubeId: "y", sourceAssetId: 17 };
-      const meta = { title: name(combination), description: "d", tags: [], companionShort };
+      const meta = { title: name(combination), description: "d", tags: [], shortTitle: "", shortDescription: "", companionShort };
       await makeVideo({ chapterId: chapter.id, status: "published", youtubeVideoId: "y", assets: { "long.mp4": 17 }, meta });
     }
     const rows = await database.select({ meta: schema.videos.meta }).from(schema.videos).where(resumableCompanion);
@@ -180,7 +180,7 @@ describe.skipIf(!TEST_DATABASE_URL)("cách ly kênh bóng đá trên Postgres th
     const file = path.join(await mkdtemp(path.join(tmpdir(), "football-pg-")), "long.mp4");
     await writeFile(file, "x");
     const chapter = await makeChapter([genre, channel]);
-    const meta = { title: "a", description: "b", tags: [] };
+    const meta = { title: "a", description: "b", tags: [], shortTitle: "", shortDescription: "" };
     const video = await makeVideo({ chapterId: chapter.id, status: "ready", uploadStatus: "uploading", assets: { "long.mp4": 17 }, meta });
     current.db = databaseLosingYoutubeId();
     await publishToYoutube(video.id, { long: file, longAssetId: 17 });

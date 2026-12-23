@@ -13,6 +13,8 @@ import { CREW_OVERRIDES_KEY, normalizeCrewOverrides, pruneOverrideToChanges, set
 import { isCrewRoleId, roleById } from "@/lib/crew/roster";
 import { QC_CRITERIA, type QcCriterion, type QcIssue } from "@/lib/crew/qc-types";
 import { isHistoryStory } from "@/lib/story/history";
+import { assertCommonWriting } from "@/lib/football/football-story";
+import { videoOwnerColumns } from "@/lib/video-owner-columns";
 import { dispatchPublish } from "@/lib/story/videos";
 import { composeReturnNote, returnNoteTooLong } from "@/lib/storyboard/return-notes";
 import { MAX_RETURN_NOTE_CHARS } from "@/lib/storyboard/constants/storyboard.constant";
@@ -227,9 +229,10 @@ async function applyVideoReturn({ videoId, notes, reviewedAssetId }: ReturnVideo
     const returnNote = buildReturnNoteText(trimmedNotes);
     if (returnNoteTooLong(returnNote)) throw new Error(`Ghi chú tối đa ${MAX_RETURN_NOTE_CHARS} ký tự.`);
 
-    const [v] = await db().select({ qc: videos.qc, assets: videos.assets, meta: videos.meta }).from(videos).where(eq(videos.id, videoId));
+    const [v] = await db().select({ qc: videos.qc, assets: videos.assets, meta: videos.meta, ...videoOwnerColumns }).from(videos).where(eq(videos.id, videoId));
     if (!v) throw new Error(`Không có video #${videoId}.`);
 
+    assertCommonWriting(v);
     const sourceAssetId = v.assets?.["long.mp4"];
     const isReviewedAssetCurrent = (sourceAssetId ?? null) === reviewedAssetId;
     if (!isReviewedAssetCurrent) throw new Error("Bản xuất đã đổi. Hãy mở lại video trước khi trả lại.");

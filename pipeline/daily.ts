@@ -5,7 +5,7 @@ import { studioAiPaused } from "@/lib/ai/studio-pause";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { withoutRunningLegacyEdit } from "@/lib/crew/manual-edit-lease";
 import { db } from "@/db";
-import { aiUsage, chapters, series, videos, type OpeningGateState, type Series } from "@/db/schema";
+import { chapters, series, videos, type OpeningGateState, type Series } from "@/db/schema";
 import { LIFE_GENRE } from "@/lib/story/life";
 import { setWriteProgressCommand } from "@/lib/story/write-progress";
 import { QuotaExhaustedError, textProvider } from "@/lib/ai";
@@ -17,6 +17,7 @@ import { escapeHtml, notify, WEB_URL } from "@/lib/notify";
 import { hasUnresolvedOpeningGate, notifyUnresolvedOpeningGateOnce, planChapters, writeChapterStep } from "@/lib/story/service";
 import { maxContinues } from "@/lib/story/prompts";
 import { quotaDay } from "@/lib/ai/usage";
+import { aiUsage } from "@/db/schema";
 import { isLifeStory } from "@/lib/story/life";
 import { MAX_PENDING_DRAFT_CHAPTERS } from "@/lib/story/constants/chapter-writing.constant";
 import { HISTORY_GENRE, isHistoryStory } from "@/lib/story/history";
@@ -28,7 +29,7 @@ import { closeStaleCrewJobs } from "@/lib/crew/stale-jobs";
 import { ensureWebsub } from "@/lib/websub";
 import { regradeOpeningGateBacklog } from "./opening-gate-sweep";
 import { commentOnPublished, postPendingCreditComments } from "./comment";
-import { runAnalyst } from "./crew/analyst-job";
+import { runAnalystDaily } from "./analyst-daily";
 import { runResearch } from "./crew/research-job";
 import { dailyBrief } from "./crew/daily-brief";
 import { compileSeries, compileState, seriesRows, withStaleAsFailed } from "./compile";
@@ -317,14 +318,6 @@ async function chainNextRun() {
 /** 2 kênh đang chạy đoàn phim AI — Analyst phân tích riêng từng kênh (spec §9). */
 const ANALYST_CHANNELS: readonly ChannelId[] = ["lich-su", "chuyen-doi"];
 
-/** Vòng cải tiến Analyst (spec §9) cho cả 2 kênh, chạy trong job daily (không thêm cron Vercel). Lỗi 1 kênh chỉ cảnh báo, không chặn kênh khác/job daily. */
-async function runAnalystDaily(): Promise<void> {
-  for (const channel of ANALYST_CHANNELS) {
-    if (await automaticAiPaused()) return;
-    await runAnalyst({ channel, provider: textProvider() }).catch((e) => console.warn(`⚠ Analyst (${channel}):`, e instanceof Error ? e.message : e));
-  }
-}
-
 /** Theo dõi đối thủ + đề tài (spec §9, Task 18) cho cả 2 kênh, chạy trong job daily (không thêm cron Vercel). Lỗi 1 kênh chỉ cảnh báo, không chặn kênh khác/job daily. */
 async function runResearchDaily(): Promise<void> {
   for (const channel of ANALYST_CHANNELS) {
@@ -512,7 +505,7 @@ export async function runDaily(maintenanceOnly = false) {
     // Xu hướng YouTube: tối đa 1 lần/ngày; lỗi không làm hỏng job.
     await scanTrendsDaily().catch((e) => console.warn("⚠ Quét xu hướng lỗi:", e instanceof Error ? e.message : e));
     // Analyst + Sổ kinh nghiệm (spec §9): video đăng ≥ 48h → tìm điểm rơi, đề xuất/đánh giá quy tắc. Không chặn job daily.
-    await runAnalystDaily();
+    await runAnalystDaily({ channels: ANALYST_CHANNELS, isPaused: automaticAiPaused });
     // Research — theo dõi đối thủ + đề tài (spec §9, Task 18): video outlier 7 ngày → đề xuất đề tài/tiêu đề. Không chặn job daily.
     await runResearchDaily();
     // Producer — bản tin ngày (spec §9): tốc độ đoàn + video đăng hôm qua + Sổ kinh nghiệm → Telegram. Tối đa 1 lần/ngày, lỗi chỉ cảnh báo.

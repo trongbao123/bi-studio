@@ -10,6 +10,7 @@ import { canOwnerApprove } from "@/lib/video-review";
 import { webArtProgressForDisplay } from "@/lib/web-artist/queue";
 import { classifyVideoError } from "@/app/videos/video-error";
 import { availableVideoTools } from "@/lib/flow/video-tools";
+import { videoOwnerColumns } from "@/lib/video-owner-columns";
 import { normalizeProgress, type VideoProgress } from "@/lib/flow/progress";
 import type { StoryboardIndex } from "@/lib/storyboard/storyboard.types";
 import { musicAssetNames } from "./video-detail";
@@ -76,6 +77,7 @@ async function loadExtras(videoId: number) {
       storyboard: sql<StoryboardIndex | null>`${videos.meta}->'storyboard'`,
       progress: LEAN_PROGRESS_SQL,
       musicSources: sql<unknown>`${videos.meta}->'musicSources'`,
+      ...videoOwnerColumns,
     })
     .from(videos)
     .innerJoin(chapters, eq(chapters.id, videos.chapterId))
@@ -102,7 +104,7 @@ export async function loadVideoDetail(videoId: number): Promise<VideoDetail | nu
   const webArt = (await webArtProgressForDisplay([card.id])).get(card.id) ?? null;
   const video = { id: card.id, status: card.status, uploadStatus: card.uploadStatus, error: card.error, uploadError, youtubeVideoId: card.youtubeVideoId, publishAt, hasExport: Boolean(longAssetId), webArt };
   const flow = describeStoryFlow({ chapterId: panel.chapterId, chapterStatus: extras.chapterStatus, hasContent: extras.hasContent, video, isWebWriting: false, now });
-  const tools = availableVideoTools({ hasExport: Boolean(longAssetId), status: card.status, uploadStatus: card.uploadStatus, youtubeVideoId: card.youtubeVideoId, slimRewriting, life });
+  const tools = availableVideoTools({ hasExport: Boolean(longAssetId), status: card.status, uploadStatus: card.uploadStatus, youtubeVideoId: card.youtubeVideoId, slimRewriting, life, genre: extras.genre, channel: extras.channel });
   const isLoginExpired = classifyVideoError(card.error ?? "").id === AI_AUTH_ERROR;
   const canRepublish = !card.youtubeVideoId && card.status === REPUBLISH_VIDEO_STATUS && card.uploadStatus === FAILED_UPLOAD_STATUS;
 

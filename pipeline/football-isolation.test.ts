@@ -168,7 +168,7 @@ const idCommands: [string, () => Promise<unknown>][] = [
 describe("lệnh theo ID từ chối bóng đá trước mọi lệnh ghi", () => {
   it.each(idCommands)("%s", async (_, run) => {
     mocks.seriesRows = [historyOnFootballChannel];
-    mocks.videoRows = [{ id: 7, chapterId: 5, status: "ready", uploadStatus: "none", meta: { title: "t" }, youtubeVideoId: null, ...historyOnFootballChannel }];
+    mocks.videoRows = [{ ...historyOnFootballChannel, id: 7, chapterId: 5, status: "ready", uploadStatus: "none", meta: { title: "t" }, youtubeVideoId: null }];
     if (_ === "thumbs:") mocks.videoRows = [{ ...mocks.videoRows[0], id: 7, youtubeVideoId: "yt" }];
     if (_.startsWith("new")) mocks.seriesRows = [];
     await expect(run()).rejects.toThrow("pipeline riêng");
@@ -179,7 +179,12 @@ describe("lệnh theo ID từ chối bóng đá trước mọi lệnh ghi", () =
 
 describe("câu SQL và tham số của các bộ lọc bóng đá", () => {
   const text = (value: unknown) => dialect.sqlToQuery(value as SQL);
-  const queries = () => mocks.where.mock.calls.flatMap(([condition]) => condition ? [text(condition)] : []);
+  const statement = (value: unknown) => {
+    const { sql, params } = text(value);
+
+    return { sql, params };
+  };
+  const queries = () => mocks.where.mock.calls.flatMap(([condition]) => condition ? [statement(condition)] : []);
 
   it("hàng dựng và trần dựng", async () => {
     vi.useFakeTimers({ now: new Date("2026-12-23T00:00:00Z") });
@@ -202,7 +207,7 @@ describe("câu SQL và tham số của các bộ lọc bóng đá", () => {
 
   it("kiểm trùng newfootball", async () => {
     await seriesCommand("newfootball");
-    expect(queries()).toEqual([{ sql: '("series"."genre" = $1 or "series"."channel" = $2)', params: ["Bóng đá", "bong-da"] }]);
+    expect(queries()).toEqual([{ sql: '"series"."genre" = $1 or "series"."channel" = $2', params: ["Bóng đá", "bong-da"] }]);
   });
 
   it("requeueStuck đọc cả thể loại và kênh của bộ", async () => {

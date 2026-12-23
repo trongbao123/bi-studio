@@ -22,6 +22,8 @@ import { isLifeStory } from "@/lib/story/life";
 import { METADATA_HOLD_REASON } from "@/lib/story/metadata-hold";
 import { keepOrNextSlot } from "./schedule";
 import { isFootballStory } from "@/lib/football/football-story";
+import { isAwaitingUploadReconcile } from "@/lib/youtube-reconcile";
+import { recordPublicationFailure, type UploadReceipt } from "./youtube-publication-failure";
 import { DEFAULT_THUMB, pickBestThumb, type ThumbId, type ThumbScores } from "./thumb-plan";
 import { scoreThumbnail } from "./vidiq";
 
@@ -116,13 +118,13 @@ export async function autoPublishEligible(videoId: number, currentQc?: typeof vi
   if (!process.env.GITHUB_ACTIONS) return false;
 
   const [row] = await db()
-    .select({ ytId: videos.youtubeVideoId, manualPublication: elderManualPublication, autoPublish: series.autoPublish, episodeChapters: series.episodeChapters, meta: videos.meta, channel: series.channel, qc: videos.qc, assets: videos.assets })
+    .select({ ytId: videos.youtubeVideoId, manualPublication: elderManualPublication, autoPublish: series.autoPublish, episodeChapters: series.episodeChapters, meta: videos.meta, channel: series.channel, qc: videos.qc, assets: videos.assets, uploadError: videos.uploadError })
     .from(videos)
     .innerJoin(chapters, eq(chapters.id, videos.chapterId))
     .innerJoin(series, eq(series.id, chapters.seriesId))
     .where(eq(videos.id, videoId));
   const requiresOwnerPublication = row?.manualPublication || row?.meta?.elderRewriteState || row?.meta?.slimRewriting || row?.meta?.metadataIssues?.length;
-  if (requiresOwnerPublication) {
+  if (requiresOwnerPublication || isAwaitingUploadReconcile(row?.uploadError)) {
     return false;
   }
 
@@ -150,6 +152,29 @@ interface YoutubePublicationFiles {
   thumb?: string;
   /** Complete set available for thumbnail selection. */
   thumbs?: { id: ThumbId; file: string }[];
+}
+
+function warnUnrecorded(error: unknown) {
+  const reason = error instanceof Error ? error.message : error;
+  console.warn("⚠ Không ghi được tiến độ lượt đăng:", reason);
+}
+
+interface UploadAnnouncement {
+  videoId: number;
+  youtubeId: string;
+  title: string;
+  publishAt: Date | null;
+  job: Awaited<ReturnType<CrewRecorder["start"]>>;
+}
+
+async function announceUpload({ videoId, youtubeId, title, publishAt, job }: UploadAnnouncement): Promise<void> {
+  const headline = publishAt ? "Đã lên lịch đăng" : "Đã đăng công khai";
+  const when = publishAt ? `📅 ${slot(publishAt)}\n` : "";
+  const link = `youtu.be/${youtubeId}`;
+  await job.done({ summary: `${headline}: ${link}` });
+
+  const message = `📺 <b>${headline} YouTube</b>\n${escapeHtml(title)}\n${when}https://${link}\n👉 ${WEB_URL}/videos/${videoId}`;
+  await notify(message);
 }
 
 /** Persist a declined reservation before the renderer completes. */
@@ -190,13 +215,14 @@ async function retainUploadReservation({ video: v, ownerPublication }: ReservedU
 
 /**
  * Đăng video đã render lên YouTube theo lịch (bóng đá: công khai ngay, không khung giờ, không Short).
- * Người gọi đã "giữ chỗ" (`uploadStatus = uploading`): render sau khi `autoPublishEligible`, hoặc nút "Đăng lại". Mọi lỗi → `failed` + báo Telegram, video vẫn `ready` để đăng tay.
+ * Người gọi đã "giữ chỗ" (`uploadStatus = uploading`): render sau khi `autoPublishEligible`, hoặc nút "Đăng lại". Lỗi trước khi YouTube
+ * nhận video → `failed`, đăng tay được; lỗi sau đó không mở đường đăng lại (xem `recordPublicationFailure`).
  */
 export async function publishToYoutube(videoId: number, files: YoutubePublicationFiles) {
   const [v] = await db().select().from(videos).where(eq(videos.id, videoId));
   if (!v) return;
 
-  if (v.uploadStatus !== YOUTUBE_UPLOAD_RESERVED_STATUS) {
+  if (v.uploadStatus !== YOUTUBE_UPLOAD_RESERVED_STATUS || isAwaitingUploadReconcile(v.uploadError)) {
     return;
   }
 
@@ -208,6 +234,7 @@ export async function publishToYoutube(videoId: number, files: YoutubePublicatio
   const track = new Tracker(videoId, v.progress);
   track.start("youtube", { long: 1 });
   const job = await recorder.start("channel-manager", { videoId, chapterId: v.chapterId, runUrl: runUrl() });
+  const receipt: UploadReceipt = {};
   try {
     if (files.longAssetId !== v.assets["long.mp4"] || !passesPublicationReview({
       qc: v.qc, assetId: files.longAssetId, passScore: (await loadQcThresholds()).pass,
@@ -230,7 +257,9 @@ export async function publishToYoutube(videoId: number, files: YoutubePublicatio
     const id = await uploadVideo(token, { file: files.long, title: noAngle(meta.title), description: noAngle(meta.description), tags, publishAt });
     // Lưu id ngay: lỗi ở bước sau cũng không upload trùng lần nữa.
     const companion = publishAt ? { meta: companionMeta(queueCompanion(files.longAssetId, id, tags)) } : {};
-    await db().update(videos).set({ youtubeVideoId: id, youtubeUrl: `https://youtu.be/${id}`, publishAt, ...companion }).where(eq(videos.id, videoId));
+    receipt.row = { youtubeVideoId: id, youtubeUrl: `https://youtu.be/${id}`, publishAt: publishAt ?? new Date(), ...companion };
+    await db().update(videos).set(receipt.row).where(eq(videos.id, videoId));
+    receipt.saved = true;
     track.tick("youtube", "long", `Video dài: youtu.be/${id}`);
 
     // Video chương tự vào danh sách phát của bộ truyện (bản gộp 5 chương cũ thì không — tránh lặp nội dung; tập ngày thì có).
@@ -267,24 +296,13 @@ export async function publishToYoutube(videoId: number, files: YoutubePublicatio
     track.finish("youtube");
     await track.flush();
     await db().update(videos).set({ status: "published", uploadStatus: "scheduled", updatedAt: new Date() }).where(eq(videos.id, videoId));
-    const headline = publishAt ? "Đã lên lịch đăng" : "Đã đăng công khai";
-    const when = publishAt ? `📅 ${slot(publishAt)}\n` : "";
-
-    await job.done({ summary: `${headline}: youtu.be/${id}` });
-    await notify(
-      `📺 <b>${headline} YouTube</b>\n${escapeHtml(meta.title)}\n${when}` +
-        `https://youtu.be/${id}\n👉 ${WEB_URL}/videos/${videoId}`,
-    );
+    await announceUpload({ videoId, youtubeId: id, title: meta.title, publishAt, job });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     track.finish("youtube", "error", msg.slice(0, 500));
-    await track.flush();
-    await db().update(videos).set({ uploadStatus: "failed", uploadError: msg.slice(0, 1000) }).where(eq(videos.id, videoId));
-    await job.fail(e);
-    await notify(
-      `⚠️ <b>Tự đăng YouTube lỗi</b> video #${videoId}\n${escapeHtml(msg.slice(0, 300))}\n` +
-        (e instanceof YoutubeAuthError ? "Vào web bấm “Kết nối YouTube” lại.\n" : "") +
-        `Video vẫn sẵn sàng để đăng tay 👉 ${WEB_URL}/videos/${videoId}`,
-    );
+    const needsReconnect = e instanceof YoutubeAuthError;
+    await recordPublicationFailure({ videoId, receipt, message: msg, needsReconnect });
+    await track.flush().catch(warnUnrecorded);
+    await job.fail(e).catch(warnUnrecorded);
   }
 }

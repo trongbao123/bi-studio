@@ -36,7 +36,7 @@ function chain(rows: unknown[]): unknown {
 vi.mock("@/db", () => ({
   db: () => ({
     select: () => ({ from: (table: unknown) => {
-      if (table === videos) return chain([{ ...video(), genre: mocks.genre, seriesId: 1 }]);
+      if (table === videos) return chain([{ ...video(), genre: mocks.genre, channel: mocks.channel, seriesId: 1 }]);
       if (table === series) return chain([{ genre: mocks.genre, channel: mocks.channel }]);
 
       return chain([{ seriesId: 1, title: "t" }]);
