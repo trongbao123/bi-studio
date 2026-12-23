@@ -176,7 +176,7 @@ describe("AC-4 ca bắt nhầm gặp khi soát lại bản chạy thật", () =>
   });
 
   it("chữ thường gặp viết hoa đầu tít báo không thành tên riêng", () => {
-    const source = { id: "b7", text: "BBC, đăng 09:00 ngày 23/12: Mức phí: Giá bán vào khoảng 10 triệu. Đôi bên chưa chốt giá bán." };
+    const source = { id: "b7", text: "BBC, đăng 09:00 ngày 23/12: Cập nhật Giá bán vào khoảng 10 triệu. Đôi bên chưa chốt giá bán." };
     const evidence = [{ source: "b7", quote: "Đôi bên chưa chốt giá bán." }];
     const verdict: SentenceVerdict = { n: 1, kind: SentenceKind.FACT, supported: true, nonsense: false, evidence, fix: "", note: "" };
 
@@ -197,6 +197,26 @@ describe("AC-4 ca bắt nhầm gặp khi soát lại bản chạy thật", () =>
     const judged = judgeSentence({ text: "Phút 80, Văn Bình đá phạt tung lưới.", verdict, sources: [left, scored], preamble: PREAMBLE });
 
     expect(judged).toMatchObject({ state: SentenceState.PATCH, fix: "Văn Bình đá phạt tung lưới." });
+  });
+
+  it("chữ đầu câu khác dấu với một tên riêng thì không phải tên đó", () => {
+    const other = { id: "b13", text: "BBC, đăng 09:00 ngày 23/12: Đội Gia Lai đã hỏi." };
+    const source = { id: "b10", text: "BBC, đăng 09:00 ngày 23/12: Đôi bên chưa chốt giá bán." };
+    const evidence = [{ source: "b10", quote: "Đôi bên chưa chốt giá bán." }];
+    const verdict: SentenceVerdict = { n: 1, kind: SentenceKind.FACT, supported: true, nonsense: false, evidence, fix: "", note: "" };
+    const sources = [source, other];
+
+    expect(judgeSentence({ text: "Giá bán vẫn chưa chốt.", verdict, sources, preamble: PREAMBLE })).toMatchObject({ note: "" });
+  });
+
+  it("chữ thường không dấu giống tên thì không tính là nhắc tên khi so mốc phút", () => {
+    const left = { id: "b11", text: "VnExpress, đăng 21:00 ngày 22/12: Đến phút 80, chủ nhà mất nhạc trưởng Quang Huy." };
+    const scored = { id: "b12", text: "Thanh Niên, đăng 21:00 ngày 22/12: Bàn thắng do Trương Bình ghi ở phút 80." };
+    const evidence = [{ source: "b12", quote: "Bàn thắng do Trương Bình ghi ở phút 80." }];
+    const verdict: SentenceVerdict = { n: 1, kind: SentenceKind.FACT, supported: true, nonsense: false, evidence, fix: "", note: "" };
+    const judged = judgeSentence({ text: "Phút 80, Trương Bình đá phạt.", verdict, sources: [left, scored], preamble: PREAMBLE });
+
+    expect(judged).toMatchObject({ state: SentenceState.PATCH, fix: "Trương Bình đá phạt." });
   });
 
   it("câu hỏi chuyển đoạn không phải khẳng định", () => {
