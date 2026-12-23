@@ -153,7 +153,7 @@ export async function renderSceneClip(request: SceneClipRequest): Promise<SceneC
   const frames = Math.round(scene.end * FRAME_RATE) - firstFrame;
   const spoken = cuesForSegment(cues, scene.start, scene.end);
   const content = { ...scene, start: 0, end: 0 };
-  const identity = JSON.stringify({ LAYOUT_VERSION, BURN_TEXT, frames, spoken, content });
+  const identity = JSON.stringify({ LAYOUT_VERSION, SUBTITLE_STYLE, BURN_TEXT, frames, spoken, content });
   const digest = createHash("sha256").update(identity).digest("hex");
   const key = digest.slice(0, KEY_LENGTH);
   const base = path.join(dir, key);

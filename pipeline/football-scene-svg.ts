@@ -1,4 +1,4 @@
-import { FRAME_HEIGHT, FRAME_WIDTH } from "@/lib/football/constants/scene.constant";
+import { FRAME_HEIGHT, FRAME_WIDTH, MATCHES_PER_CARD, SCENE_LABELS } from "@/lib/football/constants/scene.constant";
 import {
   FALLBACK_TEAM_COLOR,
   FONT_BODY,
@@ -86,8 +86,17 @@ function layer({ box, at, shapes = "", blocks }: Layering): SceneLayer {
   return { box, at, body, texts };
 }
 
+const UNOFFICIAL_BADGES: readonly string[] = [SCENE_LABELS.rumour, SCENE_LABELS.unclear];
+
+function accentOf({ badge, kind }: FootballScene): string {
+  const tone = UNOFFICIAL_BADGES.includes(badge) ? FootballSceneKind.RUMOUR : kind;
+  const accent = KIND_ACCENTS[tone];
+
+  return accent;
+}
+
 function badgeLayer(scene: FootballScene): SceneLayer {
-  const accent = KIND_ACCENTS[scene.kind];
+  const accent = accentOf(scene);
   const measured = measureText({ text: scene.badge, size: 54, family: FONT_HEADLINE });
   const padded = Math.ceil(measured) + BADGE_PADDING;
   const width = Math.min(BADGE_MAX_WIDTH, padded);
@@ -176,7 +185,7 @@ function rumourLayers(scene: FootballScene): SceneLayer[] {
 }
 
 function pointLayers(scene: FootballScene): SceneLayer[] {
-  const accent = KIND_ACCENTS[scene.kind];
+  const accent = accentOf(scene);
   const shiftedRight = scene.variant % 2 === 0;
   const panelX = shiftedRight ? POINT_SHIFTED_X : LEFT;
   const headingBox = { x: LEFT, y: 182, width: CONTENT_WIDTH, height: 150 };
@@ -229,8 +238,10 @@ function duelLayers(match: SceneMatch): SceneLayer[] {
   return [home, away, numbers, played];
 }
 
-function matchRow({ match, at }: { match: SceneMatch; at: number }): SceneLayer {
-  const y = ROWS_TOP + at * ROW_PITCH;
+function matchRow({ match, at, count }: { match: SceneMatch; at: number; count: number }): SceneLayer {
+  const emptyRows = MATCHES_PER_CARD - count;
+  const offset = (emptyRows * ROW_PITCH) / 2;
+  const y = ROWS_TOP + offset + at * ROW_PITCH;
   const row = { x: LEFT, y, width: CONTENT_WIDTH, height: 102 };
   const homeBox = { x: LEFT, y, width: 22, height: 102 };
   const awayBox = { x: 1788, y, width: 22, height: 102 };
@@ -262,8 +273,9 @@ function leagueHeading({ scene, width = CONTENT_WIDTH }: { scene: FootballScene;
 
 function matchLayers(scene: FootballScene): SceneLayer[] {
   const [first] = scene.matches;
-  const single = scene.matches.length === 1;
-  const cards = single ? duelLayers(first) : scene.matches.map((match, at) => matchRow({ match, at }));
+  const count = scene.matches.length;
+  const rows = scene.matches.map((match, at) => matchRow({ match, at, count }));
+  const cards = count === 1 ? duelLayers(first) : rows;
   const badge = badgeLayer(scene);
   const heading = leagueHeading({ scene });
 

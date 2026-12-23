@@ -57,7 +57,7 @@ export const TEAM_COLORS: Readonly<Record<string, string>> = {
 export const FALLBACK_TEAM_COLOR = "#8f9bc4";
 
 /** Cỡ và lề phụ đề trên khung 1920×1080. */
-export const SUBTITLE_STYLE = { fontSize: 52, marginV: 48, marginH: 120, maxLines: 2 } as const;
+export const SUBTITLE_STYLE = { fontSize: 72, marginV: 40, marginH: 120, maxLines: 2 } as const;
 
 /** Tăng khi đổi cách vẽ để cảnh đã cất được dựng lại. */
 export const LAYOUT_VERSION = 1;

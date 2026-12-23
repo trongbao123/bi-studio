@@ -70,6 +70,8 @@ export const SCENE_LABELS = {
   fixtures: "LỊCH ĐẤU",
   table: "BẢNG XẾP HẠNG",
   league: "Ngoại hạng Anh",
+  resultsHeading: "Kết quả Ngoại hạng Anh",
+  fixturesHeading: "Lịch đấu Ngoại hạng Anh",
   tableSource: "Tính từ kết quả FPL",
   outro: "HẸN GẶP LẠI",
   accordingTo: "Theo",

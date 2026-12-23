@@ -32,10 +32,18 @@ function cutAtWord(text: string): string {
   return `${clipped}${ELLIPSIS}`;
 }
 
+/** Các câu của một đoạn lời đọc. */
+export function narrationSentences(text: string): string[] {
+  const parts = text.split(SENTENCE_END);
+  const trimmed = parts.map((part) => part.trim());
+
+  return trimmed.filter(Boolean);
+}
+
 /** Một ý ngắn để hiện trên hình: câu trọn đầu tiên đủ ngắn, không có thì cắt ở ranh giới từ. */
 export function keyPoint(text: string): string {
   const clean = withoutScores(text);
-  const sentences = clean.split(SENTENCE_END);
+  const sentences = narrationSentences(clean);
   const whole = sentences.find((sentence) => sentence.length <= POINT_MAX_CHARS && /[.!?…]$/.test(sentence));
 
   return whole ?? cutAtWord(clean);

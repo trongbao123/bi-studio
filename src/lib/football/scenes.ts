@@ -16,7 +16,7 @@ import { FootballSceneKind } from "./enums/FootballSceneKind.enum";
 import type { PremierLeagueFixture } from "./fixtures";
 import type { FootballNarrationSegment, FootballSceneStory, FootballScriptInput, SceneCue, SegmentTiming } from "./scene-input";
 import { leagueTable, type TableRow } from "./scene-table";
-import { bulletinDate, keyPoint, kickoffText, withoutScores } from "./scene-text";
+import { bulletinDate, keyPoint, kickoffText, narrationSentences, withoutScores } from "./scene-text";
 
 /** Một trận trên thẻ tỉ số hoặc lịch đấu. */
 export interface SceneMatch {
@@ -68,6 +68,10 @@ interface SegmentPlan {
   parts: number;
 }
 
+interface Spoken extends SegmentTiming {
+  sentences: string[];
+}
+
 interface SegmentRender {
   input: FootballScriptInput;
   segment: FootballNarrationSegment;
@@ -92,6 +96,7 @@ interface MatchBoards {
   parts: number;
   kind: FootballSceneKind;
   badge: string;
+  reserved?: number;
 }
 
 const EMPTY: Omit<SceneContent, "kind"> = { badge: "", title: "", body: "", note: "", matches: [], rows: [] };
@@ -111,22 +116,16 @@ function cutPoint({ target, cues }: { target: number; cues: SceneCue[] }): numbe
   return closest ?? target;
 }
 
-function isCentredIn({ cue, start, end }: { cue: SceneCue; start: number; end: number }): boolean {
-  const middle = (cue.start + cue.end) / 2;
+function sentenceAt({ cues, sentences, start, end }: Spoken): string {
+  const middle = (start + end) / 2;
+  const cue = cues.find((candidate) => candidate.end > middle) ?? cues.at(-1);
+  const words = cue?.text ?? "";
+  const whole = sentences.find((sentence) => sentence.includes(words));
 
-  return middle >= start && middle < end;
+  return whole ?? words;
 }
 
-function textWithin({ cues, start, end }: { cues: SceneCue[]; start: number; end: number }): string {
-  const centred = (cue: SceneCue) => isCentredIn({ cue, start, end });
-  const inside = cues.filter(centred);
-  const touching = inside.length ? inside : cues.filter((cue) => cue.end > start && cue.start < end);
-  const texts = touching.map((cue) => cue.text);
-
-  return texts.join(" ");
-}
-
-function splitTiming({ start, end, cues }: SegmentTiming): Part[] {
+function splitTiming({ start, end, cues, sentences }: SegmentTiming & { sentences: string[] }): Part[] {
   const seconds = end - start;
   const count = seconds <= SCENE_MAX_SECONDS ? 1 : Math.ceil(seconds / SCENE_TARGET_SECONDS);
   const step = seconds / count;
@@ -137,13 +136,13 @@ function splitTiming({ start, end, cues }: SegmentTiming): Part[] {
   });
   const marks = [start, ...inner, end].map(onFrame);
   const ends = marks.slice(1);
-  const spoken = ends.map((to, at) => toPart({ cues, start: marks[at], end: to }));
+  const spoken = ends.map((to, at) => toPart({ cues, sentences, start: marks[at], end: to }));
 
   return spoken;
 }
 
-function toPart({ cues, start, end }: SegmentTiming): Part {
-  const text = textWithin({ cues, start, end });
+function toPart({ cues, sentences, start, end }: Spoken): Part {
+  const text = sentenceAt({ cues, sentences, start, end });
 
   return { start, end, text };
 }
@@ -252,8 +251,13 @@ function boardCycle({ cards, title }: Boards): SceneMaker[] {
   return groups.flatMap(withPoint);
 }
 
-function matchCards({ matches, parts, kind, badge }: MatchBoards): SceneContent[] {
-  const wanted = Math.ceil(matches.length / parts);
+function matchCards({ matches, parts, kind, badge, reserved = 0 }: MatchBoards): SceneContent[] {
+  const cycleLength = BOARDS_BEFORE_POINT + 1;
+  const pointScenes = Math.floor(parts / cycleLength);
+  const boardScenes = parts - pointScenes;
+  const fewestCards = Math.ceil(matches.length / MATCHES_PER_CARD);
+  const slots = Math.max(1, fewestCards, boardScenes - reserved);
+  const wanted = Math.ceil(matches.length / slots);
   const size = Math.min(MATCHES_PER_CARD, Math.max(1, wanted));
   const groups = chunked({ items: matches, size });
 
@@ -288,10 +292,10 @@ function comingMatch({ home, away, kickoff }: PremierLeagueFixture): SceneMatch 
 
 function resultsCycle({ input, parts }: SegmentPlan): SceneMaker[] {
   const matches = input.results.map(playedMatch);
-  const scores = matchCards({ matches, parts, kind: FootballSceneKind.SCORE, badge: SCENE_LABELS.results });
   const season = input.fixtures ?? [];
   const table = matches.length ? tableCards(season) : [];
-  const title = `${SCENE_LABELS.results} ${SCENE_LABELS.league}`;
+  const scores = matchCards({ matches, parts, kind: FootballSceneKind.SCORE, badge: SCENE_LABELS.results, reserved: table.length });
+  const title = SCENE_LABELS.resultsHeading;
 
   return boardCycle({ cards: [...scores, ...table], title });
 }
@@ -299,7 +303,7 @@ function resultsCycle({ input, parts }: SegmentPlan): SceneMaker[] {
 function fixturesCycle({ input, parts }: SegmentPlan): SceneMaker[] {
   const matches = input.upcoming.map(comingMatch);
   const cards = matchCards({ matches, parts, kind: FootballSceneKind.FIXTURES, badge: SCENE_LABELS.fixtures });
-  const title = `${SCENE_LABELS.fixtures} ${SCENE_LABELS.league}`;
+  const title = SCENE_LABELS.fixturesHeading;
 
   return boardCycle({ cards, title });
 }
@@ -349,7 +353,8 @@ export function planFootballScenes({ input, timings }: { input: FootballScriptIn
 }
 
 function segmentScenes({ input, segment, stamp, timing }: SegmentRender): FootballScene[] {
-  const parts = splitTiming(timing);
+  const sentences = narrationSentences(segment.text);
+  const parts = splitTiming({ ...timing, sentences });
   const cycleOf = CYCLES[segment.kind] ?? storyCycle;
   const cycle = cycleOf({ input, segment, parts: parts.length });
 
