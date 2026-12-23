@@ -33,7 +33,7 @@ const TEST_CLOCK = `
 let client: ReturnType<typeof postgres>;
 let database: ReturnType<typeof drizzle<typeof schema>>;
 let seriesId: number;
-const notify = vi.fn(async (_text: string) => true);
+const notify = vi.fn<(text: string) => Promise<boolean>>(async () => true);
 
 const setClock = async (vnTime: string) => {
   const instant = `${vnTime}+07:00`;
@@ -48,8 +48,16 @@ const claimAt = async (vnTime: string) => {
 
   return claim as FootballClaim;
 };
-const script = (title: string) => ({ title, outline: "o", content: "nội dung", dossier: { topic: title, sources: [], fetchedAt: "2026-12-23T01:00:00.000Z" } });
+const script = ({ claim, title }: { claim: FootballClaim; title: string }) => {
+  const dossier = { topic: title, sources: [], fetchedAt: "2026-12-23T01:00:00.000Z" };
+
+  return { claim, title, outline: "o", content: "nội dung", dossier };
+};
 const record = async (key: string) => (await client`select value from app_settings where key = ${key}`)[0]?.value;
+const insertRecord = async ({ key, stored }: { key: string; stored: object }) => {
+  const json = JSON.stringify(stored);
+  await client`insert into app_settings (key, value) values (${key}, ${json}::jsonb)`;
+};
 const story = (url: string) => ({ titles: [url], urls: [url], official: false, publishedAt: "2026-12-22T10:00:00.000Z" });
 const counts = async () => {
   const [row] = await client`select (select count(*)::int from chapters) as chapters, (select count(*)::int from videos) as videos`;
@@ -126,7 +134,7 @@ describe.skipIf(!TEST_DATABASE_URL)("FOOTBALL-CHANNEL lát 3: giữ khung trên 
     expect((await begin()).claim).toBeNull();
     expect(await client`select key from app_settings`).toHaveLength(1);
     expect(await record(claim.key)).toMatchObject({ status: "expired", token: null });
-    await expect(saveFootballScript(claim, script("trễ"))).rejects.toThrow(claim.key);
+    await expect(saveFootballScript(script({ claim, title: "trễ" }))).rejects.toThrow(claim.key);
     expect(await counts()).toEqual([0, 0]);
   });
 
@@ -134,7 +142,7 @@ describe.skipIf(!TEST_DATABASE_URL)("FOOTBALL-CHANNEL lát 3: giữ khung trên 
     const morning = await claimAt("2026-12-23T08:00:00");
     await setClock("2026-12-23T12:00:00");
     expect(await heartbeatFootballEdition(morning)).toBe(false);
-    await expect(saveFootballScript(morning, script("trễ"))).rejects.toThrow(morning.key);
+    await expect(saveFootballScript(script({ claim: morning, title: "trễ" }))).rejects.toThrow(morning.key);
     const evening = await claimAt("2026-12-23T20:00:00");
     expect(evening.key).toBe(eveningKey());
     expect(await record(morningKey())).toMatchObject({ status: "expired" });
@@ -142,24 +150,25 @@ describe.skipIf(!TEST_DATABASE_URL)("FOOTBALL-CHANNEL lát 3: giữ khung trên 
 
   it("AC-1 job chết sau kịch bản: trong lease thì bận, hết lease nhịp sau dùng lại kịch bản", async () => {
     const first = await claimAt("2026-12-23T08:00:00");
-    const saved = await saveFootballScript(first, script("bản sáng"));
+    const saved = await saveFootballScript(script({ claim: first, title: "bản sáng" }));
     expect(await counts()).toEqual([1, 1]);
     await setClock("2026-12-23T08:09:59");
     expect((await begin()).refusal).toBe(FootballClaimRefusal.BUSY);
     const second = await claimAt("2026-12-23T08:10:00");
     expect(second.record).toMatchObject({ status: "scripted", attempts: 2, chapterId: saved.chapterId, videoId: saved.videoId });
-    expect(await saveFootballScript(second, script("khác"))).toEqual(saved);
+    expect(await saveFootballScript(script({ claim: second, title: "khác" }))).toEqual(saved);
     expect(await counts()).toEqual([1, 1]);
     const [chapter] = await database.select().from(schema.chapters);
     const [video] = await database.select().from(schema.videos);
-    expect(chapter).toMatchObject({ id: saved.chapterId, number: 1, title: "bản sáng", status: "approved", dossier: script("bản sáng").dossier });
+    expect(chapter).toMatchObject({ id: saved.chapterId, number: 1, title: "bản sáng", status: "approved" });
+    expect(chapter.dossier).toMatchObject({ topic: "bản sáng" });
     expect(video).toMatchObject({ id: saved.videoId, chapterId: saved.chapterId, status: "queued" });
   });
 
   it("job hỏng sau kịch bản: nhịp sau giữ lại ngay ở trạng thái scripted", async () => {
     const first = await claimAt("2026-12-23T08:00:00");
-    await saveFootballScript(first, script("a"));
-    await failFootballEdition(first, "dựng hỏng");
+    await saveFootballScript(script({ claim: first, title: "a" }));
+    await failFootballEdition({ claim: first, reason: "dựng hỏng" });
     const second = await claimAt("2026-12-23T08:01:00");
     expect(second.record).toMatchObject({ status: "scripted", attempts: 2, reason: null });
     expect(await counts()).toEqual([1, 1]);
@@ -177,11 +186,11 @@ describe.skipIf(!TEST_DATABASE_URL)("FOOTBALL-CHANNEL lát 3: giữ khung trên 
     const stale = await claimAt("2026-12-23T08:00:00");
     const fresh = await claimAt("2026-12-23T08:20:00");
     expect(await heartbeatFootballEdition(stale)).toBe(false);
-    await expect(saveFootballCollection(stale, { usedStories: [], resultIds: [1] })).rejects.toThrow(stale.key);
-    await expect(saveFootballScript(stale, script("cũ"))).rejects.toThrow(stale.key);
-    await expect(failFootballEdition(stale, "lỗi cũ")).rejects.toThrow(stale.key);
+    await expect(saveFootballCollection({ claim: stale, usedStories: [], resultIds: [1] })).rejects.toThrow(stale.key);
+    await expect(saveFootballScript(script({ claim: stale, title: "cũ" }))).rejects.toThrow(stale.key);
+    await expect(failFootballEdition({ claim: stale, reason: "lỗi cũ" })).rejects.toThrow(stale.key);
     await expect(skipFootballEdition({ claim: stale, reason: "cũ", notify })).rejects.toThrow(stale.key);
-    await saveFootballScript(fresh, script("mới"));
+    await saveFootballScript(script({ claim: fresh, title: "mới" }));
     await expect(markFootballQueued(stale)).rejects.toThrow(stale.key);
     await expect(completeFootballEdition(stale)).rejects.toThrow(stale.key);
     expect(await counts()).toEqual([1, 1]);
@@ -191,10 +200,10 @@ describe.skipIf(!TEST_DATABASE_URL)("FOOTBALL-CHANNEL lát 3: giữ khung trên 
   it("trạng thái đi claimed, collected, scripted, queued, done; xong rồi thì không giữ lại", async () => {
     const claim = await claimAt("2026-12-23T08:00:00");
     await expect(markFootballQueued(claim)).rejects.toThrow(claim.key);
-    await saveFootballCollection(claim, { usedStories: [story("a")], resultIds: [5] });
+    await saveFootballCollection({ claim, usedStories: [story("a")], resultIds: [5] });
     expect(await record(claim.key)).toMatchObject({ status: "collected", usedStories: [story("a")], resultIds: [5] });
-    await saveFootballScript(claim, script("s"));
-    await expect(saveFootballCollection(claim, { usedStories: [], resultIds: [] })).rejects.toThrow(claim.key);
+    await saveFootballScript(script({ claim, title: "s" }));
+    await expect(saveFootballCollection({ claim, usedStories: [], resultIds: [] })).rejects.toThrow(claim.key);
     await markFootballQueued(claim);
     await completeFootballEdition(claim);
     expect(await record(claim.key)).toMatchObject({ status: "done", token: null, usedStories: [story("a")] });
@@ -205,7 +214,7 @@ describe.skipIf(!TEST_DATABASE_URL)("FOOTBALL-CHANNEL lát 3: giữ khung trên 
   it("lần thử thứ 4 bị chặn và báo đúng một lần", async () => {
     for (const minute of ["00", "01", "02"]) {
       const claim = await claimAt(`2026-12-23T08:${minute}:00`);
-      await failFootballEdition(claim, "nguồn hỏng <x>");
+      await failFootballEdition({ claim, reason: "nguồn hỏng <x>" });
     }
     for (const minute of ["03", "04", "05"]) {
       await setClock(`2026-12-23T08:${minute}:00`);
@@ -229,12 +238,25 @@ describe.skipIf(!TEST_DATABASE_URL)("FOOTBALL-CHANNEL lát 3: giữ khung trên 
 
   it("lần thứ ba hỏng sát hạn vẫn được báo ở nhịp sau hạn", async () => {
     for (const time of ["08:00", "08:10"]) await claimAt(`2026-12-23T${time}:00`);
-    const last = await claimAt("2026-12-23T10:29:00");
-    await failFootballEdition(last, "hỏng");
+    const claim = await claimAt("2026-12-23T10:29:00");
+    await failFootballEdition({ claim, reason: "hỏng" });
     await setClock("2026-12-23T12:30:00");
     await begin();
     await begin();
     expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  it("AC-6 tin hết lượt gửi hỏng mãi thì qua hạn gửi lại khung vẫn thành expired", async () => {
+    notify.mockResolvedValue(false);
+    for (const time of ["08:00", "08:10"]) await claimAt(`2026-12-23T${time}:00`);
+    const claim = await claimAt("2026-12-23T08:20:00");
+    await failFootballEdition({ claim, reason: "hỏng" });
+    await setClock("2026-12-23T12:30:00");
+    await begin();
+    expect(await record(claim.key)).toMatchObject({ status: "failed", notified: false });
+    await setClock("2026-12-24T12:00:01");
+    await begin();
+    expect(await record(claim.key)).toMatchObject({ status: "expired" });
   });
 
   it("AC-5 thiếu tin: skipped, báo đúng một lần qua nhiều nhịp", async () => {
@@ -266,10 +288,10 @@ describe.skipIf(!TEST_DATABASE_URL)("FOOTBALL-CHANNEL lát 3: giữ khung trên 
   it("hai khung lưu kịch bản cùng lúc không trùng số chương", async () => {
     const morning = await claimAt("2026-12-23T08:00:00");
     const key = eveningKey();
-    const [row] = await client`select value from app_settings where key = ${morning.key}`;
-    await client`insert into app_settings (key, value) values (${key}, ${client.json({ ...row.value, token: "khac" })})`;
+    const stored = await record(morning.key);
+    await insertRecord({ key, stored: { ...stored, token: "khac" } });
     const evening = { ...morning, key, token: "khac" };
-    await Promise.all([saveFootballScript(morning, script("a")), saveFootballScript(evening, script("b"))]);
+    await Promise.all([saveFootballScript(script({ claim: morning, title: "a" })), saveFootballScript(script({ claim: evening, title: "b" }))]);
     const numbers = await client`select number from chapters order by number`;
     expect(numbers.map((chapter) => chapter.number)).toEqual([1, 2]);
     expect(await counts()).toEqual([2, 2]);
@@ -277,7 +299,8 @@ describe.skipIf(!TEST_DATABASE_URL)("FOOTBALL-CHANNEL lát 3: giữ khung trên 
 
   it("một khung gọi lưu hai lần cùng lúc chỉ ra một chương và một video", async () => {
     const claim = await claimAt("2026-12-23T08:00:00");
-    const [left, right] = await Promise.all([saveFootballScript(claim, script("a")), saveFootballScript(claim, script("a"))]);
+    const request = script({ claim, title: "a" });
+    const [left, right] = await Promise.all([saveFootballScript(request), saveFootballScript(request)]);
     expect(left).toEqual(right);
     expect(await counts()).toEqual([1, 1]);
   });
@@ -290,7 +313,7 @@ describe.skipIf(!TEST_DATABASE_URL)("FOOTBALL-CHANNEL lát 3: giữ khung trên 
       create trigger reject_scripted before update on public.app_settings for each row execute function public.reject_scripted();
     `);
     try {
-      await expect(saveFootballScript(claim, script("a"))).rejects.toThrow();
+      await expect(saveFootballScript(script({ claim, title: "a" }))).rejects.toThrow();
       expect(await counts()).toEqual([0, 0]);
     } finally {
       await client.unsafe("drop trigger reject_scripted on public.app_settings; drop function public.reject_scripted()");
@@ -300,17 +323,17 @@ describe.skipIf(!TEST_DATABASE_URL)("FOOTBALL-CHANNEL lát 3: giữ khung trên 
   it("bộ không phải bóng đá thì không tạo chương", async () => {
     const claim = await claimAt("2026-12-23T08:00:00");
     await client`update series set channel = 'main', genre = 'Tiên hiệp'`;
-    await expect(saveFootballScript(claim, script("a"))).rejects.toThrow("bóng đá");
+    await expect(saveFootballScript(script({ claim, title: "a" }))).rejects.toThrow("bóng đá");
     expect(await counts()).toEqual([0, 0]);
   });
 
   it("AC-2 bản sáng bị bỏ thì cửa sổ bản tối nối từ bản tối hôm trước", async () => {
     const yesterday = await claimAt("2026-12-22T20:00:00");
-    await saveFootballCollection(yesterday, { usedStories: [story("a")], resultIds: [1] });
-    await saveFootballScript(yesterday, script("hôm trước"));
+    await saveFootballCollection({ claim: yesterday, usedStories: [story("a")], resultIds: [1] });
+    await saveFootballScript(script({ claim: yesterday, title: "hôm trước" }));
     await completeFootballEdition(yesterday);
     const morning = await claimAt("2026-12-23T08:00:00");
-    await saveFootballCollection(morning, { usedStories: [story("b")], resultIds: [2] });
+    await saveFootballCollection({ claim: morning, usedStories: [story("b")], resultIds: [2] });
     await skipFootballEdition({ claim: morning, reason: "thiếu tin", notify });
     const evening = await claimAt("2026-12-23T20:00:00");
     const history = await readFootballHistory(evening);
@@ -321,7 +344,7 @@ describe.skipIf(!TEST_DATABASE_URL)("FOOTBALL-CHANNEL lát 3: giữ khung trên 
 
   it("AC-6 isFootballEditionExpired theo hạn khung, kể cả đã done; thiếu bản ghi thì chặn", async () => {
     const claim = await claimAt("2026-12-23T08:00:00");
-    const saved = await saveFootballScript(claim, script("a"));
+    const saved = await saveFootballScript(script({ claim, title: "a" }));
     await completeFootballEdition(claim);
     await setClock("2026-12-23T11:59:59");
     expect(await isFootballEditionExpired(saved)).toBe(false);
@@ -336,7 +359,7 @@ describe.skipIf(!TEST_DATABASE_URL)("FOOTBALL-CHANNEL lát 3: giữ khung trên 
 
   it("giá trị hỏng báo lỗi rõ, không coi như khung trống và không bị ghi đè", async () => {
     await setClock("2026-12-23T08:00:00");
-    await client`insert into app_settings (key, value) values (${morningKey()}, ${client.json({ status: "claimed", attempts: "x" })})`;
+    await insertRecord({ key: morningKey(), stored: { status: "claimed", attempts: "x" } });
     await expect(begin()).rejects.toThrow(morningKey());
     expect(await record(morningKey())).toEqual({ status: "claimed", attempts: "x" });
   });

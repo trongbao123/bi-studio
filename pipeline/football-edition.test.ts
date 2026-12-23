@@ -85,7 +85,8 @@ describe("AC-1 nguyên câu SQL giữ khung (CI bỏ qua Postgres)", () => {
     expect(sentQuery(1).sql).toBe(squash(`
       update app_settings set updated_at = now(), value = value || $1::jsonb
       where starts_with(key, $2) and value->>'status' not in ($3, $4, $5) and (value->>'expiresAtMs')::bigint <= ${NOW}
-        and not (value->>'status' = $6 and (value->>'attempts')::int >= $7 and value->>'notified' = 'false')
+        and not (value->>'status' = $6 and (value->>'attempts')::int >= $7 and value->>'notified' = 'false'
+          and (value->>'expiresAtMs')::bigint > ${NOW} - $8::bigint)
       returning key`));
     expect(sentQuery(2).sql).toBe(squash(`
       update app_settings set updated_at = now(), value = value || $1::jsonb
@@ -102,7 +103,7 @@ describe("nhịp tim", () => {
     vi.useFakeTimers();
     database.execute.mockResolvedValue([{ value: {} }]);
     const work = () => new Promise<string>((resolve) => setTimeout(() => resolve("ok"), EDITION_HEARTBEAT_MS * 3));
-    const running = withFootballHeartbeat(claim, work);
+    const running = withFootballHeartbeat({ claim, work });
     await vi.advanceTimersByTimeAsync(EDITION_HEARTBEAT_MS * 3);
     await expect(running).resolves.toBe("ok");
     const beats = database.execute.mock.calls.length;
@@ -116,7 +117,7 @@ describe("nhịp tim", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     database.execute.mockRejectedValue(new Error("ECONNRESET"));
     const work = () => new Promise<number>((resolve) => setTimeout(() => resolve(1), EDITION_HEARTBEAT_MS + 1));
-    const running = withFootballHeartbeat(claim, work);
+    const running = withFootballHeartbeat({ claim, work });
     await vi.advanceTimersByTimeAsync(EDITION_HEARTBEAT_MS + 1);
     await expect(running).resolves.toBe(1);
     expect(warn).toHaveBeenCalled();
