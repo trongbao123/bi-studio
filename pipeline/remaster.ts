@@ -1,6 +1,7 @@
 // remaster:<id> — chặn đỉnh tiếng của video ĐÃ dựng mà không dựng lại hình (#10013: đỉnh +2,5 dBTP trượt QC máy).
 // Tải long.mp4 từ release → hạ 48 kHz + alimiter + mờ vào (đã chuẩn hoá độ to nên KHÔNG loudnorm lại) → remux `-c:v copy`
 // → thay asset → gắn QC mới vào đúng asset mới → chạy lại QC → ghi trạng thái theo quyết định QC. CLI: render.ts "remaster:<id>".
+import { usesRadioFormat } from "@/lib/story/visual-format";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -50,9 +51,13 @@ export async function remasterVideo(videoId: number): Promise<void> {
     const seconds = await duration(out);
     if (Math.abs(seconds - before) > DURATION_TOLERANCE_SECONDS) throw new Error(`Remaster làm lệch độ dài: ${before.toFixed(1)}s → ${seconds.toFixed(1)}s.`);
 
+    const radio = usesRadioFormat({ visualFormat: v.visualFormat, series: s });
+    const title = v.meta?.title ?? c.title;
+    const context = `Kiểm tra lại bản xuất "${title}" sau khi chặn đỉnh tiếng (hình giữ nguyên).`;
     const review = await reviewFinalExport({
       videoId, file: out, channel, cues: [], seconds,
-      context: `Kiểm tra lại bản xuất "${v.meta?.title ?? c.title}" sau khi chặn đỉnh tiếng (hình giữ nguyên).`,
+      radio,
+      context,
       policy: await publishPolicy(channel), thresholds: await loadQcThresholds(),
     });
     const releaseId = await ensureRelease(videoId, false);

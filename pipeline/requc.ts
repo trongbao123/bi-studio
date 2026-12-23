@@ -59,7 +59,7 @@ async function requcVideo(videoId: number): Promise<boolean> {
     const policy = needsOwner ? "approve" : await publishPolicy(channel);
     const reviewed = await reviewFinalExport({
       videoId, file, channel, cues: [], seconds,
-      context,
+      context, radio: renderRadio,
       policy, thresholds: await loadQcThresholds(),
     });
     const review = needsOwner && reviewed.decision === RADIO_EXPORT_CONTRACT.publish ? { ...reviewed, decision: RADIO_EXPORT_CONTRACT.approval } : reviewed;

@@ -395,7 +395,7 @@ export async function runRadioEditorJob(jobId: number) {
     const rendered = await renderRadioEditorSnapshot({ dir, snapshot, releaseId, assets: video.assets });
     const { duration, cues, segments, title } = rendered.model;
     const file = await fitForRelease(rendered.file, duration);
-    const review = await reviewFinalExport({ videoId, file, channel: LIFE_STORY_CHANNEL, seconds: duration, cues, context: title, policy: "approve" });
+    const review = await reviewFinalExport({ videoId, file, channel: LIFE_STORY_CHANNEL, seconds: duration, cues, context: title, policy: "approve", radio: !snapshot.source.lifeScenes }); // clean-scan-allow: PublishPolicy là union chuỗi, không có enum
     const token = randomUUID().replaceAll("-", "");
     const assetId = await uploadAsset(videoId, releaseId, file, `edit-export-${jobId}-${token}.mp4`);
     const voiceId = await uploadAsset(videoId, releaseId, rendered.voice, `edit-voice-${jobId}.m4a`);

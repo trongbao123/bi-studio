@@ -2728,7 +2728,7 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
         ? [title, promptText(QcPromptKey.RadioContext), v.meta?.qcReturn?.note].filter(Boolean).join("\n")
         : `Kiểm tra bản xuất đầy đủ của "${title}", gồm cả phần mở đầu và chuyển cảnh vào thân phim.`;
       const finalReview = await reviewFinalExport({
-        videoId, file: exportFile, channel: LIFE_STORY_CHANNEL, cues: fullCues, seconds: fullSeconds, context,
+        videoId, file: exportFile, channel: LIFE_STORY_CHANNEL, cues: fullCues, seconds: fullSeconds, context, radio: Boolean(radio),
         policy: await publishPolicy("chuyen-doi"),
       });
       // Joining an intro or re-encoding does not resolve an outstanding body revision.

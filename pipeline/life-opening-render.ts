@@ -2,7 +2,7 @@ import { chooseTitle } from "./vidiq";
 import { UNICODE_FORM } from "@/lib/story/life-promise";
 import { splitLifeTeaser, stripLifeMarkers } from "@/lib/story/life-teaser";
 import type { VideoMeta } from "@/db/schema";
-import { directLifeOpening, measuredHookSeconds } from "./life-dialogue-hook";
+import { directLifeOpening, MAX_HOOK_SCORE_SECONDS, measuredHookSeconds, type DirectedOpening } from "./life-dialogue-hook";
 import type { Cue } from "./text";
 import { stripTags, type Script } from "./voice-cast";
 
@@ -144,7 +144,7 @@ export function measureTeaserLeadSeconds(o: TeaserLeadMeasure): number {
 /** Đầu vào mốc kết thúc phần hook của video chuyện đời. */
 export type LifeHookInput = {
   /** Câu thoại đạo diễn nhấc lên đầu (null nếu không có). */
-  opening: { quote: string } | null;
+  opening: Pick<DirectedOpening, "quote" | "isNatural"> | null;
   /** Content chương. */
   content: string;
   /** Cue của bản giọng đã dựng. */
@@ -155,6 +155,12 @@ export type LifeHookInput = {
 
 /** Giây kết thúc phần hook: câu thoại được nhấc (cũ) hoặc đoạn teaser + câu nối (mới); không có hook → 0. */
 export function lifeHookSecondsFor(o: LifeHookInput): number {
+  if (o.opening?.isNatural) {
+    // Câu thoại tự nhiên có thể chung cue với phần dẫn, nên đo theo tỉ lệ thay vì đòi khớp ranh giới cue.
+    const seconds = measureTeaserLeadSeconds({ lead: o.opening.quote, cues: o.cues, warn: o.warn });
+
+    return Math.min(MAX_HOOK_SCORE_SECONDS, seconds);
+  }
   if (o.opening) {
     return measuredHookSeconds(o.opening.quote, o.cues);
   }

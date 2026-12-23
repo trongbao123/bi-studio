@@ -7,6 +7,7 @@ import type { VideoQc } from "@/db/schema";
 import type { ChannelId } from "@/lib/crew/channel-style";
 import type { DirectorShot, Edl } from "@/lib/crew/edl";
 import { decide, scoreVideo, loadQcThresholds, type PublishPolicy, type QcDecision, type QcThresholds } from "@/lib/crew/qc-score";
+import { radioWindowVerdict, RADIO_EDITORIAL_SCORES } from "@/lib/crew/radio-qc";
 import { REQUIRED_EDITORIAL_SCORES, type QcCriterion, type QcIssue, type QcWindowVerdict } from "@/lib/crew/qc-types";
 import type { TextProvider } from "@/lib/ai/types";
 import { patchEdl as defaultPatchEdl, type PatchEdlInput, type PatchEdlResult } from "./film-editor";
@@ -224,39 +225,37 @@ type QcRoundInput = {
   coldOpen?: ColdOpenInfo;
   windows: QcWindow[];
   deps: RunQcAndReviseDeps;
+  /** Video radio: không chấm hình theo lời kể. */
+  radio?: boolean;
 };
 
 interface EditorialReviewInput {
   windows: QcWindow[];
   verdicts: (QcWindowVerdict | "skipped")[];
   passScore: number;
+  criteria: readonly QcCriterion[];
 }
 
 /** A low score identifies an underperforming window. Only observed defects identify a shot to edit. */
-function assessEditorialWindows({ windows, verdicts, passScore }: EditorialReviewInput) {
+function assessEditorialWindows({ windows, verdicts, passScore, criteria }: EditorialReviewInput) {
+  const scored = verdicts.flatMap((verdict, index) => (typeof verdict === "string" ? [] : criteria.map((criterion) => ({ window: windows[index], verdict, criterion }))));
   let minimum = Infinity;
-  let complete = verdicts.length > 0;
+  let complete = verdicts.length > 0 && verdicts.every((verdict) => typeof verdict !== "string");
   let repair = false;
   let missingObservation: string | undefined;
-  for (const [index, verdict] of verdicts.entries()) {
-    if (verdict === "skipped") {
+  for (const { window, verdict, criterion } of scored) {
+    const score = verdict.scores[criterion];
+    if (score === null || !Number.isFinite(score)) {
       complete = false;
       continue;
     }
-    const window = windows[index];
-    for (const criterion of REQUIRED_EDITORIAL_SCORES) {
-      const score = verdict.scores[criterion];
-      if (score === null || !Number.isFinite(score)) {
-        complete = false;
-        continue;
-      }
-      minimum = Math.min(minimum, score);
-      if (score >= passScore) continue;
-      const located = verdict.issues.some(issue => issue.criterion === criterion && issue.at >= window.from &&
-        issue.until <= window.to && issue.until > issue.at && issue.note.trim() && issue.suggestion.trim());
-      if (located) repair = true;
-      else missingObservation ??= `QC cần xem lại ${window.from}–${window.to}s: ${criterion} đạt ${score}/${passScore} nhưng thiếu mốc và ghi chú để sửa.`;
-    }
+    minimum = Math.min(minimum, score);
+    if (score >= passScore) continue;
+
+    const located = verdict.issues.some(issue => issue.criterion === criterion && issue.at >= window.from &&
+      issue.until <= window.to && issue.until > issue.at && issue.note.trim() && issue.suggestion.trim());
+    if (located) repair = true;
+    else missingObservation ??= `QC cần xem lại ${window.from}–${window.to}s: ${criterion} đạt ${score}/${passScore} nhưng thiếu mốc và ghi chú để sửa.`;
   }
   const editorialFloor = complete ? minimum : undefined;
   if (repair) return { status: "repair" as const, editorialFloor, missingObservation };
@@ -273,10 +272,14 @@ async function qcRound(o: QcRoundInput) {
   const machine = await o.deps.machineQc({ file: o.file, expectedSeconds: o.seconds, cues: cuesInFileTime(o.cues, o.coldOpen) });
   const passScore = o.thresholds.pass;
   const reviewContext = `${o.context}\nNgưỡng đạt của từng tiêu chí dựng là ${passScore}/100. Với mỗi tiêu chí bắt buộc dưới ngưỡng, ghi lỗi đã quan sát, khoảng giây và cách sửa đúng tiêu chí.`;
-  const { reviewedWindows, verdicts, failures, engine }: WindowReviews = o.deps.reviewBatch
+  const reviews: WindowReviews & { failures: WindowFailure[] } = o.deps.reviewBatch
     ? await o.deps.reviewBatch({ windows: o.windows, file: o.file, context: reviewContext, cues: cuesInFileTime(o.cues, o.coldOpen) })
     : await reviewAllWindows(o.windows, o.file, reviewContext, o.deps.reviewWindow);
-  const editorial = assessEditorialWindows({ windows: reviewedWindows, verdicts, passScore });
+  const { reviewedWindows, failures, engine } = reviews;
+  const toRadio = (verdict: QcWindowVerdict | "skipped") => (typeof verdict === "string" ? verdict : radioWindowVerdict(verdict));
+  const verdicts = o.radio ? reviews.verdicts.map(toRadio) : reviews.verdicts;
+  const criteria = o.radio ? RADIO_EDITORIAL_SCORES : REQUIRED_EDITORIAL_SCORES;
+  const editorial = assessEditorialWindows({ windows: reviewedWindows, verdicts, passScore, criteria });
   const visionIssues = verdicts.flatMap((verdict) => (verdict === "skipped" ? [] : verdict.issues));
   const issues = [...visionIssues, ...machine.problems.flatMap((problem) => problem.issue ? [problem.issue] : [])];
   const { score, byCriterion, aiCoverage } = scoreVideo(verdicts, machine);
@@ -315,7 +318,7 @@ async function recordQcOutcome(job: Awaited<ReturnType<CrewRecorder["start"]>>, 
   await job.returned(`${stage} · ${reason ?? outcome.windowFailures[0]?.reason ?? outcome.missingObservation ?? `QC ${score ?? "chưa có điểm"}`}`, details);
 }
 
-type FinalExportReview = Pick<RunQcAndReviseInput, "file" | "videoId" | "channel" | "context" | "seconds" | "cues" | "policy" | "thresholds">;
+type FinalExportReview = Pick<RunQcAndReviseInput, "file" | "videoId" | "channel" | "context" | "seconds" | "cues" | "policy" | "thresholds"> & Pick<QcRoundInput, "radio">;
 
 /** Audit the delivered bitstream when packaging, joining or transcoding creates a new export. */
 export async function reviewFinalExport(exportReview: FinalExportReview): Promise<QcRevisionResult> {

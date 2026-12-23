@@ -13,9 +13,9 @@ const original = "Tôi đã về nhà. Lan quát: “Trả lại sổ đỏ cho 
 it("đưa nguyên văn thoại lên trước, thân giữ thứ tự và không đọc lại câu đó", async () => {
   const pick = vi.fn();
   const result = await directLifeOpening(script, original, pick);
-  expect(result.quote).toBe("Trả lại sổ đỏ cho mẹ!");
-  expect(result.script.turns.map(t => t.text)).toEqual(["Trả lại sổ đỏ cho mẹ! <long pause>", "Tôi đã về nhà.", "Bà nắm chặt tay."]);
-  expect(result.script.turns[0].speaker).toBe("Lan");
+  expect(result!.quote).toBe("Trả lại sổ đỏ cho mẹ!");
+  expect(result!.script.turns.map(t => t.text)).toEqual(["Trả lại sổ đỏ cho mẹ! <long pause>", "Tôi đã về nhà.", "Bà nắm chặt tay."]);
+  expect(result!.script.turns[0].speaker).toBe("Lan");
   expect(pick).not.toHaveBeenCalled();
 });
 
@@ -33,7 +33,7 @@ it("chọn giữa các câu nguyên văn và giữ nguyên người nói cùng t
   const pick = vi.fn(async () => "Trả lại sổ đỏ cho mẹ!");
   const result = await directLifeOpening({ ...script, turns }, source, pick);
   expect(pick).toHaveBeenCalledWith(["Trả lại sổ đỏ cho mẹ!", "Chào mẹ!"]);
-  expect(result.script.turns.slice(1).map(turn => turn.text)).toEqual(["Tôi đã về nhà.", "Bà nắm chặt tay.", "Chào mẹ!"]);
+  expect(result!.script.turns.slice(1).map(turn => turn.text)).toEqual(["Tôi đã về nhà.", "Bà nắm chặt tay.", "Chào mẹ!"]);
   await expect(directLifeOpening({ ...script, turns }, source, async () => "Câu tự bịa")).rejects.toThrow(/nguyên văn/);
 });
 
