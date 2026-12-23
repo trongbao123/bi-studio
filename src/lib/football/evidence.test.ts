@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { SentenceKind } from "./enums/SentenceKind.enum";
 import { SentenceState } from "./enums/SentenceState.enum";
 import { judgeSentence, type SentenceVerdict } from "./evidence";
-import { hedgePrefix } from "./script-patch";
+import { hedgePrefix, sentenceSpans } from "./script-patch";
 
 const SOURCES = [
   {
@@ -173,6 +173,30 @@ describe("AC-4 ca bắt nhầm gặp khi soát lại bản chạy thật", () =>
 
     expect(judgeSentence(asked).state).toBe(SentenceState.DOUBT);
     expect(judgeSentence({ ...asked, reasked: true }).state).toBe(SentenceState.PROVEN);
+  });
+
+  it("chữ thường gặp viết hoa đầu tít báo không thành tên riêng", () => {
+    const source = { id: "b7", text: "BBC, đăng 09:00 ngày 23/12: Mức phí: Giá bán vào khoảng 10 triệu. Đôi bên chưa chốt giá bán." };
+    const evidence = [{ source: "b7", quote: "Đôi bên chưa chốt giá bán." }];
+    const verdict: SentenceVerdict = { n: 1, kind: SentenceKind.FACT, supported: true, nonsense: false, evidence, fix: "", note: "" };
+
+    expect(judgeSentence({ text: "Giá bán vẫn chưa chốt.", verdict, sources: [source], preamble: PREAMBLE })).toMatchObject({ note: "" });
+  });
+
+  it("chữ viết tắt có dấu chấm không cắt câu làm đôi", () => {
+    const spans = sentenceSpans("Còn trận gặp Công an TP. HCM ngày 26/12. Đáy bảng có thể đổi chủ.");
+
+    expect(spans.map((span) => span.text)).toEqual(["Còn trận gặp Công an TP. HCM ngày 26/12.", "Đáy bảng có thể đổi chủ."]);
+  });
+
+  it("một bài gắn mốc phút cho người khác thì gỡ mốc phút, không bỏ câu", () => {
+    const left = { id: "b8", text: "VnExpress, đăng 21:00 ngày 22/12: Đến phút 80, chủ nhà mất Quang Huy. Sau đó Văn Bình đá phạt thành bàn." };
+    const scored = { id: "b9", text: "Thanh Niên, đăng 21:00 ngày 22/12: Bàn thắng do Văn Bình ghi ở phút 80." };
+    const evidence = [{ source: "b9", quote: "Bàn thắng do Văn Bình ghi ở phút 80." }];
+    const verdict: SentenceVerdict = { n: 1, kind: SentenceKind.FACT, supported: true, nonsense: false, evidence, fix: "", note: "" };
+    const judged = judgeSentence({ text: "Phút 80, Văn Bình đá phạt tung lưới.", verdict, sources: [left, scored], preamble: PREAMBLE });
+
+    expect(judged).toMatchObject({ state: SentenceState.PATCH, fix: "Văn Bình đá phạt tung lưới." });
   });
 
   it("câu hỏi chuyển đoạn không phải khẳng định", () => {
