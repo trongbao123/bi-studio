@@ -5,6 +5,7 @@ import { chapters, series, videos } from "@/db/schema";
 import { createSeriesAction, rerenderAction, writeChapterAction } from "@/app/actions";
 import { saveWorkflowSettings } from "@/app/studio/workflow/actions";
 import { returnVideo } from "@/app/studio/actions";
+import { chapterOwnerColumns, videoOwnerColumns } from "@/lib/video-owner-columns";
 import { availableVideoTools, canQuickRerender, chapterApprovalMessage } from "@/lib/flow/video-tools";
 import { ALL_CHANNELS_HINT, ALL_CHANNELS_LABEL } from "@/components/shell/constants/shell.constant";
 import { channelProfile } from "@/lib/channel-profile";
@@ -152,6 +153,15 @@ describe("nhận diện kênh bóng đá", () => {
       '(select s.channel from chapters c join series s on s.id = c.series_id where c.id = "videos".chapter_id)',
     ]);
     expect(mocks.updated).not.toHaveBeenCalled();
+  });
+
+  it("cột chủ sở hữu của video và chương đọc đúng cột", () => {
+    const text = (column: unknown) => new PgDialect().sqlToQuery(column as SQL).sql;
+    expect([chapterOwnerColumns.genre, chapterOwnerColumns.channel].map(text)).toEqual([
+      '(select s.genre from series s where s.id = "chapters".series_id)',
+      '(select s.channel from series s where s.id = "chapters".series_id)',
+    ]);
+    expect(text(videoOwnerColumns.channel)).toBe('(select s.channel from chapters c join series s on s.id = c.series_id where c.id = "videos".chapter_id)');
   });
 
   it("duyệt chương bóng đá tìm video đúng theo chương", async () => {

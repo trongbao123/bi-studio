@@ -103,7 +103,7 @@ describe.each([["Bóng đá", "bong-da"], ["Chuyện đời", "chuyen-doi"]])("�
     mocks.reject.mockImplementationOnce((patch) => Boolean(patch.youtubeVideoId));
     await publish();
     expect(savedId()).toHaveLength(1);
-    expect(savedId()[0]).toMatchObject({ status: "published", uploadStatus: "scheduled" });
+    expect(mocks.patches.at(-1)).toMatchObject({ status: "published", uploadStatus: "scheduled" });
     expect(returnedToOwner()).toEqual([]);
     expect(message()).not.toContain("đăng tay");
   });
@@ -123,6 +123,15 @@ describe.each([["Bóng đá", "bong-da"], ["Chuyện đời", "chuyen-doi"]])("�
     expect(returnedToOwner()).toEqual([]);
     expect(mocks.patches.at(-1)).toMatchObject({ status: "published", uploadStatus: "scheduled" });
     expect(message()).not.toContain("đăng tay");
+  });
+
+  it("đã lưu id rồi DB hỏng hẳn: vẫn báo đã lên, không coi là chờ đối soát", async () => {
+    mocks.reject.mockImplementation((patch) => !patch.youtubeVideoId && !String(patch.uploadError).includes("đang tải lên"));
+    await publish();
+    expect(savedId()).toHaveLength(1);
+    expect(mocks.reject.mock.calls.filter(([patch]) => String(patch.uploadError).startsWith("CẦN ĐỐI SOÁT YOUTUBE: youtu.be"))).toEqual([]);
+    expect(message()).toContain("KHÔNG đăng lại, chỉ kiểm danh sách phát");
+    expect(message()).not.toContain("cần đối soát");
   });
 
   it("ghi tiến độ lỗi cũng không làm hàm ném ra hay trả video về chờ đăng", async () => {

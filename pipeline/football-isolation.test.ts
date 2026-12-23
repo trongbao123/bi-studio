@@ -8,6 +8,7 @@ import { firstPerson, newHistorySeries, newLifeSeries, newSeries, seriesCommand 
 import { applySystem } from "./he-thong";
 import { buildHistoryVideo, historyAuto, recheckHistoryScript, writeHistoryScript } from "./history-script";
 import { rethumb } from "./rethumb";
+import { redoSeo } from "./seo-redo";
 import { renderVideo, rerenderNow } from "./render";
 import { reserveRenderJobs, sortRenderQueue } from "./render-dispatch";
 import { requeueStuck } from "./render-liveness";
@@ -161,6 +162,7 @@ const idCommands: [string, () => Promise<unknown>][] = [
   ["pov:", () => firstPerson([1])],
   ["hethong:", () => applySystem(1)],
   ["thumbs:", () => rethumb(7)],
+  ["seo:", () => redoSeo(7)],
   ["newlife:bong-da", () => newLifeSeries("bong-da")],
   ["newhistory:bong-da", () => newHistorySeries("bong-da")],
 ];
@@ -203,6 +205,15 @@ describe("câu SQL và tham số của các bộ lọc bóng đá", () => {
       { sql: queued, params: ["Lịch sử", "Bóng đá", "bong-da", true, "queued", cutoff] },
       { sql: inFlight, params: ["Lịch sử", "Bóng đá", "bong-da", "rendering", "queued", cutoff] },
     ]);
+  });
+
+  it("lượt claim video lịch sử bỏ qua video đang chờ đối soát", async () => {
+    mocks.seriesRows = [{ ...football, genre: "Lịch sử", channel: "lich-su" }];
+    mocks.videoRows = [{ chapterId: 5, meta: null }];
+    await buildHistoryVideo(7);
+    const claim = queries().at(-1);
+    expect(claim?.sql).toContain(`coalesce("videos"."upload_error", '') not like`);
+    expect(claim?.params).toContain("CẦN ĐỐI SOÁT YOUTUBE:%");
   });
 
   it("kiểm trùng newfootball", async () => {
