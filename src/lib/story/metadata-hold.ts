@@ -4,7 +4,7 @@ import { QC_REVIEW_ERROR } from "@/lib/video-review";
 export const METADATA_HOLD_REASON = "Metadata chưa đạt";
 
 /** Việc chủ kênh làm được thật khi bị giữ; Studio chưa có chỗ sửa tay tiêu đề/mô tả/thẻ. */
-export const METADATA_HOLD_GUIDE = "bấm Dựng lại để AI viết lại, hoặc Duyệt đăng rồi sửa tiêu đề/mô tả/thẻ trong YouTube Studio";
+export const METADATA_HOLD_GUIDE = "bấm Dựng lại (Render lại) để AI viết lại, hoặc Duyệt đăng rồi sửa tiêu đề/mô tả/thẻ trong YouTube Studio";
 
 /** Dòng lý do giữ trong `videos.error`; khác lỗi ném `Metadata chưa đạt sau …` ở dấu gạch. */
 const METADATA_HOLD_LINE = new RegExp(`^${METADATA_HOLD_REASON} —`, "mu");
@@ -69,5 +69,5 @@ export function confirmMetadataPublish(issues: readonly string[] | null | undefi
 
   const detail = issues.join("\n");
 
-  return confirm(`Tiêu đề/mô tả/thẻ CHƯA đạt kiểm định:\n${detail}\n\nVẫn đăng nguyên bản này lên YouTube?`);
+  return confirm(`Tiêu đề/mô tả/thẻ CHƯA đạt kiểm định. Vẫn đăng nguyên bản này lên YouTube?\n\n${detail}`);
 }
