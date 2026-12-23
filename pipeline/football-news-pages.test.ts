@@ -8,8 +8,11 @@ const TITLES = ["Arsenal công bố áo mới", "Haaland chấn thương ở Man
 const SENTENCE = "Đội chủ nhà kiểm soát bóng tốt và tạo nhiều cơ hội. ";
 
 const item = ({ title, link }: { title: string; link: string }) => `<item><title>${title}</title><link>${link}</link><pubDate>Wed, 23 Dec 2026 10:00:00 +0700</pubDate></item>`;
-const vnFeed = `<rss>${TITLES.map((title, index) => item({ title, link: `https://vnexpress.net/${index}.html` })).join("")}</rss>`;
-const espnFeed = `<rss>${["fresh", "stale", "broken"].map((slug) => item({ title: `Rovers sign ${slug}`, link: `https://www.espn.com/soccer/${slug}` })).join("")}</rss>`;
+const feedOf = (items: string[]) => ["<rss>", ...items, "</rss>"].join("");
+const vnItems = TITLES.map((title, index) => item({ title, link: ["https://vnexpress.net/", index, ".html"].join("") }));
+const espnItems = ["fresh", "stale", "broken"].map((slug) => item({ title: "Rovers sign " + slug, link: "https://www.espn.com/soccer/" + slug }));
+const vnFeed = feedOf(vnItems);
+const espnFeed = feedOf(espnItems);
 const datedPage = (date: string) => `<script type="application/ld+json">{"datePublished":"${date}"}</script><div class="article-body"><p>${SENTENCE}</p></div>`;
 const responses: Record<string, () => Response> = {
   "https://vnexpress.net/rss/the-thao.rss": () => new Response(vnFeed),
@@ -23,7 +26,7 @@ const responses: Record<string, () => Response> = {
 const respond = (url: string) => {
   const known = responses[url]?.();
   if (known) return known;
-  if (url.endsWith(".html")) return new Response(`<article class="fck_detail "><p>${SENTENCE.repeat(40)}</p></article>`);
+  if (url.endsWith(".html")) return new Response(`<article class="fck_detail "><p>${SENTENCE.repeat(60)}</p></article>`);
   if (url.includes("rss")) return new Response("<rss></rss>");
 
   return new Response("không có", { status: 404 });

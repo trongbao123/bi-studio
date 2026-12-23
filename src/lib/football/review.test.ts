@@ -146,6 +146,13 @@ describe("M5 xếp hạng cho khán giả Việt", () => {
     expect(stories[0].title).toBe("Ruiz chia tay Brighton");
   });
 
+  it("nhắc Việt Nam không đủ để thành tin bóng đá", () => {
+    const feed: NewsFeed = { id: "vnexpress", outlet: "VnExpress", lang: NewsLang.VI, url: "", footballOnly: false };
+    const xml = "<rss><item><title>Vì sao SEA Games có thể bỏ cả những môn Olympic?</title><description>Việt Nam mất nhiều huy chương.</description><link>https://vnexpress.net/s</link><pubDate>Wed, 23 Dec 2026 10:00:00 +0700</pubDate></item></rss>";
+
+    expect(parseFootballFeed({ xml, feed, now: new Date("2026-12-23T09:00:00Z") }).articles).toEqual([]);
+  });
+
   it("không loại bài Maradona của báo Việt", () => {
     const feed: NewsFeed = { id: "vnexpress", outlet: "VnExpress", lang: NewsLang.VI, url: "", footballOnly: false };
     const xml = "<rss><item><title>Bác sĩ riêng của Maradona lĩnh 10 năm tù</title><link>https://vnexpress.net/m</link><pubDate>Wed, 23 Dec 2026 10:00:00 +0700</pubDate></item></rss>";

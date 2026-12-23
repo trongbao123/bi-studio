@@ -21,6 +21,12 @@ describe("thân bài theo từng báo", () => {
     expect(parseArticlePage({ html: page({ body }), url }).body).toBe(paragraph);
   });
 
+  it("bỏ nhãn địa danh đầu đoạn của VnExpress", () => {
+    const html = page({ body: `<article class="fck_detail"><p class="description"><span class="location-stamp">Anh</span>${paragraph}</p></article>` });
+
+    expect(parseArticlePage({ html, url: "https://vnexpress.net/a.html" }).body).toBe(paragraph);
+  });
+
   it("ưu tiên JSON-LD articleBody và đọc datePublished", () => {
     const head = ld({ "@type": "NewsArticle", articleBody: paragraph, datePublished: "2026-12-22T15:54:57Z" });
     const html = page({ body: `<div class="article-body"><p>${related}</p></div>`, head });
