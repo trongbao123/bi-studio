@@ -1,4 +1,6 @@
 import type { CrewPromptKey } from "../enums/CrewPromptKey.enum";
+import type { FootballPromptKey } from "../enums/FootballPromptKey.enum";
+import { FOOTBALL_PROMPT_SPECS } from "./football";
 import type { LifePromptKey } from "../enums/LifePromptKey.enum";
 import type { PipelinePromptKey } from "../enums/PipelinePromptKey.enum";
 import type { QcPromptKey } from "../enums/QcPromptKey.enum";
@@ -11,7 +13,7 @@ import type { PromptSpec } from "./spec";
 import { STORY_PROMPT_SPECS } from "./story";
 
 /** Mọi khoá prompt hợp lệ trong code, gom từ các nhóm. */
-export type PromptKey = LifePromptKey | StoryPromptKey | PipelinePromptKey | CrewPromptKey | QcPromptKey;
+export type PromptKey = LifePromptKey | StoryPromptKey | PipelinePromptKey | CrewPromptKey | QcPromptKey | FootballPromptKey;
 
 /** Registry tĩnh: chỉ TÊN khoá, loại, biến. Nội dung nằm ở DB private. */
 export const PROMPT_KEYS: Readonly<Record<string, PromptSpec>> = {
@@ -20,4 +22,5 @@ export const PROMPT_KEYS: Readonly<Record<string, PromptSpec>> = {
   ...PIPELINE_PROMPT_SPECS,
   ...CREW_PROMPT_SPECS,
   ...QC_PROMPT_SPECS,
+  ...FOOTBALL_PROMPT_SPECS,
 };

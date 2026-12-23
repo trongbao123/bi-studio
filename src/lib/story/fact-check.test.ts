@@ -4,7 +4,7 @@ import { StoryPromptKey } from "@/lib/prompts/enums/StoryPromptKey.enum";
 import { PromptPackError } from "@/lib/prompts/errors";
 import { installPromptPack } from "@/lib/prompts/store";
 import { buildFixturePack } from "../../../tests/fixtures/prompt-pack";
-import { applyFactFixes, FACT_FIX_ROUNDS, factCheckPrompt, factCheckScript, referenceMentionIssues } from "./fact-check";
+import { applyFactFixes, auditScriptFacts, FACT_FIX_ROUNDS, factCheckPrompt, factCheckScript, mentionIssues, referenceMentionIssues } from "./fact-check";
 import type { FactIssue } from "./history-types";
 
 afterEach(() => {
@@ -150,7 +150,7 @@ describe("soát theo tham số riêng của kênh", () => {
 
   it("soát lại bản vá: lượt cuối còn lỗi thì trả lỗi, không vá", async () => {
     const { ai } = threeRounds();
-    const checked = await factCheckScript(ai, "a", "HỒ SƠ", { prompt, mentions: [], recheck });
+    const checked = await auditScriptFacts({ ai, script: "a", dossierText: "HỒ SƠ", prompt, mentions: [], recheck });
 
     expect(checked).toEqual({ script: "c", issues: [issue("c", "d")] });
   });
@@ -158,21 +158,23 @@ describe("soát theo tham số riêng của kênh", () => {
   it("dùng prompt và danh sách cấm truyền vào, không đọc khoá lịch sử", async () => {
     installPromptPack(packWithout(StoryPromptKey.HistoryReferenceMentions), {});
     const { ai, generateJson } = fakeAi([], []);
-    const checked = await factCheckScript(ai, "Trong mã tin có ghi. Theo BBC thì đúng.", "HỒ SƠ", { prompt, mentions: ["mã tin"], recheck });
+    const script = "Trong mã tin có ghi. Theo BBC thì đúng.";
+    const checked = await auditScriptFacts({ ai, script, dossierText: "HỒ SƠ", prompt, mentions: ["mã tin"], recheck });
 
     expect(checked).toEqual({ script: " Theo BBC thì đúng.", issues: [] });
     expect(generateJson.mock.calls[0][0]).toMatchObject({ system: "S", job: "fact-check" });
   });
 
   it("danh sách cấm rỗng không coi mọi câu là lỗi", () => {
-    expect(referenceMentionIssues("Một câu. Hai câu.", [])).toEqual([]);
+    expect(mentionIssues({ script: "Một câu. Hai câu.", words: [] })).toEqual([]);
   });
 
   it("gọi beforeCall trước mỗi lượt và lỗi của nó dừng vòng soát", async () => {
     const { ai, generateJson } = fakeAi([issue("a", "b")], []);
     const beforeCall = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("mất quyền"));
+    const request = { ai, script: "a", dossierText: "HỒ SƠ", prompt, mentions: [], recheck, beforeCall };
 
-    await expect(factCheckScript(ai, "a", "HỒ SƠ", { prompt, mentions: [], beforeCall })).rejects.toThrow("mất quyền");
+    await expect(auditScriptFacts(request)).rejects.toThrow("mất quyền");
     expect(generateJson).toHaveBeenCalledTimes(1);
   });
 });

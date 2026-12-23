@@ -130,7 +130,7 @@ describe("AC-4 viết và soát bản tin", () => {
 
     expect(outcome.status).toBe(FootballScriptStatus.REJECTED);
     expect(count("writer")).toBe(2);
-    expect(count("fact-check")).toBeLessThanOrEqual(3);
+    expect(count("fact-check")).toBe(1);
     expect(calls.filter((call) => call.job === "writer")[1].prompt).toContain("BBC");
   });
 

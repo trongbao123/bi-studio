@@ -109,13 +109,13 @@ function buildPack(raw: ReadonlyMap<string, unknown>, specs: Readonly<Record<str
   const invalid: string[] = [];
   const entries = new Map<string, PromptValue>();
   for (const [key, spec] of Object.entries(specs)) {
-    if (!raw.has(key)) {
-      missing.push(key);
-      continue;
-    }
     const stored = raw.get(key);
-    if (isValidFor(spec, stored)) entries.set(key, stored);
-    else invalid.push(key);
+    if (isValidFor(spec, stored)) {
+      entries.set(key, stored);
+    } else if (!spec.optional) {
+      const bucket = raw.has(key) ? invalid : missing;
+      bucket.push(key);
+    }
   }
   if (missing.length || invalid.length) {
     const parts = [missing.length ? `thiếu khoá: ${missing.join(", ")}` : "", invalid.length ? `sai loại/biến: ${invalid.join(", ")}` : ""];
@@ -222,6 +222,16 @@ export function invalidPromptKeys(entries: PromptEntries, registry: Readonly<Rec
   const names = rejected.map(([key]) => key);
 
   return names;
+}
+
+/** Trong `keys`, những khoá pack đang dùng không có; chưa nạp pack thì ném lỗi. */
+export function absentPromptKeys(keys: readonly string[]): string[] {
+  const pack = current;
+  if (!pack) {
+    throw new PromptPackError("Kho prompt chưa nạp: gọi loadPromptPack() ở đầu tiến trình");
+  }
+
+  return keys.filter((key) => !pack.entries.has(key));
 }
 
 /** Cài pack từ bộ nhớ (test fixture, script golden); kiểm như `loadPromptPack`. */
