@@ -14,6 +14,7 @@ import { saveOwnerChapterDraft } from "@/lib/story/chapter-edits";
 import { ChapterDraftField } from "@/lib/story/enums/ChapterDraftField.enum";
 import { parsePastedStory } from "@/lib/story/pasted-story";
 import { getChapter } from "@/lib/story/service";
+import { startLifeTarget } from "@/lib/story/life-target";
 
 const PAUSED_MESSAGE = "AI đang tạm dừng. Bật lại AI để thực hiện thao tác này.";
 const UNAUTHORIZED_MESSAGE = "Cần đăng nhập.";
@@ -68,6 +69,7 @@ export async function pasteStoryAction(chapterId: number, _: ActionState, form: 
     const chapter = await getChapter(chapterId);
     const title = story.title ?? chapter.title;
     await saveOwnerChapterDraft({ chapterId, title, outline: chapter.outline, content: story.content });
+    await startLifeTarget(chapterId);
   });
   if (saved.error) return saved;
 

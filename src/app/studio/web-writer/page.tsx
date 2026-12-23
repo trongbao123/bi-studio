@@ -20,6 +20,8 @@ const EVENT_LABELS: Record<WebWriteEventKind, string> = {
   [WebWriteEventKind.PartRejected]: "Bỏ hồi",
   [WebWriteEventKind.SiteFailed]: "Web hỏng, chuyển web khác",
   [WebWriteEventKind.Finished]: "Viết xong, chờ duyệt",
+  [WebWriteEventKind.OpeningRewrite]: "Yêu cầu viết lại đoạn mở",
+  [WebWriteEventKind.OpeningKept]: "Đoạn mở còn quay ngược",
 };
 
 /** Màu chấm của từng loại sự kiện. */
@@ -29,6 +31,8 @@ const EVENT_DOTS: Record<WebWriteEventKind, string> = {
   [WebWriteEventKind.PartRejected]: "bg-amber-300",
   [WebWriteEventKind.SiteFailed]: "bg-red-400",
   [WebWriteEventKind.Finished]: "bg-emerald-400",
+  [WebWriteEventKind.OpeningRewrite]: "bg-amber-300",
+  [WebWriteEventKind.OpeningKept]: "bg-red-400",
 };
 
 /** Ngôn ngữ định dạng số và giờ. */
@@ -161,6 +165,22 @@ function EventLog({ board }: { board: WebWriterBoard }) {
   );
 }
 
+function StaleWordingNotice({ sources, failure }: Readonly<{ sources: string[]; failure: string | null }>) {
+  if (failure) {
+    return <p role="alert" className={`${PANEL} border-amber-300/40 text-sm text-amber-200`}>Chưa soi được câu chữ trong kho prompt: {failure}.</p>;
+  }
+
+  if (sources.length === 0) {
+    return null;
+  }
+
+  return (
+    <p role="alert" className={`${PANEL} border-amber-300/40 text-sm text-amber-200`}>
+      Kho prompt còn câu chữ cũ (độ dài truyện hoặc cách mở quay ngược) mà Studio không tự thay được: {sources.join(", ")}. Sửa trong kho để người viết không nhận hai lời dặn trái nhau.
+    </p>
+  );
+}
+
 /**
  * Nội dung trang: đang viết, hàng chờ, chờ duyệt, nhật ký.
  * @returns nội dung trang
@@ -177,6 +197,7 @@ async function WebWriterContent() {
       <WebWriterAutoRefresh />
       <PageHeader title="Viết bằng web" backHref="/studio" />
       <p className="text-base text-muted">Extension viết truyện trên Gemini / ChatGPT trong cửa sổ thu nhỏ. Trang tự cập nhật mỗi 10 giây.</p>
+      <StaleWordingNotice sources={board.staleWording} failure={board.wordingCheckFailure} />
       <section className="space-y-3">
         <h2 className="text-lg font-semibold">Đang viết</h2>
         {board.active.length === 0 && <p className={`${PANEL} text-sm text-muted`}>{idleText}</p>}

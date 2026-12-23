@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LIFE_PART_WORDS, lifeLengthVariant, lifeMinutes, lifeTargetWords } from "./life";
+import { LIFE_LEGACY_TARGET_WORDS, LIFE_PART_WORDS, LIFE_TARGET_WORDS, lifeLengthVariant, lifeMinutes } from "./life";
 import { maxContinues } from "./prompts";
 
 describe("độ dài chuyện đời", () => {
@@ -8,19 +8,19 @@ describe("độ dài chuyện đời", () => {
     expect(lifeLengthVariant(8)).toBe(60);
   });
   it("số phút ước tính trong prompt khớp nhánh", () => {
-    expect(lifeMinutes(17000)).toBe(95);
+    expect(lifeMinutes(17000)).toBe(90);
     expect(lifeMinutes(11000)).toBe(60);
   });
 });
 
-describe("LIFE-RIVAL-STYLE AC-6 độ dài 25.000 từ", () => {
-  it("mọi truyện 25.000 từ", () => {
-    expect(lifeTargetWords(7)).toBe(25000);
-    expect(lifeTargetWords(8)).toBe(25000);
+describe("OPENING-RULE AC-5 độ dài truyện mới 17.000 từ", () => {
+  it("mục tiêu mới 17.000, truyện cũ 25.000", () => {
+    expect(LIFE_TARGET_WORDS).toBe(17000);
+    expect(LIFE_LEGACY_TARGET_WORDS).toBe(25000);
   });
 
-  it("maxContinues đủ lượt: lượt đầu + phần tiếp phủ 25.000 từ ở ~2.750 từ/lượt", () => {
-    const turnsNeeded = Math.ceil(25000 / LIFE_PART_WORDS);
-    expect(maxContinues(25000)).toBeGreaterThanOrEqual(turnsNeeded);
+  it.each([LIFE_TARGET_WORDS, LIFE_LEGACY_TARGET_WORDS])("maxContinues đủ lượt phủ %i từ ở ~2.750 từ/lượt", target => {
+    const turnsNeeded = Math.ceil(target / LIFE_PART_WORDS);
+    expect(maxContinues(target)).toBeGreaterThanOrEqual(turnsNeeded);
   });
 });

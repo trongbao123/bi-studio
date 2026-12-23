@@ -34,7 +34,7 @@ export async function rewriteFromOwnerFeedback(request: OwnerRewriteRequest): Pr
     return;
   }
 
-  const context: OwnerRewriteContext = { chapterId: request.chapterId, body: claim.body, draft: { ...claim.source, status: "outline" } };
+  const context: OwnerRewriteContext = { chapterId: request.chapterId, body: claim.body, targetWords: claim.targetWords, draft: { ...claim.source, status: "outline" } };
   try {
     await ownerRewriteInstruction.run(context, async () => {
       let progress = await withChapterWriteSlot(slot, () => writeChapterStep(request.chapterId, "start"));

@@ -27,6 +27,7 @@ vi.mock("./owner-feedback", () => ({ ownerLearningForSeries: mocks.ownerLearning
 vi.mock("@/lib/crew/lessons", () => ({ lessonsFor: mocks.lessonsFor, withCrewLessons: ({ text, lessons }: { text: string; lessons: string }) => `${text}\n${lessons}`.trim() }));
 vi.mock("./web-writer-log", () => ({ recordWebWriteEvent: mocks.record }));
 vi.mock("./videos", () => ({ queueVideo: vi.fn() }));
+vi.mock("./life-target", () => ({ readLifeTarget: () => Promise.resolve(25000), startLifeTarget: () => Promise.resolve(17000) }));
 vi.mock("./chapter-edits", () => ({ saveOwnerChapterDraft: vi.fn() }));
 vi.mock("./prompts", async (importOriginal) => ({ ...(await importOriginal<typeof import("./prompts")>()), chapterPrompt: mocks.chapterPrompt }));
 

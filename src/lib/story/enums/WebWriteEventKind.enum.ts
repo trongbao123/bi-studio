@@ -10,4 +10,8 @@ export enum WebWriteEventKind {
   SiteFailed = "site-failed",
   /** Truyện đủ độ dài, đã lưu nháp hoặc xếp dựng. */
   Finished = "finished",
+  /** Hồi đầu quay ngược thời gian, Studio yêu cầu viết lại. */
+  OpeningRewrite = "opening-rewrite",
+  /** Hết lượt viết lại mà hồi đầu vẫn quay ngược; vẫn nhận truyện. */
+  OpeningKept = "opening-kept",
 }

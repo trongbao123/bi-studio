@@ -25,7 +25,7 @@ import {
   lifeActWords,
   lifeActOfPercent,
 } from "./life-direction";
-import { LIFE_AB_WORDS, lifeChapterPrompt, lifeContinueTask, lifeIsFinalPart, lifeOutlinePrompt, lifeWriterSystem, LIFE_PART_WORDS } from "./life";
+import { LIFE_LEGACY_TARGET_WORDS, lifeChapterPrompt, lifeContinueTask, lifeIsFinalPart, lifeOutlinePrompt, lifeWriterSystem, LIFE_PART_WORDS } from "./life";
 import { maxContinues } from "./prompts";
 import { CLIMAX_LINE_LABEL, GROUP_LINE_LABEL, lifeOutlineDirectionIssues, lifeRotationBlock, parseLifeOutlineTags } from "./life-rotation";
 
@@ -111,7 +111,7 @@ describe("5 hồi theo định hướng: tỷ lệ 20/17/9/34/20", () => {
   });
 
   it("số từ mỗi hồi của truyện 25.000 từ: 2.500/6.250/6.250/6.250/3.750", () => {
-    expect(lifeActWords(LIFE_AB_WORDS[60])).toEqual([5000, 4250, 2250, 8500, 5000]);
+    expect(lifeActWords(LIFE_LEGACY_TARGET_WORDS)).toEqual([5000, 4250, 2250, 8500, 5000]);
   });
 
   it("prompt viết truyện ghi số từ từng hồi theo targetWords", () => {
@@ -120,7 +120,7 @@ describe("5 hồi theo định hướng: tỷ lệ 20/17/9/34/20", () => {
   });
 
   it("chia lượt viết 25.000 từ: 9 lượt, tổng đúng mục tiêu, vừa trong maxContinues", () => {
-    const target = LIFE_AB_WORDS[60];
+    const target = LIFE_LEGACY_TARGET_WORDS;
     const turnEnds: number[] = [];
     let written = 0;
     while (!lifeIsFinalPart(written, target)) {

@@ -1,6 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 import { chapters } from "@/db/schema";
 import { withReservedTransaction } from "@/db/transaction";
+import { rememberNewStoryTarget } from "./life-target";
 import { LIFE_ELDER_ASSET_LOCK_NAMESPACE, LIFE_ELDER_REWRITE_APPROVED_CHAPTER_STATUS, LIFE_ELDER_REWRITE_QUEUE_LOCK } from "./constants/life-elder-rewrite.constant";
 
 /** Owner-authored draft values after form normalization. */
@@ -13,6 +14,12 @@ export interface OwnerChapterDraft {
   outline: string;
   /** Normalized story content. */
   content: string;
+}
+
+/** Chủ kênh lưu tay: chương đang trống là truyện mới nên ghi mục tiêu số từ trước khi lưu. */
+export async function saveTypedChapterDraft(draft: OwnerChapterDraft): Promise<void> {
+  await rememberNewStoryTarget(draft.chapterId);
+  await saveOwnerChapterDraft(draft);
 }
 
 /** Owner edits revoke the earlier replacement before making the changed source visible. */
