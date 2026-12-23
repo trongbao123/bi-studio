@@ -14,6 +14,4 @@ export enum FootballTopic {
   RESULT = "result",
   /** Cáo buộc, kháng cáo. */
   APPEAL = "appeal",
-  /** Bốc thăm chia bảng. */
-  DRAW = "draw",
 }

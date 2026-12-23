@@ -35,8 +35,18 @@ export const NEWS_FEED_MAX_BYTES = 1_000_000;
 export const NEWS_PAGE_MAX_BYTES = 3_000_000;
 /** Độ dài tối đa của thân mỗi bài đưa vào hồ sơ. */
 export const ARTICLE_MAX_CHARS = 2500;
-/** Số trang bài tải cùng lúc. */
-export const PAGE_CONCURRENCY = 6;
+/** Số trang bài tải cùng lúc trên một tên miền. */
+export const PAGE_CONCURRENCY_PER_HOST = 2;
+/** Tổng thời gian cho một đợt tải trang bài; quá hạn thì bài còn lại dùng tóm tắt. */
+export const PAGE_BUDGET_MS = 60_000;
+/** Chờ trước khi thử lại khi bị 429 mà máy chủ không nêu thời gian. */
+export const RETRY_DELAY_MS = 2000;
+/** Chờ tối đa dù máy chủ đòi lâu hơn. */
+export const RETRY_DELAY_MAX_MS = 5000;
+/** Số tin tối đa của một cặp đội trong một ngày đấu. */
+export const MAX_STORIES_PER_MATCH = 2;
+/** Ngày đấu nêu trong bài chỉ tính khi cách lúc đăng không quá ngần này ngày. */
+export const MATCH_DAY_LOOKBACK_DAYS = 4;
 /** Số bài (khác báo) được tải thân cho mỗi tin. */
 export const ARTICLES_PER_STORY = 2;
 /** Ít hơn ngần này từ hữu ích thì không đủ viết kịch bản 1.300-1.700 từ. */

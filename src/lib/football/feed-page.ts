@@ -20,7 +20,9 @@ const BODY_REGIONS: Readonly<Record<string, RegExp>> = {
 };
 const LINKED = /https?:\/\//i;
 const SKIPPED_ELEMENTS = new Set(["figure", "figcaption", "aside", "article", "nav", "footer"]);
-const SKIPPED_MARKS = /related|promo|caption|location-stamp/i;
+const SKIPPED_MARKS = /related|promo|caption|location-stamp|VCSortable/i;
+const CLASS_OR_ID = /\s(?:class|id)="[^"]*"/gi;
+const ARTICLE_TYPE = /(?:Article|BlogPosting)$/;
 const ZONED_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/;
 
 function regionOf(url: string): RegExp | null {
@@ -59,7 +61,8 @@ class ParagraphCollector {
       return;
     }
 
-    const marked = SKIPPED_ELEMENTS.has(name) || SKIPPED_MARKS.test(part);
+    const labels = part.match(CLASS_OR_ID)?.join("") ?? "";
+    const marked = SKIPPED_ELEMENTS.has(name) || SKIPPED_MARKS.test(labels);
     this.open.apply({ tag: part, marked });
     this.startOrExtend({ part, name });
   }
@@ -159,6 +162,18 @@ function linkedDataNodes(html: string): Record<string, unknown>[] {
   return nodes.filter((node) => typeof node === "object" && node !== null) as Record<string, unknown>[];
 }
 
+function isArticleNode(node: Record<string, unknown>): boolean {
+  const types = [node["@type"]].flat();
+
+  return types.some((type) => typeof type === "string" && ARTICLE_TYPE.test(type));
+}
+
+function cleanParagraphs(rawParagraphs: string[]): string[] {
+  const cleaned = rawParagraphs.map(cleanFeedText);
+
+  return cleaned.filter((paragraph) => paragraph !== "" && !LINKED.test(paragraph));
+}
+
 function textProperty({ nodes, name }: { nodes: Record<string, unknown>[]; name: string }): string {
   const values = nodes.map((node) => node[name]);
   const found = values.find((value) => typeof value === "string" && value !== "");
@@ -168,15 +183,15 @@ function textProperty({ nodes, name }: { nodes: Record<string, unknown>[]; name:
 
 /** Đọc ngày đăng và thân bài: ưu tiên JSON-LD, rồi tới vùng thân bài riêng của từng báo. */
 export function parseArticlePage({ html, url }: { html: string; url: string }): ArticlePage {
-  const nodes = linkedDataNodes(html);
+  const nodes = linkedDataNodes(html).filter(isArticleNode);
   const date = textProperty({ nodes, name: "datePublished" });
   const publishedAt = ZONED_ISO.test(date) ? new Date(date) : null;
   const declared = textProperty({ nodes, name: "articleBody" });
   const region = regionOf(url);
   const scraped = region ? regionParagraphs({ html, region }) : [];
-  const rawParagraphs = declared ? declared.split(/\n+/) : scraped;
-  const cleaned = rawParagraphs.map(cleanFeedText);
-  const paragraphs = cleaned.filter((paragraph) => paragraph !== "" && !LINKED.test(paragraph));
+  const teaser = declared.length * 2 < scraped.join(" ").length;
+  const rawParagraphs = declared && !teaser ? declared.split(/\n+/) : scraped;
+  const paragraphs = cleanParagraphs(rawParagraphs);
   const body = capParagraphs(paragraphs);
 
   return { publishedAt, body };

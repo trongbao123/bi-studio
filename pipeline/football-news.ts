@@ -7,6 +7,7 @@ import { FeedSkipReason } from "@/lib/football/enums/FeedSkipReason.enum";
 import { parseFootballFeed, type FootballArticle, type NewsFeed, type ParsedFeed } from "@/lib/football/feed";
 import type { ArticlePage } from "@/lib/football/feed-page";
 import { footballResults, parsePremierLeagueFixtures, type PremierLeagueFixture } from "@/lib/football/fixtures";
+import { teamPairOf } from "@/lib/football/match-day";
 import { footballNewsWindow, mergeFootballStories, type FootballStory, type NewsWindow, type UsedStory } from "@/lib/football/stories";
 import { fetchNewsText } from "./football-news-fetch";
 import { loadArticlePages, type PageStats } from "./football-news-pages";
@@ -97,24 +98,22 @@ function redated({ articles, pages, now }: { articles: FootballArticle[]; pages:
   return dated.filter((article) => article !== null);
 }
 
-function leadArticles(story: FootballStory): FootballArticle[] {
-  const entries = story.articles.map((article) => [article.outlet, article] as const);
-  const byOutlet = new Map(entries);
-  const leads = [...byOutlet.values()];
+function leadArticles({ articles }: FootballStory): FootballArticle[] {
+  const leads = articles.filter((article, index) => articles.findIndex((other) => other.outlet === article.outlet) === index);
 
   return leads.slice(0, ARTICLES_PER_STORY);
 }
 
-function withBody({ article, pages }: { article: FootballArticle; pages: PageMap }): FootballArticle {
+function withBody<Article extends FootballArticle>({ article, pages }: { article: Article; pages: PageMap }): Article {
   const body = article.body || pages.get(article.url)?.body;
 
   return body ? { ...article, body } : article;
 }
 
-function withBodies({ stories, pages }: { stories: FootballStory[]; pages: PageMap }): FootballStory[] {
-  const fill = (article: FootballArticle) => withBody({ article, pages });
+function withStoryBodies({ story, pages }: { story: FootballStory; pages: PageMap }): FootballStory {
+  const articles = story.articles.map((article) => withBody({ article, pages }));
 
-  return stories.map((story) => ({ ...story, articles: story.articles.map(fill) }));
+  return { ...story, articles };
 }
 
 function outletStats({ articles, pages }: { articles: FootballArticle[]; pages: PageMap }): PageStats {
@@ -146,19 +145,22 @@ const stampedIds = new Set(stampedFeedIds);
 
 async function collectStories({ feeds, window, edition, used, now, fetchImpl }: StoryRequest) {
   const articles = feeds.flatMap((feed) => feed.articles);
-  const stamped = articles.filter((article) => stampedIds.has(article.sourceId) && article.publishedAt >= window.start);
-  const stampedPages = await loadArticlePages({ articles: stamped, fetchImpl });
-  const trusted = articles.filter((article) => !stampedIds.has(article.sourceId));
-  const dated = redated({ articles: stamped, pages: stampedPages, now });
+  const isStamped = (article: FootballArticle) => stampedIds.has(article.sourceId);
+  const early = articles.filter((article) => article.publishedAt >= window.start && (isStamped(article) || teamPairOf(article.title) !== ""));
+  const earlyPages = await loadArticlePages({ articles: early, fetchImpl });
+  const fill = (article: FootballArticle) => withBody({ article, pages: earlyPages });
+  const trusted = articles.filter((article) => !isStamped(article)).map(fill);
+  const stamped = early.filter(isStamped);
+  const dated = redated({ articles: stamped, pages: earlyPages, now });
   const merged = mergeFootballStories({ articles: [...trusted, ...dated], window, used });
   const selected = selectFootballStories({ stories: merged, edition });
   const candidates = selected.slice(0, MAX_STORIES).flatMap(leadArticles);
-  const unread = candidates.filter((article) => !stampedPages.has(article.url));
+  const unread = candidates.filter((article) => !earlyPages.has(article.url));
   const bodyPages = await loadArticlePages({ articles: unread, fetchImpl });
-  const pages = new Map([...stampedPages, ...bodyPages]);
-  const filled = withBodies({ stories: selected, pages });
+  const pages = new Map([...earlyPages, ...bodyPages]);
+  const filled = selected.map((story) => withStoryBodies({ story, pages }));
   const stories = selectFootballStories({ stories: filled, edition });
-  const requested = [...stamped, ...unread];
+  const requested = [...early, ...unread];
   const stats = pageStats({ requested, pages });
 
   return { stories, pages: stats };

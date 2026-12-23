@@ -5,12 +5,11 @@ import { FPL_FIXTURES_URL, MAX_STORIES, MIN_STORIES, MIN_USEFUL_WORDS } from "./
 import { SENSITIVE_WORDS } from "./constants/news-matching.constant";
 import { stripScores } from "./dossier-scores";
 import { FootballEdition } from "./enums/FootballEdition.enum";
-import { FootballTopic } from "./enums/FootballTopic.enum";
 import { NewsLang } from "./enums/NewsLang.enum";
 import type { FootballArticle } from "./feed";
 import { wordPattern } from "./feed-text";
 import { footballResults, footballUpcoming, type PremierLeagueFixture, type PremierLeagueResult } from "./fixtures";
-import type { FootballStory, NewsWindow } from "./stories";
+import type { FootballStory, IdentifiedArticle, NewsWindow } from "./stories";
 
 export { stripScores } from "./dossier-scores";
 
@@ -36,14 +35,15 @@ function vietnamMoment(date: Date): string {
   return `${clock} ngày ${day}`;
 }
 
-function transferStatus({ topics, official }: FootballStory): string[] {
-  if (!topics.includes(FootballTopic.TRANSFER)) {
+function earlierHint({ earlier }: FootballStory): string[] {
+  if (!earlier) {
     return [];
   }
 
-  const status = official ? "Trạng thái: báo nêu đã chính thức." : "Trạng thái: chưa chính thức, là tin đồn, phải nói kèm tên báo.";
+  const reference = earlier.id ? `[${earlier.id}] ` : "";
+  const title = stripScores(earlier.title);
 
-  return [status];
+  return [`Có thể trùng bản trước: ${reference}${title}`];
 }
 
 function reportText({ title, summary, body }: FootballArticle): string {
@@ -56,21 +56,21 @@ function reportText({ title, summary, body }: FootballArticle): string {
   return report.trim();
 }
 
-function reportLine(article: FootballArticle): string {
+function reportLine(article: IdentifiedArticle): string {
+  const { id, outlet, publishedAt } = article;
+  const published = vietnamMoment(publishedAt);
   const report = reportText(article);
-  const line = `${article.outlet}: ${report}`;
+  const line = `[${id}] ${published} · ${outlet}: ${report}`;
 
   return line;
 }
 
 function storySource(story: FootballStory): DossierSource {
-  const { articles, outlets, publishedAt, lang, update } = story;
+  const { id, articles, outlets, lang } = story;
   const outletList = outlets.join(", ");
-  const published = vietnamMoment(publishedAt);
-  const status = transferStatus(story);
-  const followUp = update ? ["Chủ đề này đã đưa ở bản trước, chỉ nói phần diễn biến mới."] : [];
+  const hint = earlierHint(story);
   const reports = articles.map(reportLine);
-  const lines = [`Báo đưa: ${outletList}.`, `Đăng: ${published} (giờ VN).`, ...status, ...followUp, ...reports];
+  const lines = [`Mã tin: ${id}`, `Báo đưa: ${outletList}. Giờ trong tin là giờ VN.`, "Trạng thái: chưa phân loại.", ...hint, ...reports];
   const text = lines.join("\n");
   const title = stripScores(story.title);
   const [{ url }] = articles;

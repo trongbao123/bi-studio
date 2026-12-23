@@ -1,7 +1,8 @@
-import { MAX_STORIES, MIN_LOCAL_STORIES } from "./constants/news.constant";
+import { MAX_STORIES, MAX_STORIES_PER_MATCH, MIN_LOCAL_STORIES } from "./constants/news.constant";
 import { BIG_TEAMS, COMPETITION_WORDS, LOCAL_TEAMS, SIDELINE_WORDS } from "./constants/news-matching.constant";
 import { NewsLang } from "./enums/NewsLang.enum";
 import { wordPattern } from "./feed-text";
+import { matchDayOf, teamPairOf } from "./match-day";
 import type { FootballStory } from "./stories";
 import { detectFootballTeams } from "./teams";
 
@@ -33,10 +34,36 @@ function rate(story: FootballStory): RankedStory {
   return { story, local, score };
 }
 
-/** Xếp tin cho khán giả Việt và giữ suất cho tin trong nước trong số tin đưa vào hồ sơ. */
+function matchOf({ articles }: FootballStory): { pair: string; day: string } {
+  const pairs = articles.map((article) => teamPairOf(article.title));
+  const days = articles.map(matchDayOf);
+
+  return { pair: pairs.find((pair) => pair !== "") ?? "", day: days.find((day) => day !== "") ?? "" };
+}
+
+function capPerMatch(ordered: RankedStory[]): RankedStory[] {
+  const matches = ordered.map((entry) => ({ entry, ...matchOf(entry.story) }));
+  const dated = matches.filter(({ day }) => day !== "").map(({ pair, day }) => [pair, day] as const);
+  const knownDays = new Map(dated);
+  const counts = new Map<string, number>();
+  const withinCap = ({ pair, day }: { pair: string; day: string }) => {
+    const matchDay = day || (knownDays.get(pair) ?? "");
+    const key = [pair, matchDay].join("|");
+    const count = (counts.get(key) ?? 0) + 1;
+    counts.set(key, count);
+
+    return pair === "" || count <= MAX_STORIES_PER_MATCH;
+  };
+  const kept = matches.filter(withinCap);
+
+  return kept.map(({ entry }) => entry);
+}
+
+/** Xếp tin cho khán giả Việt, giới hạn số tin mỗi trận và giữ suất cho tin trong nước. */
 export function rankFootballStories(stories: FootballStory[]): FootballStory[] {
   const ranked = stories.map(rate);
-  const ordered = ranked.toSorted((left, right) => right.score - left.score || right.story.publishedAt.getTime() - left.story.publishedAt.getTime());
+  const byScore = ranked.toSorted((left, right) => right.score - left.score || right.story.publishedAt.getTime() - left.story.publishedAt.getTime());
+  const ordered = capPerMatch(byScore);
   const head = withLocalQuota(ordered);
   const kept = new Set(head);
   const tail = ordered.filter((entry) => !kept.has(entry));

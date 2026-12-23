@@ -23,24 +23,14 @@ export const NOISE_WORDS: readonly string[] = [
 
 /** Từ khoá Việt và Anh của từng loại sự kiện. */
 export const TOPIC_WORDS: Readonly<Record<FootballTopic, readonly string[]>> = {
-  [FootballTopic.TRANSFER]: [
-    "chiêu mộ", "chuyển nhượng", "gia nhập", "ký", "đàm phán", "mua", "hỏi mua", "cho mượn", "theo dạng tự do", "joins?", "rejoins?", "re-signs?", "signs?", "signing", "transfer", "move for",
-    "consider move", "deal", "loan", "bid", "gossip", "wants?",
-  ],
+  [FootballTopic.TRANSFER]: ["chiêu mộ", "chuyển nhượng", "gia nhập", "ký", "đàm phán", "mua", "joins?", "signs?", "signing", "transfer", "move for", "consider move", "deal", "loan", "bid"],
   [FootballTopic.VERDICT]: ["án", "tù", "kết án", "tuyên", "guilty", "convicted", "conviction", "sentences?", "sentenced", "prison", "court"],
   [FootballTopic.SACKING]: ["sa thải", "sacks?", "sacked", "sacking"],
   [FootballTopic.APPOINTMENT]: ["bổ nhiệm", "appoints?", "appointed", "appointing"],
   [FootballTopic.INJURY]: ["chấn thương", "injury", "injured", "hamstring"],
-  [FootballTopic.RESULT]: ["(?<!bàn )thắng","thua", "hòa", "hoà", "đánh bại", "hạ", "beats?", "wins?", "won", "loses?", "lost", "loss", "defeat", "draw", "glory"],
+  [FootballTopic.RESULT]: ["(?<!bàn )thắng","thua", "hòa", "hoà", "đánh bại", "hạ", "beats?", "wins?", "won", "loses?", "lost", "loss", "defeat", "draw"],
   [FootballTopic.APPEAL]: ["cáo buộc", "kháng cáo", "phán quyết", "appeal", "verdict", "charges"],
-  [FootballTopic.DRAW]: ["bốc thăm", "draw ceremony"],
 };
-
-/** Dấu hiệu còn là tin đồn hoặc đang thương lượng; thắng mọi dấu hiệu hoàn tất. */
-export const RUMOUR_WORDS: readonly string[] = [
-  "có thể", "sắp", "tin đồn", "muốn", "cân nhắc", "chưa", "dự kiến", "hỏi mua", "đàm phán", "đề nghị", "mục tiêu", "rumou?rs?", "gossip", "could", "may", "might", "set to", "consider",
-  "wants?", "close to", "bid", "talks", "offer", "to (?:join|sign|rejoin)", "reportedly", "verbally",
-];
 
 /** Dấu hiệu tin bóng đá nữ. */
 export const WOMEN_WORDS: readonly string[] = ["nữ", "women", "wsl", "female"];

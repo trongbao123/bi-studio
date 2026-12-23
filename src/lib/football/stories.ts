@@ -1,22 +1,19 @@
+import { createHash } from "node:crypto";
 import { MS_PER_HOUR } from "../video-highlights";
 import { COMEDY_WINDOW_HOURS, NEWS_WINDOW_HOURS, NEWS_WINDOW_MAX_HOURS } from "./constants/news.constant";
-import { RUMOUR_WORDS } from "./constants/news-keywords.constant";
-import { COMPLETION_WORDS } from "./constants/news-matching.constant";
 import { FootballEdition } from "./enums/FootballEdition.enum";
-import type { FootballTopic } from "./enums/FootballTopic.enum";
 import { NewsLang } from "./enums/NewsLang.enum";
 import type { FootballArticle } from "./feed";
-import { wordPattern } from "./feed-text";
+import { matchDayOf } from "./match-day";
 import { rankFootballStories } from "./stories-rank";
 import { isNearDuplicate, isRelatedStory, isSameEvent, titleSignature, type TitleSignature } from "./stories-signature";
 
-const COMPLETION = wordPattern(COMPLETION_WORDS);
-const RUMOUR = wordPattern(RUMOUR_WORDS);
 const SLOT_CLOCK: Readonly<Record<FootballEdition, string>> = {
   [FootballEdition.MORNING]: "08:00",
   [FootballEdition.EVENING]: "20:00",
   [FootballEdition.COMEDY]: "20:00",
 };
+const ID_LENGTH = 8;
 
 /** Khoảng thời gian lấy tin, tính cả hai mép. */
 export interface NewsWindow {
@@ -24,24 +21,36 @@ export interface NewsWindow {
   end: Date;
 }
 
-/** Một sự kiện, gộp từ một hay nhiều bài. */
+/** Bài kèm mã để lượt biên tập dẫn lại. */
+export interface IdentifiedArticle extends FootballArticle {
+  id: string;
+}
+
+/** Tin bản trước có thể trùng chủ thể. */
+export interface EarlierStory {
+  id?: string;
+  title: string;
+}
+
+/** Một tin gồm một hay nhiều bài, mới nhất đứng đầu. */
 export interface FootballStory {
+  id: string;
   title: string;
   lang: NewsLang;
-  articles: FootballArticle[];
+  articles: IdentifiedArticle[];
   outlets: string[];
   publishedAt: Date;
-  topics: FootballTopic[];
-  official: boolean;
-  update: boolean;
+  earlier?: EarlierStory;
 }
 
 /** Dấu vết của tin đã đưa ở bản trước, lưu được dạng JSON. */
 export interface UsedStory {
+  id?: string;
   titles: string[];
   urls: string[];
-  official: boolean;
   publishedAt: string;
+  /** Không còn được đọc, luôn ghi `false`; giữ để nơi đang lưu kiểu này không vỡ. */
+  official: boolean;
 }
 
 interface WindowRequest {
@@ -90,7 +99,13 @@ export function footballNewsWindow(request: WindowRequest): NewsWindow {
   return { start, end };
 }
 
-const isOfficialTitle = (title: string) => COMPLETION.test(title) && !RUMOUR.test(title);
+function stableId({ prefix, url }: { prefix: string; url: string }): string {
+  const digest = createHash("sha1").update(url).digest("hex");
+
+  const short = digest.slice(0, ID_LENGTH);
+
+  return prefix.concat(short);
+}
 
 interface Cluster {
   seed: TitleSignature;
@@ -100,7 +115,7 @@ interface Cluster {
 function clusterArticles(articles: FootballArticle[]): Cluster[] {
   const clusters: Cluster[] = [];
   for (const article of articles) {
-    const signature = titleSignature(article.title);
+    const signature = { ...titleSignature(article.title), day: matchDayOf(article) };
     const home = clusters.find((cluster) => isSameEvent({ first: cluster.seed, second: signature }));
     if (home) {
       home.articles.push(article);
@@ -115,48 +130,41 @@ function clusterArticles(articles: FootballArticle[]): Cluster[] {
 const vietnameseFirst = (article: FootballArticle) => (article.lang === NewsLang.VI ? 0 : 1);
 
 function toStory({ articles }: Cluster): FootballStory {
-  const ordered = articles.toSorted((left, right) => vietnameseFirst(left) - vietnameseFirst(right));
-  const [{ title, lang }] = ordered;
-  const outletNames = ordered.map((article) => article.outlet);
+  const newest = articles.toSorted((left, right) => right.publishedAt.getTime() - left.publishedAt.getTime() || vietnameseFirst(left) - vietnameseFirst(right));
+  const identified = newest.map((article) => ({ ...article, id: stableId({ prefix: "b", url: article.url }) }));
+  const [{ title, lang, publishedAt }] = identified;
+  const outletNames = identified.map((article) => article.outlet);
   const uniqueOutlets = new Set(outletNames);
   const outlets = [...uniqueOutlets];
-  const times = ordered.map((article) => article.publishedAt.getTime());
-  const latest = Math.max(...times);
-  const publishedAt = new Date(latest);
-  const topicLists = ordered.map((article) => titleSignature(article.title).topics);
-  const uniqueTopics = new Set(topicLists.flat());
-  const topics = [...uniqueTopics];
-  const official = ordered.some((article) => isOfficialTitle(article.title));
+  const urls = identified.map((article) => article.url);
+  const [firstUrl] = urls.toSorted((left, right) => left.localeCompare(right));
+  const id = stableId({ prefix: "t", url: firstUrl });
 
-  return { title, lang, articles: ordered, outlets, publishedAt, topics, official, update: false };
+  return { id, title, lang, articles: identified, outlets, publishedAt };
 }
 
-interface UsedSignatures {
-  urls: Set<string>;
-  entries: { signatures: TitleSignature[]; publishedAt: number }[];
+interface ToldStory {
+  entry: UsedStory;
+  signatures: TitleSignature[];
 }
 
-function usedSignatures(used: UsedStory[]): UsedSignatures {
-  const usedUrls = used.flatMap((entry) => entry.urls);
-  const urls = new Set(usedUrls);
-  const entries = used.map((entry) => ({ signatures: entry.titles.map(titleSignature), publishedAt: Date.parse(entry.publishedAt) }));
-
-  return { urls, entries };
-}
-
-function alreadyTold({ article, told }: { article: FootballArticle; told: UsedSignatures }): boolean {
+function alreadyTold({ article, told }: { article: FootballArticle; told: ToldStory[] }): boolean {
   const signature = titleSignature(article.title);
-  const repeated = told.entries.some((entry) => entry.signatures.some((earlier) => isNearDuplicate({ first: earlier, second: signature })));
 
-  return told.urls.has(article.url) || repeated;
+  return told.some(({ entry, signatures }) => entry.urls.includes(article.url) || signatures.some((earlier) => isNearDuplicate({ first: earlier, second: signature })));
 }
 
-function markUpdate({ story, told }: { story: FootballStory; told: UsedSignatures }): FootballStory {
+function withEarlier({ story, told }: { story: FootballStory; told: ToldStory[] }): FootballStory {
   const current = story.articles.map((article) => titleSignature(article.title));
-  const later = told.entries.filter((entry) => story.publishedAt.getTime() > entry.publishedAt);
-  const update = later.some((entry) => entry.signatures.some((first) => current.some((second) => isRelatedStory({ first, second }))));
+  const match = told.find(({ signatures }) => signatures.some((first) => current.some((second) => isRelatedStory({ first, second }))));
+  if (!match) {
+    return story;
+  }
 
-  return update ? { ...story, update } : story;
+  const { id, titles } = match.entry;
+  const [title] = titles;
+
+  return { ...story, earlier: { id, title } };
 }
 
 interface MergeOptions {
@@ -165,9 +173,9 @@ interface MergeOptions {
   used: UsedStory[];
 }
 
-/** Gộp bài trong cửa sổ thành tin, bỏ bài đã đưa, đánh dấu diễn biến mới, xếp cho khán giả Việt. */
+/** Gộp bài trong cửa sổ thành tin, bỏ bài đã đưa, gợi ý tin có thể trùng bản trước, xếp cho khán giả Việt. */
 export function mergeFootballStories({ articles, window, used }: MergeOptions): FootballStory[] {
-  const told = usedSignatures(used);
+  const told = used.map((entry) => ({ entry, signatures: entry.titles.map(titleSignature) }));
   const inWindow = articles.filter((article) => article.publishedAt >= window.start && article.publishedAt <= window.end);
   const urlEntries = inWindow.map((article) => [article.url, article] as const);
   const byUrl = new Map(urlEntries);
@@ -175,16 +183,16 @@ export function mergeFootballStories({ articles, window, used }: MergeOptions): 
   const fresh = unique.filter((article) => !alreadyTold({ article, told }));
   const oldestFirst = fresh.toSorted((left, right) => left.publishedAt.getTime() - right.publishedAt.getTime() || left.url.localeCompare(right.url));
   const stories = clusterArticles(oldestFirst).map(toStory);
-  const marked = stories.map((story) => markUpdate({ story, told }));
+  const hinted = stories.map((story) => withEarlier({ story, told }));
 
-  return rankFootballStories(marked);
+  return rankFootballStories(hinted);
 }
 
 /** Dấu vết cần lưu để bản sau không đưa lại tin này. */
-export function toUsedStory({ articles, official, publishedAt }: FootballStory): UsedStory {
+export function toUsedStory({ id, articles, publishedAt }: FootballStory): UsedStory {
   const titles = articles.map((article) => article.title);
   const urls = articles.map((article) => article.url);
   const latest = publishedAt.toISOString();
 
-  return { titles, urls, official, publishedAt: latest };
+  return { id, titles, urls, publishedAt: latest, official: false };
 }

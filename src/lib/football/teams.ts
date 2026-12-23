@@ -53,9 +53,10 @@ function teamPattern([team, aliases]: [string, readonly string[]]) {
 
 const TEAM_PATTERNS = Object.entries(TEAM_ALIASES).map(teamPattern);
 
-/** Mã các đội được nhắc trong chữ; mọi cách gọi của một đội cho cùng một mã. */
+/** Mã các đội được nhắc trong chữ, theo thứ tự xuất hiện; mọi cách gọi của một đội cho cùng một mã. */
 export function detectFootballTeams(text: string): string[] {
-  const mentioned = TEAM_PATTERNS.filter(({ pattern }) => text.search(pattern) >= 0);
+  const positions = TEAM_PATTERNS.map(({ team, pattern }) => ({ team, at: text.search(pattern) }));
+  const mentioned = positions.filter(({ at }) => at >= 0).toSorted((left, right) => left.at - right.at);
 
   return mentioned.map(({ team }) => team);
 }

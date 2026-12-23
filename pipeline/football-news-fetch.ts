@@ -1,7 +1,10 @@
 // https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html
-import { NEWS_MAX_BYTES, NEWS_MAX_REDIRECTS, NEWS_TIMEOUT_MS } from "@/lib/football/constants/news.constant";
+import { setTimeout } from "node:timers/promises";
+import { NEWS_MAX_BYTES, NEWS_MAX_REDIRECTS, NEWS_TIMEOUT_MS, RETRY_DELAY_MAX_MS, RETRY_DELAY_MS } from "@/lib/football/constants/news.constant";
 import { isAllowedNewsUrl } from "@/lib/football/feed";
 
+const MS_PER_SECOND = 1000;
+const TOO_MANY_REQUESTS = 429;
 const REDIRECT_FIRST = 300;
 const REDIRECT_END = 400;
 
@@ -28,14 +31,28 @@ function redirectTarget(reply: Response): string | null {
   return redirecting ? reply.headers.get("location") : null;
 }
 
+function retryDelay(reply: Response): number {
+  const header = reply.headers.get("retry-after");
+  const seconds = Number(header ?? Number.NaN);
+  const wanted = Number.isFinite(seconds) ? seconds * MS_PER_SECOND : RETRY_DELAY_MS;
+
+  return Math.min(wanted, RETRY_DELAY_MAX_MS);
+}
+
 async function fetchAllowed({ url, fetchImpl }: { url: string; fetchImpl: typeof fetch }): Promise<Response> {
   if (!isAllowedNewsUrl(url)) {
     const host = URL.parse(url)?.hostname ?? "?";
     throw new Error(`Địa chỉ không được phép: ${host}`);
   }
-  const signal = AbortSignal.timeout(NEWS_TIMEOUT_MS);
+  const request = () => fetchImpl(url, { redirect: "manual", signal: AbortSignal.timeout(NEWS_TIMEOUT_MS) });
+  const reply = await request();
+  if (reply.status !== TOO_MANY_REQUESTS) {
+    return reply;
+  }
 
-  return fetchImpl(url, { redirect: "manual", signal });
+  await setTimeout(retryDelay(reply));
+
+  return request();
 }
 
 /** Tải chữ từ URL cho phép, tự đi từng bước chuyển hướng để kiểm mỗi đích. */
