@@ -97,7 +97,7 @@ import { loadPromptPack } from "@/lib/prompts/store";
 import { genreSeeds, keywordResearch, scoreTitles } from "./vidiq";
 import { AI_NOTE, optimizeMeta } from "@/lib/seo-optimize";
 import { autoPublishEligible, publishToYoutube } from "./youtube";
-import { PublicationStateUnrecorded } from "./youtube-publication-failure";
+import { PublicationStateUnrecorded } from "./youtube-publication-unrecorded";
 import { CrewRecorder, runUrl as crewRunUrl, type CrewJobCtx, type CrewJobHandle } from "./crew";
 import { compactDirectorShots } from "./crew/director-shots";
 import { reviewFinalExport, videoQcFromRevision } from "./crew/revision";

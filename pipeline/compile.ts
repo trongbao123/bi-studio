@@ -26,7 +26,7 @@ import { loadQcThresholds } from "@/lib/crew/qc-score";
 import { reviewFinalExport, videoQcFromRevision } from "./crew/revision";
 import { qcDecisionStatus, qcKeptProblems } from "./crew/qc-outcome";
 import { autoPublishEligible, publishToYoutube } from "./youtube";
-import { PublicationStateUnrecorded } from "./youtube-publication-failure";
+import { PublicationStateUnrecorded } from "./youtube-publication-unrecorded";
 import { chooseTitle, closeVidiq, genreSeeds, keywordResearch, scoreTitles } from "./vidiq";
 import { hookTitleRule, noNameRule, thumbTextRule } from "@/lib/meta-rules";
 import { CrewRecorder, runUrl, type CrewJobCtx } from "./crew";
