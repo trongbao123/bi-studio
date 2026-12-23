@@ -44,7 +44,7 @@ vi.mock("@/db", () => ({
     update: () => ({ set: (patch: unknown) => {
       mocks.set(patch);
 
-      return chain([]);
+      return chain([{ id: 1 }]);
     } }),
   }),
 }));

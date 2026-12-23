@@ -98,6 +98,7 @@ import { genreSeeds, keywordResearch, scoreTitles } from "./vidiq";
 import { AI_NOTE, optimizeMeta } from "@/lib/seo-optimize";
 import { autoPublishEligible, publishToYoutube } from "./youtube";
 import { PublicationStateUnrecorded } from "./youtube-publication-unrecorded";
+import { YoutubeUploadClaimed } from "./youtube-upload-claimed";
 import { CrewRecorder, runUrl as crewRunUrl, type CrewJobCtx, type CrewJobHandle } from "./crew";
 import { compactDirectorShots } from "./crew/director-shots";
 import { reviewFinalExport, videoQcFromRevision } from "./crew/revision";
@@ -2854,7 +2855,7 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
     console.log(`✔ Xong video #${videoId} (${Math.round(long.seconds / 60)} phút)`);
     recordLocalDuration({ job: "render", model: "ffmpeg" }, renderStartedAt);
   } catch (e) {
-    if (e instanceof PublicationStateUnrecorded) {
+    if (e instanceof PublicationStateUnrecorded || e instanceof YoutubeUploadClaimed) {
       throw e;
     }
 

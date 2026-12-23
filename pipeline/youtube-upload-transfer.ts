@@ -1,7 +1,10 @@
 import { createReadStream } from "node:fs";
 import { Readable } from "node:stream";
-import { YOUTUBE_UPLOAD_STATUS_TIMEOUT_MS } from "@/lib/constants/youtube-upload.constant";
+import {
+  YOUTUBE_UPLOAD_RETRY_AFTER_LIMIT_MS, YOUTUBE_UPLOAD_SESSION_RECHECK_DELAYS_MS, YOUTUBE_UPLOAD_STATUS_TIMEOUT_MS,
+} from "@/lib/constants/youtube-upload.constant";
 import { YoutubeUploadUncertain } from "./youtube-upload-uncertain";
+import { waitBeforeRecheck } from "./youtube-upload-wait";
 
 /** Phiên upload resumable đã mở, sẵn sàng nhận tệp. */
 export interface UploadTransfer {
@@ -24,6 +27,19 @@ interface UploadAnswer {
   id?: string;
   error?: { message?: string };
 }
+
+interface PendingSession {
+  sessionState: Response;
+  fallbackMs: number;
+}
+
+interface SessionVerdict {
+  id?: string;
+  incomplete?: true;
+  doubt?: string;
+}
+
+const MS_PER_SECOND = 1000;
 
 const COMPLETED_STATUSES: readonly number[] = [200, 201];
 
@@ -68,23 +84,76 @@ async function querySession({ location, token, size }: UploadTransfer): Promise<
   }
 }
 
-async function recoverUpload({ transfer, failure }: FailedTransfer): Promise<string> {
-  const rawReason = failure instanceof Error ? failure.message : String(failure);
-  const reason = rawReason.replaceAll(transfer.location, HIDDEN_SESSION);
-  const sessionState = await querySession(transfer);
+function receivedBytes(sessionState: Response): number {
+  const range = sessionState.headers.get("range");
+  if (range === null) {
+    return 0;
+  }
+
+  const lastByte = /^bytes=0-(\d+)$/.exec(range)?.[1];
+
+  return lastByte === undefined ? Number.NaN : Number(lastByte) + 1;
+}
+
+function recheckDelayMs({ sessionState, fallbackMs }: PendingSession): number {
+  const header = sessionState.headers.get("retry-after");
+  const seconds = header === null ? Number.NaN : Number(header);
+  if (!Number.isFinite(seconds)) {
+    return fallbackMs;
+  }
+
+  return Math.min(seconds * MS_PER_SECOND, YOUTUBE_UPLOAD_RETRY_AFTER_LIMIT_MS);
+}
+
+async function settledAnswer(sessionState: Response | null): Promise<SessionVerdict> {
   if (sessionState && COMPLETED_STATUSES.includes(sessionState.status)) {
     const { id } = await readUploadAnswer(sessionState);
     if (id) {
-      return id;
+      return { id };
     }
   }
 
-  if (sessionState?.status === INCOMPLETE_STATUS) {
+  const doubt = sessionState ? `phiên trả ${sessionState.status}` : "không hỏi được phiên";
+
+  return { doubt };
+}
+
+async function askSession(transfer: UploadTransfer): Promise<SessionVerdict> {
+  const received: number[] = [];
+  let sessionState = await querySession(transfer);
+  for (const fallbackMs of YOUTUBE_UPLOAD_SESSION_RECHECK_DELAYS_MS) {
+    if (sessionState?.status !== INCOMPLETE_STATUS) {
+      return settledAnswer(sessionState);
+    }
+
+    received.push(receivedBytes(sessionState));
+    await waitBeforeRecheck(recheckDelayMs({ sessionState, fallbackMs }));
+    sessionState = await querySession(transfer);
+  }
+
+  if (sessionState?.status !== INCOMPLETE_STATUS) {
+    return settledAnswer(sessionState);
+  }
+
+  received.push(receivedBytes(sessionState));
+  const stalled = received.every((bytes, turn) => bytes < transfer.size && (turn === 0 || bytes <= received[turn - 1]));
+
+  return stalled ? { incomplete: true } : { doubt: "phiên còn đang nhận hoặc xử lý" };
+}
+
+async function recoverUpload({ transfer, failure }: FailedTransfer): Promise<string> {
+  const rawReason = failure instanceof Error ? failure.message : String(failure);
+  const reason = rawReason.replaceAll(transfer.location, HIDDEN_SESSION);
+  const { id, incomplete, doubt } = await askSession(transfer);
+  if (id) {
+    return id;
+  }
+
+  if (incomplete) {
     throw new Error(`${reason} — YouTube chưa nhận đủ tệp.`);
   }
 
-  const asked = sessionState ? `phiên trả ${sessionState.status}` : "không hỏi được phiên";
-  throw new YoutubeUploadUncertain(`${reason} — chưa xác nhận được YouTube đã nhận video hay chưa (${asked}).`);
+  throw new YoutubeUploadUncertain(`${reason} — chưa xác nhận được YouTube đã nhận video hay chưa (${doubt}).`);
 }
 
 /**

@@ -26,6 +26,7 @@ import { PublicationStateUnrecorded } from "./youtube-publication-unrecorded";
 import { markUploadInFlight, writeUploadState } from "./youtube-upload-state";
 import { transferVideo } from "./youtube-upload-transfer";
 import { YoutubeUploadUncertain } from "./youtube-upload-uncertain";
+import { YoutubeUploadClaimed } from "./youtube-upload-claimed";
 import { DEFAULT_THUMB, pickBestThumb, type ThumbId, type ThumbScores } from "./thumb-plan";
 import { scoreThumbnail } from "./vidiq";
 
@@ -203,6 +204,13 @@ interface UploadFailure extends UploadRun {
   job: Awaited<ReturnType<CrewRecorder["start"]>>;
 }
 
+async function yieldClaimedUpload({ error, job }: Pick<UploadFailure, "error" | "job">): Promise<void> {
+  if (error instanceof YoutubeUploadClaimed) {
+    await job.fail(error).catch(warnUnrecorded);
+    throw error;
+  }
+}
+
 async function settleUploadError({ videoId, receipt, error, message, track, job }: UploadFailure): Promise<void> {
   const needsReconnect = error instanceof YoutubeAuthError;
   const outcomeUnknown = error instanceof YoutubeUploadUncertain;
@@ -257,6 +265,7 @@ async function retainUploadReservation({ video: v, ownerPublication }: ReservedU
  * Người gọi đã "giữ chỗ" (`uploadStatus = uploading`): render sau khi `autoPublishEligible`, hoặc nút "Đăng lại". Lỗi trước khi YouTube
  * nhận video → `failed`, đăng tay được; lỗi sau đó không mở đường đăng lại (xem `recordPublicationFailure`).
  * @throws PublicationStateUnrecorded khi YouTube chưa nhận video mà DB cũng không ghi được `failed`
+ * @throws YoutubeUploadClaimed khi lượt khác đã giữ video
  */
 export async function publishToYoutube(videoId: number, files: YoutubePublicationFiles) {
   const [v] = await db().select().from(videos).where(eq(videos.id, videoId));
@@ -340,9 +349,9 @@ export async function publishToYoutube(videoId: number, files: YoutubePublicatio
     await db().update(videos).set({ status: "published", uploadStatus: "scheduled", updatedAt: new Date() }).where(eq(videos.id, videoId));
     await announceUpload({ videoId, youtubeId: id, title: meta.title, publishAt, job });
   } catch (e) {
+    await yieldClaimedUpload({ error: e, job });
     const msg = e instanceof Error ? e.message : String(e);
     track.finish("youtube", "error", msg.slice(0, 500));
-
     await settleUploadError({ videoId, receipt, error: e, message: msg, track, job });
   }
 }

@@ -34,6 +34,12 @@ export const YOUTUBE_UPLOAD_WRITE_RETRY_DELAYS_MS = [500, 1500] as const;
 /** Hạn của lượt hỏi phiên upload đã nhận tới đâu. */
 export const YOUTUBE_UPLOAD_STATUS_TIMEOUT_MS = 30_000;
 
+/** Khoảng chờ trước mỗi lần hỏi lại phiên còn trả 308; mỗi phần tử là một lần hỏi lại. */
+export const YOUTUBE_UPLOAD_SESSION_RECHECK_DELAYS_MS = [2000, 5000, 10_000] as const;
+
+/** Trần của khoảng chờ YouTube yêu cầu qua `Retry-After`. */
+export const YOUTUBE_UPLOAD_RETRY_AFTER_LIMIT_MS = 30_000;
+
 /** Đích của lệnh đối soát khi chủ kênh khẳng định YouTube không có video. */
 export const YOUTUBE_RECONCILE_ABSENT_ID = "none" as const;
 

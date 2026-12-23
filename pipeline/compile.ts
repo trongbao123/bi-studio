@@ -27,6 +27,7 @@ import { reviewFinalExport, videoQcFromRevision } from "./crew/revision";
 import { qcDecisionStatus, qcKeptProblems } from "./crew/qc-outcome";
 import { autoPublishEligible, publishToYoutube } from "./youtube";
 import { PublicationStateUnrecorded } from "./youtube-publication-unrecorded";
+import { YoutubeUploadClaimed } from "./youtube-upload-claimed";
 import { chooseTitle, closeVidiq, genreSeeds, keywordResearch, scoreTitles } from "./vidiq";
 import { hookTitleRule, noNameRule, thumbTextRule } from "@/lib/meta-rules";
 import { CrewRecorder, runUrl, type CrewJobCtx } from "./crew";
@@ -353,7 +354,7 @@ export async function compileSeries(seriesId: number) { // clean-scan-allow: hà
     if (process.env.GITHUB_ACTIONS) await rm(dir, { recursive: true, force: true });
     console.log(`✔ Xong ${name} #${videoId} (${Math.round(seconds / SECONDS_PER_MINUTE)} phút)`);
   } catch (e) {
-    if (e instanceof PublicationStateUnrecorded) {
+    if (e instanceof PublicationStateUnrecorded || e instanceof YoutubeUploadClaimed) {
       throw e;
     }
 

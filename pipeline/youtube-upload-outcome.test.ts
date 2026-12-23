@@ -40,7 +40,7 @@ async function write(patch: Record<string, unknown>) {
   return [{ id: 1 }];
 }
 
-function updated(patch: Record<string, unknown>, condition: SQL) {
+function updated({ patch, condition }: { patch: Record<string, unknown>; condition: SQL }) {
   const isClaim = new PgDialect().sqlToQuery(condition).sql.includes("not like");
   const taken = isClaim && String(mocks.row.uploadError).startsWith(RECONCILE);
   const written = taken ? Promise.resolve([]) : write(patch);
@@ -56,7 +56,7 @@ vi.mock("@/db", () => ({
 
       return chain(() => [{ seriesId: 1 }]);
     } }),
-    update: () => ({ set: (patch: Record<string, unknown>) => ({ where: (condition: SQL) => updated(patch, condition) }) }),
+    update: () => ({ set: (patch: Record<string, unknown>) => ({ where: (condition: SQL) => updated({ patch, condition }) }) }),
   }),
 }));
 vi.mock("@/lib/youtube", () => ({
@@ -225,7 +225,7 @@ describe.each([["Bóng đá", "bong-da"], ["Chuyện đời", "chuyen-doi"]])("k
 
   it("phiên 308 có Retry-After: chờ theo đó, có trần", async () => {
     mocks.put.mockImplementation(lost);
-    mocks.query.mockImplementation(inTurn(askedToWait("7"), askedToWait("600"), askedToWait("bậy"), received(2)));
+    mocks.query.mockImplementation(inTurn(askedToWait("7"), askedToWait("600"), askedToWait("soon"), received(2)));
     await publish();
     expect(mocks.wait.mock.calls.map(([ms]) => ms)).toEqual([7000, 30_000, 10_000]);
   });

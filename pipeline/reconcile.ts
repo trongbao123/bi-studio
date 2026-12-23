@@ -1,6 +1,8 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { videos } from "@/db/schema";
+import { chapters, series, videos } from "@/db/schema";
+import { isFootballStory } from "@/lib/football/football-story";
+import { escapeHtml, notify, WEB_URL } from "@/lib/notify";
 import {
   YOUTUBE_RECONCILE_ABSENT_ID, YOUTUBE_UPLOAD_FAILED_STATUS, YOUTUBE_UPLOAD_RECONCILE_PATTERN, YOUTUBE_UPLOAD_SCHEDULED_STATUS,
 } from "@/lib/constants/youtube-upload.constant";
@@ -94,7 +96,35 @@ async function readChannelVideo({ videoId, youtubeId }: ClaimedVideo): Promise<Y
   return video;
 }
 
+async function assertUnclaimedId({ videoId, youtubeId }: ReconcileTarget) {
+  const sameId = or(eq(videos.youtubeVideoId, youtubeId), eq(videos.youtubeShortId, youtubeId));
+  const [holder] = await db().select({ id: videos.id }).from(videos).where(and(ne(videos.id, videoId), sameId));
+  if (holder) {
+    throw new Error(`Video ${youtubeId} đã gắn cho video #${holder.id} — kiểm lại id trên YouTube Studio.`);
+  }
+}
+
+async function announceManualSteps({ videoId, youtubeId }: ReconcileTarget) {
+  const [owner] = await db()
+    .select({ seriesId: series.id, genre: series.genre, channel: series.channel, meta: videos.meta })
+    .from(videos)
+    .innerJoin(chapters, eq(chapters.id, videos.chapterId))
+    .innerJoin(series, eq(series.id, chapters.seriesId))
+    .where(eq(videos.id, videoId));
+  const inPlaylist = !owner.meta?.compilation || owner.meta.compilation.episode;
+  const steps = [
+    inPlaylist ? `Thêm vào danh sách phát: chạy workflow render với video_id = playlist:${owner.seriesId}` : "",
+    "Đặt thumbnail trong YouTube Studio",
+    isFootballStory(owner) ? "" : "Đăng Short: lượt đăng này chưa xếp Short",
+  ];
+  const bulletLines = steps.filter(Boolean).map((step) => `• ${step}`).join("\n");
+  const link = `https://youtu.be/${youtubeId}`;
+  const message = `🧾 <b>Đã đối soát</b> video #${videoId}: ${link}\nViệc còn phải làm tay:\n${escapeHtml(bulletLines)}\n👉 ${WEB_URL}/videos/${videoId}`;
+  await notify(message);
+}
+
 async function recordUploaded(claimed: ClaimedVideo) {
+  await assertUnclaimedId(claimed);
   const { snippet, status } = await readChannelVideo(claimed);
   const publishAt = new Date(status.publishAt ?? snippet.publishedAt);
   const uploaded = {
@@ -102,6 +132,7 @@ async function recordUploaded(claimed: ClaimedVideo) {
     status: PUBLISHED_VIDEO_STATUS, uploadStatus: YOUTUBE_UPLOAD_SCHEDULED_STATUS, uploadError: null,
   };
   await settleMarked({ ...claimed, patch: uploaded });
+  await announceManualSteps(claimed);
 }
 
 /**

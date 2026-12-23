@@ -9,17 +9,19 @@ const mocks = vi.hoisted(() => ({
   holders: [] as unknown[], lookup: vi.fn(), owner: {} as Record<string, unknown>, notify: vi.fn(),
 }));
 vi.mock("@/lib/notify", () => ({ WEB_URL: "http://localhost", escapeHtml: String, notify: mocks.notify }));
+function selection(columns: Record<string, unknown>) {
+  if ("seriesId" in columns) {
+    const joined = { innerJoin: () => joined, where: async () => [mocks.owner] };
+
+    return joined;
+  }
+
+  return { where: (condition: unknown) => selected({ columns, condition }) };
+}
+
 vi.mock("@/db", () => ({
   db: () => ({
-    select: (columns: Record<string, unknown>) => ({ from: () => {
-      if ("seriesId" in columns) {
-        const joined = { innerJoin: () => joined, where: async () => [mocks.owner] };
-
-        return joined;
-      }
-
-      return { where: (condition: unknown) => selected(columns, condition) };
-    } }),
+    select: (columns: Record<string, unknown>) => ({ from: () => selection(columns) }),
     update: () => ({ set: (patch: unknown) => ({ where: (condition: unknown) => {
       mocks.set(patch);
       mocks.where(condition);
@@ -28,7 +30,7 @@ vi.mock("@/db", () => ({
     } }) }),
   }),
 }));
-async function selected(columns: Record<string, unknown>, condition: unknown) {
+async function selected({ columns, condition }: { columns: Record<string, unknown>; condition: unknown }) {
   if ("uploadError" in columns) return [{ uploadError: mocks.uploadError }];
   mocks.lookup(condition);
 

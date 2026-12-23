@@ -1,12 +1,13 @@
 import { setTimeout as pause } from "node:timers/promises";
-import { and, eq, like } from "drizzle-orm";
+import { and, eq, isNull, like } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import { videos } from "@/db/schema";
 import {
-  YOUTUBE_UPLOAD_HEARTBEAT_MS, YOUTUBE_UPLOAD_IN_FLIGHT_PATTERN, YOUTUBE_UPLOAD_WRITE_RETRY_DELAYS_MS,
+  YOUTUBE_UPLOAD_HEARTBEAT_MS, YOUTUBE_UPLOAD_IN_FLIGHT_PATTERN, YOUTUBE_UPLOAD_RESERVED_STATUS, YOUTUBE_UPLOAD_WRITE_RETRY_DELAYS_MS,
 } from "@/lib/constants/youtube-upload.constant";
-import { uploadInFlightMarker } from "@/lib/youtube-reconcile";
+import { notAwaitingUploadReconcile, uploadInFlightMarker } from "@/lib/youtube-reconcile";
+import { YoutubeUploadClaimed } from "./youtube-upload-claimed";
 
 /** Cột của một video cần ghi trong lượt đăng. */
 export interface VideoWrite {
@@ -45,14 +46,24 @@ async function beat(videoId: number): Promise<void> {
   }
 }
 
+async function claimUpload(videoId: number): Promise<void> {
+  const unclaimed = and(
+    eq(videos.id, videoId), eq(videos.uploadStatus, YOUTUBE_UPLOAD_RESERVED_STATUS), isNull(videos.youtubeVideoId), notAwaitingUploadReconcile,
+  );
+  const claimed = await db().update(videos).set({ uploadError: uploadInFlightMarker(new Date()) }).where(unclaimed).returning({ id: videos.id });
+  if (!claimed.length) {
+    throw new YoutubeUploadClaimed(`Video #${videoId} đang được một lượt khác đăng — lượt này dừng, không gửi tệp.`);
+  }
+}
+
 /**
  * Ghi dấu "đang tải" trước khi gửi tệp và làm mới nó tới khi được dừng.
  * @param videoId - video sắp gửi tệp
  * @returns hàm dừng nhịp, đợi nhịp đang ghi xong
- * @throws khi không ghi được dấu; người gọi không được gửi tệp
+ * @throws YoutubeUploadClaimed khi lượt khác đã giữ video; lỗi DB khi không ghi được dấu. Cả hai: không được gửi tệp
  */
 export async function markUploadInFlight(videoId: number): Promise<() => Promise<void>> {
-  await db().update(videos).set({ uploadError: uploadInFlightMarker(new Date()) }).where(eq(videos.id, videoId));
+  await claimUpload(videoId);
   let pending = Promise.resolve();
   const timer = setInterval(() => {
     pending = pending.then(() => beat(videoId));
