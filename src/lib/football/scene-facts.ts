@@ -2,15 +2,14 @@ import {
   ARRIVAL_PATTERN,
   DATE_PATTERN,
   DEPARTURE_PATTERN,
-  FIGURE_PATTERNS,
   INTEREST_PATTERN,
   NEGATION_PATTERN,
   QUOTE_PATTERN,
-  RANK_PATTERN,
   ROUTE_PATTERN,
   TOPIC_PATTERNS,
 } from "./constants/scene-facts.constant";
 import type { FootballSceneKind } from "./enums/FootballSceneKind.enum";
+import { figureOf, rankOf } from "./scene-figures";
 import { hasScoreText, narrationSentences } from "./scene-text";
 import { detectFootballTeams } from "./teams";
 
@@ -22,6 +21,8 @@ export interface SceneFigure {
   value: string;
   /** Đơn vị. */
   unit: string;
+  /** Mã đội sở hữu con số, khi câu nêu rõ. */
+  team?: string;
 }
 
 /** Ngày được đọc. */
@@ -40,6 +41,8 @@ export interface SceneRank {
   from: number;
   /** Hạng mới. */
   to: number;
+  /** Mã đội đổi hạng, khi câu nêu rõ. */
+  team?: string;
 }
 
 /** Hướng chuyển nhượng mà lời đoạn nêu, theo mã đội của `teams.ts`. */
@@ -73,19 +76,6 @@ export function teamsNamed(text: string): string[] {
   return detectFootballTeams(current);
 }
 
-function figureOf(text: string): SceneFigure | undefined {
-  for (const pattern of FIGURE_PATTERNS) {
-    const found = pattern.exec(text);
-    if (found) {
-      const [, value, unit] = found;
-
-      return { value, unit };
-    }
-  }
-
-  return undefined;
-}
-
 function dateOf(text: string): SceneDate | undefined {
   const found = DATE_PATTERN.exec(text);
   if (!found) {
@@ -96,12 +86,6 @@ function dateOf(text: string): SceneDate | undefined {
   const date = { day: Number(day), month: Number(month) };
 
   return year ? { ...date, year: Number(year) } : date;
-}
-
-function rankOf(text: string): SceneRank | undefined {
-  const found = RANK_PATTERN.exec(text);
-
-  return found ? { from: Number(found[1]), to: Number(found[2]) } : undefined;
 }
 
 /** Đọc đội, số, ngày, thứ hạng, câu trích và chủ đề từ một khúc lời đọc. */

@@ -7,6 +7,7 @@ import type { ArtChoice } from "@/lib/football/scene-art-choice";
 import { themeColors } from "@/lib/football/scene-colors";
 import { teamsNamed } from "@/lib/football/scene-facts";
 import type { FootballSceneStory, FootballScriptInput } from "@/lib/football/scene-input";
+import { billedTeams, knownPairs, statedPairs } from "@/lib/football/scene-meetings";
 import { storyView, type StoryView } from "@/lib/football/scene-story";
 import { bulletinDate, shortTitle } from "@/lib/football/scene-text";
 import { artLayers } from "./football-art";
@@ -18,7 +19,6 @@ const THUMBNAIL_WIDTH = 1280;
 const BADGE_SIZE = 96;
 const BADGE_PADDING = 70;
 const EDGE = 90;
-const MAX_SHIRTS = 2;
 
 function badgeText({ story, fallback }: { story?: FootballSceneStory; fallback: string }): string {
   const badges: Record<string, string> = { [TRANSFER_STATES.rumour]: SCENE_LABELS.rumour, [TRANSFER_STATES.unclear]: SCENE_LABELS.unclear };
@@ -33,9 +33,11 @@ function viewOf({ stories, title }: FootballScriptInput): StoryView {
   return storyView({ story, text: title });
 }
 
-function pictureOf({ view, title }: { view: StoryView; title: string }): ArtChoice {
+function pictureOf({ view, title, known }: { view: StoryView; title: string; known: string[] }): ArtChoice {
   const named = teamsNamed(`${title}. ${view.title}`);
-  const teams = view.grave ? [] : named.slice(0, MAX_SHIRTS);
+  const pairs = [...known, ...statedPairs(title)];
+  const shown = billedTeams({ teams: named, pairs });
+  const teams = view.grave ? [] : shown;
   const art = { teams, dashed: view.unofficial, from: view.move?.from, to: view.move?.to };
   if (view.move) {
     return { kind: FootballSceneKind.TRANSFER, art };
@@ -82,7 +84,8 @@ export function thumbnailLayers(script: FootballScriptInput): SceneLayer[] {
   const headline = { box: headlineBox, text: shown, family: FONT_HEADLINE, size: 220, minSize: 80, maxLines: 5, color: SCENE_COLORS.text };
   const sourceBox = { x: EDGE, y: 910, width: 1740, height: 110 };
   const credit = { box: sourceBox, text: source, family: FONT_BODY, size: 66, minSize: 40, maxLines: 1, color: accent };
-  const choice = pictureOf({ view, title });
+  const known = knownPairs(script);
+  const choice = pictureOf({ view, title, known });
   const frame = { art: choice.art, box: { x: 1060, y: 190, width: 800, height: 660 }, accent };
   const drawing = artLayers({ kind: choice.kind, frame });
   const settled = drawing.filter((layer) => layer.until === undefined);

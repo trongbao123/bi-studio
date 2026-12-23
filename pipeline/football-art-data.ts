@@ -1,10 +1,11 @@
 import { SCENE_COLORS } from "@/lib/football/constants/scene-style.constant";
 import { SceneMotionType } from "@/lib/football/enums/SceneMotionType.enum";
 import type { SceneRank } from "@/lib/football/scene-facts";
-import { inside, label, type ArtFrame } from "./football-art-frame";
+import { inside, jersey, label, type ArtFrame } from "./football-art-frame";
 import { arrowSvg, calendarSvg } from "./football-art-shapes";
 import { composeLayer, rectSvg, type Box, type SceneLayer } from "./football-scene-draw";
 
+const OWNER = { share: 0.38, top: 0.04, slide: 600 };
 const COUNT = { steps: 7, start: 0.5, every: 0.13, overlap: 0.001 };
 const FIGURE = { size: 300, top: 10, bottom: 160, ruleWidth: 440, ruleTop: 136, ruleHeight: 14, unitTop: 116, unitHeight: 114, unitSize: 72 };
 const SHEET = { height: 500, ratio: 0.95, margin: 20, monthTop: 14, monthHeight: 94, dayTop: 114, dayTrim: 196, yearTop: 80, yearHeight: 72 };
@@ -55,8 +56,34 @@ function countingLayers(counting: Counting): SceneLayer[] {
   return Array.from(Array(steps).keys(), (at) => countStep({ ...counting, at, steps }));
 }
 
-/** Số lớn chạy dần kèm đơn vị. */
-export function figureCount({ art, box, accent }: ArtFrame): SceneLayer[] {
+interface Owned {
+  frame: ArtFrame;
+  draw: (frame: ArtFrame) => SceneLayer[];
+}
+
+function withOwner({ frame, draw }: Owned): SceneLayer[] {
+  const { art, box } = frame;
+  const [team] = art.teams;
+  if (!team) {
+    return draw(frame);
+  }
+
+  const shirtWidth = box.width * OWNER.share;
+  const top = box.height * OWNER.top;
+  const slot = inside({ box, left: 0, top, width: shirtWidth, height: box.height - top });
+  const shirt = jersey({ team, box: slot, at: 0.1, rise: 0, slide: -OWNER.slide });
+  const rest = inside({ box, left: shirtWidth, top: 0, width: box.width - shirtWidth, height: box.height });
+  const drawn = draw({ ...frame, box: rest });
+
+  return [...shirt, ...drawn];
+}
+
+/** Số lớn chạy dần kèm đơn vị, có áo của đội sở hữu khi câu nêu rõ. */
+export function figureCount(frame: ArtFrame): SceneLayer[] {
+  return withOwner({ frame, draw: countedFigure });
+}
+
+function countedFigure({ art, box, accent }: ArtFrame): SceneLayer[] {
   const { figure } = art;
   if (!figure) {
     return [];
@@ -134,6 +161,10 @@ function rankMove({ box, accent, rank }: ArtFrame & { rank: SceneRank }): SceneL
 
 /** Đổi thứ hạng khi lời đọc nêu cả hạng cũ và mới; không có số thì không vẽ gì. */
 export function ranking(frame: ArtFrame): SceneLayer[] {
+  return withOwner({ frame, draw: rankedFigure });
+}
+
+function rankedFigure(frame: ArtFrame): SceneLayer[] {
   const { rank } = frame.art;
 
   return rank ? rankMove({ ...frame, rank }) : [];

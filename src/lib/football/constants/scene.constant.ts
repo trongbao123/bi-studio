@@ -13,6 +13,12 @@ export const SAFE_BOTTOM = 850;
 export const SCENE_MAX_SECONDS = 8;
 /** Độ dài nhắm tới khi phải chia một đoạn lời đọc. */
 export const SCENE_TARGET_SECONDS = 7;
+/** Cảnh đã dài tới mức này thì câu kế mở cảnh mới. */
+export const SCENE_MIN_SECONDS = 2.5;
+/** Cảnh hay câu có dữ kiện chỉ được đứng riêng khi dài từ mức này. */
+export const DATA_MIN_SECONDS = 1.2;
+/** Cảnh cuối đoạn ngắn hơn mức này thì gộp vào cảnh trước. */
+export const SCENE_TAIL_SECONDS = 1.9;
 /** Được dời điểm cắt về cuối câu phụ đề trong khoảng này. */
 export const SCENE_SNAP_SECONDS = 0.5;
 

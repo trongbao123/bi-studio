@@ -126,16 +126,16 @@ describe("AC-8 planFootballScenes", () => {
 
   it("số trong câu bị chia hai phụ đề vẫn đọc từ câu trọn", () => {
     const segments = [...scriptInput().segments];
-    segments[1] = { kind: "tin", storyIds: ["t1"], text: "Đội được cộng thêm 24 điểm sau phán quyết." };
+    segments[1] = { kind: "tin", storyIds: ["t1"], text: "Chelsea được cộng thêm 24 điểm sau phán quyết." };
     const timings = timingsOf({ seconds: [5, 20, 5] });
     timings[1].cues = [
-      { start: 5, end: 15, text: "Đội được cộng thêm 24" },
+      { start: 5, end: 15, text: "Chelsea được cộng thêm 24" },
       { start: 15, end: 25, text: "điểm sau phán quyết." },
     ];
     const scenes = planFootballScenes({ input: scriptInput({ segments }), timings });
     const figures = scenes.flatMap((scene) => (scene.art.figure ? [scene.art.figure] : []));
 
-    expect(figures).toContainEqual({ value: "24", unit: "điểm" });
+    expect(figures).toContainEqual({ value: "24", unit: "điểm", team: "chelsea" });
   });
 
   it.each([12, 20, 40])("đoạn kết quả dài %i giây đưa đủ 8 trận lên hình", (length) => {

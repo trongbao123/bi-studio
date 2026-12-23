@@ -15,6 +15,7 @@ import type { SceneCue } from "@/lib/football/scene-input";
 import type { TableRow } from "@/lib/football/scene-table";
 import type { FootballScene, SceneMatch } from "@/lib/football/scenes";
 import { artLayers } from "./football-art";
+import { scoreLayers } from "./football-scene-score";
 import { composeLayer, measureText, rectSvg, wrapText, type SceneLayer, type TextBlock } from "./football-scene-draw";
 
 const LEFT = 110;
@@ -40,7 +41,7 @@ const MIRRORED_TEXT_X = 950;
 const HEADLINE_ART_X = 1090;
 const DASH_INSET = 6;
 const TITLE_INDENT = 50;
-const PICTURE = { short: 420, tall: 505, left: 180, right: 540 };
+const PICTURE = { short: 430, tall: 525, left: LEFT, width: CONTENT_WIDTH };
 
 /** Một chu kỳ sọc nền (px); nền trượt đúng chu kỳ này thì liền mạch. */
 export const STRIPE_PERIOD = 320;
@@ -129,13 +130,11 @@ function headlineLayers(painted: Painted): SceneLayer[] {
 
 function pictureLayers(painted: Painted): SceneLayer[] {
   const { scene, colors } = painted;
-  const shifted = scene.variant % 2 === 1;
   const kickerBox = { x: LEFT, y: 172, width: CONTENT_WIDTH, height: 130 };
   const kicker = { box: kickerBox, text: scene.title, family: FONT_HEADLINE, size: 52, minSize: 32, maxLines: 2, color: colors.accent };
   const heading = composeLayer({ box: kickerBox, motion: slideIn, blocks: [kicker] });
   const height = scene.note ? PICTURE.short : PICTURE.tall;
-  const x = shifted ? PICTURE.right : PICTURE.left;
-  const artBox = { x, y: 320, width: 1200, height };
+  const artBox = { x: PICTURE.left, y: 310, width: PICTURE.width, height };
   const drawing = artLayers({ kind: scene.kind, frame: { art: scene.art, box: artBox, accent: colors.accent } });
 
   return [badgeLayer(painted), heading, ...drawing, ...noteLayers(painted)];
@@ -179,34 +178,6 @@ function chapterLayers({ scene, colors }: Painted): SceneLayer[] {
 const teamColor = (team: string) => TEAM_COLORS[team] ?? FALLBACK_TEAM_COLOR;
 
 const scoreText = ({ homeScore, awayScore, when }: SceneMatch) => (homeScore === null ? when : `${homeScore} - ${awayScore}`);
-
-function teamCard({ team, x, at, panel }: { team: string; x: number; at: number; panel: string }): SceneLayer {
-  const card = { x, y: 270, width: 620, height: 440 };
-  const stripeBox = { x, y: 270, width: 620, height: 46 };
-  const color = teamColor(team);
-  const back = rectSvg({ box: card, fill: panel, radius: 14 });
-  const edge = rectSvg({ box: stripeBox, fill: color });
-  const shapes = `${back}${edge}`;
-  const nameBox = { x: x + BADGE_SLANT, y: 330, width: 560, height: 360 };
-  const shown = team.toUpperCase();
-  const name: TextBlock = { box: nameBox, text: shown, family: FONT_HEADLINE, size: 118, minSize: 44, maxLines: 3, color: SCENE_COLORS.text, anchor: TextAnchor.MIDDLE };
-
-  return composeLayer({ box: card, at, shapes, blocks: [name] });
-}
-
-function duelLayers({ match, colors }: { match: SceneMatch; colors: ThemeColors }): SceneLayer[] {
-  const centre = { x: 750, y: 340, width: 420, height: 300 };
-  const score = scoreText(match);
-  const figure: TextBlock = { box: centre, text: score, family: FONT_HEADLINE, size: 230, minSize: 60, maxLines: 1, color: SCENE_COLORS.text, anchor: TextAnchor.MIDDLE };
-  const dateBox = { x: LEFT, y: 735, width: CONTENT_WIDTH, height: 80 };
-  const date: TextBlock = { box: dateBox, text: match.when, family: FONT_HEADLINE, size: 48, minSize: 32, maxLines: 1, color: SCENE_COLORS.muted, anchor: TextAnchor.MIDDLE };
-  const home = teamCard({ team: match.home, x: LEFT, at: 0.15, panel: colors.panel });
-  const away = teamCard({ team: match.away, x: 1190, at: 0.35, panel: colors.panel });
-  const numbers = composeLayer({ box: centre, at: 0.9, blocks: [figure] });
-  const played = composeLayer({ box: dateBox, at: 1.2, blocks: [date] });
-
-  return [home, away, numbers, played];
-}
 
 interface Row {
   match: SceneMatch;
@@ -252,7 +223,7 @@ function matchLayers(painted: Painted): SceneLayer[] {
   const [first] = scene.matches;
   const count = scene.matches.length;
   const rows = scene.matches.map((match, at) => matchRow({ match, at, count, colors }));
-  const cards = count === 1 ? duelLayers({ match: first, colors }) : rows;
+  const cards = count === 1 ? scoreLayers({ match: first, colors }) : rows;
 
   return [badgeLayer(painted), leagueHeading(painted), ...cards];
 }

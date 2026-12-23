@@ -12,8 +12,18 @@ export interface SceneMatch {
   homeScore: number | null;
   /** Bàn của đội khách; `null` khi chưa đá. */
   awayScore: number | null;
-  /** Giờ đá theo giờ VN. */
+  /** Giờ đá theo giờ VN; trận giải khác chỉ có ngày. */
   when: string;
+  /** Mã hai đội, chủ nhà trước. */
+  teams?: string[];
+  /** Biết chắc đội nào đá sân nhà. */
+  venueKnown?: boolean;
+  /** Loạt luân lưu. */
+  penalties?: { home: number; away: number } | null;
+  /** Tên giải của trận ngoài FPL. */
+  league?: string;
+  /** Các báo đã nêu tỉ số. */
+  sources?: string[];
 }
 
 /** Nội dung vẽ của một cảnh, chưa gắn thời gian. */

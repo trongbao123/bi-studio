@@ -1,5 +1,6 @@
 import type { FootballEdition } from "./enums/FootballEdition.enum";
 import type { PremierLeagueFixture, PremierLeagueResult } from "./fixtures";
+import type { ListedResult } from "./script-prompts";
 
 /** Một đoạn lời đọc; `ScriptSegment` của bước viết gán được thẳng vào đây. */
 export interface FootballNarrationSegment {
@@ -45,6 +46,8 @@ export interface FootballScriptInput {
   stories: FootballSceneStory[];
   /** Kết quả FPL đã đưa vào hồ sơ. */
   results: PremierLeagueResult[];
+  /** Tỉ số giải khác đã được ít nhất hai báo xác nhận. */
+  confirmedResults?: ListedResult[];
   /** Trận sắp đá. */
   upcoming: PremierLeagueFixture[];
   /** Mọi trận cả mùa từ FPL; thiếu thì không dựng bảng xếp hạng. */

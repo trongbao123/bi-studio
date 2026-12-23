@@ -46,3 +46,16 @@ export const GRAVE_KINDS: readonly FootballSceneKind[] = [
   FootballSceneKind.QUOTE,
   FootballSceneKind.STADIUM,
 ];
+
+/** Đơn vị là thành tích của một đội: không biết đội nào thì không đưa số lên hình. */
+export const TEAM_UNIT_PATTERN = /điểm|bàn|trận|đội|bảng|chức vô địch/u;
+/** Ranh giới vế trong một câu. */
+export const CLAUSE_PATTERN = /[,;:]\s+/u;
+/** Đội đứng ngay sau các từ này là đối tượng so sánh, không phải chủ của con số. */
+export const OBJECT_LEAD_PATTERN = /(?<!\p{L})(?:hơn|kém|vượt|sau|bằng|cách|trước|thắng|hạ|thua|gặp|bại)(?: (?:đội|cuối bảng|đội cuối bảng))* ?$/iu;
+/** Chữ được phép đứng trước tên đội mà đội vẫn là chủ ngữ của vế. */
+export const SUBJECT_LEAD_PATTERN = /^(?:(?:Nhờ vậy|Còn|Và|Trong đó)[, ]*)?$/u;
+/** Động từ cho biết hai đội đứng hai bên gặp nhau. */
+export const MEETING_PATTERN = /(?<!\p{L})(?:thắng|đánh bại|hạ|hòa|hoà|thua|gặp|tiếp đón|tiếp|đụng độ|chạm trán|đối đầu|so tài|làm khách(?: trước)?)(?!\p{L})/iu;
+/** Số ký tự tối đa giữa hai tên đội để còn coi là một cặp được nêu. */
+export const MEETING_GAP_CHARS = 40;

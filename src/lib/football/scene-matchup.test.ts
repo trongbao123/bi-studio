@@ -86,7 +86,7 @@ describe("cảnh đổi đúng lúc câu được đọc", () => {
 
 describe("thẻ tỉ số giải ngoài FPL", () => {
   const sentences = [
-    "Trên sân Pleiku, Hoàng Anh Gia Lai bước vào vòng 13.",
+    "Trên sân Pleiku, Hoàng Anh Gia Lai tiếp Hà Tĩnh.",
     "Cả nhà nghe tiếp nhé.",
     "Cùng tối đó, Ninh Bình đánh bại Thể Công Viettel.",
   ];
@@ -95,7 +95,7 @@ describe("thẻ tỉ số giải ngoài FPL", () => {
 
   it("tin trận đấu mở bằng bảng tỉ số, đổi bảng khi sang trận khác, không in giờ", () => {
     const { input, scenes } = planSentences({ sentences, extra });
-    const [first] = scenes;
+    const [first] = scenes.filter((scene) => scene.kind !== FootballSceneKind.CHAPTER);
     const second = sceneAt({ scenes, second: 11 });
 
     expect(first.kind).toBe(FootballSceneKind.SCORE);

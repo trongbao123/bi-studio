@@ -1,6 +1,7 @@
 import { GRAVE_KINDS, NEUTRAL_KINDS } from "./constants/scene-facts.constant";
 import { FootballSceneKind } from "./enums/FootballSceneKind.enum";
 import type { SceneDate, SceneFacts, SceneFigure, SceneRank, TransferMove } from "./scene-facts";
+import { isShowableFigure } from "./scene-figures";
 
 const RECENT_SCENES = 8;
 const REPEAT_COST = 100;
@@ -73,15 +74,46 @@ function transferOf({ move, dashed }: { move: TransferMove | null; dashed: boole
   return [{ kind: FootballSceneKind.TRANSFER, art }];
 }
 
+function figureChoices({ spoken, unofficial }: ArtContext): ArtChoice[] {
+  const { figure } = spoken;
+  if (!figure || !isShowableFigure(figure)) {
+    return [];
+  }
+
+  const teams = figure.team ? [figure.team] : [];
+
+  return [{ kind: FootballSceneKind.NUMBER, art: { teams, figure, dashed: unofficial } }];
+}
+
+function rankChoices({ spoken, unofficial }: ArtContext): ArtChoice[] {
+  const { rank } = spoken;
+  if (!rank?.team) {
+    return [];
+  }
+
+  return [{ kind: FootballSceneKind.RANK, art: { teams: [rank.team], rank, dashed: unofficial } }];
+}
+
 function dataChoices(context: ArtContext): ArtChoice[] {
-  const { quote, rank, figure, date } = context.spoken;
+  const { quote, date } = context.spoken;
   const base = { teams: [], dashed: context.unofficial };
   const quoted: ArtChoice[] = quote ? [{ kind: FootballSceneKind.QUOTE, art: { ...base, quote } }] : [];
-  const ranked: ArtChoice[] = rank ? [{ kind: FootballSceneKind.RANK, art: { ...base, rank } }] : [];
-  const counted: ArtChoice[] = figure ? [{ kind: FootballSceneKind.NUMBER, art: { ...base, figure } }] : [];
+  const ranked = rankChoices(context);
+  const counted = figureChoices(context);
   const dated: ArtChoice[] = date ? [{ kind: FootballSceneKind.CALENDAR, art: { ...base, date } }] : [];
 
   return [...quoted, ...ranked, ...counted, ...dated];
+}
+
+function statedNumber(context: ArtContext): ArtChoice | undefined {
+  if (context.grave) {
+    return undefined;
+  }
+
+  const ranked = rankChoices(context);
+  const counted = figureChoices(context).filter((choice) => choice.art.teams.length > 0);
+
+  return [...ranked, ...counted].at(0);
 }
 
 function topicChoices({ facts, context }: { facts: SceneFacts; context: ArtContext }): ArtChoice[] {
@@ -125,6 +157,11 @@ function costOf({ choice, rank, recent }: { choice: ArtChoice; rank: number; rec
  * @remarks Thuần và tất định: cùng kịch bản cho cùng hình khi chạy lại.
  */
 export function chooseArt({ context, history }: { context: ArtContext; history: FootballSceneKind[] }): ArtChoice {
+  const stated = statedNumber(context);
+  if (stated) {
+    return stated;
+  }
+
   const previous = history.at(-1);
   const recent = history.slice(-RECENT_SCENES);
   const candidates = artCandidates(context);

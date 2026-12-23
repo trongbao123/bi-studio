@@ -82,6 +82,13 @@ export function bulletinDate(date: string): string {
   return `${weekday}, ${dayOfMonth}/${month}/${year}`;
 }
 
+/** Ngày đá theo giờ VN, ví dụ `22/12`. */
+export function dayText(kickoff: Date): string {
+  const [, day] = kickoffText(kickoff).split(" · ");
+
+  return day;
+}
+
 /** Giờ đá theo giờ VN, ví dụ `02:30 · 24/12`. */
 export function kickoffText(kickoff: Date): string {
   const shifted = kickoff.getTime() + VN_OFFSET_HOURS * MS_PER_HOUR;

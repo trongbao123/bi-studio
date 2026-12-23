@@ -57,6 +57,14 @@ export const TEAM_KITS: Readonly<Record<string, TeamKit>> = {
   "ninh-binh": { name: "Ninh Bình", primary: "#0a4ea2", secondary: GOLD, pattern: SOLID },
   "the-cong": { name: "Thể Công Viettel", primary: "#d71920", secondary: WHITE, pattern: SOLID },
   "viet-nam": { name: "Việt Nam", primary: "#da251d", secondary: "#ffdd00", pattern: SOLID },
+  "da-nang": { name: "Đà Nẵng", primary: "#f26a21", secondary: "#0033a0", pattern: SLEEVES },
+  cahcm: { name: "Công an TP.HCM", primary: "#c8102e", secondary: GOLD, pattern: SLEEVES },
+  "dong-nai": { name: "Đồng Nai", primary: "#0b7a3e", secondary: GOLD, pattern: STRIPES },
+  slna: { name: "SLNA", primary: "#ffd200", secondary: "#b5121b", pattern: SOLID },
+  "thanh-hoa": { name: "Thanh Hóa", primary: "#ffcd00", secondary: "#0033a0", pattern: SLEEVES },
+  "hai-phong": { name: "Hải Phòng", primary: "#d71920", secondary: GOLD, pattern: STRIPES },
+  "bac-ninh": { name: "Bắc Ninh", primary: "#0057b8", secondary: WHITE, pattern: SLEEVES },
+  becamex: { name: "Becamex", primary: "#1b458f", secondary: WHITE, pattern: STRIPES },
 };
 
 /** Áo trung tính cho cầu thủ đang chuyển tới hay đi khỏi một đội không được nêu. */

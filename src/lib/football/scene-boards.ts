@@ -4,6 +4,7 @@ import { FootballSceneKind } from "./enums/FootballSceneKind.enum";
 import type { PremierLeagueFixture } from "./fixtures";
 import { emptyContent, type SceneContent, type SceneMaker, type SceneMatch } from "./scene-content";
 import type { FootballScriptInput } from "./scene-input";
+import { confirmedMatch, fplMatch } from "./scene-meetings";
 import { pictureContent, type StoryView } from "./scene-story";
 import { leagueTable } from "./scene-table";
 import { kickoffText } from "./scene-text";
@@ -73,10 +74,14 @@ function tableCards(season: PremierLeagueFixture[]): SceneContent[] {
   return pages.map((page) => ({ ...card, rows: page }));
 }
 
-function playedMatch({ home, away, homeScore, awayScore, kickoff }: PremierLeagueFixture): SceneMatch {
-  const when = kickoffText(kickoff);
+/** Bảng tỉ số lớn của một trận, ghi các báo đã nêu khi trận ngoài FPL. */
+export function boardContent({ match, theme = DEFAULT_THEME }: { match: SceneMatch; theme?: string }): SceneContent {
+  const base = emptyContent({ kind: FootballSceneKind.SCORE, theme });
+  const title = match.league || SCENE_LABELS.results;
+  const names = match.sources?.join(", ");
+  const note = names ? `${SCENE_LABELS.accordingTo} ${names}` : "";
 
-  return { home, away, homeScore, awayScore, when };
+  return { ...base, badge: SCENE_LABELS.results, title, note, matches: [match] };
 }
 
 function comingMatch({ home, away, kickoff }: PremierLeagueFixture): SceneMatch {
@@ -87,12 +92,16 @@ function comingMatch({ home, away, kickoff }: PremierLeagueFixture): SceneMatch 
 
 /** Thẻ tỉ số rồi bảng xếp hạng cho đoạn điểm kết quả. */
 export function resultMakers({ input, parts, view }: BoardRequest): SceneMaker[] {
-  const matches = input.results.map(playedMatch);
+  const matches = input.results.map(fplMatch);
+  const confirmed = input.confirmedResults ?? [];
+  const others = confirmed.map((result) => boardContent({ match: confirmedMatch(result) }));
   const season = input.fixtures ?? [];
   const table = matches.length ? tableCards(season) : [];
   const scores = matchCards({ matches, parts, kind: FootballSceneKind.SCORE, badge: SCENE_LABELS.results, reserved: table.length });
 
-  return boardMakers({ cards: [...scores, ...table], view });
+  const cards = [...scores, ...others, ...table];
+
+  return boardMakers({ cards, view });
 }
 
 /** Thẻ lịch cho đoạn lịch đấu. */

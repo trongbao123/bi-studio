@@ -24,6 +24,18 @@ const storyShape = z.object({
   sensitivity: z.string().optional(),
 });
 
+const confirmedShape = z.object({
+  home: z.string(),
+  away: z.string(),
+  homeScore: z.number(),
+  awayScore: z.number(),
+  kickoff: z.coerce.date(),
+  league: z.string(),
+  sources: z.array(z.string()),
+  venueKnown: z.boolean().optional(),
+  penalties: z.object({ home: z.number(), away: z.number() }).nullable().optional(),
+});
+
 const inputShape = z.object({
   date: z.iso.date(),
   edition: z.enum(FootballEdition),
@@ -31,6 +43,7 @@ const inputShape = z.object({
   segments: z.array(z.object({ kind: z.string(), storyIds: z.array(z.string()), text: z.string() })),
   stories: z.array(storyShape),
   results: z.array(fixtureShape.extend({ homeScore: z.number(), awayScore: z.number() })),
+  confirmedResults: z.array(confirmedShape).optional(),
   upcoming: z.array(fixtureShape),
   fixtures: z.array(fixtureShape).optional(),
 });

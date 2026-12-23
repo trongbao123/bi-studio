@@ -98,7 +98,7 @@ export const vieneuSpeak: FootballSpeak = async ({ text, dir, signal }) => {
  * @remarks Huỷ thì tắt tiến trình VieNeu ngay.
  * @throws lý do huỷ của `signal`, hoặc lỗi của bộ đọc
  */
-export async function narrateFootball({ texts, dir, speak, signal }: NarrationRequest): Promise<FootballNarration> {
+export async function narrateFootball({ texts, dir, speak: readAloud, signal }: NarrationRequest): Promise<FootballNarration> {
   const stop = () => stopVieneu();
   signal?.addEventListener("abort", stop, { once: true });
   try {
@@ -107,7 +107,7 @@ export async function narrateFootball({ texts, dir, speak, signal }: NarrationRe
       signal?.throwIfAborted();
       const folder = path.join(dir, hashOf(text));
       await mkdir(folder, { recursive: true });
-      const part = await speak({ text, dir: folder, signal });
+      const part = await readAloud({ text, dir: folder, signal });
       parts.push(part);
     }
 
