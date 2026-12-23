@@ -78,6 +78,9 @@ export const EDITION_BEAT_GRACE_MS = 30_000;
 /** Lý do ghi lên video chờ dựng của khung đã quá hạn. */
 export const EDITION_EXPIRED_VIDEO_REASON = "Khung bóng đá quá hạn dựng, không dựng nữa.";
 
+/** Phiên bản của bản tin lưu cùng chương. */
+export const BULLETIN_VERSION = 1;
+
 /** Lý do ghi cho khung mà lượt cuối chết không kịp báo lỗi. */
 export const EDITION_STALLED_REASON = "job dừng giữa chừng, không còn nhịp tim";
 

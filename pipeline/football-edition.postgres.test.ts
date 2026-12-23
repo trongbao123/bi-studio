@@ -17,6 +17,7 @@ import { ScriptSegmentKind } from "@/lib/football/enums/ScriptSegmentKind.enum";
 import { SensitivityLevel } from "@/lib/football/enums/SensitivityLevel.enum";
 import { TransferState } from "@/lib/football/enums/TransferState.enum";
 import { dossierText } from "@/lib/story/dossier";
+import type { Dossier } from "@/lib/story/history-types";
 import { beginFootballEdition, isFootballEditionExpired, readFootballHistory, skipFootballEdition } from "./football-edition";
 import { withFootballHeartbeat } from "./football-edition-heartbeat";
 import { readFootballBulletin, saveFootballScript } from "./football-edition-script";
@@ -597,7 +598,7 @@ describe.skipIf(!TEST_DATABASE_URL)("FOOTBALL-CHANNEL lát 3: khung trên Postgr
     await saveFootballScript(request);
     const [chapter] = await database.select().from(schema.chapters);
     expect(chapter.dossier).toMatchObject({ topic: "a", sources: [], bulletin: { version: 1, results: [{ kickoff: "2026-12-22T20:00:00.000Z" }] } });
-    expect(dossierText(chapter.dossier!)).toBe("");
+    expect(dossierText(chapter.dossier as Dossier)).toBe("");
     const second = await claimAt(atMorning(20));
     expect(await readFootballBulletin(second)).toEqual(request.bulletin);
     await expect(readFootballBulletin(first)).rejects.toThrow(first.key);

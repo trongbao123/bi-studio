@@ -1,7 +1,8 @@
 import { eq, max, sql } from "drizzle-orm";
-import type { db } from "@/db";
+import { db } from "@/db";
 import { chapters, series, videos } from "@/db/schema";
 import { withReservedTransaction } from "@/db/transaction";
+import { parseFootballBulletin, type FootballBulletinSnapshot } from "@/lib/football/edition-bulletin";
 import { parseFootballEdition } from "@/lib/football/edition-record";
 import { FootballEditionStatus } from "@/lib/football/enums/FootballEditionStatus.enum";
 import { FOOTBALL_CHANNEL_KEY } from "@/lib/football/football-story";
@@ -23,6 +24,7 @@ export interface FootballScript {
   outline: string;
   content: string;
   dossier: Dossier;
+  bulletin: FootballBulletinSnapshot;
 }
 
 async function lockFootballSeries({ connection, seriesId }: { connection: Connection; seriesId: number }) {
@@ -51,8 +53,16 @@ async function nextChapterNumber({ connection, seriesId }: { connection: Connect
   return (last?.number ?? 0) + 1;
 }
 
+function attachBulletin({ claim, dossier, bulletin }: FootballScript): Dossier & { bulletin: FootballBulletinSnapshot } {
+  const serialized = JSON.stringify(bulletin);
+  const value: unknown = JSON.parse(serialized);
+  const checked = parseFootballBulletin({ value, slot: claim.slot });
+
+  return { ...dossier, bulletin: checked };
+}
+
 async function createEpisode({ connection, script }: { connection: Connection; script: FootballScript }): Promise<FootballEpisode> {
-  const { claim, title, outline, content, dossier } = script;
+  const { claim, title, outline, content } = script;
   const { seriesId, key } = claim;
   const owner = await lockFootballSeries({ connection, seriesId });
   const record = await lockFootballEdition({ connection, claim });
@@ -61,6 +71,7 @@ async function createEpisode({ connection, script }: { connection: Connection; s
     return readFootballEpisode({ key, chapterId: existingChapter, videoId: existingVideo, connection });
   }
 
+  const dossier = attachBulletin(script);
   const number = await nextChapterNumber({ connection, seriesId });
   const [chapter] = await connection
     .insert(chapters)
@@ -74,6 +85,25 @@ async function createEpisode({ connection, script }: { connection: Connection; s
   await writeFootballEdition({ claim, patch, connection });
 
   return { chapterId, videoId };
+}
+
+/**
+ * Bản tin đã lưu của khung đang giữ, để dựng đúng hình khi job chạy lại.
+ * @param claim - quyền ghi của khung
+ * @returns bản tin đã kiểm, ngày kiểu `Date`
+ * @throws Error khi không còn giữ khung, khung chưa có chương, hoặc bản tin thiếu hay hỏng
+ */
+export async function readFootballBulletin({ key, token, slot }: Pick<FootballClaim, "key" | "token" | "slot">): Promise<FootballBulletinSnapshot> {
+  const rows = await db().execute(sql`
+    select c.dossier->'bulletin' as bulletin from app_settings a
+    join chapters c on c.id::text = a.value->>'chapterId'
+    where a.key = ${key} and a.value->>'token' = ${token}`);
+  const [row] = rows;
+  if (!row) {
+    throw new Error(`Không đọc được bản tin: khung "${key}" chưa có chương hoặc job không còn giữ khung.`);
+  }
+
+  return parseFootballBulletin({ value: row.bulletin, slot });
 }
 
 /**
