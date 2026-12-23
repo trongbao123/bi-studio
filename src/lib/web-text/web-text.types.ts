@@ -17,12 +17,15 @@ export interface WebTextStep {
   schema: z.ZodType;
 }
 
+/** Phần metadata đã dựng mà hàng việc cần đọc; bản lưu còn đủ mọi trường của `videoMeta`. */
+export type WebTextResult = Partial<Pick<VideoMeta, "title" | "metadataIssues" | "lifePublicationAudit">>;
+
 /** Kết quả một lượt phát lại: hoặc còn bước phải làm, hoặc đã có metadata. */
 export interface WebTextReplay {
   /** Bước còn thiếu câu trả lời. */
   step?: WebTextStep;
   /** Metadata đã dựng xong. */
-  result?: object;
+  result?: WebTextResult;
 }
 
 /** Video đang xếp hàng có thể cần metadata làm trên browser. */
@@ -86,7 +89,7 @@ export interface WebTextRecord {
   /** Lỗi gần nhất extension báo. */
   lastError: string;
   /** Metadata đã dựng. */
-  result?: { metadataIssues?: string[] };
+  result?: WebTextResult;
   /** Vì sao lùi dòng lệnh. */
   fallbackReason?: WebTextFallbackReason;
 }

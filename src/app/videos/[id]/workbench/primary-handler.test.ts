@@ -10,7 +10,7 @@ function handlers(): PrimaryHandlers {
   return {
     exportVideo: vi.fn(),
     review: vi.fn(),
-    owner: { [OwnerActionKind.Approve]: vi.fn(), [OwnerActionKind.Rerender]: vi.fn(), [OwnerActionKind.Republish]: vi.fn(), [OwnerActionKind.Link]: vi.fn() },
+    owner: { [OwnerActionKind.Approve]: vi.fn(), [OwnerActionKind.Rerender]: vi.fn(), [OwnerActionKind.Republish]: vi.fn(), [OwnerActionKind.CliText]: vi.fn(), [OwnerActionKind.Link]: vi.fn() },
   };
 }
 
