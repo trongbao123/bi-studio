@@ -2,7 +2,7 @@ import { mentionIssues } from "../story/fact-check";
 import type { FactIssue } from "../story/history-types";
 import { MIN_STORIES } from "./constants/news.constant";
 import {
-  COPIED_RUN_WORDS, COURT_MAX_WORDS, HARD_MAX_RATIO, HARD_MIN_RATIO, HARD_TOLD_RATIO, ROLE_WORDS,
+  COPIED_RUN_WORDS, COURT_MAX_WORDS, ENOUGH_TOLD_STORIES, HARD_MAX_RATIO, HARD_MIN_RATIO, HARD_TOLD_RATIO, ROLE_WORDS,
 } from "./constants/script.constant";
 import type { FootballPick } from "./editorial";
 import { articleText } from "./editorial-text";
@@ -148,7 +148,8 @@ export function thresholdFaults({ segments, picks, lead }: { segments: ScriptSeg
   const told = new Set(toldIds);
   const count = picks.filter((pick) => told.has(pick.id)).length;
   const missing = picks.filter((pick) => !told.has(pick.id)).map((pick) => pick.id);
-  const tooFew = count < picks.length * HARD_TOLD_RATIO ? [`Thiếu đoạn cho mã tin ${missing.join(", ")}.`] : [];
+  const required = Math.min(picks.length * HARD_TOLD_RATIO, ENOUGH_TOLD_STORIES);
+  const tooFew = count < required ? [`Thiếu đoạn cho mã tin ${missing.join(", ")}.`] : [];
   const first = segments.find((segment) => segment.kind === ScriptSegmentKind.STORY);
   const opensRight = first !== undefined && first.storyIds.includes(lead.id);
   const misplaced = opensRight ? [] : [`Phải mở bằng tin ${lead.id}.`];

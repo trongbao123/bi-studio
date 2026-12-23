@@ -17,7 +17,7 @@ interface SentenceSpan extends Span {
   text: string;
 }
 
-const SENTENCE = /[^.!?…]*(?:[.!?…]+(?!\p{L}|\p{N})["”’)]*|$)/gu;
+const SENTENCE = /(?:[^.!?…]|[.!?…](?=[\p{L}\p{N}]))*(?:[.!?…]+["”’)]*|$)/gu;
 const ABBREVIATED_END = /(?<![\p{L}\p{N}])(?:TP|TX|TS|ThS|GS|PGS|BS|Mr|St|Dr)\.$/u;
 const LABEL_PREFIX = /^Tin(?: [\p{L} ]{1,30})?:\s*/iu;
 

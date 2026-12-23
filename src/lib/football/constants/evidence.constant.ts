@@ -89,6 +89,10 @@ export const NAME_ALIASES: readonly (readonly [string, RegExp])[] = [
   ["Giáng sinh", /\bchristmas\b/i],
   ["Thành phố Hồ Chí Minh", /\bhcm\b/i],
   ["World Cup", /\bworld cup\b/i],
+  ["Quả bóng vàng", /\bballon d.?or\b/i],
+  ["Chiếc giày vàng", /\bgolden (?:boot|shoe)\b/i],
+  ["Cúp C1", /\bchampions league\b/i],
+  ["Cúp Liên đoàn Anh", /\b(?:carabao cup|league cup|efl cup)\b/i],
 ];
 /** Cảm xúc, độc nhất, lần đầu, kỷ lục: các khẳng định người viết hay tự thêm. */
 export const GUARDED_CLAIMS: readonly GuardedClaim[] = [

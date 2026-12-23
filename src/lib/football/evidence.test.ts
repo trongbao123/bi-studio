@@ -189,6 +189,22 @@ describe("AC-4 ca bắt nhầm gặp khi soát lại bản chạy thật", () =>
     expect(spans.map((span) => span.text)).toEqual(["Còn trận gặp Công an TP. HCM ngày 26/12.", "Đáy bảng có thể đổi chủ."]);
   });
 
+  it("số có dấu chấm hàng nghìn không cắt câu và không làm rơi chữ số", () => {
+    const text = "Anh nộp phạt 40.500 bảng. Khoản này là 40.000 euro thay vì 1.250.000 euro! Xong.";
+    const spans = sentenceSpans(text);
+
+    expect(spans.map((span) => span.text)).toEqual(["Anh nộp phạt 40.500 bảng.", "Khoản này là 40.000 euro thay vì 1.250.000 euro!", "Xong."]);
+    expect(spans.map((span) => span.text).join(" ")).toBe(text);
+  });
+
+  it("bài tiếng Anh viết Ballon d'Or thì câu được gọi là Quả bóng vàng", () => {
+    const source = { id: "b7", text: "BBC, đăng 21:00 ngày 23/12: The early contenders for the Ballon d’Or have been named this week." };
+    const evidence = [{ source: "b7", quote: "The early contenders for the Ballon d’Or have been named this week." }];
+    const verdict: SentenceVerdict = { n: 1, kind: SentenceKind.FACT, supported: true, nonsense: false, evidence, fix: "", note: "" };
+
+    expect(judgeSentence({ text: "Đã có các ứng viên sớm cho Quả bóng vàng.", verdict, sources: [source], preamble: PREAMBLE })).toMatchObject({ note: "" });
+  });
+
   it("một bài gắn mốc phút cho người khác thì gỡ mốc phút, không bỏ câu", () => {
     const left = { id: "b8", text: "VnExpress, đăng 21:00 ngày 22/12: Đến phút 80, chủ nhà mất Quang Huy. Sau đó Văn Bình đá phạt thành bàn." };
     const scored = { id: "b9", text: "Thanh Niên, đăng 21:00 ngày 22/12: Bàn thắng do Văn Bình ghi ở phút 80." };

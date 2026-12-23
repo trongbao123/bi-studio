@@ -355,6 +355,17 @@ describe("M3 ngưỡng cứng và viết lại", () => {
     expect(outcome.issues.map((item) => item.note)).toEqual(["Thiếu đoạn cho mã tin t5, t6."]);
   });
 
+  it("còn đủ 5 tin và đủ độ dài thì dựng, dù chọn tới 8 tin", async () => {
+    const numbers = [1, 2, 3, 4, 5, 6, 7, 8];
+    const names = [...NAMES, "Golf", "Hotel"];
+    const stories = numbers.map((n) => ({ ...storyOf(n), title: names[n] }));
+    const editorial = { picks: numbers.map((n) => ({ ...pick(n), headline: `Vụ ${names[n]}` })), skipped: [] };
+    const fake = fakeAi({ editorial, writer: [draft({ ids: [1, 2, 3, 4, 5], sentences: 18 })] });
+    const outcome = await run({ ai: fake.ai, stories });
+
+    expect(outcome.issues.map((item) => item.note).join(" ")).not.toContain("Thiếu đoạn");
+  });
+
   it("thiếu tin mở đầu không được dựng", async () => {
     const fake = fakeAi({ editorial: editorialOf([1, 2, 3, 4, 5]), writer: [draft({ ids: [2, 3, 4, 5] })] });
 

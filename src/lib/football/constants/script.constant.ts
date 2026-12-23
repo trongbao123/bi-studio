@@ -38,6 +38,8 @@ export const HARD_MIN_RATIO = 0.8;
 export const HARD_MAX_RATIO = 1.25;
 /** Kể dưới tỉ lệ này số tin đã chọn thì không được dựng. */
 export const HARD_TOLD_RATIO = 0.75;
+/** Còn từ ngần này tin thì không xét tỉ lệ trên; sàn số từ vẫn giữ. */
+export const ENOUGH_TOLD_STORIES = 5;
 /** Số từ tối đa của đoạn tin toà án. */
 export const COURT_MAX_WORDS = 100;
 /** Trùng liền ngần này từ với bài báo là chép câu. */
