@@ -1,6 +1,6 @@
 // Đẩy mỗi video thành một job render.yml riêng (trần 355 phút/job) thay vì nhồi nhiều video vào một job daily.
 // Khuôn theo `history-dispatch.ts`; không import `render.ts` (tránh vòng import) nên dựng tại chỗ nhận qua tham số.
-import { and, eq, lt, ne, or, sql } from "drizzle-orm";
+import { and, eq, lt, ne, notInArray, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { withReservedTransaction } from "@/db/transaction";
 import { appSettings, chapters, series, videos } from "@/db/schema";
@@ -16,6 +16,7 @@ import { FOOTBALL_CHANNEL_KEY, FOOTBALL_GENRE, sharedPipelineSeries } from "@/li
 import { WEB_ARTIST_ITEM_PREFIX } from "@/lib/web-artist/constants/web-artist.constant";
 import { WebArtistItemStatus } from "@/lib/web-artist/enums/WebArtistItemStatus.enum";
 import { isWebArtistPrimary } from "@/lib/web-artist/routing";
+import { waitingWebTextVideoIds } from "@/lib/web-text/records";
 
 const DEFAULT_MAX_RENDER_JOBS = 3;
 /** Quá ngần này mili giây GitHub chưa trả lời thì bỏ dispatch (rơi về dựng tại chỗ) thay vì treo daily. */
@@ -225,6 +226,7 @@ type QueueRead = {
   includeCompilations?: boolean;
   /** Bộ truyện dựng tay được tính vào phạm vi. */
   manualSeriesId?: number;
+  awaitingText?: readonly number[];
 };
 
 /**
@@ -232,7 +234,7 @@ type QueueRead = {
  * @param read - phạm vi đọc (transaction, thời điểm, trạng thái web, kênh/video/bộ truyện)
  * @returns truy vấn các hàng đủ điều kiện
  */
-function queuedRenderRows({ tx, now, webPrimary, channel, id, includeCompilations, manualSeriesId }: QueueRead) {
+function queuedRenderRows({ tx, now, webPrimary, channel, id, includeCompilations, manualSeriesId, awaitingText = [] }: QueueRead) {
   const columns = {
     id: videos.id, channel: series.channel, genre: series.genre, rank: sql<number | null>`(${videos.meta}->>'renderRank')::int`,
     compilation: sql<boolean>`${videos.meta}->'compilation' is not null`,
@@ -242,9 +244,10 @@ function queuedRenderRows({ tx, now, webPrimary, channel, id, includeCompilation
   const inScope = id ? undefined : or(eq(series.autopilot, true), manualSeries);
   const inChannel = channel ? eq(series.channel, channel) : undefined;
   const isResumeTarget = id ? eq(videos.id, id) : undefined;
+  const hasText = awaitingText.length ? notInArray(videos.id, [...awaitingText]) : undefined;
   const eligible = and(
     regularVideo(includeCompilations), inScope, inChannel, eq(videos.status, QUEUED_VIDEO_STATUS), withoutRunningLegacyEdit(), notSlimRewriting(),
-    notWaitingForWebArtist(webPrimary), isResumeTarget, notDispatchedRecently(now),
+    notWaitingForWebArtist(webPrimary), hasText, isResumeTarget, notDispatchedRecently(now),
   );
   const rows = tx.select(columns).from(videos).innerJoin(chapters, eq(chapters.id, videos.chapterId)).innerJoin(series, eq(series.id, chapters.seriesId)).where(eligible);
 
@@ -254,12 +257,13 @@ function queuedRenderRows({ tx, now, webPrimary, channel, id, includeCompilation
 /** Đặt lịch và giữ dung lượng trước khi gửi workflow. Không giữ transaction trong lúc gọi GitHub. */
 export async function reserveRenderJobs({ channel, resumeId }: RenderReservation = {}): Promise<number[]> {
   const webPrimary = await isWebArtistPrimary();
+  const awaitingText = resumeId ? [] : await waitingWebTextVideoIds();
 
   return withReservedTransaction(async tx => {
     await lockRenderCapacity(tx);
     const now = new Date();
     // Daily chuyển bản gộp chờ sửa qua holdCompilationForRework; bản gộp không giữ lịch video chương.
-    const rows = await queuedRenderRows({ tx, now, webPrimary, channel, id: resumeId, includeCompilations: !channel && !resumeId });
+    const rows = await queuedRenderRows({ tx, now, webPrimary, channel, id: resumeId, includeCompilations: !channel && !resumeId, awaitingText });
     const flight = await renderJobsInFlight(tx, now, resumeId);
     const queue = sortRenderQueue(rows);
     const selected = renderJobsToStart({ queue, inFlight: flight.count, busyChannels: flight.channels });

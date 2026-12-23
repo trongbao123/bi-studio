@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { claimNextWebWrite, isWebWriteLeaseFresh, lifeWritesOnWeb, parseWebAnswer, webStoryAutoApproves, webWritePrompt } from "./web-writer";
-import { WEB_WRITE_LEASE_MS } from "./constants/web-writer.constant";
+import { WEB_WRITE_LEASE_MS, WEB_WRITE_OPENING_INSTRUCTION } from "./constants/web-writer.constant";
 
 describe("web writer", () => {
   it("AC-W1 prompt asks the web AI for one JSON object with title and content", () => {
@@ -57,5 +57,14 @@ describe("web answers are checked before saving", () => {
 describe("WEB-EXT-ONE-F5 extension chỉ nhận chương khi web là nguồn viết", () => {
   it("không đặt LIFE_WRITER_SOURCE=web thì không giao việc và không đụng DB", async () => {
     await expect(claimNextWebWrite({})).resolves.toBeNull();
+  });
+});
+
+describe("lời mở truyện viết trên web", () => {
+  it("AC-7 prompt dặn lời chào không đứng trước hay chen giữa câu thoại mở đầu và phần dẫn của nó", () => {
+    const prompt = webWritePrompt("Viết truyện theo dàn ý.");
+    expect(WEB_WRITE_OPENING_INSTRUCTION).toMatch(/lời chào kênh[^.]*sau đoạn mở đầu/u);
+    expect(WEB_WRITE_OPENING_INSTRUCTION).toMatch(/không đứng trước[^.]*chen giữa/u);
+    expect(prompt).toContain(WEB_WRITE_OPENING_INSTRUCTION);
   });
 });

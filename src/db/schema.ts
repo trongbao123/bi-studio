@@ -152,6 +152,8 @@ export type VideoMeta = {
   footballDropped?: string;
   /** Phiên bản của hợp đồng metadata truyện đời đã kiểm, vắng trên video cũ. */
   lifeMetadataVersion?: 1;
+  /** Lúc hàng dựng đẩy job riêng cho video. */
+  renderDispatchedAt?: string;
   /** Khung đăng đã đặt theo thứ tự hàng render song song. */
   renderQueuePublishAt?: string;
   renderPublicationPending?: boolean;

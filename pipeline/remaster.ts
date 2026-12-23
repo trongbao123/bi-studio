@@ -10,6 +10,7 @@ import { chapters, series, videos } from "@/db/schema";
 import { publishPolicy } from "@/lib/crew/publish-policy";
 import { bindExportQc } from "@/lib/crew/qc-provenance";
 import { loadQcThresholds } from "@/lib/crew/qc-score";
+import { usesRadioFormat } from "@/lib/story/visual-format";
 import { escapeHtml, notify, WEB_URL } from "@/lib/notify";
 import { loadSecrets } from "@/lib/secrets";
 import { exportPeakGuard } from "./audio-limits";
@@ -17,6 +18,7 @@ import { qcDecisionStatus, qcKeptProblems } from "./crew/qc-outcome";
 import { reviewFinalExport, videoQcFromRevision } from "./crew/revision";
 import { duration, ffmpeg } from "./ffmpeg";
 import { metadataHold } from "./life-meta-hold";
+import { radioQcContext } from "./radio-qc-context";
 import { canonicalLongAssetName, downloadReleaseAsset, ensureRelease, uploadAsset } from "./release";
 import { FOOTBALL_CHANNEL_KEY, isFootballStory } from "@/lib/football/football-story";
 
@@ -52,10 +54,13 @@ export async function remasterVideo(videoId: number): Promise<void> {
     const seconds = await duration(out);
     if (Math.abs(seconds - before) > DURATION_TOLERANCE_SECONDS) throw new Error(`Remaster làm lệch độ dài: ${before.toFixed(1)}s → ${seconds.toFixed(1)}s.`);
 
+    const radio = usesRadioFormat({ visualFormat: v.visualFormat, series: s });
     const title = v.meta?.title ?? c.title;
-    const context = `Kiểm tra lại bản xuất "${title}" sau khi chặn đỉnh tiếng (hình giữ nguyên).`;
+    const returnNote = v.meta?.qcReturn?.note;
+    const context = radio ? radioQcContext({ title, returnNote }) : `Kiểm tra lại bản xuất "${title}" sau khi chặn đỉnh tiếng (hình giữ nguyên).`;
     const review = await reviewFinalExport({
       videoId, file: out, channel, cues: [], seconds,
+      radio,
       context,
       policy: await publishPolicy(policyChannel), thresholds: await loadQcThresholds(),
     });

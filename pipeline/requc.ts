@@ -1,7 +1,5 @@
 import { RADIO_EXPORT_CONTRACT } from "@/lib/radio-editor/constants/export.constant";
 import { usesRadioFormat } from "@/lib/story/visual-format";
-import { QcPromptKey } from "@/lib/prompts/enums/QcPromptKey.enum";
-import { promptText } from "@/lib/prompts/store";
 // requc:<id>[+<id>…] — chạy lại RIÊNG QC AI trên bản xuất đã có (long.mp4 = qc.sourceAssetId), không dựng lại (~4,5h).
 // Dùng đúng đường QC và chính sách của lượt dựng: `reviewFinalExport` → `qcDecisionStatus` → `shouldAutoPublish`.
 // QC lại vẫn lỗi thì giữ nguyên video. CLI: render.ts "requc:<id>[+<id>…]".
@@ -24,6 +22,7 @@ import { duration } from "./ffmpeg";
 import { publishFromRelease } from "./publish";
 import { downloadReleaseAsset } from "./release";
 import { shouldAutoPublish } from "./render";
+import { radioQcContext } from "./radio-qc-context";
 import { parseRequcArg, requcOutcome, requcSkipReason } from "./requc-plan";
 import { autoPublishEligible } from "./youtube";
 import { FOOTBALL_CHANNEL_KEY, isFootballStory } from "@/lib/football/football-story";
@@ -55,13 +54,14 @@ async function requcVideo(videoId: number): Promise<boolean> {
     const seconds = await duration(file);
     const title = v.meta?.title ?? c.title;
     const renderRadio = usesRadioFormat({ visualFormat: v.visualFormat, series: s });
-    const context = renderRadio ? `${title}\n${promptText(QcPromptKey.RadioContext)}` : `Kiểm tra lại bản xuất "${title}" (chạy lại QC AI, hình và tiếng giữ nguyên).`;
+    const returnNote = v.meta?.qcReturn?.note;
+    const context = renderRadio ? radioQcContext({ title, returnNote }) : `Kiểm tra lại bản xuất "${title}" (chạy lại QC AI, hình và tiếng giữ nguyên).`;
     const needsOwner = requiresEditorApproval(v);
     const policyChannel = isFootballStory(s) ? FOOTBALL_CHANNEL_KEY : channel;
     const policy = needsOwner ? "approve" : await publishPolicy(policyChannel);
     const reviewed = await reviewFinalExport({
       videoId, file, channel, cues: [], seconds,
-      context,
+      context, radio: renderRadio,
       policy, thresholds: await loadQcThresholds(),
     });
     const review = needsOwner && reviewed.decision === RADIO_EXPORT_CONTRACT.publish ? { ...reviewed, decision: RADIO_EXPORT_CONTRACT.approval } : reviewed;

@@ -11,6 +11,8 @@ export const RADIO_EXPORT_CONTRACT = {
   publish: "publish",
   /** Bản xuất của editor luôn chuyển đến chủ kênh trước khi đăng. */
   approval: "approval",
+  /** Bản editor xuất luôn chờ chủ kênh duyệt. */
+  ownerPolicy: "approve",
 } as const;
 
 /** Thông báo của trang và action duyệt/đăng của Xưởng phim. */

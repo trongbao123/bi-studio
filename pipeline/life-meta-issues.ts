@@ -1,3 +1,4 @@
+import type { RoutedTextProvider } from "@/lib/ai/types";
 import { lifePublicTitleProblem } from "@/lib/story/life-publication-meta";
 import { LifePublicationField } from "@/lib/story/enums/LifePublicationField.enum";
 import { auditLifePublication, type LifePublicationCopy } from "./life-publication-audit";
@@ -52,6 +53,7 @@ interface FilledFieldsAudit {
   draft: Partial<LifePublicationCopy>;
   /** Các trường cần kiểm. */
   fields: readonly LifePublicationField[];
+  ai?: RoutedTextProvider;
 }
 
 /**
@@ -59,11 +61,11 @@ interface FilledFieldsAudit {
  * @param input - Truyện, bản đem kiểm và các trường.
  * @returns Lỗi của trường rỗng và kết luận kiểm định.
  */
-export async function auditFilledFields({ story, draft, fields }: FilledFieldsAudit): Promise<string[]> {
+export async function auditFilledFields({ story, draft, fields, ai }: FilledFieldsAudit): Promise<string[]> {
   const filled = fields.filter((field) => draft[field]?.trim());
   const blank = fields.filter((field) => !filled.includes(field));
   const blankIssues = blank.map((field) => `${field}: ${BLANK_FIELD_ISSUE}`);
-  const auditIssues = filled.length ? await auditLifePublication({ story, draft, fields: filled }) : [];
+  const auditIssues = filled.length ? await auditLifePublication({ story, draft, fields: filled, ai }) : [];
 
   return [...blankIssues, ...auditIssues];
 }
