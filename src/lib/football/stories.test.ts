@@ -53,8 +53,17 @@ describe("AC-2 gộp tin", () => {
     ["Aston Villa thắng Chelsea", "Arsenal thắng Man Utd"],
     ["Man Utd thua Arsenal", "Man Utd cân nhắc chiêu mộ Ivan Toney"],
     ["Phản ứng của HLV Pochettino khi Man Utd đứng cuối bảng", "Man Utd cân nhắc sa thải HLV Pochettino"],
+    ["January transfer needs for all 20 Premier League teams", "January transfer needs for all 14 women's Super League teams"],
+    ["Đội tuyển Việt Nam công bố danh sách tập trung", "Đội tuyển U23 nữ Việt Nam công bố danh sách tập trung"],
+    ["Ronaldo bị từ chối bàn thắng thứ 992, Al Nassr tiến vào chung kết", "Hành trình cận kề 1.000 bàn thắng của Ronaldo"],
   ].map(([first, second]) => ({ first, second })))("hai tin khác nhau: $first | $second", ({ first, second }) => {
     expect(merge(vi(first), vi(second))).toHaveLength(2);
+  });
+
+  it("cùng tiếng, trùng khoảng 40% số từ là một sự kiện", () => {
+    const stories = merge(vi("Messi lập hat-trick trận chia tay Tevez"), vi("Messi lập hat-trick trong trận đấu tri ân cầu thủ Carlos Tevez"));
+
+    expect(stories).toHaveLength(1);
   });
 
   it("xếp tin nhiều báo lên trước, rồi tin mới hơn", () => {

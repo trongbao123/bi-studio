@@ -63,6 +63,8 @@ describe("AC-2 lọc bóng đá", () => {
     ["Alcaraz được dự đoán sẽ soán ngôi số một", "Huyền thoại quần vợt tin rằng Zverev khó giữ ngôi"],
     ["Việt Nam tổ chức giải golf", "Đấu trường golf chuyên nghiệp"],
     ["Dự đoán tỷ số HAGL thắng Hà Tĩnh 2-1", "Trận đấu V-League"],
+    ["Nhận định Arsenal - Man Utd (23h30 hôm nay)", ""],
+    ["Siêu máy tính dự đoán kết quả trận đấu giữa Man Utd và Arsenal", ""],
   ].map(([title, description]) => ({ title, description })))("loại: $title", (input) => {
     const parsed = parseFootballFeed({ xml: rss(item(input)), feed: SPORT, now: NOW });
 

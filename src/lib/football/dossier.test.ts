@@ -56,6 +56,12 @@ describe("hồ sơ bản tin", () => {
     expect(source.text).toContain("tin đồn");
   });
 
+  it("tiêu đề đã có dấu kết câu thì không thêm dấu chấm", () => {
+    const [source] = dossierOf({ list: merge([article({ title: "Man Utd còn cứu được không?", summary: "Chưa rõ." })]) }).sources;
+
+    expect(source.text).toContain("VnExpress: Man Utd còn cứu được không? Chưa rõ.");
+  });
+
   it("tối đa 25 bài", () => {
     const titles = Array.from({ length: 40 }, (_, index) => `Cầu thủ Zed${"abcdefghij"[index % 10]}${"klmnopqrst"[Math.floor(index / 10)]} giải nghệ`);
     const many = merge(titles.map((title) => article({ title })));
@@ -76,6 +82,8 @@ describe("AC-3 gỡ tỉ số khỏi tin", () => {
     ["mùa giải 2026-2027 của U.23", "mùa giải 2026-2027 của U.23"],
     ["Man Utd's 1973-74 campaign", "Man Utd's 1973-74 campaign"],
     ["sơ đồ 3-4-3", "sơ đồ 3-4-3"],
+    ["thắng Al Kholood với tỷ số 2-0 ngày 21.12", "thắng Al Kholood với tỷ số ngày 21.12"],
+    ["thua 1-3 ngày 20.12", "thua ngày 20.12"],
   ].map(([raw, clean]) => ({ raw, clean })))("$raw", ({ raw, clean }) => {
     expect(stripScores(raw)).toBe(clean);
   });
