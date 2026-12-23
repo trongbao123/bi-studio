@@ -16,6 +16,7 @@ import { promptList } from "@/lib/prompts/store";
 import type { FactIssue } from "@/lib/story/history-types";
 import { auditBulletin, type AuditVerdict } from "./football-script-audit";
 import { selectBulletinStories, type EditorialOutcome } from "./football-script-editorial";
+import { withWriterFallback } from "./football-script-fallback";
 import { createAiGate, type AiGate, type AiPermit } from "./football-script-gate";
 import { writeBulletin, type Bulletin, type BulletinDraft } from "./football-script-writer";
 
@@ -158,8 +159,9 @@ export async function produceFootballScript(request: FootballScriptRequest): Pro
 }
 
 async function draftedBulletin(request: FootballScriptRequest): Promise<FootballScriptOutcome> {
-  const { date, edition, results, upcoming, confirmed, ai, authorize, signal } = request;
+  const { date, edition, results, upcoming, confirmed, authorize, signal } = request;
   assertBulletinPrompts(edition);
+  const ai = withWriterFallback(request);
   const gate = createAiGate({ authorize, signal });
   const stories = request.stories.slice(0, MAX_STORIES);
   const editorial = await selectBulletinStories({ date, edition, stories, ai, gate });
