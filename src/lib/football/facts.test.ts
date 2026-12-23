@@ -98,6 +98,19 @@ describe("3 chỉ gộp khi chắc", () => {
   });
 });
 
+describe("3 trần cặp đội đọc cả tóm tắt khi rõ ngày đấu", () => {
+  const titles = ["HAGL thoát nhóm cuối bảng", "Pleiku mở hội cùng HAGL", "Jacintho giúp HAGL đổi vận", "Thầy trò HAGL ăn mừng"];
+  const about = (summary: string) => merge(...titles.map((title) => article({ title, summary })));
+
+  it("tít một đội nhưng tóm tắt nêu cặp và ngày thì chỉ giữ hai tin", () => {
+    expect(about("Trận gặp Hà Tĩnh tối 22/12 rất căng.")).toHaveLength(2);
+  });
+
+  it("không rõ ngày thì không áp trần theo tóm tắt", () => {
+    expect(about("Trận gặp Hà Tĩnh rất căng.")).toHaveLength(4);
+  });
+});
+
 describe("4 từng bài có giờ và id", () => {
   const first = article({ title: "Man Utd cân nhắc chiêu mộ Ivan Toney" });
   const second = article({ title: "Ivan Toney từ chối chuyển nhượng tới Man Utd", outlet: "Dân trí", publishedAt: later });
