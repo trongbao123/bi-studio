@@ -97,6 +97,7 @@ import { loadPromptPack } from "@/lib/prompts/store";
 import { genreSeeds, keywordResearch, scoreTitles } from "./vidiq";
 import { AI_NOTE, optimizeMeta } from "@/lib/seo-optimize";
 import { autoPublishEligible, publishToYoutube } from "./youtube";
+import { PublicationStateUnrecorded } from "./youtube-publication-failure";
 import { CrewRecorder, runUrl as crewRunUrl, type CrewJobCtx, type CrewJobHandle } from "./crew";
 import { compactDirectorShots } from "./crew/director-shots";
 import { reviewFinalExport, videoQcFromRevision } from "./crew/revision";
@@ -2853,6 +2854,10 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
     console.log(`✔ Xong video #${videoId} (${Math.round(long.seconds / 60)} phút)`);
     recordLocalDuration({ job: "render", model: "ffmpeg" }, renderStartedAt);
   } catch (e) {
+    if (e instanceof PublicationStateUnrecorded) {
+      throw e;
+    }
+
     // Job nào chưa kịp done() (lỗi rơi giữa 2 bước start/finish của chính nó, hoặc ở bước khác trong khi nó
     // còn mở) thì đóng lại bằng fail() ở đây — không để kẹt "running" mãi trong crew_jobs.
     const failedIndices = failedLongImages.get(e);
@@ -2910,6 +2915,11 @@ async function runRadioEditorCommand(argument: string) {
   await runRadioEditorJob(jobId);
 }
 
+async function runReconcileCommand(argument: string) {
+  const { reconcileUpload } = await import("./reconcile");
+  await reconcileUpload(argument);
+}
+
 /** Dispatch story revisions without entering the video rendering path. */
 async function runStoryRewriteCommand(arg: string) {
   if (arg.startsWith("ownerrewrite:")) {
@@ -2938,6 +2948,7 @@ if (process.argv[1]?.endsWith("render.ts")) {
       return runRadioEditorCommand(arg);
     }
     if (arg.startsWith("seo:")) return import("./seo-redo").then((x) => x.redoSeo(Number(arg.slice(4))));
+    if (arg.startsWith("reconcile:")) return runReconcileCommand(arg);
     if (arg.startsWith("setpublish:")) {
       const [, id, iso] = arg.match(/^setpublish:(\d+):(.+)$/) ?? [];
       return import("./schedule").then((x) => x.setPublishAt(Number(id), new Date(iso)));

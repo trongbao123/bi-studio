@@ -15,3 +15,27 @@ export const YOUTUBE_UPLOAD_RECONCILE_PREFIX = "CẦN ĐỐI SOÁT YOUTUBE:";
 
 /** Match pattern of the reconcile marker in SQL `like`. */
 export const YOUTUBE_UPLOAD_RECONCILE_PATTERN = `${YOUTUBE_UPLOAD_RECONCILE_PREFIX}%`;
+
+/** Dấu của một lượt upload đang gửi tệp; ngay sau nó là giờ ISO của nhịp mới nhất. */
+export const YOUTUBE_UPLOAD_IN_FLIGHT_PREFIX = `${YOUTUBE_UPLOAD_RECONCILE_PREFIX} đang tải lên, nhịp `;
+
+/** Mẫu `like` khớp dấu đang tải. */
+export const YOUTUBE_UPLOAD_IN_FLIGHT_PATTERN = `${YOUTUBE_UPLOAD_IN_FLIGHT_PREFIX}%`;
+
+/** Nhịp làm mới dấu khi đang gửi tệp. */
+export const YOUTUBE_UPLOAD_HEARTBEAT_MS = 60_000;
+
+/** Nhịp cũ hơn mức này: tiến trình gửi tệp đã chết. */
+export const YOUTUBE_UPLOAD_LEASE_MS = 10 * YOUTUBE_UPLOAD_HEARTBEAT_MS;
+
+/** Khoảng chờ trước mỗi lần ghi lại trạng thái đăng khi DB từ chối. */
+export const YOUTUBE_UPLOAD_WRITE_RETRY_DELAYS_MS = [500, 1500] as const;
+
+/** Hạn của lượt hỏi phiên upload đã nhận tới đâu. */
+export const YOUTUBE_UPLOAD_STATUS_TIMEOUT_MS = 30_000;
+
+/** Đích của lệnh đối soát khi chủ kênh khẳng định YouTube không có video. */
+export const YOUTUBE_RECONCILE_ABSENT_ID = "none" as const;
+
+/** Chỗ trống cho id video trong lệnh đối soát khi chưa biết kết cục. */
+export const YOUTUBE_RECONCILE_UNKNOWN_ID = "<youtubeId|none>";

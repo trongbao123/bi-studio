@@ -65,7 +65,7 @@ vi.mock("./progress", () => ({ Tracker: class {
 } }));
 vi.mock("./crew", () => ({ CrewRecorder: class { async start() { return { done: async () => undefined, fail: async () => undefined }; } }, runUrl: () => null }));
 vi.mock("./playlist", () => ({ addToSeriesPlaylist: async () => "pl", playlistUrl: () => "url" }));
-vi.mock("./release", () => ({ downloadReleaseAsset: async () => undefined, canonicalLongAssetName: () => "long.mp4", canonicalThumbnailAssetName: () => "thumbnail.jpg" }));
+vi.mock("./release", () => ({ downloadReleaseAsset: async (...[, target]: [number, string]) => writeFile(target, "video"), canonicalLongAssetName: () => "long.mp4", canonicalThumbnailAssetName: () => "thumbnail.jpg" }));
 vi.mock("@/lib/notify", () => ({ WEB_URL: "http://localhost", escapeHtml: String, notify: vi.fn() }));
 vi.mock("@/lib/yt-units", () => ({ recordYoutubeUnits: async () => undefined }));
 vi.mock("@/lib/story/life-elder-hold", () => ({ hasLifeElderRewriteHold: async () => false, hasLifeElderVideoPublicationHold: async () => false }));
@@ -135,15 +135,13 @@ describe.each([["Bóng đá", "bong-da"], ["Chuyện đời", "chuyen-doi"]])("k
   it("PUT kéo dài thì dấu được làm mới, PUT xong thì thôi", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     const markers = () => mocks.patches.filter((patch) => String(patch.uploadError).startsWith(`${RECONCILE} đang tải lên, nhịp `));
-    let finish: (response: Response) => void = () => undefined;
-    mocks.put.mockImplementation(() => new Promise<Response>((resolve) => {
-      finish = resolve;
-    }));
+    const held = Promise.withResolvers<Response>();
+    mocks.put.mockImplementation(() => held.promise);
     const running = publish();
     await vi.waitFor(() => expect(mocks.put).toHaveBeenCalled());
     await vi.advanceTimersByTimeAsync(2 * 60_000 + 1000);
     expect(markers()).toHaveLength(3);
-    finish(accepted());
+    held.resolve(accepted());
     await running;
     await vi.advanceTimersByTimeAsync(2 * 60_000);
     expect(markers()).toHaveLength(3);

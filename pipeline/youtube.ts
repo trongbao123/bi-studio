@@ -5,9 +5,7 @@ import { passesPublicationReview, PUBLICATION_REVIEW_REQUIRED } from "@/lib/crew
 import { loadQcThresholds } from "@/lib/crew/qc-score";
 import { companionMeta, publishCompanionShort, queueCompanion } from "./companion-short";
 import { addToSeriesPlaylist, playlistUrl } from "./playlist";
-import { createReadStream } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
-import { Readable } from "node:stream";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { chapters, series, videos } from "@/db/schema";
@@ -23,7 +21,10 @@ import { METADATA_HOLD_REASON } from "@/lib/story/metadata-hold";
 import { keepOrNextSlot } from "./schedule";
 import { isFootballStory } from "@/lib/football/football-story";
 import { isAwaitingUploadReconcile } from "@/lib/youtube-reconcile";
-import { recordPublicationFailure, type UploadReceipt } from "./youtube-publication-failure";
+import { PublicationStateUnrecorded, recordPublicationFailure, type UploadReceipt } from "./youtube-publication-failure";
+import { markUploadInFlight, writeUploadState } from "./youtube-upload-state";
+import { transferVideo } from "./youtube-upload-transfer";
+import { YoutubeUploadUncertain } from "./youtube-upload-uncertain";
 import { DEFAULT_THUMB, pickBestThumb, type ThumbId, type ThumbScores } from "./thumb-plan";
 import { scoreThumbnail } from "./vidiq";
 
@@ -35,8 +36,10 @@ export type Upload = { file: string; title: string; description: string; tags: s
 /** Ghi vai channel-manager vào crew_jobs (spec §6) — một bản dùng chung cho mọi bộ truyện gọi `publishToYoutube`. */
 const recorder = new CrewRecorder();
 
+type BeforeTransfer = () => Promise<() => Promise<void>>;
+
 /** Upload resumable: xin URL phiên rồi PUT cả file (stream, không nạp vào RAM). Trả id video YouTube. */
-export async function uploadVideo(token: string, u: Upload) {
+export async function uploadVideo(token: string, u: Upload, beforeTransfer?: BeforeTransfer) {
   const size = (await stat(u.file)).size;
   const init = await fetch("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status", {
     method: "POST",
@@ -57,15 +60,13 @@ export async function uploadVideo(token: string, u: Upload) {
   if (init.ok) await recordYoutubeUnits("videoUpload");
   const location = init.headers.get("location");
   if (!init.ok || !location) throw new YoutubeUploadNotStarted(`YouTube từ chối upload: ${init.status} ${(await init.text()).slice(0, 300)}`);
-  const res = await fetch(location, {
-    method: "PUT",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "video/mp4", "Content-Length": String(size) },
-    body: Readable.toWeb(createReadStream(u.file)) as ReadableStream,
-    duplex: "half",
-  } as RequestInit);
-  const body = (await res.json().catch(() => ({}))) as { id?: string; error?: { message?: string } };
-  if (!res.ok || !body.id) throw new Error(`Upload YouTube lỗi: ${res.status} ${body.error?.message ?? ""}`);
-  return body.id;
+
+  const release = await beforeTransfer?.();
+  try {
+    return await transferVideo({ location, token, file: u.file, size });
+  } finally {
+    await release?.();
+  }
 }
 
 export async function setThumbnail(token: string, videoId: string, file: string) {
@@ -177,6 +178,43 @@ async function announceUpload({ videoId, youtubeId, title, publishAt, job }: Upl
   await notify(message);
 }
 
+interface UploadRun {
+  videoId: number;
+  receipt: UploadReceipt;
+}
+
+function markBeforeTransfer({ videoId, receipt }: UploadRun): BeforeTransfer {
+  const mark = async () => {
+    const release = await markUploadInFlight(videoId);
+
+    receipt.marked = true;
+
+    return release;
+  };
+
+  return mark;
+}
+
+interface UploadFailure extends UploadRun {
+  error: unknown;
+  message: string;
+  track: Tracker;
+  job: Awaited<ReturnType<CrewRecorder["start"]>>;
+}
+
+async function settleUploadError({ videoId, receipt, error, message, track, job }: UploadFailure): Promise<void> {
+  const needsReconnect = error instanceof YoutubeAuthError;
+  const outcomeUnknown = error instanceof YoutubeUploadUncertain;
+  const failure = { videoId, receipt, message, needsReconnect, outcomeUnknown };
+  const { unrecorded } = await recordPublicationFailure(failure);
+
+  await track.flush().catch(warnUnrecorded);
+  await job.fail(error).catch(warnUnrecorded);
+  if (unrecorded) {
+    throw new PublicationStateUnrecorded(`Chưa ghi được trạng thái đăng của video #${videoId}.`, { cause: error });
+  }
+}
+
 /** Persist a declined reservation before the renderer completes. */
 interface ReservedUploadCheck {
   /** Current video that owns the upload reservation. */
@@ -217,6 +255,7 @@ async function retainUploadReservation({ video: v, ownerPublication }: ReservedU
  * Đăng video đã render lên YouTube theo lịch (bóng đá: công khai ngay, không khung giờ, không Short).
  * Người gọi đã "giữ chỗ" (`uploadStatus = uploading`): render sau khi `autoPublishEligible`, hoặc nút "Đăng lại". Lỗi trước khi YouTube
  * nhận video → `failed`, đăng tay được; lỗi sau đó không mở đường đăng lại (xem `recordPublicationFailure`).
+ * @throws PublicationStateUnrecorded khi YouTube chưa nhận video mà DB cũng không ghi được `failed`
  */
 export async function publishToYoutube(videoId: number, files: YoutubePublicationFiles) {
   const [v] = await db().select().from(videos).where(eq(videos.id, videoId));
@@ -254,11 +293,13 @@ export async function publishToYoutube(videoId: number, files: YoutubePublicatio
     const life = isLifeStory(ser);
     const publicationChannel = meta.lifeMetadataVersion ? auth.channel : undefined;
     const tags = cleanTags(meta.tags, life, publicationChannel);
-    const id = await uploadVideo(token, { file: files.long, title: noAngle(meta.title), description: noAngle(meta.description), tags, publishAt });
+    const upload = { file: files.long, title: noAngle(meta.title), description: noAngle(meta.description), tags, publishAt };
+    const id = await uploadVideo(token, upload, markBeforeTransfer({ videoId, receipt }));
     // Lưu id ngay: lỗi ở bước sau cũng không upload trùng lần nữa.
     const companion = publishAt ? { meta: companionMeta(queueCompanion(files.longAssetId, id, tags)) } : {};
+
     receipt.row = { youtubeVideoId: id, youtubeUrl: `https://youtu.be/${id}`, publishAt: publishAt ?? new Date(), ...companion };
-    await db().update(videos).set(receipt.row).where(eq(videos.id, videoId));
+    await writeUploadState({ videoId, patch: { ...receipt.row, uploadError: null } });
     receipt.saved = true;
     track.tick("youtube", "long", `Video dài: youtu.be/${id}`);
 
@@ -300,9 +341,7 @@ export async function publishToYoutube(videoId: number, files: YoutubePublicatio
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     track.finish("youtube", "error", msg.slice(0, 500));
-    const needsReconnect = e instanceof YoutubeAuthError;
-    await recordPublicationFailure({ videoId, receipt, message: msg, needsReconnect });
-    await track.flush().catch(warnUnrecorded);
-    await job.fail(e).catch(warnUnrecorded);
+
+    await settleUploadError({ videoId, receipt, error: e, message: msg, track, job });
   }
 }

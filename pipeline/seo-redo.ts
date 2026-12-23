@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { chapters, series, videos, type VideoMeta } from "@/db/schema";
 import { textProvider } from "@/lib/ai";
+import { assertCommonWriting } from "@/lib/football/football-story";
 import { scoreMeta, totalScore } from "@/lib/flow/seo";
 import { AI_NOTE, optimizeMeta } from "@/lib/seo-optimize";
 import { lifePublicTitleProblem } from "@/lib/story/life-publication-meta";
@@ -27,6 +28,7 @@ export async function redoSeo(videoId: number) {
   if (!v?.meta) throw new Error(`Video #${videoId} chưa có meta.`);
   const [c] = await db().select().from(chapters).where(eq(chapters.id, v.chapterId));
   const [s] = await db().select().from(series).where(eq(series.id, c.seriesId));
+  assertCommonWriting(s);
   const before = totalScore(scoreMeta(v.meta, s.title));
   console.log(`▶ SEO video #${videoId} — chương ${c.number}. Tiêu đề cũ: ${v.meta.title}`);
 

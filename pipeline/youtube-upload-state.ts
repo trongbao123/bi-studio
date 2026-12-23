@@ -1,0 +1,67 @@
+import { setTimeout as pause } from "node:timers/promises";
+import { and, eq, like } from "drizzle-orm";
+import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
+import { db } from "@/db";
+import { videos } from "@/db/schema";
+import {
+  YOUTUBE_UPLOAD_HEARTBEAT_MS, YOUTUBE_UPLOAD_IN_FLIGHT_PATTERN, YOUTUBE_UPLOAD_WRITE_RETRY_DELAYS_MS,
+} from "@/lib/constants/youtube-upload.constant";
+import { uploadInFlightMarker } from "@/lib/youtube-reconcile";
+
+/** Cột của một video cần ghi trong lượt đăng. */
+export interface VideoWrite {
+  /** Video đang đăng. */
+  videoId: number;
+  /** Cột cần ghi. */
+  patch: PgUpdateSetSource<typeof videos>;
+}
+
+/**
+ * Ghi trạng thái đăng, thử lại có giãn cách khi DB từ chối.
+ * @param write - video và cột cần ghi
+ * @throws lỗi của lần thử cuối
+ */
+export async function writeUploadState({ videoId, patch }: VideoWrite): Promise<void> {
+  for (const delayMs of YOUTUBE_UPLOAD_WRITE_RETRY_DELAYS_MS) {
+    try {
+      await db().update(videos).set(patch).where(eq(videos.id, videoId));
+
+      return;
+    } catch (error) {
+      console.warn(`⚠ Video #${videoId}: ghi trạng thái đăng lỗi, thử lại — ${error instanceof Error ? error.message : error}`);
+      await pause(delayMs);
+    }
+  }
+
+  await db().update(videos).set(patch).where(eq(videos.id, videoId));
+}
+
+async function beat(videoId: number): Promise<void> {
+  const stillInFlight = and(eq(videos.id, videoId), like(videos.uploadError, YOUTUBE_UPLOAD_IN_FLIGHT_PATTERN));
+  try {
+    await db().update(videos).set({ uploadError: uploadInFlightMarker(new Date()) }).where(stillInFlight);
+  } catch (error) {
+    console.warn(`⚠ Video #${videoId}: không làm mới được dấu đang tải — ${error instanceof Error ? error.message : error}`);
+  }
+}
+
+/**
+ * Ghi dấu "đang tải" trước khi gửi tệp và làm mới nó tới khi được dừng.
+ * @param videoId - video sắp gửi tệp
+ * @returns hàm dừng nhịp, đợi nhịp đang ghi xong
+ * @throws khi không ghi được dấu; người gọi không được gửi tệp
+ */
+export async function markUploadInFlight(videoId: number): Promise<() => Promise<void>> {
+  await db().update(videos).set({ uploadError: uploadInFlightMarker(new Date()) }).where(eq(videos.id, videoId));
+  let pending = Promise.resolve();
+  const timer = setInterval(() => {
+    pending = pending.then(() => beat(videoId));
+  }, YOUTUBE_UPLOAD_HEARTBEAT_MS);
+  timer.unref();
+  const stop = async () => {
+    clearInterval(timer);
+    await pending;
+  };
+
+  return stop;
+}
