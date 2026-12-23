@@ -22,6 +22,7 @@ vi.mock("@/db/transaction", () => ({ withReservedTransaction: async (work: (conn
 vi.mock("@/lib/ai", () => ({ textProvider: vi.fn() }));
 vi.mock("@/lib/notify", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/notify")>()), notify: vi.fn(async () => true) }));
 vi.mock("./life-architect", () => ({ ensureLifeStoryBible: vi.fn(async () => null) }));
+vi.mock("./life-target", () => ({ sizedLifeStory: ({ story }: { story: { genre: string } }) => Promise.resolve(story.genre === "Chuyện đời" ? { ...story, targetWords: 17000 } : story) }));
 vi.mock("./life-teaser-step", () => ({ attachLifeTeaser: vi.fn(async ({ content }: { content: string }) => ({ content, warning: null })) }));
 vi.mock("./life-audience-data", () => ({ loadLifeAudience: vi.fn(async () => "") }));
 

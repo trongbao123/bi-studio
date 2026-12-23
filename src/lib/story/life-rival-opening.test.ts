@@ -64,27 +64,21 @@ describe("LIFE-RIVAL-STYLE AC-7 mẫu đối thủ ở một khoá", () => {
     expect(issue("Anh chị em trong nhà ngồi im. Bà hỏi: sao con không nói?")).not.toEqual([]);
   });
 
-  it("thiếu luật mở cho kiểu được giao thì báo lỗi nêu tên kiểu", () => {
-    installPromptPack({ ...buildFixturePack(), "life.rival_opening_rules": { list: ["chỉ một luật"] } });
-    expect(() => lifeRivalOpeningBlock(38, "Tên")).toThrow(/RIVAL_SHOCK_SUMMARY/);
-  });
-
   it("AC-4 dàn ý ngôi thứ ba không bị coi là ngôi tôi", () => {
     expect(lifeNarratorFirstPerson("- Người kể: ngôi thứ ba về bà Lân")).toBe(false);
   });
 
-  it("khối mở của chương gồm luật và mẫu đúng kiểu được giao", () => {
+  it("khối mở của chương theo kiểu được giao, không lấy luật và mẫu mở của kho", () => {
     const style = lifeOpeningStyleFor(37);
     const block = lifeRivalOpeningBlock(37, "Tên");
-    expect(block).toContain("[life.rival_opening_block]");
-    expect(block).toContain(lifeRivalSample(style));
+    expect(block).toContain("YÊU CẦU MỞ ĐẦU");
+    expect(block).not.toContain(lifeRivalSample(style));
   });
 });
 
 describe("LIFE-STORY-NAME khối mở đầu mang tên truyện, không mang tiêu đề", () => {
-  it("khối mở đầu nhận storyName", () => {
-    installPromptPack({ ...buildFixturePack(), "life.rival_opening_block": { t: "tên: {{storyName}} | luật: {{openingRule}} mẫu: {{openingSample}}" } });
-    expect(lifeRivalOpeningBlock(39, "Tuổi già, giữ tiền phòng thân")).toContain("tên: Tuổi già, giữ tiền phòng thân");
+  it("khối mở đầu nhận storyName ở kiểu có câu mời nghe", () => {
+    expect(lifeRivalOpeningBlock(41, "Tuổi già, giữ tiền phòng thân")).toContain("Tuổi già, giữ tiền phòng thân");
   });
 
   it("kiểu lưu: ưu tiên kiểu cổng trả, rồi kiểu đã lưu, rồi kiểu giao theo số chương (cổng chặn vẫn lưu kiểu đã giao)", () => {

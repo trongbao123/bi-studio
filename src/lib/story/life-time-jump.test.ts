@@ -1,0 +1,45 @@
+import { describe, expect, it } from "vitest";
+import { LIFE_TIME_JUMP_SCAN_WORDS } from "./constants/life-opening.constant";
+import { openingTimeJump } from "./life-time-jump";
+
+const SCENE = "«Đưa chìa khoá đây!» Người con gắt lên giữa bữa cơm. Ông Tâm đặt đũa xuống, hỏi lại cho rõ.";
+
+describe("AC-4 nhận ra hồi đầu quay ngược thời gian", () => {
+  it.each([
+    "Mọi chuyện bắt đầu từ một buổi chiều mưa, khi ông Tâm vừa lãnh lương.",
+    "Thật ra mọi chuyện đã bắt đầu từ ngày ông bán mảnh đất.",
+    "Ba tuần trước, ông Tâm còn đang sơn lại cánh cổng.",
+    "Bốn ngày trước, lúc người con dọn về, ông còn mừng lắm.",
+    "Bởi mới có ba ngày trước thôi, ông Tâm còn nghĩ khác.",
+    "Cách đây 5 hôm, ông Tâm còn đưa cháu đi học.",
+    "Trước đó hai tuần, ông Tâm còn đang nằm viện.",
+    "Quay ngược thời gian một chút để hiểu chuyện này.",
+  ])("bắt câu: %s", sentence => {
+    expect(openingTimeJump(`${SCENE}\n\n${sentence}`)).toBe(sentence);
+  });
+
+  it.each([
+    "Bà Út bán vé số đầu hẻm chạy trước ra mở cửa.",
+    "Ông Tâm, người đã góp 150 triệu đồng mở quán từ 7 năm trước, đứng dậy.",
+    "Bảy năm trước, ông Tâm góp vốn mở quán.",
+    "Buổi sáng hôm đó, ông Tâm đang tưới cây.",
+    "Gói quà được đứa cháu buộc từ chiều hôm trước.",
+    "Ba ngày trước, nó còn gọi ba ngọt xớt, vậy mà bây giờ nó đuổi ông.",
+    "Chuyện khiến ông Tâm hỏi cho ra lẽ thực ra đã bắt đầu từ khoản tiền tháng rồi.",
+    "Ông Tâm quay lại dặn đừng để trễ.",
+    "«Ba tuần trước, ba đã hứa với con rồi!» Người con nói lớn.",
+    "Người con nói: \"Mọi chuyện bắt đầu từ ba đó.\"",
+  ])("không bắt câu: %s", sentence => {
+    expect(openingTimeJump(`${SCENE}\n\n${sentence}`)).toBeNull();
+  });
+
+  it("chữ quay ngược sau cửa sổ 5 phút đầu thì bỏ qua", () => {
+    const filler = Array.from({ length: LIFE_TIME_JUMP_SCAN_WORDS }, () => "chữ").join(" ");
+
+    expect(openingTimeJump(`${filler}.\n\nBa tuần trước, ông còn khoẻ.`)).toBeNull();
+  });
+
+  it("cửa sổ quét ứng với 5 phút lời đọc", () => {
+    expect(LIFE_TIME_JUMP_SCAN_WORDS).toBe(920);
+  });
+});
