@@ -157,6 +157,24 @@ describe("AC-4 ca bắt nhầm gặp khi soát lại bản chạy thật", () =>
     expect(judged.state).toBe(SentenceState.PROVEN);
   });
 
+  it.each(["Mà Kane đâu phải người lạ.", "Ghé Canada một chút nhé.", "Chính Kane cũng chẳng ngờ."])("chữ đầu câu đứng trước tên riêng không phải tên: %s", (text) => {
+    const named = { id: "b5", text: "BBC, đăng 09:00 ngày 23/12: Hỏi ra thì Kane sang Canada." };
+    const evidence = [{ source: "b5", quote: "Hỏi ra thì Kane sang Canada." }];
+    const verdict: SentenceVerdict = { n: 1, kind: SentenceKind.FACT, supported: true, nonsense: false, evidence, fix: "", note: "" };
+
+    expect(judgeSentence({ text, verdict, sources: [named], preamble: PREAMBLE })).toMatchObject({ note: "" });
+  });
+
+  it("mốc phút nằm ở câu nguồn liền trước người ghi bàn: hỏi một lần, dẫn lại thì nhận", () => {
+    const match = { id: "b6", text: "BBC, đăng 09:00 ngày 23/12: Phải đến phút 63, chủ nhà mới hạ được Turner. Từ đường căng ngang, Laborda đệm bóng." };
+    const evidence = [{ source: "b6", quote: "Phải đến phút 63, chủ nhà mới hạ được Turner. Từ đường căng ngang, Laborda đệm bóng." }];
+    const verdict: SentenceVerdict = { n: 1, kind: SentenceKind.FACT, supported: true, nonsense: false, evidence, fix: "", note: "" };
+    const asked = { text: "Người ghi bàn là Laborda ở phút 63.", verdict, sources: [match], preamble: PREAMBLE };
+
+    expect(judgeSentence(asked).state).toBe(SentenceState.DOUBT);
+    expect(judgeSentence({ ...asked, reasked: true }).state).toBe(SentenceState.PROVEN);
+  });
+
   it("câu hỏi chuyển đoạn không phải khẳng định", () => {
     expect(state({ text: "Còn đêm qua ở Italy thì sao?", kind: SentenceKind.LEAD })).toBe(SentenceState.PROVEN);
   });

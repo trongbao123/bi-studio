@@ -425,7 +425,7 @@ describe("AC-4 soát theo từng câu", () => {
   });
 
   it("câu bị máy bắt thì hỏi lại kèm lý do, không tự xoá; vẫn không chứng minh được thì bỏ trọn tin", async () => {
-    const fake = fakeAi({ editorial: editorialOf([1, 2, 3, 4, 5]), writer: [draft({ ids: [1, 2, 3, 4, 5], extra: { 2: invented } })] });
+    const fake = fakeAi({ editorial: editorialOf([1, 2, 3, 4, 5]), writer: [draft({ ids: [1, 2, 3, 4, 5], sentences: 13, extra: { 2: invented } })] });
     const outcome = await run({ ai: fake.ai });
 
     expect(fake.prompts(REVIEW)[1]).toContain(invented);
@@ -438,7 +438,7 @@ describe("AC-4 soát theo từng câu", () => {
 
   it("câu thiếu trong câu trả lời là chưa soát: hỏi lại, vẫn thiếu thì không được lên hình", async () => {
     const fake = fakeAi({
-      editorial: editorialOf([1, 2, 3, 4, 5]), writer: [draft({ ids: [1, 2, 3, 4, 5] })], skip: (sentence) => sentence === lineOf(2),
+      editorial: editorialOf([1, 2, 3, 4, 5]), writer: [draft({ ids: [1, 2, 3, 4, 5], sentences: 13 })], skip: (sentence) => sentence === lineOf(2),
     });
     const outcome = await run({ ai: fake.ai });
 
@@ -492,14 +492,14 @@ describe("AC-4 giọng đùa và tỉ số đã xác nhận", () => {
 });
 
 describe("AC-4 bài nhiều câu thì chia lượt soát", () => {
-  it("mỗi lượt không quá 100 câu, không câu nào bị bỏ, lượt gọi thật được đếm", async () => {
+  it("mỗi lượt không quá 80 câu, không câu nào bị bỏ, lượt gọi thật được đếm", async () => {
     const numbers = [1, 2, 3, 4, 5];
     const fake = fakeAi({ editorial: editorialOf(numbers), writer: [draft({ ids: numbers, sentences: 20 })] });
     const outcome = await run({ ai: fake.ai });
     const sizes = fake.prompts(REVIEW).map((prompt) => [...prompt.matchAll(NUMBERED)].length);
 
     expect(sizes).toHaveLength(2);
-    expect(Math.max(...sizes)).toBeLessThanOrEqual(100);
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(80);
     expect(sizes.reduce((sum, size) => sum + size, 0)).toBe(113);
     expect(outcome.calls.soat).toBe(2);
     expect(spokenIds(outcome)).toEqual(["t1", "t2", "t3", "t4", "t5"]);
