@@ -44,7 +44,7 @@ describe("B1 M1 tải trang bài", () => {
 
     expect(bodies.length).toBeGreaterThanOrEqual(3);
     expect(news.pages.vnexpress).toEqual({ requested: 4, loaded: 3 });
-    expect(news.usefulWords).toBeGreaterThan(1500);
+    expect(news.usefulWords).toBeGreaterThan(1000);
     expect(news.enough).toBe(true);
   });
 

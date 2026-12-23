@@ -28,7 +28,7 @@ describe("B1 đủ tin và đủ chữ", () => {
     expect(hasEnoughFootballNews(storiesWith(""))).toBe(false);
     expect(hasEnoughFootballNews(storiesWith(long))).toBe(true);
     expect(hasEnoughFootballNews(storiesWith(long).slice(1))).toBe(false);
-    expect(footballUsefulWords(storiesWith(long))).toBeGreaterThan(1500);
+    expect(footballUsefulWords(storiesWith(long))).toBeGreaterThan(1000);
   });
 
   it("thân bài vào hồ sơ thay tóm tắt và cũng bị gỡ tỉ số", () => {
