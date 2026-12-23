@@ -5,6 +5,9 @@ import { useState, useTransition } from "react";
 import type { ActionState } from "@/app/actions";
 import { approveVideo, returnVideo } from "@/app/studio/actions";
 import type { VideoWithQc } from "@/lib/crew/queries";
+import { FootballDiscardConfirm } from "@/components/football-discard";
+import { DISCARD_LABEL } from "@/lib/football/constants/review.constant";
+import { isFootballStory } from "@/lib/football/football-story";
 
 type ReviewContext = { projectTitle: string; channelLabel: string; waiting: boolean };
 
@@ -13,6 +16,11 @@ export function ApprovalRow({ video, context }: { video: VideoWithQc; context?: 
   const [pending, startTransition] = useTransition();
   const [result, setResult] = useState<ActionState>({});
   const [showReturnForm, setShowReturnForm] = useState(false);
+  const discards = isFootballStory({ channel: video.channel });
+  const returnLabel = discards ? DISCARD_LABEL : "Trả về";
+  const showsDiscard = showReturnForm && discards;
+  const showsNoteForm = showReturnForm && !discards;
+  const discard = (note: string) => startTransition(async () => setResult(await returnVideo(video.id, note, video.assetId)));
 
   return (
     <li className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-2.5 text-sm">
@@ -37,10 +45,11 @@ export function ApprovalRow({ video, context }: { video: VideoWithQc; context?: 
         </button>
         <button type="button" disabled={pending} aria-expanded={showReturnForm}
           onClick={() => setShowReturnForm(!showReturnForm)} className="btn-secondary !px-3 !py-1.5 text-xs">
-          Trả về
+          {returnLabel}
         </button>
       </span>
-      {showReturnForm && (
+      {showsDiscard && <FootballDiscardConfirm pending={pending} onCancel={() => setShowReturnForm(false)} onConfirm={discard} />}
+      {showsNoteForm && (
         <form className="flex w-full flex-wrap gap-2" action={(form) => {
           const note = String(form.get("note") ?? "");
           startTransition(async () => setResult(await returnVideo(video.id, note, video.assetId)));

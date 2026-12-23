@@ -7,6 +7,10 @@ export interface FlowSeries {
   id: number;
   /** Tên series. */
   title: string;
+  /** Thể loại bộ; cùng khoá kênh quyết định bộ có pipeline riêng hay không. */
+  genre?: string;
+  /** Bản tin bóng đá của video đang xem đã quá hạn đăng. */
+  approvalExpired?: boolean;
   /** Series thuộc thể loại Chuyện đời (isLifeStory); quyết định màn chỉnh video. */
   life: boolean;
   /** Trích đoạn bible của series. */

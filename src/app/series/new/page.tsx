@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { PageHeader } from "@/components/ui/page-header";
 import { channelOptions, viewChannel } from "@/lib/channel-filter";
 import { NewSeriesWizard } from "./new-series-wizard";
+import { wizardChannels } from "./wizard-state";
 
 /** Kênh mặc định khi chưa chọn kênh nào. */
 const DEFAULT_CHANNEL = "chuyen-doi";
@@ -12,8 +13,7 @@ const DEFAULT_CHANNEL = "chuyen-doi";
  */
 async function Wizard() {
   const [options, current] = await Promise.all([channelOptions(["chuyen-doi", "lich-su"]), viewChannel()]);
-  const initialChannel = current ?? options[0]?.key ?? DEFAULT_CHANNEL;
-  const channels = options.map((option) => ({ value: option.key, label: option.name }));
+  const { channels, initialChannel } = wizardChannels({ options, current, fallback: DEFAULT_CHANNEL });
 
   return <NewSeriesWizard channels={channels} initialChannel={initialChannel} />;
 }

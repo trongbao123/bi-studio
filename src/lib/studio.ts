@@ -209,6 +209,7 @@ export async function videoPanel(id: number) {
 
   return {
     card: publicCard,
+    genre,
     editableChapter, scriptIssues,
     elderOpeningWarning,
     metadataIssues: pendingIssues,

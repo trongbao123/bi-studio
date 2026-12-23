@@ -8,6 +8,8 @@ import { PanelTools } from "../hub-client";
 import { QcHoldNotice } from "../video-panel";
 import type { VideoDetail } from "./load-video-detail";
 import { describeReviewExtras } from "./video-detail";
+import { FootballReviewNote } from "@/components/football-review-note";
+import { isFootballStory } from "@/lib/football/football-story";
 
 /** Công cụ đã có nút riêng trong hộp Việc của bạn nên không lặp ở thẻ công cụ. */
 const OWNER_BOX_TOOLS = ["rerender"] as const;
@@ -29,7 +31,11 @@ interface ReviewExtrasProps {
 export async function ReviewExtras({ detail, hold }: ReviewExtrasProps) {
   const { panel, canApprove } = detail;
   const { card, longAssetId, slimRewriting, life } = panel;
-  const tools = availableVideoTools({ hasExport: Boolean(longAssetId), status: card.status, uploadStatus: card.uploadStatus, youtubeVideoId: card.youtubeVideoId, slimRewriting, life });
+  const owner = { genre: panel.genre, channel: card.channel };
+  const hasExport = Boolean(longAssetId);
+  const candidate = { ...owner, hasExport, status: card.status, uploadStatus: card.uploadStatus, youtubeVideoId: card.youtubeVideoId, slimRewriting, life };
+  const tools = availableVideoTools(candidate);
+  const football = isFootballStory(owner);
   const { elderOpeningWarning, editableChapter, scriptIssues } = panel;
   const isCompilation = Boolean(card.compilation);
   const extras = describeReviewExtras({ status: card.status, isCompilation, slimRewriting, elderOpeningWarning, editableChapter, scriptIssues, canApprove, tools });
@@ -50,8 +56,9 @@ export async function ReviewExtras({ detail, hold }: ReviewExtrasProps) {
         </section>
       )}
       <MetadataHoldNotice issues={panel.metadataIssues} />
-      {extras.showHold && <QcHoldNotice hold={hold} canJump={Boolean(longAssetId)} />}
-      {extras.showFeedback && <OwnerFeedback chapterId={panel.chapterId} />}
+      {detail.football && <FootballReviewNote review={detail.football} />}
+      {extras.showHold && <QcHoldNotice hold={hold} canJump={hasExport} />}
+      {extras.showFeedback && !football && <OwnerFeedback chapterId={panel.chapterId} />}
       {extras.showTools && (
         <details className="rounded-2xl border border-border-strong bg-panel p-4">
           <summary className="cursor-pointer text-base font-bold">Thêm công cụ duyệt</summary>

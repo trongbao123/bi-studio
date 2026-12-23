@@ -9,7 +9,7 @@ import { reviewScores } from "@/lib/home-queries";
 import { videoPanel } from "@/lib/studio";
 import { videoEditorHref } from "@/lib/studio/editor-href";
 import { videoTitle } from "@/components/studio-cards";
-import { canOwnerApprove, describeQcHold, REVIEW_STATUSES } from "@/lib/video-review";
+import { describeQcHold, REVIEW_STATUSES } from "@/lib/video-review";
 import { RewriteHoldNotice } from "@/components/flow/rewrite-hold-notice";
 import { PanelActions, PanelTools } from "./hub-client";
 import { QcJumpButton } from "./panel-sheet";
@@ -18,6 +18,8 @@ import { ScoreTile } from "./score-chips";
 import { MetadataHoldNotice } from "@/components/flow/metadata-hold-notice";
 import { classifyVideoError, METADATA_HOLD_CLASS, QC_REVIEW_CLASS } from "./video-error";
 import { STAGE, formatDuration } from "./video-row";
+import { FootballReviewNote } from "@/components/football-review-note";
+import { decidePanelActions } from "./panel-decision";
 
 const VN_TIME: Intl.DateTimeFormatOptions = { timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" };
 const PERCENT_SCALE = 100;
@@ -31,10 +33,9 @@ export async function VideoPanel({ id }: { id: number }) {
   const stage = STAGE[video.status];
   const title = videoTitle(video);
   const poster = video.ytThumb ?? (video.hasThumb ? assetUrl(video.id, video.thumbFile, video.thumbVersion) : undefined);
-  const published = Boolean(video.youtubeVideoId);
-  const canApprove = Boolean(longAssetId) && canOwnerApprove(video);
+  const { owner, review, canApprove, discards, canRepublish, offersFeedback, published } = await decidePanelActions(panel);
   const hold = canApprove ? describeQcHold({ score: qcScore, passScore: (await loadQcThresholds()).pass, aiUnavailable: qcAiUnavailable, cpuBudgetExhausted, issues: qcIssues }) : null;
-  const tools = availableVideoTools({ hasExport: Boolean(longAssetId), status: video.status, uploadStatus: video.uploadStatus, youtubeVideoId: video.youtubeVideoId, slimRewriting, life });
+  const tools = availableVideoTools({ hasExport: Boolean(longAssetId), status: video.status, uploadStatus: video.uploadStatus, youtubeVideoId: video.youtubeVideoId, slimRewriting, life, ...owner });
   const error = video.error || (video.uploadStatus === "failed" ? uploadError : null);
   const facts: [string, string][] = [
     ["Truyện", video.seriesTitle],
@@ -73,6 +74,8 @@ export async function VideoPanel({ id }: { id: number }) {
           </p>
         )}
 
+        {review && <FootballReviewNote review={review} />}
+
         {hold && <QcHoldNotice hold={hold} canJump={Boolean(longAssetId)} />}
 
         {panel.editableChapter && (
@@ -102,13 +105,14 @@ export async function VideoPanel({ id }: { id: number }) {
           metadataIssues={panel.metadataIssues}
           canApprove={canApprove}
           canRerender={!panel.editableChapter && tools.includes("rerender")}
-          canRepublish={!published && video.status === "ready" && video.uploadStatus === "failed"}
+          canRepublish={canRepublish}
+          discards={discards}
           canRequc={tools.includes("requc")}
         />
 
         {!panel.editableChapter && <PanelTools key={`tools-${video.id}`} videoId={video.id} tools={tools} />}
 
-        {!panel.editableChapter && !video.compilation && REVIEW_STATUSES.includes(video.status) && <OwnerFeedback chapterId={panel.chapterId} />}
+        {offersFeedback && <OwnerFeedback chapterId={panel.chapterId} />}
 
         <PanelShorts shorts={shorts} legacyShortId={video.youtubeShortId} />
 

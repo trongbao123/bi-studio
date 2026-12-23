@@ -239,7 +239,12 @@ async function belongsToFootball(chapterId: number): Promise<boolean> {
   return isFootballStory(owner);
 }
 
-function isOverdue({ key, value, nowMs }: { key: string; value: unknown; nowMs: number }): boolean {
+/**
+ * Bản ghi khung không còn được duyệt hay đăng.
+ * @param entry - khoá, giá trị lưu và giờ DB
+ * @returns true khi quá hạn hoặc bản ghi hỏng
+ */
+export function isEditionOverdue({ key, value, nowMs }: { key: string; value: unknown; nowMs: number }): boolean {
   const [date, editionText] = key.split(":").slice(2);
   try {
     const { publishBy } = footballSlot({ date, edition: editionText as FootballEdition });
@@ -273,5 +278,5 @@ export async function isFootballEditionExpired({ chapterId }: { chapterId: numbe
   const key = String(row.key);
   const nowMs = Number(row.now_ms);
 
-  return isOverdue({ key, value: row.value, nowMs });
+  return isEditionOverdue({ key, value: row.value, nowMs });
 }

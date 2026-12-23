@@ -150,7 +150,7 @@ function SegmentTab({ props, tools }: { props: InspectorPaneProps; tools: Editor
         </div>
       </div>
       {tools ? <EditorFields tools={tools} segmentIndex={segment.index} cueIndex={selectedCue} scene={props.scene} onSelectCue={props.onSelectCue} onFilterScene={props.onFilterScene} /> : <p className="wb-quote">{segment.label}</p>}
-      <NoteField segment={segment} canReturn={box.canReturn} note={notes[segment.index] ?? ""} onNoteChange={onNoteChange} />
+      {!box.discards && <NoteField segment={segment} canReturn={box.canReturn} note={notes[segment.index] ?? ""} onNoteChange={onNoteChange} />}
       <div className="wb-acts">
         <button type="button" className="wb-btn" disabled={!availability.isEnabled} title={availability.reason ?? undefined} onClick={onPlaySegment}>Phát đoạn này</button>
       </div>
