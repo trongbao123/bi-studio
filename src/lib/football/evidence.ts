@@ -419,5 +419,12 @@ export function judgeSentence(sentenceCase: SentenceCase): Judgement {
     return { state: SentenceState.PATCH, fix, note };
   }
 
-  return overruled({ ...sentenceCase, verdict });
+  const judgement = overruled({ ...sentenceCase, verdict });
+  const expendable = verdict.kind !== SentenceKind.FACT && sentenceCase.reasked === true;
+  const exhausted = expendable && judgement.state === SentenceState.DOUBT;
+  if (exhausted) {
+    return { state: SentenceState.PATCH, fix: "", note: judgement.note };
+  }
+
+  return judgement;
 }

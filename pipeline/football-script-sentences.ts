@@ -1,5 +1,5 @@
 import { QuotaExhaustedError } from "@/lib/ai/gemini";
-import { REVIEW_BATCH_SENTENCES, REVIEW_CONCURRENCY, REVIEW_JOB, REVIEW_MAX_OUTPUT_TOKENS } from "@/lib/football/constants/script.constant";
+import { REVIEW_BATCH_SENTENCES, REVIEW_CONCURRENCY, REVIEW_JOB, REVIEW_MAX_CALLS, REVIEW_MAX_OUTPUT_TOKENS } from "@/lib/football/constants/script.constant";
 import type { FootballPick } from "@/lib/football/editorial";
 import { FootballAiStep } from "@/lib/football/enums/FootballAiStep.enum";
 import { ScriptSegmentKind } from "@/lib/football/enums/ScriptSegmentKind.enum";
@@ -201,6 +201,16 @@ async function askAuditor({ review, numbered }: { review: SentenceReview; number
   }
 }
 
+async function answeredBatch(batch: { review: SentenceReview; numbered: Numbered[] }): Promise<SentenceVerdict[] | null> {
+  const first = await askAuditor(batch);
+  const spent = batch.review.bulletin.gate.calls[FootballAiStep.REVIEW];
+  if (first || spent >= REVIEW_MAX_CALLS) {
+    return first;
+  }
+
+  return askAuditor(batch);
+}
+
 function sentencesFrom({ blocks, at, from }: { blocks: ScriptSegment[]; at: number; from: number }): Placed[] {
   const following = sentencesOf({ blocks, at }).slice(from);
 
@@ -278,7 +288,7 @@ export function reviewBatches(review: SentenceReview): number[][] {
 
 async function reviewBatch(review: SentenceReview): Promise<SentenceFault[]> {
   const numbered = numberedSentences(review);
-  const verdicts = await askAuditor({ review, numbered });
+  const verdicts = await answeredBatch({ review, numbered });
   if (!verdicts) {
     return [];
   }

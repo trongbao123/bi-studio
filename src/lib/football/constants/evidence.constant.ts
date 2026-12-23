@@ -87,6 +87,7 @@ export const NAME_ALIASES: readonly (readonly [string, RegExp])[] = [
   ["châu Âu", /\b(?:europe|european|uefa|champions league)\b/i],
   ["châu Á Á", /\b(?:asia|asian|afc)\b/i],
   ["Giáng sinh", /\bchristmas\b/i],
+  ["Thành phố Hồ Chí Minh", /\bhcm\b/i],
   ["World Cup", /\bworld cup\b/i],
 ];
 /** Cảm xúc, độc nhất, lần đầu, kỷ lục: các khẳng định người viết hay tự thêm. */

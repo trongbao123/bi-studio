@@ -26,6 +26,7 @@ interface Converged {
 interface Patching {
   review: SentenceReview;
   faults: SentenceFault[];
+  closing: boolean;
 }
 
 interface BlockPatch {
@@ -63,13 +64,13 @@ function patchBlock({ block, issues, picks }: BlockPatch): ScriptSegment {
   return { ...block, text };
 }
 
-function patchBlocks({ review, faults }: Patching): ScriptSegment[] {
+function patchBlocks({ review, faults, closing }: Patching): ScriptSegment[] {
   const { bulletin, blocks } = review;
   const coded = codeFindings({ bulletin, blocks });
   const patched: ScriptSegment[] = [];
   for (const [at, block] of blocks.entries()) {
     const found = coded.get(at) ?? [];
-    const fixable = found.filter((issue) => !needsAnswer(issue));
+    const fixable = found.filter((issue) => closing || !needsAnswer(issue));
     const audited = auditIssues({ faults, at });
     const issues = [...audited, ...fixable];
     const mended = patchBlock({ block, issues, picks: bulletin.picks });
@@ -77,7 +78,9 @@ function patchBlocks({ review, faults }: Patching): ScriptSegment[] {
   }
 
   reopenFollowing({ review, patched });
-  questionUnfixable({ review, coded });
+  if (!closing) {
+    questionUnfixable({ review, coded });
+  }
 
   return patched;
 }
@@ -118,7 +121,8 @@ async function convergeBlocks(review: SentenceReview): Promise<Converged> {
       break;
     }
 
-    const blocks = patchBlocks({ review: current, faults });
+    const closing = round === REVIEW_PATCH_ROUNDS - 1;
+    const blocks = patchBlocks({ review: current, faults, closing });
     current = { ...current, blocks };
   }
 
