@@ -4,7 +4,7 @@ import { FootballSceneKind } from "./enums/FootballSceneKind.enum";
 import { SensitivityLevel } from "./enums/SensitivityLevel.enum";
 import { chooseArt, type ArtChoice, type ArtContext } from "./scene-art-choice";
 import { emptyContent, type SceneMaker } from "./scene-content";
-import { sceneFacts, teamsNamed, transferMove, type SceneFacts, type TransferMove } from "./scene-facts";
+import { leadingTeams, sceneFacts, teamsNamed, transferMove, type SceneFacts, type TransferMove } from "./scene-facts";
 import type { FootballSceneStory } from "./scene-input";
 import { keyPoint, withoutScores } from "./scene-text";
 
@@ -90,7 +90,7 @@ function sourceLine({ outlets, prefix }: { outlets: string[]; prefix: string }):
 }
 
 function factsOf({ story, text }: { story: FootballSceneStory; text: string }): SceneFacts {
-  const { teams } = sceneFacts(`${story.headline}. ${text}`);
+  const teams = leadingTeams(`${story.headline}. ${text}`);
   const headline = sceneFacts(story.headline);
   if (!story.court) {
     return { ...headline, teams };

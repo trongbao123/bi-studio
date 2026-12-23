@@ -47,6 +47,14 @@ describe("áo đang hiện là đội câu đang đọc nêu", () => {
 
     expect(teamSets(quiet).filter((teams) => teams !== "hagl")).toEqual([]);
   });
+
+  it("đội chỉ được nhắc như đối thủ thì không thành đội của tin", () => {
+    const sentences = ["Hai cầu thủ hồi phục chậm hơn dự kiến.", "Anh sẽ lỡ lượt trận gặp Inter Milan và Lens.", "Ai cũng sốt ruột chờ."];
+    const scenes = plan({ headline: "Tiền đạo hồi phục chậm", sentences });
+    const outside = scenes.filter((scene) => scene.start < 6 || scene.start >= 12);
+
+    expect(teamSets(outside)).toEqual([]);
+  });
 });
 
 describe("số lớn: biệt danh và số viết bằng chữ", () => {

@@ -15,6 +15,7 @@ import { hasScoreText, narrationSentences } from "./scene-text";
 import { detectFootballTeams } from "./teams";
 
 const FORMER_TEAM = /(?<!\p{L})cựu(?: sao| cầu thủ)? \p{Lu}[\p{L}']*(?: \p{Lu}[\p{L}']*)?(?: và \p{Lu}[\p{L}']*)?/gu;
+const OPPONENT_TEAM = /(?<!\p{L})(?:gặp|đối đầu(?: với)?|chạm trán(?: với)?|đấu với|tiếp đón) \p{Lu}[\p{L}']*(?: \p{Lu}[\p{L}']*){0,3}(?: và \p{Lu}[\p{L}']*(?: \p{Lu}[\p{L}']*){0,2})?/gu;
 
 /** Con số chính kèm đơn vị, chép nguyên từ lời đọc. */
 export interface SceneFigure {
@@ -75,6 +76,13 @@ export function teamsNamed(text: string): string[] {
   const current = text.replace(FORMER_TEAM, " ");
 
   return sceneTeams(current);
+}
+
+/** Đội mà cả tin nói tới: đội chỉ xuất hiện như đối thủ ("gặp Inter Milan") thì không tính. */
+export function leadingTeams(text: string): string[] {
+  const own = text.replace(OPPONENT_TEAM, " ");
+
+  return teamsNamed(own);
 }
 
 function dateOf(text: string): SceneDate | undefined {
