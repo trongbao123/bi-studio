@@ -1,149 +1,225 @@
-import { OwnerFeedback } from "@/components/owner-feedback";
-import { CircleAlert, ExternalLink, Film, Grid2x2, TriangleAlert, Workflow } from "lucide-react";
+import { CircleAlert, ExternalLink, TriangleAlert } from "lucide-react";
 import Link from "next/link";
-import { assetUrl } from "@/lib/asset-url";
+import { CoverImage } from "@/app/_home/cover-image";
+import { FootballReviewNote } from "@/components/football-review-note";
+import { MetadataHoldNotice } from "@/components/flow/metadata-hold-notice";
+import { RewriteHoldNotice } from "@/components/flow/rewrite-hold-notice";
+import { OwnerFeedback } from "@/components/owner-feedback";
 import { channelName } from "@/lib/channel-filter";
 import { loadQcThresholds } from "@/lib/crew/qc-score";
 import { availableVideoTools } from "@/lib/flow/video-tools";
-import { reviewScores } from "@/lib/home-queries";
-import { videoPanel } from "@/lib/studio";
+import { type ReviewScores, reviewScores } from "@/lib/home-queries";
+import { videoPanel, type VideoPanelData } from "@/lib/studio";
+import { TONE_COLOR } from "@/lib/studio/constants/metric-tone.constant";
 import { videoEditorHref } from "@/lib/studio/editor-href";
-import { videoTitle } from "@/components/studio-cards";
+import { readVideoInsightsSnapshot } from "@/lib/video-insights-snapshot";
 import { describeQcHold, REVIEW_STATUSES } from "@/lib/video-review";
-import { RewriteHoldNotice } from "@/components/flow/rewrite-hold-notice";
+import { readStatsSnapshot } from "@/lib/youtube-stats";
+import { FAILED_UPLOAD_STATUS, RERENDER_TOOL } from "./[id]/constants/video-detail.constant";
+import { RenderStatus } from "./[id]/timeline/enums/RenderStatus.enum";
+import { MACHINE_STATUSES, STATUS_LABELS, WAIT_COPY } from "./constants/video-hub.constant";
+import { HubTone } from "./enums/HubTone.enum";
 import { PanelActions, PanelTools } from "./hub-client";
+import { buildPercent, durationText, hasStatus, hubThumb, hubTitle, type HubWhen, isScriptHeld, metricsOf, syncedViews, whenText, youtubeIdOf } from "./hub-row";
 import { QcJumpButton } from "./panel-sheet";
-import { PanelShorts } from "./panel-shorts";
-import { ScoreTile } from "./score-chips";
-import { MetadataHoldNotice } from "@/components/flow/metadata-hold-notice";
-import { classifyVideoError, METADATA_HOLD_CLASS, QC_REVIEW_CLASS } from "./video-error";
-import { STAGE, formatDuration } from "./video-row";
-import { FootballReviewNote } from "@/components/football-review-note";
+import { loadHubWaits } from "./load-hub";
 import { decidePanelActions } from "./panel-decision";
+import { panelMainLink } from "./panel-main-link";
+import { PanelShorts } from "./panel-shorts";
+import { classifyVideoError, METADATA_HOLD_CLASS, QC_REVIEW_CLASS } from "./video-error";
+import { WideDetails } from "./wide-details";
 
 const VN_TIME: Intl.DateTimeFormatOptions = { timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" };
-const PERCENT_SCALE = 100;
 
-/** Panel phải của trang Video: xem bản xuất + thông tin + đúng các thao tác hợp lệ với trạng thái hiện tại. */
-export async function VideoPanel({ id }: { id: number }) {
-  const panel = await videoPanel(id);
-  if (!panel) return <p className="rounded-lg border border-border bg-surface-1 p-5 text-sm text-muted">Không tìm thấy video #{id}.</p>;
-  const { card: video, life, slimRewriting, longAssetId, qcScore, qcEngine, qcAiUnavailable, cpuBudgetExhausted, qcIssues, uploadError, updatedAt, shorts } = panel;
-  const scores = (await reviewScores([video.id])).get(video.id);
-  const stage = STAGE[video.status];
-  const title = videoTitle(video);
-  const poster = video.ytThumb ?? (video.hasThumb ? assetUrl(video.id, video.thumbFile, video.thumbVersion) : undefined);
-  const { owner, review, canApprove, discards, canRepublish, offersFeedback, published } = await decidePanelActions(panel);
-  const hold = canApprove ? describeQcHold({ score: qcScore, passScore: (await loadQcThresholds()).pass, aiUnavailable: qcAiUnavailable, cpuBudgetExhausted, issues: qcIssues }) : null;
-  const tools = availableVideoTools({ hasExport: Boolean(longAssetId), status: video.status, uploadStatus: video.uploadStatus, youtubeVideoId: video.youtubeVideoId, slimRewriting, life, ...owner });
-  const error = video.error || (video.uploadStatus === "failed" ? uploadError : null);
-  const facts: [string, string][] = [
-    ["Truyện", video.seriesTitle],
-    ["Kênh", channelName(video.channel)],
-    ["Chương", video.compilation ? `${video.compilation.from}–${video.compilation.to}` : `${video.chapterNo} · ${video.chapterTitle}`],
-    ["Thời lượng", formatDuration(video.durationSec) ?? "—"],
-    ...(qcEngine ? [["Máy chấm QC", qcEngine === "cpu" ? "CPU runner" : "Kaggle"]] as [string, string][] : []),
-    ...(qcScore !== null ? [["Điểm QC", String(Math.round(qcScore * 10) / 10)] as [string, string]] : []),
-    ...(video.publishAt ? [[published ? "Đăng lúc" : "Hẹn đăng", new Date(video.publishAt).toLocaleString("vi-VN", VN_TIME)] as [string, string]] : []),
-    ["Cập nhật", new Date(updatedAt).toLocaleString("vi-VN", VN_TIME)],
+/** Cỡ icon trong khung chi tiết. */
+const ICON_SIZE = 18;
+
+/** Điểm hiện một chữ số thập phân. */
+const SCORE_DECIMALS = 10;
+
+const QC_ENGINE_LABELS: Record<NonNullable<VideoPanelData["qcEngine"]>, string> = { cpu: "Máy GitHub", kaggle: "Kaggle" };
+
+function timeText(iso: string): string {
+  return new Date(iso).toLocaleString("vi-VN", VN_TIME);
+}
+
+interface Stat {
+  label: string;
+  value: string;
+  color?: string;
+}
+
+function scoreText(value: number | null | undefined): string {
+  return value == null ? "Chưa có" : String(Math.round(value * SCORE_DECIMALS) / SCORE_DECIMALS);
+}
+
+async function publishedStats(youtubeId: string): Promise<Stat[]> {
+  const [stats, insights] = await Promise.all([readStatsSnapshot(), readVideoInsightsSnapshot()]);
+  const { views, ctr, ctrTone, min2, min2Tone } = metricsOf({ insight: insights[youtubeId], views: syncedViews({ stats, youtubeId }) });
+
+  return [
+    { label: "Lượt xem", value: views },
+    { label: "CTR", value: ctr, color: TONE_COLOR[ctrTone] },
+    { label: "Phút 2", value: min2, color: TONE_COLOR[min2Tone] },
+  ];
+}
+
+function pendingStats({ when, scores }: { when: HubWhen; scores: ReviewScores | undefined }): Stat[] {
+  const color = when.isLate ? "var(--ui-bad)" : undefined;
+  const qc = scoreText(scores?.qc);
+  const script = scoreText(scores?.doctor);
+
+  return [{ label: "Hẹn đăng", value: when.text, color }, { label: "Điểm QC", value: qc }, { label: "Kịch bản", value: script }];
+}
+
+function panelFacts({ card, qcEngine, updatedAt }: VideoPanelData): [string, string][] {
+  const chapter = card.compilation ? `${card.compilation.from}–${card.compilation.to}` : `${card.chapterNo} · ${card.chapterTitle}`;
+  const facts: [string, string | null][] = [
+    ["Truyện", card.seriesTitle],
+    ["Kênh", channelName(card.channel)],
+    ["Chương", chapter],
+    ["Thời lượng", durationText(card.durationSec) ?? "Chưa có"],
+    ["Mã video", `#${card.id}`],
+    ["YouTube", card.ytPrivacy],
+    ["Máy chấm QC", qcEngine && QC_ENGINE_LABELS[qcEngine]],
+    [youtubeIdOf(card) ? "Đăng lúc" : "Hẹn đăng", card.publishAt && timeText(card.publishAt)],
+    ["Cập nhật", timeText(updatedAt)],
   ];
 
+  return facts.filter((fact): fact is [string, string] => Boolean(fact[1]));
+}
+
+function Stats({ stats }: Readonly<{ stats: Stat[] }>) {
+  return <dl className="vh-stats">{stats.map(({ label, value, color }) => <div key={label}><dt>{label}</dt><dd style={{ color }}>{value}</dd></div>)}</dl>;
+}
+
+/**
+ * Khung chi tiết của trang Video: xem bản xuất, vướng gì, đúng các thao tác hợp lệ với trạng thái hiện tại.
+ * @param props - mã video
+ * @returns khung chi tiết
+ */
+export async function VideoPanel({ id }: Readonly<{ id: number }>) {
+  const panel = await videoPanel(id);
+  if (!panel) {
+    return <p className="vh-pin">Không tìm thấy video #{id}.</p>;
+  }
+
+  const { card, life, slimRewriting, longAssetId, qcScore, qcAiUnavailable, cpuBudgetExhausted, qcIssues, uploadError, shorts } = panel;
+  const video = { ...card, publishTitle: panel.publishTitle, thumbText: panel.thumbText };
+  const scores = (await reviewScores([video.id])).get(video.id);
+  const stage = STATUS_LABELS[video.status];
+  const thumb = hubThumb(video);
+  const { owner, review, canApprove, discards, canRepublish, offersFeedback } = await decidePanelActions(panel);
+  const wait = (await loadHubWaits([video])).get(video.id);
+  const isInMachine = MACHINE_STATUSES.includes(video.status) && !wait;
+  const hold = canApprove ? describeQcHold({ score: qcScore, passScore: (await loadQcThresholds()).pass, aiUnavailable: qcAiUnavailable, cpuBudgetExhausted, issues: qcIssues }) : null;
+  const tools = availableVideoTools({ hasExport: Boolean(longAssetId), status: video.status, uploadStatus: video.uploadStatus, youtubeVideoId: video.youtubeVideoId, slimRewriting, life, ...owner });
+  const error = video.error || (video.uploadStatus === FAILED_UPLOAD_STATUS ? uploadError : null);
+  const when = whenText({ video, now: new Date() });
+  const youtubeId = youtubeIdOf(video);
+  const stats = youtubeId ? await publishedStats(youtubeId) : pendingStats({ when, scores });
+  const facts = panelFacts(panel);
+  const percent = buildPercent(video);
+  const canRerender = !panel.editableChapter && tools.includes(RERENDER_TOOL);
+  const isHeldAtScript = !slimRewriting && isScriptHeld({ video, hasExport: Boolean(longAssetId) });
+  const isRerenderMain = hasStatus({ video, status: RenderStatus.Failed }) && canRerender && !canApprove;
+  const hasActionMain = canApprove || discards || canRepublish || isRerenderMain;
+  const mainLink = panelMainLink({ video, chapterId: panel.chapterId, isEditable: panel.editableChapter, isScriptHeld: isHeldAtScript, hasActionMain });
+  const scriptNote = panel.scriptIssues?.join(" ") || error;
+
   return (
-    <article className="overflow-hidden border-border bg-surface-1 lg:rounded-lg lg:border">
-      {longAssetId && <div className="aspect-video bg-black">
-        <Media videoId={video.id} assetId={longAssetId} poster={poster} />
-      </div>}
-      <div className="space-y-4 p-4 max-lg:space-y-5 max-lg:pb-36">
-        <header className="space-y-1.5">
-          <div className="flex items-center gap-2 text-sm lg:text-xs">
-            <span className={`rounded-full px-2.5 py-0.5 font-medium lg:rounded lg:px-1.5 ${stage.chip}`}>
-              {stage.label}{video.pct != null ? ` ${Math.round(video.pct * PERCENT_SCALE)}%` : ""}
-            </span>
-            <span className="text-muted">#{video.id}</span>
-            {video.ytPrivacy && <span className="text-muted">· {video.ytPrivacy}</span>}
-          </div>
-          <h2 className="text-xl font-bold leading-snug lg:text-base lg:font-semibold">{title}</h2>
-          {video.live && <p className="text-xs text-cyan-300">{video.live}</p>}
+    <article className="vh-detail">
+      {longAssetId
+        ? <div className="vh-player aspect-video"><Player videoId={video.id} assetId={longAssetId} poster={thumb.src ?? undefined} /></div>
+        : <div className="vh-player"><CoverImage src={thumb.src} text={thumb.text} tile={thumb.tile} className="vh-cover" /></div>}
+      <div className="vh-pin space-y-4">
+        <header>
+          <span className="vh-tag" data-tone={wait ? HubTone.Accent : stage.tone}>{wait ? WAIT_COPY[wait.kind].label : stage.label}</span>
+          <h2>{hubTitle(video)}</h2>
         </header>
 
         {slimRewriting && <RewriteHoldNotice />}
 
         {REVIEW_STATUSES.includes(video.status) && panel.elderOpeningWarning && (
-          <p className="rounded-lg border border-amber-400/35 px-4 py-3 text-sm text-amber-100">
-            <strong>Nhận xét biên tập mở đầu</strong> · {panel.elderOpeningWarning}
-          </p>
+          <p className="vh-warn"><strong>Nhận xét biên tập mở đầu</strong><span>{panel.elderOpeningWarning}</span></p>
         )}
 
         {review && <FootballReviewNote review={review} />}
 
-        {hold && <QcHoldNotice hold={hold} canJump={Boolean(longAssetId)} />}
-
-        {panel.editableChapter && (
-          <section className="space-y-3 rounded-xl border border-amber-400/30 bg-amber-400/[.07] p-4">
-            <h3 className="font-semibold text-amber-100">Chưa dựng được video</h3>
-            <p className="text-sm leading-relaxed">{panel.scriptIssues?.join(" ") || error || "Kiểm tra nội dung chương trước khi dựng lại."}</p>
-            <Link href={`/chapters/${panel.chapterId}#edit-held`} className="btn-primary flex min-h-11 items-center justify-center">
-              Sửa chương và dựng lại
-            </Link>
+        {isHeldAtScript && (
+          <section className="vh-warn">
+            <h3><TriangleAlert size={ICON_SIZE} aria-hidden="true" />Chưa dựng được video</h3>
+            <p>{scriptNote || "Kịch bản bị giữ lại trước khi dựng. Mở chương để sửa, rồi dựng lại."}</p>
           </section>
         )}
 
-        {showsErrorNotice(panel, error, Boolean(hold)) && error && <ErrorNotice message={error} />}
-
-        <div className="flex gap-3">
-          {longAssetId && <ScoreTile label="Điểm QC" value={scores?.qc ?? null} />}
-          <ScoreTile label="Lần chấm kịch bản gần nhất" value={scores?.doctor ?? null} />
-        </div>
+        {wait && (
+          <section className="vh-warn">
+            <h3><TriangleAlert size={ICON_SIZE} aria-hidden="true" />{WAIT_COPY[wait.kind].label}</h3>
+            <p>{WAIT_COPY[wait.kind].guide}</p>
+            <p>Đã xong {wait.done}/{wait.total}.</p>
+          </section>
+        )}
 
         <MetadataHoldNotice issues={panel.metadataIssues} />
 
-        {/* Key riêng từng khối: hai con anh em cùng key={video.id} làm router.refresh nhân bản cụm nút (RCA PANEL-DUP-KEY). */}
-        <PanelActions
-          key={`actions-${video.id}`}
-          videoId={video.id}
-          assetId={longAssetId}
-          metadataIssues={panel.metadataIssues}
-          canApprove={canApprove}
-          canRerender={!panel.editableChapter && tools.includes("rerender")}
-          canRepublish={canRepublish}
-          discards={discards}
-          canRequc={tools.includes("requc")}
-        />
+        {hold && <QcHoldNotice hold={hold} canJump={Boolean(longAssetId)} />}
 
-        {!panel.editableChapter && <PanelTools key={`tools-${video.id}`} videoId={video.id} tools={tools} />}
+        {!isHeldAtScript && showsErrorNotice(panel, error, Boolean(hold)) && error && <ErrorNotice message={error} />}
 
-        {offersFeedback && <OwnerFeedback chapterId={panel.chapterId} />}
+        {isInMachine && (
+          <div className="vh-progress">
+            <p><b data-tone="run">{percent}%</b> {video.live ?? "Đang xếp hàng chờ dựng"}</p>
+            <span className="vh-meter" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-label="Tiến độ dựng"><i style={{ width: `${percent}%` }} /></span>
+            <p className="vh-muted">Dựng xong, video tự chuyển lên “Chờ bạn”. Máy không tự đăng.</p>
+          </div>
+        )}
 
-        <PanelShorts shorts={shorts} legacyShortId={video.youtubeShortId} />
+        <Stats stats={stats} />
 
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm lg:gap-y-1.5 lg:text-xs">
-          {facts.map(([k, v]) => (
-            <div key={k} className="contents"><dt className="text-muted">{k}</dt><dd className="min-w-0 truncate" title={v}>{v}</dd></div>
-          ))}
-        </dl>
-
-        <nav className="grid grid-cols-2 gap-2 border-t border-border pt-3 text-sm lg:flex lg:flex-wrap lg:gap-1.5 lg:text-xs" aria-label="Mở công cụ">
-          <Link href={`/videos/${video.id}`} className="btn-secondary inline-flex items-center justify-center gap-1.5 !px-2.5 !py-1 max-lg:!min-h-12 lg:justify-start"><Workflow className="size-3.5" aria-hidden="true" /> Tiến trình</Link>
-          <Link href={`/studio/pipeline/${video.id}`} className="btn-secondary inline-flex items-center justify-center gap-1.5 !px-2.5 !py-1 max-lg:!min-h-12 lg:justify-start"><Grid2x2 className="size-3.5" aria-hidden="true" /> Phân cảnh</Link>
-          <Link href={videoEditorHref({ videoId: video.id, life })} className="btn-secondary inline-flex items-center justify-center gap-1.5 !px-2.5 !py-1 max-lg:!min-h-12 lg:justify-start"><Film className="size-3.5" aria-hidden="true" /> Dựng phim</Link>
-          {video.youtubeVideoId && (
-            <a href={`https://studio.youtube.com/video/${video.youtubeVideoId}/edit`} target="_blank" rel="noreferrer" className="btn-secondary inline-flex items-center justify-center gap-1.5 !px-2.5 !py-1 max-lg:!min-h-12 lg:justify-start">
-              <ExternalLink className="size-3.5" aria-hidden="true" /> YouTube Studio
-            </a>
-          )}
+        <nav className="vh-links" aria-label="Mở công cụ">
+          <Link href={`/videos/${video.id}`} className="vh-btn">Tiến trình</Link>
+          <Link href={`/studio/pipeline/${video.id}`} className="vh-btn">Phân cảnh</Link>
+          <Link href={videoEditorHref({ videoId: video.id, life })} className="vh-btn">Dựng phim</Link>
         </nav>
+
+        {/* Key riêng từng khối: hai con anh em cùng key={video.id} làm router.refresh nhân bản cụm nút (RCA PANEL-DUP-KEY). */}
+        <details key={`tools-${video.id}`} className="vh-details">
+          <summary>Công cụ khác và góp ý</summary>
+          <div>
+            {!panel.editableChapter && <PanelTools videoId={video.id} tools={tools} />}
+            {offersFeedback && <OwnerFeedback chapterId={panel.chapterId} />}
+            <PanelShorts shorts={shorts} legacyShortId={video.youtubeShortId} />
+          </div>
+        </details>
+
+        <WideDetails summary="Thông tin">
+          <dl className="vh-facts">{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+        </WideDetails>
+
+        <div key={`actions-${video.id}`} className="vh-acts">
+          {mainLink && (
+            <Link href={mainLink.href} target={mainLink.isExternal ? "_blank" : undefined} rel={mainLink.isExternal ? "noreferrer" : undefined} className="vh-btn vh-main">
+              {mainLink.isExternal && <ExternalLink size={ICON_SIZE} aria-hidden="true" />}{mainLink.label}
+            </Link>
+          )}
+          <PanelActions
+            videoId={video.id}
+            assetId={longAssetId}
+            metadataIssues={panel.metadataIssues}
+            canApprove={canApprove}
+            canRerender={canRerender}
+            isRerenderMain={isRerenderMain}
+            canRepublish={canRepublish}
+            discards={discards}
+            canRequc={tools.includes("requc")}
+          />
+        </div>
       </div>
     </article>
   );
 }
 
-/**
- * Lý do đã có khối riêng (QC giữ, metadata chưa đạt) thì không lặp trong khung lỗi.
- * @param panel - chương sửa được và lỗi metadata của video
- * @param error - lỗi đang lưu
- * @param hasHold - đã hiện khối "Vì sao bị giữ"
- * @returns còn cần khung lỗi
- */
 function showsErrorNotice(panel: { editableChapter: boolean; metadataIssues: readonly string[] | null }, error: string | null, hasHold: boolean): boolean {
   if (panel.editableChapter || !error) {
     return false;
@@ -156,8 +232,7 @@ function showsErrorNotice(panel: { editableChapter: boolean; metadataIssues: rea
   return !shownElsewhere.has(id);
 }
 
-/** Lỗi: nhãn + cách sửa tiếng Việt là dòng chính; chuỗi gốc kỹ thuật gập trong "Chi tiết lỗi gốc". */
-function ErrorNotice({ message }: { message: string }) {
+function ErrorNotice({ message }: Readonly<{ message: string }>) {
   const cls = classifyVideoError(message);
   const review = cls.id === QC_REVIEW_CLASS || cls.id === METADATA_HOLD_CLASS;
   const Icon = review ? TriangleAlert : CircleAlert;
@@ -182,7 +257,7 @@ function ErrorNotice({ message }: { message: string }) {
  * @param props - lý do giữ và có bản xuất để nhảy tới không
  * @returns khối lý do giữ
  */
-export function QcHoldNotice({ hold, canJump }: { hold: ReturnType<typeof describeQcHold>; canJump: boolean }) {
+export function QcHoldNotice({ hold, canJump }: Readonly<{ hold: ReturnType<typeof describeQcHold>; canJump: boolean }>) {
   const hiddenIssues = hold.totalIssues - hold.issues.length;
   const hasReason = hold.belowThreshold || hold.aiNote || hold.issues.length > 0;
   return (
@@ -209,14 +284,10 @@ export function QcHoldNotice({ hold, canJump }: { hold: ReturnType<typeof descri
   );
 }
 
-/** Player bản xuất long.mp4; chưa có thì ảnh bìa; chưa có cả bìa thì chữ báo. */
-function Media({ videoId, assetId, poster }: { videoId: number; assetId: number | null; poster: string | undefined }) {
-  if (assetId) return (
+function Player({ videoId, assetId, poster }: Readonly<{ videoId: number; assetId: number; poster: string | undefined }>) {
+  return (
     <video key={assetId} data-qc-player controls preload="none" poster={poster} className="size-full" src={`/api/videos/${videoId}/long.mp4?v=${assetId}`}>
       <track kind="captions" />
     </video>
   );
-  // eslint-disable-next-line @next/next/no-img-element -- ảnh YouTube hoặc GitHub Release qua redirect
-  if (poster) return <img src={poster} alt="" className="size-full object-cover opacity-80" />;
-  return <div className="grid size-full place-items-center text-xs text-muted">Chưa có bản xuất</div>;
 }

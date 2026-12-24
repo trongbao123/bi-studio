@@ -2,7 +2,7 @@ import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { channelName } from "@/lib/channel-filter";
 import type { VideoPanelData } from "@/lib/studio";
-import { formatDuration } from "@/app/videos/video-row";
+import { durationText } from "@/app/videos/hub-row";
 import { videoTitle } from "@/components/studio-cards";
 import { formatPublishSlot } from "./video-detail";
 
@@ -55,7 +55,7 @@ interface VideoHeaderProps {
  */
 export function VideoHeader({ card, now }: VideoHeaderProps) {
   const channel = channelName(card.channel);
-  const length = spokenDuration(card.durationSec) ?? formatDuration(card.durationSec);
+  const length = spokenDuration(card.durationSec) ?? durationText(card.durationSec);
   const slot = card.publishAt ? `hẹn đăng ${formatPublishSlot(new Date(card.publishAt), now)}` : null;
   const facts = [channel, length ? `dài ${length}` : null, `mã video #${card.id}`, card.youtubeVideoId ? null : slot].filter(Boolean);
 

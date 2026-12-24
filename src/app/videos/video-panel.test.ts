@@ -6,10 +6,13 @@ vi.mock("@/lib/home-queries", () => ({ reviewScores: vi.fn(async () => new Map()
 vi.mock("@/lib/crew/qc-score", () => ({ loadQcThresholds: vi.fn(async () => ({ pass: 90 })) }));
 vi.mock("./hub-client", () => ({ PanelActions: () => null, PanelTools: () => null }));
 vi.mock("./panel-sheet", () => ({ QcJumpButton: () => null }));
+vi.mock("./load-hub", () => ({ loadHubWaits: vi.fn(() => Promise.resolve(new Map())) }));
 vi.mock("./panel-shorts", () => ({ PanelShorts: () => null }));
 vi.mock("@/components/flow/rewrite-hold-notice", () => ({ RewriteHoldNotice: () => null }));
 
 import { videoPanel } from "@/lib/studio";
+import { HubWaitKind } from "./enums/HubWaitKind.enum";
+import { loadHubWaits } from "./load-hub";
 import { VideoPanel } from "./video-panel";
 
 /** Video đang giữ lại chờ chủ kênh duyệt — đúng trạng thái panel bị vẽ lặp cụm nút trên production (#10014). */
@@ -95,4 +98,13 @@ it("AC-1 cho sửa chương bị giữ ngay khi chưa có bản xuất", async (
   const panel = await VideoPanel({ id: HELD_VIDEO_CARD.id });
   expect(containsText(panel, "Sửa chương")).toBe(true);
   expect(findByClass(panel, "aspect-video")).toBeNull();
+});
+
+it("AC-5 video chờ vẽ ảnh nói rõ cần mở trình duyệt, không nói máy đang dựng", async () => {
+  vi.mocked(loadHubWaits).mockResolvedValueOnce(new Map([[HELD_VIDEO_CARD.id, { kind: HubWaitKind.Art, done: 3, total: 4 }]]));
+  vi.mocked(videoPanel).mockResolvedValue({ ...HELD_PANEL, longAssetId: null, card: { ...HELD_VIDEO_CARD, status: "queued" } } as never);
+  const panel = await VideoPanel({ id: HELD_VIDEO_CARD.id });
+
+  expect(containsText(panel, "Chờ vẽ ảnh")).toBe(true);
+  expect(containsText(panel, "Máy không tự đăng")).toBe(false);
 });

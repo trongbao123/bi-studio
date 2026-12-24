@@ -166,6 +166,13 @@ describe("A2 Bỏ bản tin này", () => {
     expect(render(false)).toContain("Trả về");
   });
 
+  it("AC-7: bản tin quá hạn thì Bỏ bản tin là nút chính", () => {
+    const render = (canApprove: boolean) => renderToStaticMarkup(createElement(PanelActions, { videoId: 9, assetId: 5, canApprove, canRerender: false, canRepublish: false, discards: true }));
+
+    expect(render(false)).toContain("btn-primary");
+    expect(render(true).match(/btn-primary/gu)).toHaveLength(1);
+  });
+
   it("hàng duyệt: đổi chữ cho bong-da", () => {
     const video = { id: 9, assetId: 5, title: "t", channel: "bong-da", error: "", score: null };
     const html = renderToStaticMarkup(createElement(ApprovalRow, { video }));

@@ -5,8 +5,8 @@ type ShortStatus = CompanionShorts["status"] | CompanionShorts["clips"][number][
 
 const SHORT_STATUS: Record<ShortStatus, { label: string; tone: string }> = {
   queued: { label: "Chờ làm", tone: "text-muted" },
-  preparing: { label: "Đang cắt", tone: "text-cyan-300" },
-  uploading: { label: "Đang tải lên", tone: "text-cyan-300" },
+  preparing: { label: "Đang cắt", tone: "text-[var(--ui-run)]" },
+  uploading: { label: "Đang tải lên", tone: "text-[var(--ui-run)]" },
   published: { label: "Đã lên", tone: "text-emerald-300" },
   held: { label: "Giữ lại", tone: "text-amber-300" },
   reconcile: { label: "Đang đối soát", tone: "text-amber-300" },

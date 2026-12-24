@@ -6,12 +6,10 @@ import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
 const MOBILE_QUERY = "(max-width: 1023px)";
-const DESKTOP_CLASS = "lg:sticky lg:top-[calc(var(--bar-h,56px)+12px)] lg:block";
-const SHEET_OPEN_CLASS = "max-lg:fixed max-lg:inset-x-0 max-lg:top-0 max-lg:bottom-[var(--tabbar-h)] max-lg:z-50 max-lg:flex max-lg:flex-col max-lg:bg-background max-lg:pt-[env(safe-area-inset-top)]";
 
 /**
- * Vỏ panel chi tiết video: từ lg trở lên là cột phải như cũ; dưới lg là tờ phủ toàn màn hình, chỉ hiện khi URL có `?v=`
- * (chủ kênh đã chạm một video) và đóng được bằng nút X hoặc phím Esc — Esc/`closeHref` bỏ `v` khỏi URL.
+ * Vỏ panel chi tiết video: từ lg trở lên là cột phải dính; dưới lg là tờ phủ toàn màn hình, chỉ hiện khi URL có `?v=`
+ * (chủ kênh đã chạm một video) và đóng được bằng nút quay lại hoặc phím Esc — Esc/`closeHref` bỏ `v` khỏi URL.
  */
 export function PanelSheet({ open, closeHref, children }: { open: boolean; closeHref: string; children: React.ReactNode }) {
   const router = useRouter();
@@ -25,13 +23,13 @@ export function PanelSheet({ open, closeHref, children }: { open: boolean; close
   }, [open, closeHref, router]);
 
   return (
-    <aside aria-label="Chi tiết video" className={`${DESKTOP_CLASS} ${open ? SHEET_OPEN_CLASS : "max-lg:hidden"}`}>
-      <div className="flex items-center gap-1 border-b border-border px-2 py-1 lg:hidden">
-        <Link href={closeHref} scroll={false} className="flex min-h-12 items-center gap-2 rounded-xl px-3 text-base font-semibold active:bg-white/10" aria-label="Quay lại danh sách video">
-          <ArrowLeft className="size-5" aria-hidden="true" /> Danh sách
+    <aside aria-label="Chi tiết video" className="vh-panel" data-open={open}>
+      <div className="vh-sheetbar">
+        <Link href={closeHref} scroll={false} className="vh-btn" aria-label="Quay lại danh sách video">
+          <ArrowLeft size={18} aria-hidden="true" /> Danh sách
         </Link>
       </div>
-      <div className="max-lg:min-h-0 max-lg:flex-1 max-lg:overflow-y-auto max-lg:overscroll-contain">{children}</div>
+      {children}
     </aside>
   );
 }

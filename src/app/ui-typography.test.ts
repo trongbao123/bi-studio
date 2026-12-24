@@ -95,3 +95,19 @@ describe("cỡ chữ và điều khiển của các màn đã đổi (AC-8)", ()
     expect(small).toEqual([]);
   });
 });
+
+describe("trang Video (UI-VIDEOS)", () => {
+  it("AC-11: không chữ nào dưới 15px trong CSS của trang", () => {
+    const css = readFileSync(path.join(APP_DIR, "videos/videos.css"), "utf8");
+    const small = [...css.matchAll(/(?:font-size:\s*|--ui-t4:\s*)([\d.]+)px/g)].map((match) => Number(match[1])).filter((size) => size < 15);
+
+    expect(css).toContain("--ui-t4: 15px");
+    expect(small).toEqual([]);
+  });
+
+  it("AC-11: không select gốc, không dòng eslint-disable trong mã của trang", () => {
+    const offenders = sourcesIn("videos").filter(({ text }) => /<select[\s>]|eslint-disable/u.test(text)).map(({ file }) => file);
+
+    expect(offenders).toEqual([]);
+  });
+});
