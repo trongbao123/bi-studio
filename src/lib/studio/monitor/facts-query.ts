@@ -1,14 +1,15 @@
 import { and, count, desc, eq, gte, inArray, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { appSettings, chapters, series, videos } from "@/db/schema";
-import { loadCliStatus } from "@/lib/ai/cli-status";
+import { CLI_STATUS_KEY, loadCliStatus } from "@/lib/ai/cli-status";
+import { IMAGE_ROUTING_KEY } from "@/lib/ai/routing";
 import { studioAiPaused } from "@/lib/ai/studio-pause";
-import { readBrowserSeen } from "@/lib/browser-presence";
+import { BROWSER_SEEN_KEY, readBrowserSeen } from "@/lib/browser-presence";
 import { withoutRunningLegacyEdit } from "@/lib/crew/manual-edit-lease";
 import { FOOTBALL_CHANNEL_KEY } from "@/lib/football/football-story";
 import { isHistoryStory } from "@/lib/story/history";
 import { LIFE_GENRE } from "@/lib/story/life";
-import { WEB_WRITE_CHAPTER_STATUS } from "@/lib/story/constants/web-writer.constant";
+import { WEB_WRITE_CHAPTER_STATUS, WEB_WRITE_LOG_KEY } from "@/lib/story/constants/web-writer.constant";
 import { lifeWritesOnWeb } from "@/lib/story/web-writer";
 import { readWebWriteLog } from "@/lib/story/web-writer-log";
 import { WEB_ARTIST_ITEM_PREFIX } from "@/lib/web-artist/constants/web-artist.constant";
@@ -23,6 +24,8 @@ import {
 } from "./constants/monitor.constant";
 import type { MonitorFacts, MonitorVideo } from "./monitor.types";
 import { artByVideo, type SettingRow, textByVideo, withoutStaleArtWait } from "./web-work";
+
+const WATCHED_SETTING_KEYS = [BROWSER_SEEN_KEY, CLI_STATUS_KEY, IMAGE_ROUTING_KEY, WEB_WRITE_LOG_KEY];
 
 const UNFINISHED_STATUSES = [STATUS_QUEUED, STATUS_RENDERING, STATUS_FAILED, STATUS_HELD, STATUS_AWAITING_APPROVAL];
 
@@ -99,14 +102,16 @@ export async function loadMonitorFacts(now: Date): Promise<MonitorFacts> {
 }
 
 /**
- * Dấu hiệu rẻ để biết trang có cần đọc lại không: lần ghi cuối của video và cài đặt, kèm phút hiện tại vì chờ lâu cũng đổi nội dung.
+ * Dấu hiệu rẻ để biết trang có cần đọc lại không: lần ghi cuối của video và các khoá cài đặt trang này đọc, kèm phút hiện tại vì chờ lâu cũng đổi nội dung.
  * @param now - bây giờ
  * @returns dấu hiệu so sánh được
  */
 export async function loadMonitorRevision(now: Date) {
+  const isWebWork = or(sql`starts_with(${appSettings.key}, ${WEB_ARTIST_ITEM_PREFIX})`, sql`starts_with(${appSettings.key}, ${WEB_TEXT_RECORD_PREFIX})`);
+  const isWatched = or(inArray(appSettings.key, WATCHED_SETTING_KEYS), isWebWork);
   const [videoRows, settingRows] = await Promise.all([
     db().select({ changedAt: sql<string | null>`max(${videos.updatedAt})::text`, total: count() }).from(videos),
-    db().select({ changedAt: sql<string | null>`max(${appSettings.updatedAt})::text`, total: count() }).from(appSettings),
+    db().select({ changedAt: sql<string | null>`max(${appSettings.updatedAt})::text`, total: count() }).from(appSettings).where(isWatched),
   ]);
   const minute = Math.floor(now.getTime() / MS_PER_MINUTE);
   const videoMark = videoRows.at(0);

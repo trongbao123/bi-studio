@@ -2,7 +2,8 @@ import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { appSettings } from "@/db/schema";
 
-const BROWSER_SEEN_KEY = "web_browser_seen";
+/** Khoá `app_settings` giữ mốc Chrome. */
+export const BROWSER_SEEN_KEY = "web_browser_seen";
 
 const WRITE_INTERVAL_MS = 60_000;
 
