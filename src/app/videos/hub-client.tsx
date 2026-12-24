@@ -397,7 +397,7 @@ export function PanelActions({ videoId, canApprove, assetId, canRerender, canRep
         {canRequc && (
           <button type="button" disabled={pending || requc.pending} onClick={() => requc.run("requc")}
             aria-label="Chấm QC lại" title="Chấm QC lại" className={`btn-secondary ${ACTION_BUTTON} ${canApprove ? ICON_ONLY_MOBILE : ""}`}>
-            {requc.pending ? <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> : <ScanSearch className="size-3.5" aria-hidden="true" />} <span className={canApprove ? "max-lg:sr-only" : ""}>Chấm QC lại</span>
+            {requc.pending ? <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> : <ScanSearch className="size-3.5" aria-hidden="true" />} <span className={canApprove ? "max-lg:sr-only" : ""}>Chấm QC</span>
           </button>
         )}
         {canRepublish && (
