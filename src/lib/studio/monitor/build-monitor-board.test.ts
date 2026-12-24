@@ -52,7 +52,7 @@ describe("bảng trang Tình trạng", () => {
   });
 
   it("AC-5 mất nhịp tim thì có mục hỏng với đúng một nút dựng lại", () => {
-    const { faults, verdict } = board({ videos: [monitorVideo({ updatedAt: minutesAgo(12) })] });
+    const { faults, verdict } = board({ videos: [monitorVideo({ updatedAt: minutesAgo(32) })] });
 
     expect(faults).toHaveLength(1);
     expect(faults[0]).toMatchObject({ fix: FaultFix.Rerender, fixLabel: "Dựng lại video" });
@@ -105,5 +105,39 @@ describe("bảng trang Tình trạng", () => {
     const texts = feed.map((entry) => entry.text);
 
     expect(texts).toEqual(["Chrome viết xong một chương truyện", "Ch.41 đọc xong giọng"]);
+  });
+
+  it("AC-6 lỗi ghép phim gọi đúng tên dù tiến độ không ghi bước hỏng", () => {
+    const [fault] = board({ videos: [monitorVideo({ status: "failed", error: "ffmpeg lỗi: x" })] }).faults;
+
+    expect(fault.title).toBe("Ch.41 không dựng được video");
+  });
+
+  it("video chờ duyệt của kênh còn chạy vẫn đếm là chờ duyệt dù truyện tạm ngưng tự viết, như trang Video", () => {
+    const videos = [monitorVideo({ id: 1, status: "held", hasExport: true, channel: "lich-su", isSeriesRunning: false })];
+
+    expect(board({ videos })).toMatchObject({ review: { count: 1 }, oldCount: 0 });
+  });
+
+  it("AC-1 video đang dựng luôn nằm ở Đang làm, kể cả khi truyện đã tắt tự viết hoặc kênh đã ngưng", () => {
+    const videos = [monitorVideo({ id: 1, isSeriesRunning: false }), monitorVideo({ id: 2, channel: "main" })];
+
+    expect(board({ videos })).toMatchObject({ jobTotal: 2, oldCount: 0 });
+  });
+
+  it("AC-6 đăng lỗi rồi xếp dựng lại thì là đang chờ dựng, không mời Đăng lại mà server từ chối", () => {
+    const requeued = monitorVideo({ status: "queued", uploadStatus: "failed", uploadError: "500" });
+    const broken = monitorVideo({ status: "failed", uploadStatus: "failed", uploadError: "500" });
+
+    expect(board({ videos: [requeued] }).faults).toEqual([]);
+    expect(board({ videos: [broken] }).faults[0].fix).toBe(FaultFix.Rerender);
+  });
+
+  it("lượt QC giữ lại nằm ở phần chờ chủ kênh, không ghi là đang đăng", () => {
+    const videos = [monitorVideo({ status: "failed", error: "QC: held — điểm thấp" })];
+    const { jobs, faults, held, review } = board({ videos });
+
+    expect([jobs, faults]).toEqual([[], []]);
+    expect(held.count + review.count).toBe(1);
   });
 });

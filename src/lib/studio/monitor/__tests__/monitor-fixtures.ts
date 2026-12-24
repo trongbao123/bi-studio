@@ -37,5 +37,5 @@ export function monitorVideo(patch: Partial<MonitorVideo> = {}): MonitorVideo {
  * @returns dữ liệu mẫu
  */
 export function monitorFacts(patch: Partial<MonitorFacts> = {}): MonitorFacts {
-  return { videos: [], browserSeenAt: minutesAgo(1), isPaused: false, writeQueue: 0, writeLog: [], cli: {}, limitedModels: [], ...patch };
+  return { videos: [], browserSeenAt: minutesAgo(1), isPaused: false, writeQueue: 0, writeLog: [], cli: {}, ...patch };
 }

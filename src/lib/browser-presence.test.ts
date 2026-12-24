@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { touchBrowserSeen } from "./browser-presence";
 
-const writes = vi.hoisted(() => vi.fn(async () => undefined));
+const writes = vi.hoisted(() => vi.fn(() => Promise.resolve()));
 vi.mock("@/db", () => ({ db: () => ({ insert: () => ({ values: () => ({ onConflictDoUpdate: writes }) }) }) }));
 
 beforeEach(() => writes.mockClear());

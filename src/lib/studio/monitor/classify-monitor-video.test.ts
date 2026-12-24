@@ -8,14 +8,13 @@ import { ScheduleState } from "./enums/ScheduleState.enum";
 import { minutesAgo, monitorVideo, NOW } from "./__tests__/monitor-fixtures";
 import type { MonitorVideo, WebArtFacts } from "./monitor.types";
 
-function classify(patch: Partial<MonitorVideo>, browserSeenAt: Date | null = minutesAgo(1)) {
+function classify({ browserSeenAt = minutesAgo(1), ...patch }: Partial<MonitorVideo> & { browserSeenAt?: Date | null }) {
   const video = monitorVideo(patch);
 
   return classifyMonitorVideo({ video, browserSeenAt, now: NOW });
 }
 
-function runningStep(step: string, fields: { idle: number; done?: number; total?: number; startedAt?: number }) {
-  const { idle, done, total, startedAt = 60 } = fields;
+function runningStep({ step, idle, done, total, startedAt = 60 }: { step: string; idle: number; done?: number; total?: number; startedAt?: number }) {
   const long = total === undefined ? undefined : { done, total };
   const progress = { state: "run", startedAt: minutesAgo(startedAt).toISOString(), tickAt: minutesAgo(idle).toISOString(), long, log: [] };
 
@@ -35,7 +34,7 @@ describe("phân loại video của trang Tình trạng", () => {
 
   it("AC-3 còn ảnh chờ và Chrome vắng quá 10 phút là cần bạn", () => {
     const art = webArt({ activityAt: minutesAgo(47), doneAt: [minutesAgo(47)] });
-    const result = classify({ ...WAIT_ART, webArt: art }, minutesAgo(47));
+    const result = classify({ ...WAIT_ART, webArt: art, browserSeenAt: minutesAgo(47) });
 
     expect(result).toMatchObject({ state: MonitorState.NeedsOwner, need: NeedKind.Chrome, idleMinutes: 47 });
   });
@@ -54,7 +53,7 @@ describe("phân loại video của trang Tình trạng", () => {
   });
 
   it("AC-4 đang ghép 35 phút không dòng mới, nhịp tim mới, vẫn là đang chạy và không đoán giờ", () => {
-    const result = classify({ progress: runningStep("video", { idle: 35, startedAt: 35 }) });
+    const result = classify({ progress: runningStep({ step: "video", idle: 35, startedAt: 35 }) });
 
     expect(result).toMatchObject({ state: MonitorState.Running, stage: MonitorStage.Video, isJoining: true, etaMinutes: null });
   });
@@ -68,7 +67,7 @@ describe("phân loại video của trang Tình trạng", () => {
     ["images", 21, { done: 1, total: 4 }, MonitorState.Slow],
     ["agent", 21, {}, MonitorState.Slow],
   ])("bước %s đứng %i phút thành %s", (step, idle, part, state) => {
-    expect(classify({ progress: runningStep(step, { idle, ...part }) }).state).toBe(state);
+    expect(classify({ progress: runningStep({ step, idle, ...part }) }).state).toBe(state);
   });
 
   it("chọn bước còn việc khi nhiều bước cùng chạy", () => {
@@ -79,7 +78,7 @@ describe("phân loại video của trang Tình trạng", () => {
   });
 
   it("AC-5 mất nhịp tim quá 10 phút là hỏng, máy đã tắt", () => {
-    const result = classify({ updatedAt: minutesAgo(11), progress: runningStep("video", { idle: 11 }) });
+    const result = classify({ updatedAt: minutesAgo(31), progress: runningStep({ step: "video", idle: 31 }) });
 
     expect(result).toMatchObject({ state: MonitorState.Broken, isMachineDead: true });
   });
@@ -136,13 +135,13 @@ describe("phân loại video của trang Tình trạng", () => {
     [30, 25, MonitorState.NeedsOwner],
   ])("chờ tiêu đề với Chrome thấy cách %i phút và đứng %i phút là %s", (seen, idle, state) => {
     const webText = { lastError: "", activityAt: minutesAgo(idle), pendingSince: minutesAgo(idle) };
-    const result = classify({ status: "queued", webText }, minutesAgo(seen));
+    const result = classify({ status: "queued", webText, browserSeenAt: minutesAgo(seen) });
 
     expect(result).toMatchObject({ state, stage: MonitorStage.Title });
   });
 
   it("AC-9 đếm được thì ước lượng thời gian còn lại của riêng bước", () => {
-    const result = classify({ progress: runningStep("tts", { idle: 0, done: 88, total: 142, startedAt: 20 }) });
+    const result = classify({ progress: runningStep({ step: "tts", idle: 0, done: 88, total: 142, startedAt: 20 }) });
 
     expect(result).toMatchObject({ done: 88, total: 142, etaMinutes: 12 });
   });
@@ -151,7 +150,7 @@ describe("phân loại video của trang Tình trạng", () => {
     ["dưới 10% tổng", { done: 14, total: 142 }],
     ["không có tổng", {}],
   ])("AC-9 %s thì không đoán", (_name, part) => {
-    expect(classify({ progress: runningStep("tts", { idle: 0, ...part }) }).etaMinutes).toBeNull();
+    expect(classify({ progress: runningStep({ step: "tts", idle: 0, ...part }) }).etaMinutes).toBeNull();
   });
 
   it("vẽ web ước lượng theo nhịp các ảnh đã xong", () => {

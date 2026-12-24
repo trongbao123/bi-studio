@@ -111,6 +111,22 @@ export function liveSummary(p: VideoProgress | null | undefined): { live: string
   return { live, pct };
 }
 
+/** Thang phần trăm của tiến độ. */
+const LIVE_PERCENT_SCALE = 100;
+
+/**
+ * Tỉ lệ tiến độ 0–1 thành phần trăm nguyên để hiện.
+ * @param ratio - tỉ lệ, null khi chưa biết
+ * @returns phần trăm làm tròn, null khi chưa biết
+ */
+export function livePercent(ratio: number | null): number | null {
+  if (ratio === null) {
+    return null;
+  }
+
+  return Math.round(ratio * LIVE_PERCENT_SCALE);
+}
+
 export type VideoKind = "episode" | "internal" | "short";
 
 /** Ảnh bìa thẻ: thumbnail; chương nội bộ không có thumbnail thì lấy ảnh cảnh đầu tiên đã vẽ (long-img-N.jpg nhỏ nhất). */
@@ -310,7 +326,6 @@ export function toVideoCard({ episodeChapters, meta, progress, assets, ...v }: V
 
 /** Số video chờ duyệt / lỗi mỗi nhóm hiện ở "Việc cần làm". */
 const TODO_GROUP_LIMIT = 8;
-/** Lấy dư để sau khi tách nhóm (`splitTodoVideos`) mỗi nhóm vẫn đủ `TODO_GROUP_LIMIT`. */
 const TODO_FETCH_HEADROOM = 4;
 const TODO_VIDEO_FETCH = TODO_GROUP_LIMIT * TODO_FETCH_HEADROOM;
 

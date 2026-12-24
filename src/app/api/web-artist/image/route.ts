@@ -1,3 +1,4 @@
+import { touchBrowserSeen } from "@/lib/browser-presence";
 import { WEB_IMAGE_CONTENT_TYPES, WEB_IMAGE_MAX_BYTES } from "@/lib/web-artist/constants/web-artist.constant";
 import { completeWebImage } from "@/lib/web-artist/queue";
 import { WebArtistInputError } from "@/lib/web-artist/web-artist-input-error";
@@ -55,6 +56,7 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   try {
+    await touchBrowserSeen(new Date());
     const result = await completeWebImage({ videoId, file, bytes, contentType });
 
     return Response.json({ ok: true, ...result });

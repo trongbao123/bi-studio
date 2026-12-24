@@ -1,3 +1,4 @@
+import { touchBrowserSeen } from "@/lib/browser-presence";
 import { WEB_ARTIST_RETRY_AFTER_MS } from "@/lib/web-artist/constants/web-artist.constant";
 import { claimNextWebImage, dispatchReadyWebArt } from "@/lib/web-artist/queue";
 import { isWebArtistPrimary } from "@/lib/web-artist/routing";
@@ -15,6 +16,7 @@ const IDLE_CLAIM = { job: null, waiting: 0, retryAfterMs: WEB_ARTIST_RETRY_AFTER
  */
 export async function POST(): Promise<Response> {
   try {
+    await touchBrowserSeen(new Date());
     await dispatchReadyWebArt();
     const isPrimary = await isWebArtistPrimary();
     const claim = isPrimary ? await claimNextWebImage() : IDLE_CLAIM;

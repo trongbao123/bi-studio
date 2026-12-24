@@ -1,3 +1,4 @@
+import { touchBrowserSeen } from "@/lib/browser-presence";
 import { ensurePromptPack } from "@/lib/prompts/store";
 import { claimNextWebText } from "@/lib/web-text/queue";
 
@@ -9,6 +10,7 @@ const STATUS_SERVER_ERROR = 500;
  */
 export async function POST(): Promise<Response> {
   try {
+    await touchBrowserSeen(new Date());
     await ensurePromptPack();
     const claim = await claimNextWebText();
 
