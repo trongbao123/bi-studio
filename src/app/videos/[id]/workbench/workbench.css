@@ -110,8 +110,9 @@
 .wb-btn:hover { background: var(--wb-panel-2); }
 .wb-icon-btn { width: 30px; padding: 0; justify-content: center; }
 .wb-ghost { border-color: transparent; color: var(--wb-muted); }
-.wb-cta { background: var(--wb-cta); border-color: var(--wb-cta); color: var(--cta-fg, #1b1208); font-weight: 700; height: 32px; padding: 0 var(--wb-s4); }
-.wb-cta:hover { background: color-mix(in srgb, var(--wb-cta) 85%, white); }
+/* `.wb-root button` ép màu chữ thừa kế nên nút chính phải mạnh hơn nó, không thì chữ trắng trên nền kem. */
+.wb-root .wb-cta { background: var(--wb-cta); border-color: var(--wb-cta); color: var(--ui-cta-fg, #1b1208); font-weight: 700; height: 32px; padding: 0 var(--wb-s4); }
+.wb-root .wb-cta:hover { background: color-mix(in srgb, var(--wb-cta) 85%, white); }
 .wb-btn:disabled,
 .wb-btn[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
 .wb-spin { animation: wb-spin 0.9s linear infinite; }
@@ -400,7 +401,7 @@
 .wb-legacy button { transition: none; }
 .wb-legacy .ve-tabs button { color: var(--wb-muted); }
 .wb-legacy .ve-save,
-.wb-legacy .ve-suggestion button { display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: var(--wb-r); border: 1px solid var(--wb-line-strong); background: var(--wb-accent); color: #fff; font-weight: 600; }
+.wb-legacy .ve-suggestion button { display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: var(--wb-r); border: 1px solid var(--wb-line-strong); background: var(--wb-accent); color: var(--ui-cta-fg, #1b1208); font-weight: 600; }
 .wb-legacy h2 { margin: 0; font-size: 15px; font-weight: 600; }
 .wb-legacy h3, .wb-legacy legend { font-size: 13.5px; margin: 0; }
 .wb-body .ve-history { border: 1px solid var(--wb-line); border-radius: var(--wb-r); padding: var(--wb-s2) var(--wb-s3); }
