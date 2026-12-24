@@ -6,6 +6,8 @@ import { reviewScores } from "@/lib/home-queries";
 import type { LiveStats } from "@/lib/live/types";
 import { readVideoInsightsSnapshot, type VideoInsightsSnapshot } from "@/lib/video-insights-snapshot";
 import { readStatsSnapshot } from "@/lib/youtube-stats";
+import { TAB_GROUPS } from "./constants/video-hub.constant";
+import { HubTab } from "./enums/HubTab.enum";
 import { boardColumns, HubBoard } from "./hub-board";
 import { buildCalendar } from "./hub-calendar";
 import { HubCalendarView } from "./hub-calendar-view";
@@ -101,8 +103,10 @@ function activeVideo(query: HubQuery, order: number[]): number | null {
 async function HubContent({ query: requested }: Readonly<{ query: HubQuery }>) {
   const [{ all, filtered }, stats, insights] = await Promise.all([loadHub(requested), readStatsSnapshot(), readVideoInsightsSnapshot()]);
   const now = new Date();
-  const isOpenStopped = filtered.some((item) => item.video.id === requested.open && item.isStopped);
-  const query = { ...requested, isExpanded: requested.isExpanded || isOpenStopped };
+  const tabGroups = TAB_GROUPS[requested.tab];
+  const opened = filtered.find((item) => item.video.id === requested.open);
+  const isOpenFolded = requested.tab !== HubTab.Todo && opened?.isStopped === true && tabGroups.includes(opened.group);
+  const query = { ...requested, isExpanded: requested.isExpanded || isOpenFolded };
   const canFold = !query.search && query.seriesId === null;
   const hubList = buildHubList({ items: filtered, tab: query.tab, page: query.page, isExpanded: query.isExpanded, canFold });
   const order = query.isBoard ? boardColumns({ items: filtered, query }).flatMap((column) => column.cards.map((item) => item.video.id)) : hubList.order;

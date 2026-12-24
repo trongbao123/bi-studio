@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { CALENDAR_NARROW_DAYS } from "./constants/video-hub.constant";
-import type { HubCalendar, HubDay, HubSlot } from "./hub-calendar";
+import type { HubCalendar, HubDay, HubPublishSlot } from "./hub-calendar";
 import { hubHref, type HubQuery } from "./hub-query";
 
 interface CalendarProps {
@@ -8,7 +8,7 @@ interface CalendarProps {
   query: HubQuery;
 }
 
-function Slot({ slot, href, isAlone }: Readonly<{ slot: HubSlot; href: string; isAlone: boolean }>) {
+function Slot({ slot, href, isAlone }: Readonly<{ slot: HubPublishSlot; href: string; isAlone: boolean }>) {
   return (
     <Link href={href} scroll={false} className="vh-slotlink" title={`${slot.chapter} · ${slot.state}`}>
       <span className="vh-slot">{slot.time} {slot.chapter}</span>
@@ -18,7 +18,7 @@ function Slot({ slot, href, isAlone }: Readonly<{ slot: HubSlot; href: string; i
   );
 }
 
-function Day({ day, openHref }: Readonly<{ day: HubDay; openHref: (slot: HubSlot) => string }>) {
+function Day({ day, openHref }: Readonly<{ day: HubDay; openHref: (slot: HubPublishSlot) => string }>) {
   const isAlone = day.slots.length === 1;
 
   return (
@@ -36,7 +36,7 @@ function Day({ day, openHref }: Readonly<{ day: HubDay; openHref: (slot: HubSlot
  * @returns khối lịch
  */
 export function HubCalendarView({ calendar, query }: Readonly<CalendarProps>) {
-  const openHref = (slot: HubSlot) => hubHref({ query, change: { open: slot.id, page: query.page, isBoard: false, isExpanded: query.isExpanded } });
+  const openHref = (slot: HubPublishSlot) => hubHref({ query, change: { open: slot.id, page: query.page, isBoard: false, isExpanded: query.isExpanded } });
   const hiddenOnNarrow = calendar.days.slice(CALENDAR_NARROW_DAYS).flatMap((day) => day.slots);
   const later = [...hiddenOnNarrow.map((slot) => ({ slot, isNarrowOnly: true })), ...calendar.later.map((slot) => ({ slot, isNarrowOnly: false }))];
 

@@ -9,7 +9,7 @@ import { buildPercent, chapterLabel, dayMonth, hasStatus } from "./hub-row";
 const WEEKDAY_NAMES = { CN: "CN", T2: "Thứ 2", T3: "Thứ 3", T4: "Thứ 4", T5: "Thứ 5", T6: "Thứ 6", T7: "Thứ 7" };
 
 /** Một video hẹn đăng. */
-export interface HubSlot {
+export interface HubPublishSlot {
   /** Video. */
   id: number;
   /** "19:00". */
@@ -33,7 +33,7 @@ export interface HubDay {
   /** Là hôm nay. */
   isToday: boolean;
   /** Video trong ngày, sớm trước. */
-  slots: HubSlot[];
+  slots: HubPublishSlot[];
 }
 
 /** Lịch đăng. */
@@ -41,7 +41,7 @@ export interface HubCalendar {
   /** 7 ngày kể từ hôm nay. */
   days: HubDay[];
   /** Video hẹn sau 7 ngày. */
-  later: HubSlot[];
+  later: HubPublishSlot[];
 }
 
 interface ScheduledItem {
@@ -79,7 +79,7 @@ function slotState({ item: { video, group, wait }, isOnAir }: { item: HubItem; i
   return { state, tone: HubTone.Ok };
 }
 
-function toSlot({ item, at, now }: ScheduledItem & { now: Date }): HubSlot {
+function toSlot({ item, at, now }: ScheduledItem & { now: Date }): HubPublishSlot {
   const time = clockVn(at);
   const date = dayMonth(at);
   const chapter = chapterLabel(item.video);

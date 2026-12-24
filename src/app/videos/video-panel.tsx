@@ -37,7 +37,6 @@ const ICON_SIZE = 18;
 /** Điểm hiện một chữ số thập phân. */
 const SCORE_DECIMALS = 10;
 
-/** Phần trăm của tiến độ 0–1. */
 const QC_ENGINE_LABELS: Record<NonNullable<VideoPanelData["qcEngine"]>, string> = { cpu: "Máy GitHub", kaggle: "Kaggle" };
 
 function timeText(iso: string): string {
@@ -83,7 +82,7 @@ function panelFacts({ card, qcEngine, updatedAt }: VideoPanelData): [string, str
     ["Mã video", `#${card.id}`],
     ["YouTube", card.ytPrivacy],
     ["Máy chấm QC", qcEngine && QC_ENGINE_LABELS[qcEngine]],
-    [card.youtubeVideoId ? "Đăng lúc" : "Hẹn đăng", card.publishAt && timeText(card.publishAt)],
+    [youtubeIdOf(card) ? "Đăng lúc" : "Hẹn đăng", card.publishAt && timeText(card.publishAt)],
     ["Cập nhật", timeText(updatedAt)],
   ];
 

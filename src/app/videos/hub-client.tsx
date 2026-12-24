@@ -7,6 +7,7 @@ import type { ActionState } from "@/app/actions";
 import { rerenderAction, retryPublishAction } from "@/app/actions";
 import { approveVideo, returnVideo } from "@/app/studio/actions";
 import { bulkPublishQuestion, confirmMetadataPublish } from "@/lib/story/metadata-hold";
+import { usesEnterItself } from "./keyboard-target";
 import { useVideoTool, VideoToolResultNote, VIDEO_TOOL_COPY } from "@/components/flow/video-tools";
 import type { VideoToolId } from "@/lib/flow/video-tools";
 import { FootballDiscardConfirm } from "@/components/football-discard";
@@ -55,10 +56,6 @@ function isTyping(target: EventTarget | null) {
 }
 
 /** Bấm nút panel theo `data-hotkey` — phím tắt và chuột đi chung một đường, không viết thao tác thứ hai. */
-function isControl(target: EventTarget | null): boolean {
-  return target instanceof Element && target.closest("a, button, input, summary") !== null;
-}
-
 function pressHotkeyButton(key: string) {
   const button = document.querySelector<HTMLButtonElement>(`[data-hotkey="${key}"]:not(:disabled)`);
   button?.click();
@@ -126,12 +123,17 @@ export function VideoHub({ order, active, filterQuery, metadataPending = [], rer
     };
     const next = () => move(index + 1);
     const previous = () => move(index - 1);
+    const openProgress = ({ target }: KeyboardEvent) => {
+      const isTaken = target instanceof Element && usesEnterItself(target);
+
+      return !isTaken && onActive((id) => router.push(`/videos/${id}`));
+    };
     const shortcuts = new Map<string, (event: KeyboardEvent) => boolean>([
       ["j", next], ["arrowdown", next], ["k", previous], ["arrowup", previous],
       ["x", () => onActive(toggle)],
       ["a", () => pressHotkeyButton("approve")],
       ["r", () => pressHotkeyButton("return")],
-      ["enter", (event) => !isControl(event.target) && onActive((id) => router.push(`/videos/${id}`))],
+      ["enter", openProgress],
       ["escape", escape],
     ]);
     const onKey = (event: KeyboardEvent) => {
