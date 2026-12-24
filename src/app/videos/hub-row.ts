@@ -1,10 +1,10 @@
-/** Chữ và số của một dòng video. Thuần, theo giờ Việt Nam. */
 import { videoTitle } from "@/components/studio-cards";
 import { assetUrl } from "@/lib/asset-url";
 import { describeFootballDeadline, type FootballReview } from "@/lib/football/edition-review";
 import { formatCount } from "@/lib/format-count";
 import { clockVn, vnDayIndex } from "@/lib/home-schedule";
 import { thumbTextOf } from "@/lib/home/recent-videos";
+import type { LiveStats, YtStatsMap } from "@/lib/live/types";
 import type { HubCard, VideoCard } from "@/lib/studio";
 import { NO_VALUE_TEXT } from "@/lib/studio/constants/metric-tone.constant";
 import type { MetricTone } from "@/lib/studio/enums/MetricTone.enum";
@@ -19,27 +19,22 @@ import { HubGroup } from "./enums/HubGroup.enum";
 import { HubTone } from "./enums/HubTone.enum";
 import { HubWaitKind } from "./enums/HubWaitKind.enum";
 import type { HubItem, HubWait } from "./hub-model";
-import { classifyVideoError, shortReason } from "./video-error";
+import { classifyVideoError, UNKNOWN_CLASS } from "./video-error";
 
-/** Số ô màu dự phòng cho ảnh bìa. */
-const TILES = ["a", "b", "c", "d"];
+const FALLBACK_TILE = "a";
 
-/** File ảnh bìa thật; ảnh cảnh không làm bìa. */
+const TILES = [FALLBACK_TILE, "b", "c", "d"];
+
 const COVER_FILE = "thumbnail.jpg";
 
-/** Phần trăm của tiến độ 0–1. */
 const PERCENT = 100;
 
-/** Giây trong một giờ. */
 const SECONDS_PER_HOUR = 3600;
 
-/** Giây trong một phút. */
 const SECONDS_PER_MINUTE = 60;
 
-/** Ghi số không thêm số 0 đứng trước. */
 const PLAIN_NUMBER = "numeric";
 
-/** Cách ghi ngày/tháng ngắn theo giờ Việt Nam. */
 const DAY_MONTH_FORMAT = new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", day: PLAIN_NUMBER, month: PLAIN_NUMBER });
 
 /** Nhãn chữ trạng thái kèm màu. */
@@ -133,7 +128,7 @@ export interface HubRowInput {
  * @returns tiêu đề video đã duyệt, chưa có thì tiêu đề chương
  */
 export function hubTitle(video: VideoCard & Pick<HubCard, "publishTitle">): string {
-  return video.publishTitle?.trim() || videoTitle(video);
+  return trimmed(video.publishTitle) ?? videoTitle(video);
 }
 
 /**
@@ -144,8 +139,8 @@ export function hubThumb(video: VideoCard & Pick<HubCard, "thumbText">): HubThum
   const isOwnCover = video.hasThumb && video.thumbFile === COVER_FILE;
   const uploaded = isOwnCover ? assetUrl(video.id, video.thumbFile, video.thumbVersion) : null;
   const src = video.ytThumb ?? uploaded;
-  const text = video.thumbText?.trim() || thumbTextOf(video.chapterTitle);
-  const tile = TILES[video.id % TILES.length]!;
+  const text = trimmed(video.thumbText) ?? thumbTextOf(video.chapterTitle);
+  const tile = TILES.at(video.id % TILES.length) ?? FALLBACK_TILE;
 
   return { src, text, tile };
 }
@@ -199,18 +194,17 @@ export function dayMonth(date: Date): string {
 }
 
 /**
- * @param video - thẻ video
- * @param now - bây giờ
+ * @param input - thẻ video và bây giờ
  * @returns giờ hẹn: hôm nay ghi giờ, khác ngày thêm ngày, quá hạn ghi số ngày
  */
-export function whenText(video: Pick<VideoCard, "publishAt" | "status">, now: Date): HubWhen {
+export function whenText({ video, now }: { video: Pick<VideoCard, "publishAt" | "status">; now: Date }): HubWhen {
   if (!video.publishAt) {
     return { text: "Chưa hẹn", isLate: false };
   }
 
   const at = new Date(video.publishAt);
   const isPast = at.getTime() <= now.getTime();
-  if (isPast && video.status !== RenderStatus.Published) {
+  if (isPast && !hasStatus({ video, status: RenderStatus.Published })) {
     const late = lateText(vnDayIndex(now) - vnDayIndex(at));
 
     return { text: late, isLate: true };
@@ -223,28 +217,74 @@ export function whenText(video: Pick<VideoCard, "publishAt" | "status">, now: Da
   return { text, isLate: false };
 }
 
-/**
- * @param days - số ngày đã quá giờ hẹn
- * @returns chữ báo trễ
- */
 function lateText(days: number): string {
   const text = days > 0 ? `Quá ${days} ngày` : "Quá giờ hẹn";
 
   return text;
 }
 
+interface WhyInput {
+  item: HubItem;
+  doctor: number | null;
+}
+
+function trimmed(value: string | null): string | null {
+  const text = value?.trim();
+
+  return text === "" ? null : (text ?? null);
+}
+
 /**
- * @param text - chữ trạng thái
- * @returns nhãn đến lượt chủ kênh
+ * @param input - thẻ video và trạng thái cần so
+ * @returns video đang ở đúng trạng thái đó
  */
+export function hasStatus({ video, status }: { video: Pick<VideoCard, "status">; status: VideoCard["status"] }): boolean {
+  return video.status === status;
+}
+
+function rowReason(error: string | null): string {
+  if (!error) {
+    return "";
+  }
+
+  const { id, label } = classifyVideoError(error);
+
+  return id === UNKNOWN_CLASS ? error : label;
+}
+
+/**
+ * @param video - thẻ video
+ * @returns phần trăm đã dựng, số nguyên
+ */
+export function buildPercent({ pct }: Pick<VideoCard, "pct">): number {
+  return Math.round((pct ?? 0) * PERCENT);
+}
+
+/**
+ * @param video - thẻ video
+ * @returns mã YouTube của bản đã đăng; Short đăng riêng dùng mã Short
+ */
+export function youtubeIdOf(video: Pick<VideoCard, "status" | "youtubeVideoId" | "youtubeShortId">): string | null {
+  const isPublished = hasStatus({ video, status: RenderStatus.Published });
+  const shortId = isPublished ? video.youtubeShortId : null;
+
+  return video.youtubeVideoId ?? shortId;
+}
+
+/**
+ * @param input - lượt xem đã đồng bộ và mã YouTube
+ * @returns lượt xem; undefined khi video chưa có trong bản đồng bộ
+ */
+export function syncedViews({ stats, youtubeId }: { stats: Pick<LiveStats, "videos">; youtubeId: string }): number | undefined {
+  const viewsById: Partial<YtStatsMap> = stats.videos;
+
+  return viewsById[youtubeId]?.views;
+}
+
 function yours(text: string): HubLabel {
   return { text, tone: HubTone.Accent };
 }
 
-/**
- * @param video - video dựng xong hoặc bị giữ, đã có bản xuất
- * @returns câu nói vì sao cần xem
- */
 function reviewSub(video: HubCard): string {
   if (video.metadataPending) {
     return "Thẻ chưa đạt";
@@ -256,10 +296,6 @@ function reviewSub(video: HubCard): string {
   return sub;
 }
 
-/**
- * @param wait - việc đang chờ trình duyệt
- * @returns vướng gì và câu phụ
- */
 function browserWhy(wait: HubWait): { why: HubLabel; sub: string } {
   const isArt = wait.kind === HubWaitKind.Art;
   const label = isArt ? WEB_ARTIST_STATE_LABEL : WEB_TEXT_HEADING;
@@ -270,9 +306,16 @@ function browserWhy(wait: HubWait): { why: HubLabel; sub: string } {
 }
 
 /**
- * @param doctor - điểm Script Doctor
- * @returns vướng gì và câu phụ
+ * @param input - video và đã có bản xuất chưa
+ * @returns bị giữ ở khâu kịch bản, chưa dựng; Short và video tải lên lỗi có lý do khác
  */
+export function isScriptHeld({ video, hasExport }: { video: Pick<VideoCard, "status" | "shortClip" | "uploadStatus">; hasExport: boolean }): boolean {
+  const isHeld = REVIEW_STATUSES.includes(video.status);
+  const hasOtherCause = Boolean(video.shortClip) || video.uploadStatus === FAILED_UPLOAD_STATUS;
+
+  return isHeld && !hasExport && !hasOtherCause;
+}
+
 function scriptWhy(doctor: number | null): { why: HubLabel; sub: string } {
   const why = yours("Kịch bản bị giữ");
   const sub = doctor === null ? "Cần sửa chương" : `Doctor ${Math.round(doctor)}`;
@@ -280,71 +323,51 @@ function scriptWhy(doctor: number | null): { why: HubLabel; sub: string } {
   return { why, sub };
 }
 
-/**
- * @param placed - video chờ chủ kênh
- * @param doctor - điểm Script Doctor
- * @returns vướng gì và câu phụ
- */
-function waitingWhy({ video, wait }: HubItem, doctor: number | null): { why: HubLabel; sub: string } {
+function waitingWhy({ item: { video, wait }, doctor }: WhyInput): { why: HubLabel; sub: string } {
   if (wait) {
     return browserWhy(wait);
   }
 
-  if (!video.hasExport) {
+  if (isScriptHeld({ video, hasExport: video.hasExport })) {
     return scriptWhy(doctor);
   }
 
-  const isApprovable = canOwnerApprove(video);
+  const isApprovable = video.hasExport && canOwnerApprove(video);
   const label = isApprovable ? "Chờ bạn xem" : "Đang giữ lại";
   const why = yours(label);
-  const held = video.error ? shortReason(video.error) : "";
+  const held = rowReason(video.error);
   const sub = isApprovable ? reviewSub(video) : held;
 
   return { why, sub };
 }
 
-/**
- * @param video - video lỗi
- * @returns loại lỗi
- */
 function failedWhy(video: HubCard): { why: HubLabel; sub: string } {
-  const label = video.error ? classifyVideoError(video.error).label : "Lỗi dựng";
+  const { id, label, fix } = classifyVideoError(video.error ?? "");
   const why = { text: label, tone: HubTone.Bad };
-  const sub = canOwnerApprove(video) ? "Xem rồi duyệt được" : "Lỗi dựng";
+  const detail = id === UNKNOWN_CLASS ? rowReason(video.error) : fix;
+  const sub = canOwnerApprove(video) ? "Xem rồi duyệt được" : detail;
 
   return { why, sub };
 }
 
-/**
- * @param video - video chờ đăng
- * @returns chờ đăng hay đăng lỗi
- */
 function readyWhy(video: HubCard): { why: HubLabel; sub: string } {
   if (video.uploadStatus !== FAILED_UPLOAD_STATUS) {
     return { why: yours("Chờ đăng"), sub: "" };
   }
 
   const why = { text: "Đăng lỗi", tone: HubTone.Bad };
-  const sub = video.error ? shortReason(video.error) : "";
+  const sub = rowReason(video.error);
 
   return { why, sub };
 }
 
-/**
- * @param video - video của máy
- * @returns đang dựng hay chờ dựng, kèm bước
- */
 function runningWhy(video: HubCard): { why: HubLabel; sub: string } {
-  const text = video.status === RenderStatus.Rendering ? "Đang dựng" : "Chờ dựng";
+  const text = hasStatus({ video, status: RenderStatus.Rendering }) ? "Đang dựng" : "Chờ dựng";
   const why = { text, tone: HubTone.Run };
 
   return { why, sub: video.live ?? "" };
 }
 
-/**
- * @param review - bản tin bóng đá chờ duyệt
- * @returns còn duyệt được hay đã quá hạn, kèm hạn đăng và số cảnh báo
- */
 function editionWhy(review: FootballReview): { why: HubLabel; sub: string } {
   const why = review.expired ? { text: "Quá hạn đăng", tone: HubTone.Bad } : yours("Chờ bạn xem");
   const deadline = describeFootballDeadline(review);
@@ -353,21 +376,19 @@ function editionWhy(review: FootballReview): { why: HubLabel; sub: string } {
   return { why, sub };
 }
 
-/** Cách nói "vướng gì" theo khối. */
-const GROUP_WHY: Record<HubGroup, (placed: HubItem, doctor: number | null) => { why: HubLabel | null; sub: string }> = {
+const GROUP_WHY: Record<HubGroup, (input: WhyInput) => { why: HubLabel | null; sub: string }> = {
   [HubGroup.Waiting]: waitingWhy,
-  [HubGroup.Failed]: ({ video }) => failedWhy(video),
-  [HubGroup.Ready]: ({ video }) => readyWhy(video),
-  [HubGroup.Running]: ({ video }) => runningWhy(video),
+  [HubGroup.Failed]: ({ item: { video } }) => failedWhy(video),
+  [HubGroup.Ready]: ({ item: { video } }) => readyWhy(video),
+  [HubGroup.Running]: ({ item: { video } }) => runningWhy(video),
   [HubGroup.Published]: () => ({ why: null, sub: "" }),
 };
 
 /**
- * @param insight - CTR, giữ chân đã đồng bộ
- * @param views - lượt xem đã đồng bộ
+ * @param input - CTR, giữ chân và lượt xem đã đồng bộ
  * @returns ba số đã định dạng, thiếu số hiện gạch
  */
-export function metricsOf(insight: VideoInsight | undefined, views: number | undefined): HubMetrics {
+export function metricsOf({ insight, views }: Pick<HubRowInput, "insight" | "views">): HubMetrics {
   const ctr = insight?.ctr ?? null;
   const min2 = insight?.min2 ?? null;
   const seen = views ?? insight?.views ?? null;
@@ -397,25 +418,20 @@ export function describeRow({ item, now, doctor, insight, views, review }: HubRo
   const publishedDay = group === HubGroup.Published && video.publishAt ? dayMonth(new Date(video.publishAt)) : null;
   const publishedText = publishedDay ? `đăng ${publishedDay}` : null;
   const isEdition = review && REVIEW_STATUSES.includes(video.status);
-  const { why, sub } = isEdition ? editionWhy(review) : GROUP_WHY[group](item, doctor);
-  const when = whenText(video, now);
-  const percent = Math.round((video.pct ?? 0) * PERCENT);
-  const metrics = metricsOf(insight, views);
+  const { why, sub } = isEdition ? editionWhy(review) : GROUP_WHY[group]({ item, doctor });
+  const when = whenText({ video, now });
+  const percent = buildPercent(video);
+  const metrics = metricsOf({ insight, views });
 
   return { id: video.id, title, thumb, chapter, series, duration, step, publishedText, why, sub, when, percent, metrics };
 }
 
-/**
- * @param videos - video chờ chủ kênh
- * @param now - bây giờ
- * @returns video có giờ hẹn gần nhất còn ở phía trước
- */
-function nearestUpcoming(videos: HubCard[], now: Date): HubCard | undefined {
-  const isAhead = (video: HubCard) => Date.parse(video.publishAt ?? "") > now.getTime();
-  const ahead = videos.filter(isAhead);
-  const sorted = ahead.sort((a, b) => Date.parse(a.publishAt!) - Date.parse(b.publishAt!));
+function nearestUpcoming({ videos, now }: { videos: HubCard[]; now: Date }): HubCard | undefined {
+  const dated = videos.map((video) => ({ video, time: Date.parse(video.publishAt ?? "") }));
+  const ahead = dated.filter(({ time }) => time > now.getTime());
+  const soonest = ahead.toSorted((a, b) => a.time - b.time).at(0);
 
-  return sorted[0];
+  return soonest?.video;
 }
 
 /**
@@ -426,8 +442,8 @@ export function summaryText({ items, now }: { items: HubItem[]; now: Date }): st
   const live = items.filter((item) => !item.isStopped);
   const waiting = live.filter((item) => item.group === HubGroup.Waiting).map((item) => item.video);
   const running = live.filter((item) => item.group === HubGroup.Running).length;
-  const next = nearestUpcoming(waiting, now);
-  const nearest = next ? `, hẹn đăng ${whenText(next, now).text}` : "";
+  const next = nearestUpcoming({ videos: waiting, now });
+  const nearest = next ? `, hẹn đăng ${whenText({ video: next, now }).text}` : "";
   const waitingText = waiting.length ? `${waiting.length} video chờ bạn${nearest}.` : "Không có video nào chờ bạn.";
   const text = running ? `${waitingText} ${running} video đang dựng.` : waitingText;
 

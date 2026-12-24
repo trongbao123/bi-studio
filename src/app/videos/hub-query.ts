@@ -1,9 +1,15 @@
-/** Bộ lọc trên địa chỉ trang Video. Thuần. */
 import { HubKind } from "./enums/HubKind.enum";
 import { HubTab } from "./enums/HubTab.enum";
 
-/** Số ký tự tối đa của ô tìm. */
 const SEARCH_LIMIT = 80;
+
+const TAB_ENTRIES = Object.values(HubTab).map((tab) => [tab, tab] as const);
+
+const TABS_BY_ID = new Map<string, HubTab>(TAB_ENTRIES);
+
+const KIND_ENTRIES = Object.values(HubKind).map((kind) => [kind, kind] as const);
+
+const KINDS_BY_ID = new Map<string, HubKind>(KIND_ENTRIES);
 
 /** Trang Video đang xem gì. */
 export interface HubQuery {
@@ -28,20 +34,12 @@ export interface HubQuery {
 /** Tham số địa chỉ Next đưa cho trang. */
 export type HubSearchParams = Record<string, string | string[] | undefined>;
 
-/**
- * @param value - tham số thô
- * @returns giá trị đầu tiên, rỗng khi vắng
- */
 function first(value: string | string[] | undefined): string {
   const single = Array.isArray(value) ? value[0] : value;
 
   return single ?? "";
 }
 
-/**
- * @param value - tham số thô
- * @returns số nguyên dương, null khi sai
- */
 function positive(value: string): number | null {
   const parsed = Math.floor(Number(value));
   const isValid = Number.isSafeInteger(parsed) && parsed > 0;
@@ -54,8 +52,8 @@ function positive(value: string): number | null {
  * @returns bộ lọc đã kẹp về giá trị hợp lệ
  */
 export function parseHubQuery(params: HubSearchParams): HubQuery {
-  const tab = Object.values(HubTab).find((value) => value === first(params.loc));
-  const kind = Object.values(HubKind).find((value) => value === first(params.kind));
+  const tab = TABS_BY_ID.get(first(params.loc));
+  const kind = KINDS_BY_ID.get(first(params.kind));
 
   const seriesText = first(params.series);
   const searchText = first(params.q);
@@ -73,11 +71,10 @@ export function parseHubQuery(params: HubSearchParams): HubQuery {
 
 /**
  * Địa chỉ giữ mọi bộ lọc, chỉ đổi phần truyền vào; trang, khung mở và phần gập về mặc định khi không truyền.
- * @param query - bộ lọc hiện tại
- * @param change - phần muốn đổi
+ * @param input - bộ lọc hiện tại và phần muốn đổi
  * @returns đường dẫn `/videos?…`
  */
-export function hubHref(query: HubQuery, change: Partial<HubQuery>): string {
+export function hubHref({ query, change }: { query: HubQuery; change?: Partial<HubQuery> }): string {
   const next: HubQuery = { ...query, page: 1, open: null, isExpanded: false, ...change };
   const entries: [string, string, boolean][] = [
     ["loc", next.tab, next.tab !== HubTab.Todo],
@@ -93,4 +90,24 @@ export function hubHref(query: HubQuery, change: Partial<HubQuery>): string {
   const text = new URLSearchParams(kept).toString();
 
   return text ? `/videos?${text}` : "/videos";
+}
+
+/**
+ * Bộ lọc phím J/K dùng khi mở video; dạng cột không có khung chi tiết nên mở ở danh sách Tất cả.
+ * @param input - bộ lọc và trang đang xem
+ * @returns phần sau dấu hỏi của địa chỉ
+ */
+export function keyboardQuery({ query, page }: { query: HubQuery; page: number }): string {
+  const change = query.isBoard ? { isBoard: false, tab: HubTab.All, isExpanded: true } : { page, isExpanded: query.isExpanded };
+  const [, search = ""] = hubHref({ query, change }).split("?");
+
+  return search;
+}
+
+/**
+ * @param query - bộ lọc
+ * @returns đang thu hẹp theo loại, truyện hoặc chữ tìm
+ */
+export function isNarrowedQuery(query: HubQuery): boolean {
+  return query.kind !== HubKind.All || query.seriesId !== null || Boolean(query.search);
 }

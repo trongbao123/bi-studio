@@ -12,6 +12,5 @@ export enum HubTab {
   Published = "published",
   /** Lỗi. */
   Failed = "failed",
-  /** Tất cả. */
   All = "all",
 }

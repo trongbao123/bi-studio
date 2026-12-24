@@ -3,22 +3,16 @@ import { MetricTone } from "@/lib/studio/enums/MetricTone.enum";
 import { HubWaitKind } from "./enums/HubWaitKind.enum";
 import { hubCard } from "./__tests__/hub-fixture";
 import { toHubItems, type HubWait } from "./hub-model";
-import { describeRow, hubTitle, summaryText } from "./hub-row";
+import { describeRow, hubTitle, summaryText, youtubeIdOf } from "./hub-row";
 import type { HubCard } from "@/lib/studio";
 
-/** 21:00 ngày 23/12 giờ Việt Nam. */
 const NOW = new Date("2026-12-23T14:00:00Z");
 
-/**
- * @param change - khoá đổi trên thẻ mẫu
- * @param wait - việc đang chờ trình duyệt
- * @returns mô tả dòng
- */
-function rowOf(change: Partial<HubCard>, wait?: HubWait) {
+function rowOf({ wait, ...change }: Partial<HubCard> & { wait?: HubWait }) {
   const waits = new Map(wait ? [[1, wait]] : []);
   const [item] = toHubItems({ cards: [hubCard(change)], waits });
 
-  return describeRow({ item: item!, now: NOW, doctor: 79, insight: undefined, views: undefined });
+  return describeRow({ item, now: NOW, doctor: 79, insight: undefined, views: undefined });
 }
 
 describe("tiêu đề và ảnh", () => {
@@ -53,9 +47,29 @@ describe("vướng gì", () => {
   });
 
   it("AC-5: chờ vẽ ảnh và chờ chữ hiện đúng nhãn", () => {
-    expect(rowOf({ status: "queued" }, { kind: HubWaitKind.Art, done: 1, total: 5 }).why?.text).toBe("Chờ vẽ ảnh");
-    expect(rowOf({ status: "queued" }, { kind: HubWaitKind.Art, done: 1, total: 5 }).sub).toContain("1/5 ảnh");
-    expect(rowOf({ status: "queued" }, { kind: HubWaitKind.Text, done: 0, total: 1 }).why?.text).toBe("Chờ chữ từ trình duyệt");
+    expect(rowOf({ status: "queued", wait: { kind: HubWaitKind.Art, done: 1, total: 5 } }).why?.text).toBe("Chờ vẽ ảnh");
+    expect(rowOf({ status: "queued", wait: { kind: HubWaitKind.Art, done: 1, total: 5 } }).sub).toContain("1/5 ảnh");
+    expect(rowOf({ status: "queued", wait: { kind: HubWaitKind.Text, done: 0, total: 1 } }).why?.text).toBe("Chờ chữ từ trình duyệt");
+  });
+});
+
+describe("vướng gì ở video lỗi và Short", () => {
+  it("AC-7: lỗi chưa phân loại vẫn hiện nguyên văn lý do trên dòng", () => {
+    const row = rowOf({ status: "failed", error: "Chép từ Neon (dữ liệu cũ), không tự render" });
+
+    expect(row.sub).toBe("Chép từ Neon (dữ liệu cũ), không tự render");
+  });
+
+  it("AC-7: Short bị giữ vì tải lên lỗi không bị ghi là kịch bản bị giữ", () => {
+    const row = rowOf({ status: "held", uploadStatus: "failed", error: "ffmpeg exited", shortClip: { title: "Short", score: null } });
+
+    expect(row.why?.text).toBe("Đang giữ lại");
+  });
+
+  it("AC-6: Short đã đăng dùng mã Short để tra lượt xem", () => {
+    expect(youtubeIdOf(hubCard({ status: "published", youtubeShortId: "s1" }))).toBe("s1");
+    expect(youtubeIdOf(hubCard({ status: "published", youtubeVideoId: "v1", youtubeShortId: "s1" }))).toBe("v1");
+    expect(youtubeIdOf(hubCard({ status: "held", youtubeShortId: "s1" }))).toBeNull();
   });
 });
 
@@ -63,7 +77,7 @@ describe("bản tin bóng đá", () => {
   const publishBy = new Date(NOW.getTime() + 60 * 60_000);
   const review = { publishBy, expired: false, warnings: ["Tin s5 không được đọc."], nowMs: NOW.getTime() };
   const [item] = toHubItems({ cards: [hubCard({ status: "awaiting_approval", hasExport: true })], waits: new Map() });
-  const editionRow = (expired: boolean) => describeRow({ item: item!, now: NOW, doctor: null, insight: undefined, views: undefined, review: { ...review, expired } });
+  const editionRow = (expired: boolean) => describeRow({ item, now: NOW, doctor: null, insight: undefined, views: undefined, review: { ...review, expired } });
 
   it("dòng ghi hạn đăng và số cảnh báo; quá hạn thì báo đỏ", () => {
     expect(editionRow(false).why?.text).toBe("Chờ bạn xem");
@@ -85,7 +99,7 @@ describe("số liệu đã đăng", () => {
   it("AC-6: tô theo ngưỡng, thiếu số hiện gạch", () => {
     const [item] = toHubItems({ cards: [hubCard({ status: "published", publishAt: "2026-12-21T12:00:00Z" })], waits: new Map() });
     const insight = { channel: "chuyen-doi", views: 74, impressions: null, ctr: 4.2, averageViewPercent: null, min2: 30 };
-    const row = describeRow({ item: item!, now: NOW, doctor: null, insight: insight as never, views: undefined });
+    const row = describeRow({ item, now: NOW, doctor: null, insight: insight as never, views: undefined });
 
     expect(row.metrics).toMatchObject({ views: "74", ctr: "4,2%", ctrTone: MetricTone.Good, min2Tone: MetricTone.Low });
     expect(rowOf({ status: "published" }).metrics).toMatchObject({ views: "—", ctr: "—", min2: "—" });

@@ -13,8 +13,8 @@ import { VideoHub } from "./hub-client";
 import { HubHeader, HubTabs } from "./hub-header";
 import { HubListView } from "./hub-list";
 import { buildHubList, countTabs, type HubItem, seriesFacets } from "./hub-model";
-import { hubHref, type HubQuery, parseHubQuery } from "./hub-query";
-import { describeRow, type HubRowModel, summaryText } from "./hub-row";
+import { hubHref, type HubQuery, keyboardQuery, parseHubQuery } from "./hub-query";
+import { describeRow, type HubRowModel, summaryText, syncedViews, youtubeIdOf } from "./hub-row";
 import { HubSkeleton, PanelSkeleton } from "./hub-skeleton";
 import { loadHub } from "./load-hub";
 import { PanelSheet } from "./panel-sheet";
@@ -39,7 +39,7 @@ const YOUTUBE_NOTICES: Record<string, { tone: string; text: string }> = {
  * @param props - tham số địa chỉ
  * @returns lời báo, null khi không có
  */
-async function YoutubeNotice({ searchParams }: { searchParams: SearchParams }) {
+async function YoutubeNotice({ searchParams }: Readonly<{ searchParams: SearchParams }>) {
   const { youtube } = await searchParams;
   const key = Array.isArray(youtube) ? youtube[0] : youtube;
   const notice = YOUTUBE_NOTICES[key ?? ""];
@@ -49,15 +49,10 @@ async function YoutubeNotice({ searchParams }: { searchParams: SearchParams }) {
 
 /** Đầu vào diễn giải các dòng đang hiện. */
 interface RowsInput {
-  /** Video đang hiện. */
   shown: HubItem[];
-  /** Lượt xem đã đồng bộ. */
   stats: LiveStats;
-  /** CTR, giữ chân đã đồng bộ. */
   insights: VideoInsightsSnapshot;
-  /** Bản tin bóng đá theo mã video. */
   reviews: ReadonlyMap<number, FootballReview>;
-  /** Bây giờ. */
   now: Date;
 }
 
@@ -69,10 +64,11 @@ async function describeShown({ shown, stats, insights, reviews, now }: RowsInput
   const ids = shown.map((item) => item.video.id);
   const scores = await reviewScores(ids);
   const toRow = (item: HubItem): [number, HubRowModel] => {
-    const { id, youtubeVideoId } = item.video;
+    const { id } = item.video;
+    const youtubeId = youtubeIdOf(item.video);
     const doctor = scores.get(id)?.doctor ?? null;
-    const insight = youtubeVideoId ? insights[youtubeVideoId] : undefined;
-    const views = youtubeVideoId ? stats.videos[youtubeVideoId]?.views : undefined;
+    const insight = youtubeId ? insights[youtubeId] : undefined;
+    const views = youtubeId ? syncedViews({ stats, youtubeId }) : undefined;
     const row = describeRow({ item, now, doctor, insight, views, review: reviews.get(id) });
 
     return [id, row];
@@ -102,22 +98,24 @@ function activeVideo(query: HubQuery, order: number[]): number | null {
  * @param props - bộ lọc đang dùng
  * @returns trang Video ở dạng danh sách hoặc dạng cột
  */
-async function HubContent({ query }: { query: HubQuery }) {
-  const [{ all, filtered }, stats, insights] = await Promise.all([loadHub(query), readStatsSnapshot(), readVideoInsightsSnapshot()]);
+async function HubContent({ query: requested }: Readonly<{ query: HubQuery }>) {
+  const [{ all, filtered }, stats, insights] = await Promise.all([loadHub(requested), readStatsSnapshot(), readVideoInsightsSnapshot()]);
   const now = new Date();
+  const isOpenStopped = filtered.some((item) => item.video.id === requested.open && item.isStopped);
+  const query = { ...requested, isExpanded: requested.isExpanded || isOpenStopped };
   const canFold = !query.search && query.seriesId === null;
   const hubList = buildHubList({ items: filtered, tab: query.tab, page: query.page, isExpanded: query.isExpanded, canFold });
-  const order = query.isBoard ? boardColumns(filtered, query).flatMap((column) => column.cards.map((item) => item.video.id)) : hubList.order;
+  const order = query.isBoard ? boardColumns({ items: filtered, query }).flatMap((column) => column.cards.map((item) => item.video.id)) : hubList.order;
   const active = activeVideo(query, order);
-  const shown = hubList.sections.flatMap((section) => section.items);
+  const shown = query.isBoard ? [] : hubList.sections.flatMap((section) => section.items);
   const reviews = await readFootballReviews(order);
   const rerenderBlocked = [...reviews.keys()];
   const republishBlocked = rerenderBlocked.filter((id) => reviews.get(id)?.expired);
   const rows = await describeShown({ shown, stats, insights, reviews, now });
   const metadataPending = filtered.filter((item) => item.video.metadataPending).map((item) => item.video.id);
   const counts = countTabs(filtered);
-  const closeHref = hubHref(query, { page: hubList.page, isExpanded: query.isExpanded });
-  const [, filterQuery = ""] = closeHref.split("?");
+  const closeHref = hubHref({ query, change: { page: hubList.page, isExpanded: query.isExpanded } });
+  const filterQuery = keyboardQuery({ query, page: hubList.page });
 
   return (
     <VideoHub order={order} active={active} filterQuery={filterQuery} metadataPending={metadataPending} rerenderBlocked={rerenderBlocked} republishBlocked={republishBlocked}>
@@ -149,7 +147,7 @@ async function HubContent({ query }: { query: HubQuery }) {
  * @param props - tham số địa chỉ
  * @returns trang Video theo bộ lọc trên địa chỉ
  */
-async function Hub({ searchParams }: { searchParams: SearchParams }) {
+async function Hub({ searchParams }: Readonly<{ searchParams: SearchParams }>) {
   await connection();
   const query = parseHubQuery(await searchParams);
 
@@ -161,7 +159,7 @@ async function Hub({ searchParams }: { searchParams: SearchParams }) {
  * @param props - tham số địa chỉ
  * @returns trang
  */
-export default function VideosPage({ searchParams }: PageProps<"/videos">) {
+export default function VideosPage({ searchParams }: Readonly<PageProps<"/videos">>) {
   return (
     <>
       <Suspense fallback={null}><YoutubeNotice searchParams={searchParams} /></Suspense>

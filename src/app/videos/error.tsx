@@ -8,7 +8,7 @@ import "./videos.css";
  * @param props - lỗi và hàm tải lại của Next
  * @returns khối báo lỗi
  */
-export default function VideosError({ error, retry }: { error: unknown; retry: () => void }) {
+export default function VideosError({ error, retry }: Readonly<{ error: unknown; retry: () => void }>) {
   useEffect(() => {
     console.error(error);
   }, [error]);

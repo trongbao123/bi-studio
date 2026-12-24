@@ -1,4 +1,3 @@
-/** Thẻ video mẫu cho test và harness chụp trạng thái. */
 import type { HubCard } from "@/lib/studio";
 
 /**

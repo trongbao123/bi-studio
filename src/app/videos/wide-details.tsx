@@ -2,7 +2,6 @@
 
 import { type ReactNode, useEffect, useRef } from "react";
 
-/** Màn đủ rộng để mở sẵn khối gập. */
 const WIDE_QUERY = "(min-width: 1700px)";
 
 /**
@@ -10,7 +9,7 @@ const WIDE_QUERY = "(min-width: 1700px)";
  * @param props - tên khối và nội dung
  * @returns khối gập
  */
-export function WideDetails({ summary, children }: { summary: string; children: ReactNode }) {
+export function WideDetails({ summary, children }: Readonly<{ summary: string; children: ReactNode }>) {
   const ref = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     if (ref.current && window.matchMedia(WIDE_QUERY).matches) {

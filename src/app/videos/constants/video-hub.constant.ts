@@ -1,8 +1,12 @@
 import type { VideoCard } from "@/lib/studio";
+import { RenderStatus } from "../[id]/timeline/enums/RenderStatus.enum";
 import { HubGroup } from "../enums/HubGroup.enum";
 import { HubKind } from "../enums/HubKind.enum";
 import { HubTab } from "../enums/HubTab.enum";
+import { WEB_ARTIST_STATE_LABEL } from "@/lib/web-artist/constants/web-artist.constant";
+import { WEB_TEXT_HEADING } from "@/lib/web-text/constants/web-text.constant";
 import { HubTone } from "../enums/HubTone.enum";
+import { HubWaitKind } from "../enums/HubWaitKind.enum";
 
 /** Số dòng một trang trong các tab trạng thái. */
 export const HUB_PAGE_SIZE = 20;
@@ -91,4 +95,13 @@ export const STATUS_LABELS: Record<VideoCard["status"], { label: string; tone: H
   ready: { label: "Chờ đăng", tone: HubTone.Accent },
   published: { label: "Đã đăng", tone: HubTone.Ok },
   failed: { label: "Lỗi dựng", tone: HubTone.Bad },
+};
+
+/** Trạng thái còn trong tay máy. */
+export const MACHINE_STATUSES: readonly VideoCard["status"][] = [RenderStatus.Queued, RenderStatus.Rendering];
+
+/** Lời chỉ việc khi video chờ trình duyệt của chủ kênh. */
+export const WAIT_COPY: Record<HubWaitKind, { label: string; guide: string }> = {
+  [HubWaitKind.Art]: { label: WEB_ARTIST_STATE_LABEL, guide: "Mở Chrome có cài extension để vẽ nốt ảnh. Đủ ảnh thì máy tự dựng tiếp." },
+  [HubWaitKind.Text]: { label: WEB_TEXT_HEADING, guide: "Mở Chrome có cài extension để viết tiêu đề, mô tả và thẻ. Đủ chữ thì máy tự dựng tiếp." },
 };

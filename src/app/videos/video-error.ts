@@ -16,7 +16,10 @@ export const QC_REVIEW_CLASS = "qc-review";
 /** Mã lỗi của video giữ vì metadata chưa đạt. */
 export const METADATA_HOLD_CLASS = "metadata-hold";
 
-const UNKNOWN: ErrorClass = { id: "unknown", label: "Lỗi khác", fix: "Mở video để xem chi tiết lỗi gốc" };
+/** Mã lỗi chưa phân loại được. */
+export const UNKNOWN_CLASS = "unknown";
+
+const UNKNOWN: ErrorClass = { id: UNKNOWN_CLASS, label: "Lỗi khác", fix: "Mở video để xem chi tiết lỗi gốc" };
 
 /** Secret lưu phiên đăng nhập của từng CLI AI (xem src/lib/ai/routing.ts `env` theo `cli`). */
 const AI_LOGIN_SECRET: Record<string, string> = { codex: "CODEX_AUTH_JSON (acc Pro, vẽ ảnh) hoặc CODEX_TEXT_AUTH_JSON (acc Plus, việc chữ)", gemini: "GEMINI_OAUTH_CREDS", claude: "CLAUDE_CODE_OAUTH_TOKEN" };

@@ -1,4 +1,3 @@
-/** Nhóm, đếm, gập truyện đã dừng và phân trang danh sách video. Thuần. */
 import { ACTIVE_CHANNELS } from "@/lib/story-flow/channels";
 import type { HubCard } from "@/lib/studio";
 import { HUB_PAGE_SIZE, TAB_GROUPS, TODO_PUBLISHED_LIMIT } from "./constants/video-hub.constant";
@@ -68,7 +67,6 @@ export interface HubListInput {
   canFold: boolean;
 }
 
-/** Khối ứng với trạng thái video khi không chờ trình duyệt. */
 const STATUS_GROUPS: Record<HubCard["status"], HubGroup> = {
   queued: HubGroup.Running,
   rendering: HubGroup.Running,
@@ -79,30 +77,29 @@ const STATUS_GROUPS: Record<HubCard["status"], HubGroup> = {
   failed: HubGroup.Failed,
 };
 
-/**
- * @param value - giờ ISO
- * @param fallback - số dùng khi chưa có giờ
- * @returns mốc thời gian để sắp xếp
- */
-function timeOf(value: string | null, fallback: number): number {
-  return value ? Date.parse(value) : fallback;
-}
+const UNSCHEDULED_LAST = Number.MAX_SAFE_INTEGER;
 
-/** Thứ tự trong khối: chờ bạn và đang dựng theo giờ hẹn gần nhất, đã đăng theo ngày mới nhất, còn lại video mới trước. */
-const GROUP_ORDER: Record<HubGroup, (a: HubItem, b: HubItem) => number> = {
-  [HubGroup.Waiting]: (a, b) => Number(b.video.isAutopilot) - Number(a.video.isAutopilot) || timeOf(a.video.publishAt, Number.MAX_SAFE_INTEGER) - timeOf(b.video.publishAt, Number.MAX_SAFE_INTEGER) || b.video.id - a.video.id,
-  [HubGroup.Running]: (a, b) => timeOf(a.video.publishAt, Number.MAX_SAFE_INTEGER) - timeOf(b.video.publishAt, Number.MAX_SAFE_INTEGER) || b.video.id - a.video.id,
-  [HubGroup.Ready]: (a, b) => b.video.id - a.video.id,
-  [HubGroup.Published]: (a, b) => timeOf(b.video.publishAt, 0) - timeOf(a.video.publishAt, 0) || b.video.id - a.video.id,
-  [HubGroup.Failed]: (a, b) => b.video.id - a.video.id,
+const publishTime = (value: string | null) => (value ? Date.parse(value) : null);
+
+const newestFirst = ({ video }: HubItem) => [-video.id];
+
+const soonestFirst = ({ video }: HubItem) => [publishTime(video.publishAt) ?? UNSCHEDULED_LAST, -video.id];
+
+const GROUP_SORT_KEYS: Record<HubGroup, (item: HubItem) => number[]> = {
+  [HubGroup.Waiting]: (item) => [-Number(item.video.isAutopilot), ...soonestFirst(item)],
+  [HubGroup.Running]: soonestFirst,
+  [HubGroup.Ready]: newestFirst,
+  [HubGroup.Published]: (item) => [-(publishTime(item.video.publishAt) ?? 0), ...newestFirst(item)],
+  [HubGroup.Failed]: newestFirst,
 };
 
-/**
- * @param video - thẻ video
- * @param waits - việc chờ trình duyệt theo video
- * @returns video đã xếp nhóm
- */
-function toItem(video: HubCard, waits: ReadonlyMap<number, HubWait>): HubItem {
+function compareKeys({ left, right }: { left: number[]; right: number[] }): number {
+  const differences = left.map((key, index) => key - (right[index] ?? 0));
+
+  return differences.find((difference) => difference !== 0) ?? 0;
+}
+
+function toItem({ video, waits }: { video: HubCard; waits: ReadonlyMap<number, HubWait> }): HubItem {
   const base = STATUS_GROUPS[video.status];
   const wait = base === HubGroup.Running ? (waits.get(video.id) ?? null) : null;
   const group = wait ? HubGroup.Waiting : base;
@@ -116,15 +113,14 @@ function toItem(video: HubCard, waits: ReadonlyMap<number, HubWait>): HubItem {
  * @returns video đã xếp nhóm, đúng thứ tự trong khối
  */
 export function toHubItems({ cards, waits }: { cards: HubCard[]; waits: ReadonlyMap<number, HubWait> }): HubItem[] {
-  const items = cards.map((video) => toItem(video, waits));
+  const items = cards.map((video) => toItem({ video, waits }));
 
-  return items.sort((a, b) => (a.group === b.group ? GROUP_ORDER[a.group](a, b) : a.group.localeCompare(b.group)));
+  const keyed = items.map((item) => ({ item, keys: GROUP_SORT_KEYS[item.group](item) }));
+  const ordered = keyed.toSorted((a, b) => a.item.group.localeCompare(b.item.group) || compareKeys({ left: a.keys, right: b.keys }));
+
+  return ordered.map(({ item }) => item);
 }
 
-/**
- * @param items - video đã xếp nhóm
- * @returns số video theo khối
- */
 function countGroups(items: HubItem[]): Record<HubGroup, number> {
   const counts = { [HubGroup.Waiting]: 0, [HubGroup.Running]: 0, [HubGroup.Ready]: 0, [HubGroup.Published]: 0, [HubGroup.Failed]: 0 };
   for (const item of items) {
@@ -192,7 +188,7 @@ export function buildHubList({ items, tab, page, isExpanded, canFold }: HubListI
   const hidden = countGroups(folded);
   const totals = countGroups(items);
   const isTodo = tab === HubTab.Todo;
-  const limitOf = (group: HubGroup) => (isTodo && group === HubGroup.Published ? TODO_PUBLISHED_LIMIT : undefined);
+  const limitOf = (group: HubGroup) => (isTodo && group === HubGroup.Published ? TODO_PUBLISHED_LIMIT : shown.length);
   const ordered = groups.flatMap((group) => shown.filter((item) => item.group === group).slice(0, limitOf(group)));
   const pages = isTodo ? 1 : Math.max(1, Math.ceil(ordered.length / HUB_PAGE_SIZE));
   const current = Math.min(page, pages);
@@ -206,4 +202,31 @@ export function buildHubList({ items, tab, page, isExpanded, canFold }: HubListI
   const order = onPage.map((item) => item.video.id);
 
   return { sections, order, page: current, pages, hidden, totals };
+}
+
+/** Những lời báo cần hiện quanh danh sách. */
+export interface HubListState {
+  /** Không tìm thấy video nào. */
+  isEmpty: boolean;
+  /** Không còn gì chờ chủ kênh. */
+  isIdle: boolean;
+  /** Khối không có dòng nào vì mọi video đang gập. */
+  foldedGroups: HubGroup[];
+}
+
+/**
+ * @param input - danh sách đã cắt, video khớp bộ lọc, tab và có đang thu hẹp không
+ * @returns lời báo cần hiện
+ */
+export function describeListState({ list, items, tab, isNarrowed }: { list: HubList; items: HubItem[]; tab: HubTab; isNarrowed: boolean }): HubListState {
+  const isTodo = tab === HubTab.Todo;
+  const groups = TAB_GROUPS[tab];
+  const hasRows = (group: HubGroup) => list.sections.some((section) => section.group === group);
+  const isCounted = (group: HubGroup) => isTodo && group === HubGroup.Ready;
+  const foldedGroups = groups.filter((group) => list.hidden[group] > 0 && !hasRows(group) && !isCounted(group));
+  const matched = isTodo ? items : items.filter((item) => groups.includes(item.group));
+  const isEmpty = matched.length === 0;
+  const isIdle = isTodo && !isNarrowed && !isEmpty && list.totals[HubGroup.Waiting] === 0;
+
+  return { isEmpty, isIdle, foldedGroups };
 }

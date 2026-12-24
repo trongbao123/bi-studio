@@ -1,6 +1,5 @@
 import { CALENDAR_DAYS } from "./constants/video-hub.constant";
 
-/** Số dòng của khung chờ. */
 const SKELETON_ROWS = 5;
 
 /**

@@ -1,16 +1,13 @@
-/** Đọc dữ liệu trang Video: số truy vấn cố định, không phụ thuộc số video. */
 import { viewChannel } from "@/lib/channel-filter";
-import { type HubCard, videoHubCards, type VideoKind } from "@/lib/studio";
+import { type VideoCard, videoHubCards, type VideoKind } from "@/lib/studio";
 import { webArtProgressForDisplay } from "@/lib/web-artist/queue";
 import { webTextProgress } from "@/lib/web-text/records";
-import { RenderStatus } from "./[id]/timeline/enums/RenderStatus.enum";
-import { HUB_ROW_LIMIT } from "./constants/video-hub.constant";
+import { HUB_ROW_LIMIT, MACHINE_STATUSES } from "./constants/video-hub.constant";
 import { HubKind } from "./enums/HubKind.enum";
 import { HubWaitKind } from "./enums/HubWaitKind.enum";
 import { type HubItem, type HubWait, toHubItems } from "./hub-model";
-import type { HubQuery } from "./hub-query";
+import { type HubQuery, isNarrowedQuery } from "./hub-query";
 
-/** Loại video của truy vấn theo bộ lọc. */
 const QUERY_KINDS: Record<HubKind, VideoKind | undefined> = {
   [HubKind.All]: undefined,
   [HubKind.Episode]: "episode",
@@ -30,8 +27,8 @@ export interface HubData {
  * @param cards - thẻ video
  * @returns việc đang chờ trình duyệt của video xếp hàng hoặc đang dựng
  */
-export async function loadHubWaits(cards: HubCard[]): Promise<Map<number, HubWait>> {
-  const ids = cards.filter((card) => card.status === RenderStatus.Queued || card.status === RenderStatus.Rendering).map((card) => card.id);
+export async function loadHubWaits(cards: readonly Pick<VideoCard, "id" | "status">[]): Promise<Map<number, HubWait>> {
+  const ids = cards.filter((card) => MACHINE_STATUSES.includes(card.status)).map((card) => card.id);
   if (!ids.length) {
     return new Map();
   }
@@ -51,7 +48,7 @@ export async function loadHubWaits(cards: HubCard[]): Promise<Map<number, HubWai
  */
 export async function loadHub(query: HubQuery): Promise<HubData> {
   const channel = await viewChannel();
-  const isFiltered = query.kind !== HubKind.All || query.seriesId !== null || Boolean(query.search);
+  const isFiltered = isNarrowedQuery(query);
   const filter = { channel, kind: QUERY_KINDS[query.kind], q: query.search, seriesId: query.seriesId, limit: HUB_ROW_LIMIT };
   const everyCard = videoHubCards({ channel, limit: HUB_ROW_LIMIT });
   const matchedCards = isFiltered ? videoHubCards(filter) : null;

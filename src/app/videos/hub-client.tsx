@@ -2,7 +2,7 @@
 
 import { CheckCheck, ListFilter, Loader2, RotateCcw, ScanSearch, Search, Send, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, useTransition } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import type { ActionState } from "@/app/actions";
 import { rerenderAction, retryPublishAction } from "@/app/actions";
 import { approveVideo, returnVideo } from "@/app/studio/actions";
@@ -16,7 +16,14 @@ import { isBulkAllowed } from "@/lib/football/edition-review";
 type Selection = { ids: Set<number>; toggle: (id: number) => void; clear: () => void; selectMany: (ids: number[], isSelected: boolean) => void };
 
 /** Bộ lọc, chế độ chọn và ô tìm trên điện thoại. */
-type Panels = { isFilterOpen: boolean; toggleFilter: () => void; isSelecting: boolean; toggleSelecting: () => void; isFinding: boolean; toggleFinding: () => void };
+interface Panels {
+  isFilterOpen: boolean;
+  toggleFilter: () => void;
+  isSelecting: boolean;
+  toggleSelecting: () => void;
+  isFinding: boolean;
+  toggleFinding: () => void;
+}
 
 const SelectionContext = createContext<Selection | null>(null);
 
@@ -48,6 +55,10 @@ function isTyping(target: EventTarget | null) {
 }
 
 /** Bấm nút panel theo `data-hotkey` — phím tắt và chuột đi chung một đường, không viết thao tác thứ hai. */
+function isControl(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest("a, button, input, summary") !== null;
+}
+
 function pressHotkeyButton(key: string) {
   const button = document.querySelector<HTMLButtonElement>(`[data-hotkey="${key}"]:not(:disabled)`);
   button?.click();
@@ -95,28 +106,40 @@ export function VideoHub({ order, active, filterQuery, metadataPending = [], rer
   }), [isFilterOpen, isSelecting, isFinding]);
 
   useEffect(() => {
+    const index = active === null ? -1 : order.indexOf(active);
+    const move = (next: number) => {
+      const target = order.at(Math.min(order.length - 1, Math.max(0, next)));
+      if (target !== undefined) open(target);
+
+      return target !== undefined;
+    };
+    const onActive = (run: (id: number) => void) => {
+      if (active !== null) run(active);
+
+      return active !== null;
+    };
+    const escape = () => {
+      setFilterOpen(false);
+      if (ids.size) clear();
+
+      return false;
+    };
+    const next = () => move(index + 1);
+    const previous = () => move(index - 1);
+    const shortcuts = new Map<string, (event: KeyboardEvent) => boolean>([
+      ["j", next], ["arrowdown", next], ["k", previous], ["arrowup", previous],
+      ["x", () => onActive(toggle)],
+      ["a", () => pressHotkeyButton("approve")],
+      ["r", () => pressHotkeyButton("return")],
+      ["enter", (event) => !isControl(event.target) && onActive((id) => router.push(`/videos/${id}`))],
+      ["escape", escape],
+    ]);
     const onKey = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey || isTyping(event.target)) return;
-      const index = active === null ? -1 : order.indexOf(active);
-      const key = event.key.toLowerCase();
-      if ((key === "j" || key === "arrowdown") && order.length) {
-        event.preventDefault();
-        open(order[Math.min(order.length - 1, index + 1)]);
-      } else if ((key === "k" || key === "arrowup") && order.length) {
-        event.preventDefault();
-        open(order[Math.max(0, index - 1)]);
-      } else if (key === "x" && active !== null) {
-        event.preventDefault();
-        toggle(active);
-      } else if (key === "a" || key === "r") {
-        if (pressHotkeyButton(key === "a" ? "approve" : "return")) event.preventDefault();
-      } else if (key === "enter" && active !== null) {
-        event.preventDefault();
-        router.push(`/videos/${active}`);
-      } else if (key === "escape") {
-        setFilterOpen(false);
-        if (ids.size) clear();
-      }
+      const hasModifier = event.metaKey || event.ctrlKey || event.altKey;
+      if (hasModifier || isTyping(event.target)) return;
+
+      const isHandled = shortcuts.get(event.key.toLowerCase())?.(event) ?? false;
+      if (isHandled) event.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -143,18 +166,32 @@ export function VideoHub({ order, active, filterQuery, metadataPending = [], rer
  * @param props - số bộ lọc đang bật và nội dung hộp
  * @returns nút kèm hộp
  */
-export function FilterMenu({ activeCount, children }: { activeCount: number; children: React.ReactNode }) {
+export function FilterMenu({ activeCount, children }: Readonly<{ activeCount: number; children: React.ReactNode }>) {
   const { isFilterOpen, toggleFilter } = usePanels();
-  const closeOnPick = (event: React.MouseEvent) => {
-    if ((event.target as HTMLElement).closest("a")) toggleFilter();
-  };
+  const menuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!isFilterOpen) return;
+
+    const closeOnPick = ({ target }: MouseEvent) => {
+      const isNode = target instanceof Element;
+      const isInside = isNode && (menuRef.current?.contains(target) ?? false);
+      const isToggle = isNode && target.closest(".vh-moretab") !== null;
+      const isChoice = isNode && target.closest("a") !== null;
+      const isDone = !isInside || isChoice;
+      const shouldClose = isDone && !isToggle;
+      if (shouldClose) toggleFilter();
+    };
+    document.addEventListener("click", closeOnPick);
+
+    return () => document.removeEventListener("click", closeOnPick);
+  }, [isFilterOpen, toggleFilter]);
 
   return (
-    <div className="vh-filter">
+    <div ref={menuRef} className="vh-filter">
       <button type="button" className="vh-btn" aria-expanded={isFilterOpen} onClick={toggleFilter}>
         <ListFilter size={TOOL_ICON_SIZE} aria-hidden="true" />Lọc{activeCount ? ` (${activeCount})` : ""}
       </button>
-      {isFilterOpen && <div className="vh-pop" role="dialog" aria-label="Bộ lọc" onClick={closeOnPick}>{children}</div>}
+      {isFilterOpen && <div className="vh-pop" role="dialog" aria-label="Bộ lọc">{children}</div>}
     </div>
   );
 }
@@ -181,7 +218,7 @@ export function MobileToggles() {
  * @param props - chữ trên nút và đang đứng ở tab phụ
  * @returns nút
  */
-export function MoreTabButton({ label, isActive }: { label: string; isActive: boolean }) {
+export function MoreTabButton({ label, isActive }: Readonly<{ label: string; isActive: boolean }>) {
   const { isFilterOpen, toggleFilter } = usePanels();
 
   return <button type="button" className="vh-moretab" aria-current={isActive ? "page" : undefined} aria-expanded={isFilterOpen} onClick={toggleFilter}>{label}</button>;
@@ -287,7 +324,6 @@ function BulkBar({ metadataPending, rerenderBlocked, republishBlocked }: { metad
 const ACTIONS_BAR = "vh-actionbar space-y-2 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-[var(--tabbar-h)] max-lg:!mb-0 max-lg:z-10 max-lg:border-t max-lg:border-border max-lg:bg-[#0d0f17] max-lg:px-4 max-lg:pt-3 max-lg:pb-3";
 const ACTION_BUTTON = "inline-flex items-center justify-center gap-1.5 whitespace-nowrap !px-3 !py-1.5 text-sm max-lg:!min-h-12 max-lg:flex-1 max-lg:!text-base";
 
-/** Khi đã có Duyệt/Trả về, nút phụ thu thành ô vuông trên điện thoại để hai nút chính đủ chỗ. */
 const ICON_ONLY_MOBILE = "max-lg:!w-12 max-lg:!flex-none max-lg:!px-0";
 
 type PanelActionProps = {
@@ -300,9 +336,7 @@ type PanelActionProps = {
   canRequc?: boolean;
   /** Dựng lại là việc chính (video lỗi): nút nổi bật. */
   isRerenderMain?: boolean;
-  /** Lỗi metadata còn lại; có thì hỏi lại trước khi duyệt/đăng. */
   metadataIssues?: readonly string[] | null;
-  /** Bản tin bóng đá: nút trả về đổi thành bỏ bản tin. */
   discards?: boolean;
 };
 
@@ -348,7 +382,7 @@ export function PanelActions({ videoId, canApprove, assetId, canRerender, canRep
         )}
         {offersReturn && (
           <button type="button" data-hotkey="return" disabled={pending} aria-expanded={returning} onClick={() => setReturning((v) => !v)}
-            className={`btn-secondary ${ACTION_BUTTON}`}>
+            className={`${discards && !canApprove ? "btn-primary" : "btn-secondary"} ${ACTION_BUTTON}`}>
             {returnLabel} <kbd className="rounded bg-white/10 px-1 text-xs max-lg:hidden">R</kbd>
           </button>
         )}
@@ -389,7 +423,6 @@ export function PanelActions({ videoId, canApprove, assetId, canRerender, canRep
   );
 }
 
-/** Công cụ đã có nút riêng trong thanh thao tác (Duyệt/Trả về/Render lại/Chấm QC lại) nên không lặp ở khối "Công cụ khác". */
 const TOOLS_IN_ACTION_BAR: readonly VideoToolId[] = ["requc", "rerender"];
 
 /**
