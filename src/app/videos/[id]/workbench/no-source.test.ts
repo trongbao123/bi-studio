@@ -76,6 +76,7 @@ describe("xưởng chưa có nguồn dựng (AC-6)", () => {
 
     expect(root).toMatch(/--wb-accent:\s*var\(--ui-accent/);
     expect(WORKBENCH_CSS).toMatch(/\.wb-root \.btn-primary\s*\{[^}]*background:\s*var\(--ui-cta/);
+    expect(WORKBENCH_CSS).toMatch(/\.wb-root \.wb-cta\s*\{[^}]*color:\s*var\(--ui-cta-fg/);
   });
 });
 
