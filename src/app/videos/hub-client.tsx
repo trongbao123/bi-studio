@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCheck, Loader2, RotateCcw, ScanSearch, Send, X } from "lucide-react";
+import { CheckCheck, ListFilter, Loader2, RotateCcw, ScanSearch, Search, Send, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useTransition } from "react";
 import type { ActionState } from "@/app/actions";
@@ -13,20 +13,38 @@ import { FootballDiscardConfirm } from "@/components/football-discard";
 import { DISCARD_LABEL } from "@/lib/football/constants/review.constant";
 import { isBulkAllowed } from "@/lib/football/edition-review";
 
-type Selection = { ids: Set<number>; toggle: (id: number) => void; clear: () => void; selectMany: (ids: number[]) => void };
+type Selection = { ids: Set<number>; toggle: (id: number) => void; clear: () => void; selectMany: (ids: number[], isSelected: boolean) => void };
+
+/** Bộ lọc, chế độ chọn và ô tìm trên điện thoại. */
+type Panels = { isFilterOpen: boolean; toggleFilter: () => void; isSelecting: boolean; toggleSelecting: () => void; isFinding: boolean; toggleFinding: () => void };
 
 const SelectionContext = createContext<Selection | null>(null);
+
+const PanelsContext = createContext<Panels | null>(null);
+
+/** Cỡ icon trên thanh công cụ. */
+const TOOL_ICON_SIZE = 18;
+
+function usePanels() {
+  const panels = useContext(PanelsContext);
+  if (!panels) throw new Error("Thiếu VideoHub bao ngoài.");
+
+  return panels;
+}
 
 function useSelection() {
   const selection = useContext(SelectionContext);
   if (!selection) throw new Error("Thiếu VideoHub bao ngoài.");
+
   return selection;
 }
 
 /** Ô nhập đang có focus → phím tắt không được nuốt chữ người dùng gõ. */
 function isTyping(target: EventTarget | null) {
   const el = target as HTMLElement | null;
-  return Boolean(el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)));
+  const isCheckbox = el instanceof HTMLInputElement && el.type === "checkbox";
+
+  return Boolean(el && !isCheckbox && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)));
 }
 
 /** Bấm nút panel theo `data-hotkey` — phím tắt và chuột đi chung một đường, không viết thao tác thứ hai. */
@@ -58,8 +76,23 @@ export function VideoHub({ order, active, filterQuery, metadataPending = [], rer
     return next;
   }), []);
   const clear = useCallback(() => setIds(new Set()), []);
-  const selectMany = useCallback((many: number[]) => setIds(new Set(many)), []);
+  const selectMany = useCallback((many: number[], isSelected: boolean) => setIds((prev) => {
+    const next = new Set(prev);
+    for (const id of many) {
+      if (isSelected) next.add(id); else next.delete(id);
+    }
+
+    return next;
+  }), []);
   const selection = useMemo(() => ({ ids, toggle, clear, selectMany }), [ids, toggle, clear, selectMany]);
+  const [isFilterOpen, setFilterOpen] = useState(false);
+  const [isSelecting, setSelecting] = useState(false);
+  const [isFinding, setFinding] = useState(false);
+  const panels = useMemo(() => ({
+    isFilterOpen, toggleFilter: () => setFilterOpen((open) => !open),
+    isSelecting, toggleSelecting: () => setSelecting((on) => !on),
+    isFinding, toggleFinding: () => setFinding((on) => !on),
+  }), [isFilterOpen, isSelecting, isFinding]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -80,8 +113,9 @@ export function VideoHub({ order, active, filterQuery, metadataPending = [], rer
       } else if (key === "enter" && active !== null) {
         event.preventDefault();
         router.push(`/videos/${active}`);
-      } else if (key === "escape" && ids.size) {
-        clear();
+      } else if (key === "escape") {
+        setFilterOpen(false);
+        if (ids.size) clear();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -94,28 +128,83 @@ export function VideoHub({ order, active, filterQuery, metadataPending = [], rer
     document.querySelector(`[data-video-row="${active}"]`)?.scrollIntoView({ block: "nearest" });
   }, [active]);
 
-  return <SelectionContext.Provider value={selection}>{children}<BulkBar metadataPending={metadataPending} rerenderBlocked={rerenderBlocked} republishBlocked={republishBlocked} /></SelectionContext.Provider>;
+  return (
+    <SelectionContext.Provider value={selection}>
+      <PanelsContext.Provider value={panels}>
+        <div className="vhub" data-selecting={isSelecting || ids.size > 0} data-finding={isFinding}>{children}</div>
+        <div className="vhub-layer"><BulkBar metadataPending={metadataPending} rerenderBlocked={rerenderBlocked} republishBlocked={republishBlocked} /></div>
+      </PanelsContext.Provider>
+    </SelectionContext.Provider>
+  );
+}
+
+/**
+ * Nút Lọc và hộp bộ lọc; bấm một lựa chọn thì hộp đóng.
+ * @param props - số bộ lọc đang bật và nội dung hộp
+ * @returns nút kèm hộp
+ */
+export function FilterMenu({ activeCount, children }: { activeCount: number; children: React.ReactNode }) {
+  const { isFilterOpen, toggleFilter } = usePanels();
+  const closeOnPick = (event: React.MouseEvent) => {
+    if ((event.target as HTMLElement).closest("a")) toggleFilter();
+  };
+
+  return (
+    <div className="vh-filter">
+      <button type="button" className="vh-btn" aria-expanded={isFilterOpen} onClick={toggleFilter}>
+        <ListFilter size={TOOL_ICON_SIZE} aria-hidden="true" />Lọc{activeCount ? ` (${activeCount})` : ""}
+      </button>
+      {isFilterOpen && <div className="vh-pop" role="dialog" aria-label="Bộ lọc" onClick={closeOnPick}>{children}</div>}
+    </div>
+  );
+}
+
+/**
+ * Hai nút chỉ có trên điện thoại: bật ô chọn và ô tìm.
+ * @returns hai nút
+ */
+export function MobileToggles() {
+  const { isSelecting, toggleSelecting, isFinding, toggleFinding } = usePanels();
+
+  return (
+    <>
+      <button type="button" className="vh-btn vh-mobile" aria-pressed={isSelecting} onClick={toggleSelecting}>Chọn</button>
+      <button type="button" className="vh-btn vh-mobile" aria-pressed={isFinding} aria-label="Tìm video" onClick={toggleFinding}>
+        <Search size={TOOL_ICON_SIZE} aria-hidden="true" />
+      </button>
+    </>
+  );
+}
+
+/**
+ * Nút "Thêm" trên điện thoại: mở bộ lọc có các tab còn lại.
+ * @param props - chữ trên nút và đang đứng ở tab phụ
+ * @returns nút
+ */
+export function MoreTabButton({ label, isActive }: { label: string; isActive: boolean }) {
+  const { isFilterOpen, toggleFilter } = usePanels();
+
+  return <button type="button" className="vh-moretab" aria-current={isActive ? "page" : undefined} aria-expanded={isFilterOpen} onClick={toggleFilter}>{label}</button>;
 }
 
 /** Ô chọn của một dòng/thẻ. */
 export function RowCheck({ id, label }: { id: number; label: string }) {
   const { ids, toggle } = useSelection();
   return (
-    <label className="relative z-10 grid shrink-0 cursor-pointer place-items-center max-lg:-mx-2 max-lg:size-11" onClick={(event) => event.stopPropagation()}>
-      <input type="checkbox" checked={ids.has(id)} onChange={() => toggle(id)} aria-label={`Chọn ${label}`}
-        className="size-4 cursor-pointer accent-[var(--accent-2)] max-lg:size-5" />
+    <label className="vh-check" onClick={(event) => event.stopPropagation()}>
+      <input type="checkbox" checked={ids.has(id)} onChange={() => toggle(id)} aria-label={`Chọn ${label}`} />
     </label>
   );
 }
 
-/** Ô chọn tất cả video đang hiện. */
-export function SelectAll({ ids: visible }: { ids: number[] }) {
-  const { ids, selectMany, clear } = useSelection();
+/** Ô chọn cả một khối. */
+export function SelectAll({ ids: visible, label }: { ids: number[]; label: string }) {
+  const { ids, selectMany } = useSelection();
   const checked = visible.length > 0 && visible.every((id) => ids.has(id));
+
   return (
-    <label className="grid cursor-pointer place-items-center max-lg:-m-2 max-lg:size-11">
-      <input type="checkbox" checked={checked} aria-label="Chọn tất cả video đang hiện"
-        onChange={() => (checked ? clear() : selectMany(visible))} className="size-4 cursor-pointer accent-[var(--accent-2)] max-lg:size-5" />
+    <label className="vh-check">
+      <input type="checkbox" checked={checked} aria-label={`Chọn cả khối ${label}`} onChange={() => selectMany(visible, !checked)} />
     </label>
   );
 }
@@ -166,27 +255,25 @@ function BulkBar({ metadataPending, rerenderBlocked, republishBlocked }: { metad
   const offersRepublish = isBulkAllowed({ selected, blocked: republishBlocked });
 
   return (
-    <div role="toolbar" aria-label="Thao tác hàng loạt"
-      className="fixed inset-x-3 bottom-[calc(var(--tabbar-h)+1rem)] z-40 mx-auto flex max-w-xl flex-wrap items-center gap-2 rounded-xl border border-border bg-[#11131c]/95 px-3 py-2 text-sm shadow-2xl backdrop-blur">
+    <div role="toolbar" aria-label="Thao tác hàng loạt" className="vh-bulk">
       {count ? (
         <>
-          <span className="font-semibold tabular-nums">{count} đã chọn</span>
-          <span className="mx-1 h-4 w-px bg-border" aria-hidden="true" />
-          {offersRerender && <button type="button" disabled={pending} onClick={() => run("Render lại", rerenderAction)} className="btn-secondary inline-flex items-center gap-1.5 !px-2.5 !py-1 text-xs max-lg:!min-h-11">
-            {pending ? <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> : <RotateCcw className="size-3.5" aria-hidden="true" />} Render lại
+          <b>{count} chọn</b>
+          {offersRerender && <button type="button" disabled={pending} onClick={() => run("Dựng lại", rerenderAction)} className="vh-btn">
+            {pending ? <Loader2 size={TOOL_ICON_SIZE} className="animate-spin" aria-hidden="true" /> : <RotateCcw size={TOOL_ICON_SIZE} aria-hidden="true" />} Dựng lại
           </button>}
-          {offersRepublish && <button type="button" disabled={pending} onClick={() => run("Đăng lại", retryPublishAction, republishQuestion())} className="btn-secondary inline-flex items-center gap-1.5 !px-2.5 !py-1 text-xs max-lg:!min-h-11">
-            <Send className="size-3.5" aria-hidden="true" /> Đăng lại
+          {offersRepublish && <button type="button" disabled={pending} onClick={() => run("Đăng lại", retryPublishAction, republishQuestion())} className="vh-btn">
+            <Send size={TOOL_ICON_SIZE} aria-hidden="true" /> Đăng lại
           </button>}
-          <button type="button" onClick={clear} className="icon-btn ml-auto !size-7 text-muted max-lg:!size-11" aria-label="Bỏ chọn (Esc)" title="Bỏ chọn (Esc)">
-            <X className="size-4" aria-hidden="true" />
+          <button type="button" onClick={clear} className="vh-btn" aria-label="Bỏ chọn (Esc)" title="Bỏ chọn (Esc)">
+            <X size={TOOL_ICON_SIZE} aria-hidden="true" />
           </button>
         </>
       ) : (
         <>
-          <CheckCheck className="size-4 shrink-0 text-jade" aria-hidden="true" />
-          <span role="status" className="min-w-0 flex-1 text-xs">{message}</span>
-          <button type="button" onClick={() => setMessage(null)} className="icon-btn !size-7 text-muted max-lg:!size-11" aria-label="Đóng"><X className="size-4" aria-hidden="true" /></button>
+          <CheckCheck size={TOOL_ICON_SIZE} aria-hidden="true" />
+          <span role="status">{message}</span>
+          <button type="button" onClick={() => setMessage(null)} className="vh-btn" aria-label="Đóng"><X size={TOOL_ICON_SIZE} aria-hidden="true" /></button>
         </>
       )}
     </div>
@@ -197,7 +284,7 @@ function BulkBar({ metadataPending, rerenderBlocked, republishBlocked }: { metad
  * Dưới lg thanh thao tác ghim ở đáy tờ chi tiết: Duyệt/Trả về luôn trong tầm ngón cái, không phải cuộn tìm.
  * `!mb-0`: cha có `space-y-*` cộng margin-bottom vào phần tử fixed, đẩy thanh lên khỏi đáy và để lộ chữ giữa thanh và tab bar.
  */
-const ACTIONS_BAR = "space-y-2 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-[var(--tabbar-h)] max-lg:!mb-0 max-lg:z-10 max-lg:border-t max-lg:border-border max-lg:bg-[#0d0f17] max-lg:px-4 max-lg:pt-3 max-lg:pb-3";
+const ACTIONS_BAR = "vh-actionbar space-y-2 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-[var(--tabbar-h)] max-lg:!mb-0 max-lg:z-10 max-lg:border-t max-lg:border-border max-lg:bg-[#0d0f17] max-lg:px-4 max-lg:pt-3 max-lg:pb-3";
 const ACTION_BUTTON = "inline-flex items-center justify-center gap-1.5 whitespace-nowrap !px-3 !py-1.5 text-sm max-lg:!min-h-12 max-lg:flex-1 max-lg:!text-base";
 
 /** Khi đã có Duyệt/Trả về, nút phụ thu thành ô vuông trên điện thoại để hai nút chính đủ chỗ. */
@@ -211,8 +298,11 @@ type PanelActionProps = {
   canRepublish: boolean;
   /** Video chờ duyệt/giữ lại và chưa đăng: chạy lại riêng bước chấm QC. */
   canRequc?: boolean;
+  /** Dựng lại là việc chính (video lỗi): nút nổi bật. */
+  isRerenderMain?: boolean;
   /** Lỗi metadata còn lại; có thì hỏi lại trước khi duyệt/đăng. */
   metadataIssues?: readonly string[] | null;
+  /** Bản tin bóng đá: nút trả về đổi thành bỏ bản tin. */
   discards?: boolean;
 };
 
@@ -221,7 +311,7 @@ type PanelActionProps = {
  * @param props - video, các việc được phép và lỗi metadata còn lại
  * @returns cụm nút, null khi không có việc
  */
-export function PanelActions({ videoId, canApprove, assetId, canRerender, canRepublish, canRequc = false, metadataIssues, discards = false }: PanelActionProps) {
+export function PanelActions({ videoId, canApprove, assetId, canRerender, canRepublish, canRequc = false, isRerenderMain = false, metadataIssues, discards = false }: PanelActionProps) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [result, setResult] = useState<ActionState>({});
@@ -249,7 +339,7 @@ export function PanelActions({ videoId, canApprove, assetId, canRerender, canRep
 
   return (
     <div className={ACTIONS_BAR}>
-      <div className="flex gap-2 lg:flex-wrap">
+      <div className="vh-actionrow flex gap-2 lg:flex-wrap">
         {canApprove && (
           <button type="button" data-hotkey="approve" disabled={pending || !assetId} onClick={() => publish(() => approveVideo(videoId, assetId))}
             title={assetId ? "Duyệt đăng (A)" : "Chưa có bản xuất long.mp4"} className={`btn-primary ${ACTION_BUTTON}`}>
@@ -263,9 +353,9 @@ export function PanelActions({ videoId, canApprove, assetId, canRerender, canRep
           </button>
         )}
         {canRerender && (
-          <button type="button" disabled={pending} onClick={() => window.confirm("Render lại video này?") && act(() => rerenderAction(videoId))}
-            aria-label="Render lại" title="Render lại" className={`btn-secondary ${ACTION_BUTTON} ${canApprove ? ICON_ONLY_MOBILE : ""}`}>
-            <RotateCcw className="size-3.5" aria-hidden="true" /> <span className={canApprove ? "max-lg:sr-only" : ""}>Render lại</span>
+          <button type="button" disabled={pending} onClick={() => window.confirm("Dựng lại video này?") && act(() => rerenderAction(videoId))}
+            aria-label="Dựng lại" title="Dựng lại" className={`${isRerenderMain ? "btn-primary" : "btn-secondary"} ${ACTION_BUTTON} ${canApprove ? ICON_ONLY_MOBILE : ""}`}>
+            <RotateCcw className="size-3.5" aria-hidden="true" /> <span className={canApprove ? "max-lg:sr-only" : ""}>Dựng lại</span>
           </button>
         )}
         {canRequc && (
@@ -276,7 +366,7 @@ export function PanelActions({ videoId, canApprove, assetId, canRerender, canRep
         )}
         {canRepublish && (
           <button type="button" disabled={pending} onClick={() => publish(() => retryPublishAction(videoId))}
-            className={`btn-secondary ${ACTION_BUTTON}`}>
+            className={`btn-primary ${ACTION_BUTTON}`}>
             <Send className="size-3.5" aria-hidden="true" /> Đăng lại
           </button>
         )}

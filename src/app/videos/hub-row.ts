@@ -1,15 +1,16 @@
 /** Chữ và số của một dòng video. Thuần, theo giờ Việt Nam. */
 import { videoTitle } from "@/components/studio-cards";
 import { assetUrl } from "@/lib/asset-url";
+import { describeFootballDeadline, type FootballReview } from "@/lib/football/edition-review";
 import { formatCount } from "@/lib/format-count";
 import { clockVn, vnDayIndex } from "@/lib/home-schedule";
 import { thumbTextOf } from "@/lib/home/recent-videos";
-import type { HubCard } from "@/lib/studio";
+import type { HubCard, VideoCard } from "@/lib/studio";
 import { NO_VALUE_TEXT } from "@/lib/studio/constants/metric-tone.constant";
 import type { MetricTone } from "@/lib/studio/enums/MetricTone.enum";
 import { ctrTone, percentText, retentionTone } from "@/lib/studio/metric-tone";
 import type { VideoInsight } from "@/lib/video-insights-snapshot";
-import { canOwnerApprove, QC_REVIEW_ERROR } from "@/lib/video-review";
+import { canOwnerApprove, QC_REVIEW_ERROR, REVIEW_STATUSES } from "@/lib/video-review";
 import { WEB_ARTIST_STATE_LABEL } from "@/lib/web-artist/constants/web-artist.constant";
 import { WEB_TEXT_HEADING } from "@/lib/web-text/constants/web-text.constant";
 import { RenderStatus } from "./[id]/timeline/enums/RenderStatus.enum";
@@ -123,13 +124,15 @@ export interface HubRowInput {
   insight: VideoInsight | undefined;
   /** Lượt xem đã đồng bộ. */
   views: number | undefined;
+  /** Bản tin bóng đá: hạn đăng và cảnh báo; vắng với kênh khác. */
+  review?: FootballReview;
 }
 
 /**
  * @param video - thẻ video
  * @returns tiêu đề video đã duyệt, chưa có thì tiêu đề chương
  */
-export function hubTitle(video: HubCard): string {
+export function hubTitle(video: VideoCard & Pick<HubCard, "publishTitle">): string {
   return video.publishTitle?.trim() || videoTitle(video);
 }
 
@@ -137,7 +140,7 @@ export function hubTitle(video: HubCard): string {
  * @param video - thẻ video
  * @returns ảnh bìa thật và chữ ô dự phòng
  */
-export function hubThumb(video: HubCard): HubThumb {
+export function hubThumb(video: VideoCard & Pick<HubCard, "thumbText">): HubThumb {
   const isOwnCover = video.hasThumb && video.thumbFile === COVER_FILE;
   const uploaded = isOwnCover ? assetUrl(video.id, video.thumbFile, video.thumbVersion) : null;
   const src = video.ytThumb ?? uploaded;
@@ -151,7 +154,7 @@ export function hubThumb(video: HubCard): HubThumb {
  * @param video - thẻ video
  * @returns "Ch.40" hoặc "Ch.1–3"
  */
-export function chapterLabel(video: HubCard): string {
+export function chapterLabel(video: VideoCard): string {
   const range = video.compilation ? `${video.compilation.from}–${video.compilation.to}` : String(video.chapterNo);
 
   return `Ch.${range}`;
@@ -200,7 +203,7 @@ export function dayMonth(date: Date): string {
  * @param now - bây giờ
  * @returns giờ hẹn: hôm nay ghi giờ, khác ngày thêm ngày, quá hạn ghi số ngày
  */
-export function whenText(video: HubCard, now: Date): HubWhen {
+export function whenText(video: Pick<VideoCard, "publishAt" | "status">, now: Date): HubWhen {
   if (!video.publishAt) {
     return { text: "Chưa hẹn", isLate: false };
   }
@@ -338,6 +341,18 @@ function runningWhy(video: HubCard): { why: HubLabel; sub: string } {
   return { why, sub: video.live ?? "" };
 }
 
+/**
+ * @param review - bản tin bóng đá chờ duyệt
+ * @returns còn duyệt được hay đã quá hạn, kèm hạn đăng và số cảnh báo
+ */
+function editionWhy(review: FootballReview): { why: HubLabel; sub: string } {
+  const why = review.expired ? { text: "Quá hạn đăng", tone: HubTone.Bad } : yours("Chờ bạn xem");
+  const deadline = describeFootballDeadline(review);
+  const sub = `${deadline} · ${review.warnings.length} cảnh báo`;
+
+  return { why, sub };
+}
+
 /** Cách nói "vướng gì" theo khối. */
 const GROUP_WHY: Record<HubGroup, (placed: HubItem, doctor: number | null) => { why: HubLabel | null; sub: string }> = {
   [HubGroup.Waiting]: waitingWhy,
@@ -352,7 +367,7 @@ const GROUP_WHY: Record<HubGroup, (placed: HubItem, doctor: number | null) => { 
  * @param views - lượt xem đã đồng bộ
  * @returns ba số đã định dạng, thiếu số hiện gạch
  */
-function metricsOf(insight: VideoInsight | undefined, views: number | undefined): HubMetrics {
+export function metricsOf(insight: VideoInsight | undefined, views: number | undefined): HubMetrics {
   const ctr = insight?.ctr ?? null;
   const min2 = insight?.min2 ?? null;
   const seen = views ?? insight?.views ?? null;
@@ -371,7 +386,7 @@ function metricsOf(insight: VideoInsight | undefined, views: number | undefined)
  * @param input - video, điểm và số đã đồng bộ
  * @returns dòng đã diễn giải
  */
-export function describeRow({ item, now, doctor, insight, views }: HubRowInput): HubRowModel {
+export function describeRow({ item, now, doctor, insight, views, review }: HubRowInput): HubRowModel {
   const { video, group } = item;
   const title = hubTitle(video);
   const thumb = hubThumb(video);
@@ -381,7 +396,8 @@ export function describeRow({ item, now, doctor, insight, views }: HubRowInput):
   const step = group === HubGroup.Running ? video.live : null;
   const publishedDay = group === HubGroup.Published && video.publishAt ? dayMonth(new Date(video.publishAt)) : null;
   const publishedText = publishedDay ? `đăng ${publishedDay}` : null;
-  const { why, sub } = GROUP_WHY[group](item, doctor);
+  const isEdition = review && REVIEW_STATUSES.includes(video.status);
+  const { why, sub } = isEdition ? editionWhy(review) : GROUP_WHY[group](item, doctor);
   const when = whenText(video, now);
   const percent = Math.round((video.pct ?? 0) * PERCENT);
   const metrics = metricsOf(insight, views);

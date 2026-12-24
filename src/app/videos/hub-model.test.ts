@@ -3,7 +3,7 @@ import { HubGroup } from "./enums/HubGroup.enum";
 import { HubTab } from "./enums/HubTab.enum";
 import { HubWaitKind } from "./enums/HubWaitKind.enum";
 import { hubCard } from "./__tests__/hub-fixture";
-import { buildHubList, countTabs, toHubItems, type HubWait } from "./hub-model";
+import { buildHubList, countTabs, seriesFacets, toHubItems, type HubWait } from "./hub-model";
 
 /** Truyện kênh đang chạy, kênh tạm dừng tự viết và kênh đã dừng. */
 const CARDS = [
@@ -54,6 +54,20 @@ describe("nhóm video", () => {
 });
 
 describe("gập truyện đã dừng", () => {
+  it("AC-8: tab Cần làm vẫn biết bao nhiêu video lỗi thuộc truyện đã dừng để ghi ở cuối trang", () => {
+    const { totals, hidden } = listOf(HubTab.Todo);
+
+    expect(totals[HubGroup.Failed]).toBe(2);
+    expect(hidden[HubGroup.Failed]).toBe(1);
+  });
+
+  it("AC-8: bộ lọc xếp truyện nhiều video trước và đánh dấu truyện đã dừng", () => {
+    const cards = [hubCard({ id: 1, seriesId: 7, seriesTitle: "Cũ", channel: "main" }), hubCard({ id: 2 }), hubCard({ id: 3 })];
+    const facets = seriesFacets(toHubItems({ cards, waits: new Map() }));
+
+    expect(facets.map(({ id, count, isStopped }) => [id, count, isStopped])).toEqual([[1, 2, false], [7, 1, true]]);
+  });
+
   it("AC-8: số trên tab bằng dòng hiện cộng dòng gập", () => {
     const counts = countTabs(ITEMS);
     const list = listOf(HubTab.Failed);

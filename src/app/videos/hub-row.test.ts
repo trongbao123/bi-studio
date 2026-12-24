@@ -59,6 +59,19 @@ describe("vướng gì", () => {
   });
 });
 
+describe("bản tin bóng đá", () => {
+  const publishBy = new Date(NOW.getTime() + 60 * 60_000);
+  const review = { publishBy, expired: false, warnings: ["Tin s5 không được đọc."], nowMs: NOW.getTime() };
+  const [item] = toHubItems({ cards: [hubCard({ status: "awaiting_approval", hasExport: true })], waits: new Map() });
+  const editionRow = (expired: boolean) => describeRow({ item: item!, now: NOW, doctor: null, insight: undefined, views: undefined, review: { ...review, expired } });
+
+  it("dòng ghi hạn đăng và số cảnh báo; quá hạn thì báo đỏ", () => {
+    expect(editionRow(false).why?.text).toBe("Chờ bạn xem");
+    expect(editionRow(false).sub).toContain("còn 1 giờ 0 phút · 1 cảnh báo");
+    expect(editionRow(true).why).toEqual({ text: "Quá hạn đăng", tone: "bad" });
+  });
+});
+
 describe("giờ hẹn", () => {
   it("hôm nay ghi giờ, ngày khác thêm ngày/tháng, quá hạn ghi số ngày", () => {
     expect(rowOf({ publishAt: "2026-12-23T16:00:00Z" }).when.text).toBe("23:00 nay");

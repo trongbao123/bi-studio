@@ -152,6 +152,33 @@ export function countTabs(items: HubItem[]): Record<HubTab, number> {
   };
 }
 
+/** Một truyện trong bộ lọc. */
+export interface HubSeriesFacet {
+  /** Bộ truyện. */
+  id: number;
+  /** Tên truyện. */
+  title: string;
+  /** Số video. */
+  count: number;
+  /** Thuộc kênh đã dừng. */
+  isStopped: boolean;
+}
+
+/**
+ * @param items - mọi video của kênh đang xem
+ * @returns truyện có video, nhiều video nhất trước
+ */
+export function seriesFacets(items: HubItem[]): HubSeriesFacet[] {
+  const facets = new Map<number, HubSeriesFacet>();
+  for (const { video, isStopped } of items) {
+    const facet = facets.get(video.seriesId) ?? { id: video.seriesId, title: video.seriesTitle, count: 0, isStopped };
+    facet.count += 1;
+    facets.set(video.seriesId, facet);
+  }
+
+  return [...facets.values()].sort((a, b) => b.count - a.count);
+}
+
 /**
  * @param input - video, tab, trang và trạng thái gập
  * @returns khối, thứ tự dòng, số trang, số video gập
@@ -161,7 +188,7 @@ export function buildHubList({ items, tab, page, isExpanded, canFold }: HubListI
   const inTab = items.filter((item) => groups.includes(item.group));
   const isHidden = (item: HubItem) => canFold && !isExpanded && item.isStopped;
   const shown = inTab.filter((item) => !isHidden(item));
-  const folded = inTab.filter(isHidden);
+  const folded = items.filter(isHidden);
   const hidden = countGroups(folded);
   const totals = countGroups(items);
   const isTodo = tab === HubTab.Todo;

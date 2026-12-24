@@ -1,6 +1,8 @@
+import type { VideoCard } from "@/lib/studio";
 import { HubGroup } from "../enums/HubGroup.enum";
 import { HubKind } from "../enums/HubKind.enum";
 import { HubTab } from "../enums/HubTab.enum";
+import { HubTone } from "../enums/HubTone.enum";
 
 /** Số dòng một trang trong các tab trạng thái. */
 export const HUB_PAGE_SIZE = 20;
@@ -79,3 +81,14 @@ export const BOARD_COLUMNS: readonly { group: HubGroup; label: string }[] = [
   { group: HubGroup.Ready, label: "Chờ đăng" },
   { group: HubGroup.Published, label: "Đã đăng" },
 ];
+
+/** Nhãn trạng thái ở khung chi tiết. */
+export const STATUS_LABELS: Record<VideoCard["status"], { label: string; tone: HubTone }> = {
+  queued: { label: "Chờ dựng", tone: HubTone.Run },
+  rendering: { label: "Đang dựng", tone: HubTone.Run },
+  awaiting_approval: { label: "Chờ bạn xem và đăng", tone: HubTone.Accent },
+  held: { label: "Đang giữ lại", tone: HubTone.Accent },
+  ready: { label: "Chờ đăng", tone: HubTone.Accent },
+  published: { label: "Đã đăng", tone: HubTone.Ok },
+  failed: { label: "Lỗi dựng", tone: HubTone.Bad },
+};

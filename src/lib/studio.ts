@@ -126,7 +126,7 @@ export function coverOf(assets: Record<string, number>): { file: string; version
 /** `channel`: chỉ video của kênh đó (null/undefined = mọi kênh trừ kênh ẩn). */
 type VideoFilter = { statuses?: Video["status"][]; kind?: VideoKind; q?: string; channel?: string | null; seriesId?: number | null };
 
-/** Điều kiện lọc dùng chung cho danh sách và đếm tổng (phân trang). */
+/** Điều kiện lọc của danh sách video. */
 function videoWhere(opts: VideoFilter) {
   const isEpisode = sql`${videos.meta}->'compilation'->>'episode' = 'true'`;
   const isShortClip = sql`${videos.meta}->'shortClip' is not null`;
@@ -149,20 +149,6 @@ function videoWhere(opts: VideoFilter) {
   return where;
 }
 
-/** Bộ truyện có video khớp bộ lọc (bỏ qua lọc truyện) — làm chip lọc, nhiều video nhất trước. */
-export async function videoSeriesFacets(opts: Omit<VideoFilter, "seriesId">, limit = 8) {
-  const n = count(videos.id);
-  return db()
-    .select({ id: series.id, title: series.title, n })
-    .from(videos)
-    .innerJoin(chapters, eq(chapters.id, videos.chapterId))
-    .innerJoin(series, eq(series.id, chapters.seriesId))
-    .where(videoWhere(opts))
-    .groupBy(series.id)
-    .orderBy(desc(n))
-    .limit(limit);
-}
-
 /** Thẻ video + những gì panel duyệt cần: bản xuất đang duyệt (asset long.mp4), điểm QC, lỗi upload. */
 export async function videoPanel(id: number) {
   const [row] = await db()
@@ -179,6 +165,7 @@ export async function videoPanel(id: number) {
       heldContent: sql<string | null>`case when ${editableHeldChapter} then ${chapters.content} end`,
       elderProfile: chapters.elderProfile,
       elderOpeningWarning: sql<string | null>`${videos.meta}->>'elderOpeningWarning'`,
+      thumbText: sql<string | null>`${videos.meta}->>'thumbnailText'`,
       metadataIssues: sql<string[] | null>`${videos.meta}->'metadataIssues'`,
       slimRewriting: sql<boolean>`coalesce(${videos.meta}->>'slimRewriting', '') = 'true'`,
       qcScore: sql<number | null>`case when jsonb_typeof(${videos.qc}->'score') = 'number' then (${videos.qc}->>'score')::double precision end`,
@@ -199,7 +186,7 @@ export async function videoPanel(id: number) {
     .limit(1);
   if (!row) return null;
 
-  const { heldContent, elderProfile, elderOpeningWarning, metadataIssues, ...panelRow } = row;
+  const { heldContent, elderProfile, elderOpeningWarning, metadataIssues, thumbText, ...panelRow } = row;
   const editableChapter = heldContent !== null && elderProfile !== null;
   const scriptIssues = editableChapter ? lifeElderIssues({ profile: elderProfile, content: heldContent }) : [];
   const { seriesId, chapterId, genre, slimRewriting, qcScore, qcEngine, cpuBudgetExhausted, qcAiUnavailable, qcIssues, uploadError, updatedAt, shorts, ...card } = panelRow;
@@ -207,8 +194,12 @@ export async function videoPanel(id: number) {
   const publicCard = toVideoCard(card);
   const pendingIssues = card.youtubeVideoId ? null : metadataIssues;
 
+  const publishTitle = card.meta?.title ?? null;
+
   return {
     card: publicCard,
+    publishTitle,
+    thumbText,
     genre,
     editableChapter, scriptIssues,
     elderOpeningWarning,
@@ -223,45 +214,6 @@ type CompanionState = NonNullable<VideoMeta["companionShort"]>;
 export type CompanionShorts = Pick<CompanionState, "status" | "error"> & { clips: Omit<NonNullable<CompanionState["clips"]>[number], "cues">[] };
 
 export type VideoPanelData = NonNullable<Awaited<ReturnType<typeof videoPanel>>>;
-
-/** Tổng số video khớp bộ lọc — để hiện số trang. */
-export async function videoCount(opts: VideoFilter = {}) {
-  const [r] = await db()
-    .select({ n: count() })
-    .from(videos)
-    .innerJoin(chapters, eq(chapters.id, videos.chapterId))
-    .innerJoin(series, eq(series.id, chapters.seriesId))
-    .where(videoWhere(opts));
-  return r?.n ?? 0;
-}
-
-export async function videoCards(
-  opts: { limit?: number; offset?: number } & VideoFilter = {},
-): Promise<VideoCard[]> {
-  const where = videoWhere(opts);
-  const rows = await db()
-    .select({
-      id: videos.id, status: videos.status, uploadStatus: videos.uploadStatus, error: videos.error,
-      durationSec: videos.durationSec, publishAt: videos.publishAt, assets: videos.assets,
-      youtubeVideoId: videos.youtubeVideoId, youtubeShortId: videos.youtubeShortId,
-      // Chỉ lấy vài khoá của `meta` (cả blob có mô tả 5000 ký tự, tags, titleOptions… mà thẻ không dùng).
-      meta: sql<VideoCardMeta | null>`case when ${videos.meta} is null then null else jsonb_build_object(
-        'title', ${videos.meta}->'title', 'shortTitle', ${videos.meta}->'shortTitle',
-        'yt', ${videos.meta}->'yt', 'compilation', ${videos.meta}->'compilation', 'shortClip', ${videos.meta}->'shortClip') end`,
-      // `progress` là cột NẶNG NHẤT (cảnh, prompt, nhật ký, clip i2v) và chỉ dùng cho video đang render
-      // → chỉ kéo về đúng những dòng đó, còn lại trả null. Trước đây kéo cả blob cho mọi dòng của mọi trang.
-      progress: sql<VideoProgress | null>`case when ${videos.status} = 'rendering' then ${videos.progress} else null end`,
-      chapterNo: chapters.number, chapterTitle: chapters.title, seriesTitle: series.title, episodeChapters: series.episodeChapters, channel: series.channel,
-    })
-    .from(videos)
-    .innerJoin(chapters, eq(chapters.id, videos.chapterId))
-    .innerJoin(series, eq(series.id, chapters.seriesId))
-    .where(where)
-    .orderBy(desc(videos.id))
-    .limit(opts.limit ?? 60)
-    .offset(opts.offset ?? 0);
-  return rows.map(toVideoCard);
-}
 
 /** Thẻ video của trang Video: thêm những gì cần để gập truyện đã dừng, ghi tiêu đề đã duyệt và ô chữ dự phòng. */
 export type HubCard = VideoCard & {
@@ -317,7 +269,7 @@ export async function videoHubCards(opts: { limit: number } & VideoFilter): Prom
   }));
 }
 
-/** Phần `meta` mà thẻ video thật sự dùng — xem jsonb_build_object trong videoCards. */
+/** Phần `meta` mà thẻ video thật sự dùng — xem jsonb_build_object trong videoHubCards. */
 export type VideoCardMeta = Pick<VideoMeta, "title" | "shortTitle" | "yt" | "compilation" | "shortClip">;
 
 export type VideoCardRow = {
