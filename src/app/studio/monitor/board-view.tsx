@@ -81,7 +81,7 @@ function Quiet({ board }: Readonly<{ board: MonitorBoard }>) {
   return (
     <section className="mon-sec" aria-label="Không tính là hỏng">
       {review.count > 0 && <div className="mon-calm"><b>{review.count} video đã dựng xong</b><span>đang chờ bạn xem rồi duyệt đăng</span><Link href={`/videos?loc=review&v=${review.firstId}`}>Xem và duyệt</Link></div>}
-      {held.count > 0 && <div className="mon-calm"><b>{held.count} kịch bản bị giữ</b><span>cần bạn sửa chương trước khi dựng</span><Link href={`/videos?loc=review&v=${held.firstId}`}>Xem ở Video</Link></div>}
+      {held.count > 0 && <div className="mon-calm"><b>{held.count} video đang bị giữ</b><span>cần bạn xem lại kịch bản hoặc bản dựng</span><Link href={`/videos/${held.firstId}`}>Mở video đầu tiên</Link></div>}
       {oldCount > 0 && <div className="mon-calm"><b>{oldCount} video cũ bị dừng</b><span>thuộc truyện đã ngưng hoặc đã có bản mới, không tính là hỏng</span><Link href="/videos?loc=all&cu=1">Xem ở Video</Link></div>}
     </section>
   );

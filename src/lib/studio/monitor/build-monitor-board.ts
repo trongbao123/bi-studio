@@ -27,9 +27,11 @@ interface JudgedVideo {
 }
 
 function isFinished({ status, uploadStatus }: MonitorVideo): boolean {
-  const isDone = status === STATUS_READY || status === STATUS_PUBLISHED;
+  const isUploading = uploadStatus === UPLOAD_UPLOADING;
+  const isPublished = status === STATUS_PUBLISHED && !isUploading;
+  const isReady = status === STATUS_READY && !isUploading;
 
-  return isDone && uploadStatus !== UPLOAD_FAILED && uploadStatus !== UPLOAD_UPLOADING;
+  return isPublished || (isReady && uploadStatus !== UPLOAD_FAILED);
 }
 
 function isAwaitingReview(video: MonitorVideo): boolean {

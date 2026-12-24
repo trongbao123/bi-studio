@@ -77,7 +77,7 @@ describe("phân loại video của trang Tình trạng", () => {
     expect(classify({ progress }).stage).toBe(MonitorStage.Video);
   });
 
-  it("AC-5 mất nhịp tim quá 10 phút là hỏng, máy đã tắt", () => {
+  it("AC-5 mất nhịp tim quá 30 phút là hỏng, máy đã tắt", () => {
     const result = classify({ updatedAt: minutesAgo(31), progress: runningStep({ step: "video", idle: 31 }) });
 
     expect(result).toMatchObject({ state: MonitorState.Broken, isMachineDead: true });

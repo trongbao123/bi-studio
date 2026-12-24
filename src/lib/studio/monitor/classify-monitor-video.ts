@@ -53,7 +53,10 @@ function isOldVideo(video: MonitorVideo): boolean {
   const isActiveChannel = ACTIVE_CHANNELS.includes(video.channel);
 
   const isAbandoned = !isActiveChannel || !video.isSeriesRunning || !video.isLatest;
-  const isWorking = video.status === STATUS_RENDERING || video.uploadStatus === UPLOAD_UPLOADING;
+  const hasBrowserWork = video.webText !== null || (video.webArt !== null && video.webArt.done < video.webArt.total);
+  const isBrowserTurn = video.status === STATUS_QUEUED && hasBrowserWork;
+  const isMachineTurn = video.status === STATUS_RENDERING || video.uploadStatus === UPLOAD_UPLOADING;
+  const isWorking = isBrowserTurn || isMachineTurn;
 
   return isAbandoned && !isWorking;
 }

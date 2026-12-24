@@ -140,4 +140,14 @@ describe("bảng trang Tình trạng", () => {
     expect([jobs, faults]).toEqual([[], []]);
     expect(held.count + review.count).toBe(1);
   });
+
+  it("AC-6 đăng lỗi rồi chủ kênh tự đăng tay thì không còn báo hỏng", () => {
+    const videos = [monitorVideo({ status: "published", uploadStatus: "failed", uploadError: "500" })];
+
+    expect(board({ videos })).toMatchObject({ faults: [], jobTotal: 0, oldCount: 0 });
+  });
+
+  it("video còn chờ Chrome vẽ của truyện tạm ngưng tự viết vẫn hiện ở Đang làm", () => {
+    expect(board({ videos: [{ ...artWait(1), isSeriesRunning: false }] })).toMatchObject({ jobTotal: 1, oldCount: 0 });
+  });
 });
