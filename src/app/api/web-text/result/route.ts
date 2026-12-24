@@ -1,3 +1,4 @@
+import { touchBrowserSeen } from "@/lib/browser-presence";
 import { z } from "zod";
 import { ensurePromptPack } from "@/lib/prompts/store";
 import { submitWebText } from "@/lib/web-text/queue";
@@ -29,6 +30,7 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   try {
+    await touchBrowserSeen(new Date());
     await ensurePromptPack();
     const reply = await submitWebText({ ...parsed.data });
 

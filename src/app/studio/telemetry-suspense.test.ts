@@ -6,7 +6,6 @@ import TaskManagerPage from "./tasks/page";
 vi.mock("next/server", () => ({ connection: async () => undefined }));
 vi.mock("@/lib/studio/telemetry", () => ({
   loadTaskBoard: async () => ({ tasks: [], detail: null, limit: 80 }),
-  loadStudioMonitor: async () => ({}),
   snapshotFingerprint: () => "empty",
 }));
 

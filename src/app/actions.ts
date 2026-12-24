@@ -4,7 +4,8 @@ import { ChapterDraftField } from "@/lib/story/enums/ChapterDraftField.enum";
 import { saveTypedChapterDraft, unapproveChapter } from "@/lib/story/chapter-edits";
 
 import { studioAiPaused } from "@/lib/ai/studio-pause";
-import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
+import { isRequeueable } from "@/lib/studio/monitor/requeue-condition";
 import { revalidatePath, revalidateTag, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
@@ -196,11 +197,9 @@ export async function rerenderAction(videoId: number): Promise<ActionState> {
     const blockedReason = rerenderBlockedReason(v);
     if (blockedReason) throw new Error(blockedReason);
 
-
     const [queued] = await db().update(videos)
       .set(manualRequeueValues())
-      .where(and(eq(videos.id, videoId), ne(videos.uploadStatus, "uploading"), isNull(videos.youtubeVideoId), sql`${videos.meta}->>'slimRewriting' is distinct from 'true'`,
-        inArray(videos.status, ["queued", "ready", "failed", "held", "awaiting_approval"])))
+      .where(and(eq(videos.id, videoId), isRequeueable({ now: new Date(), genre: v.genre })))
       .returning({ id: videos.id });
     if (!queued) throw new Error("Video đang được xử lý. Chờ lượt hiện tại hoàn tất.");
     await dispatchRender(videoId);

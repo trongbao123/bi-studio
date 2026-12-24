@@ -2,7 +2,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { rerenderAction } from "./actions";
 
-const mocks = vi.hoisted(() => ({ set: vi.fn(), dispatchRender: vi.fn() }));
+const mocks = vi.hoisted(() => ({ set: vi.fn(), where: vi.fn(), dispatchRender: vi.fn() }));
 
 vi.mock("@/lib/ai/studio-pause", () => ({ studioAiPaused: async () => false }));
 vi.mock("next/cache", async (original) => ({ ...(await original<typeof import("next/cache")>()), revalidatePath: vi.fn() }));
@@ -15,7 +15,12 @@ vi.mock("@/db", () => ({
       update: () => ({
         set: (values: unknown) => {
           mocks.set(values);
-          return { where: () => ({ returning: async () => [{ id: 7 }] }) };
+          return {
+            where: (condition: unknown) => {
+              mocks.where(condition);
+              return { returning: async () => [{ id: 7 }] };
+            },
+          };
         },
       }),
     };
@@ -32,5 +37,17 @@ describe("rerenderAction với video failed vì thiếu giọng", () => {
     expect(result.error).toBeUndefined();
     expect(values.status).toBe("queued");
     expect(params.map(String).join("|")).toContain('"voiceFailStreak":0');
+  });
+});
+
+describe("rerenderAction với video rendering mất nhịp tim", () => {
+  it("cho xếp lại lượt rendering đã im quá 10 phút và không dựng tay", async () => {
+    await rerenderAction(7);
+    const condition = mocks.where.mock.calls[0][0] as Parameters<PgDialect["sqlToQuery"]>[0];
+    const { sql, params } = new PgDialect().sqlToQuery(condition);
+
+    expect(params).toContain("rendering");
+    expect(sql).toMatch(/"updated_at" < /);
+    expect(sql).toContain("manualEditLease");
   });
 });

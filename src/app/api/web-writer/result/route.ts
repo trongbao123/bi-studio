@@ -1,3 +1,4 @@
+import { touchBrowserSeen } from "@/lib/browser-presence";
 import { z } from "zod";
 import { ensurePromptPack } from "@/lib/prompts/store";
 import { WebWriteConflictError } from "@/lib/story/web-write-conflict-error";
@@ -47,6 +48,7 @@ export async function POST(request: Request): Promise<Response> {
     return Response.json({ error: "Thiếu chapterId hoặc answer." }, { status: HTTP_UNPROCESSABLE });
   }
 
+  await touchBrowserSeen(new Date());
   await ensurePromptPack();
   try {
     const reply = await submitWebPart(parsed.data);

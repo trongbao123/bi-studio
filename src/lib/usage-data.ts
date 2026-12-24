@@ -8,7 +8,7 @@ import { quotaDay } from "@/lib/ai/usage";
 import { kaggleNow } from "@/lib/flow/progress";
 import { loadSecrets } from "@/lib/secrets";
 import type { LiveStatus } from "@/lib/live/types";
-import { liveSummary } from "@/lib/studio";
+import { livePercent, liveSummary } from "@/lib/studio";
 import { getYoutubeAuth } from "@/lib/youtube";
 
 /** n ngày quota gần nhất (theo giờ Mỹ như Google tính), mới nhất trước. */
@@ -111,7 +111,9 @@ export async function liveStatus(): Promise<LiveStatus> {
     savedImageProviders(),
   ]);
   const r = running.find((v) => v.status === "rendering");
-  const rendering = r ? { id: r.id, number: r.number, updatedAt: r.updatedAt.toISOString(), ...liveSummary(r.progress) } : null;
+  const summary = liveSummary(r?.progress);
+  const percent = livePercent(summary.pct);
+  const rendering = r ? { id: r.id, number: r.number, updatedAt: r.updatedAt.toISOString(), live: summary.live, pct: percent } : null;
   const queued = running.filter((v) => v.status === "queued").length; // clean-scan-allow: literal trạng thái video có từ trước, schema là union ngoài phạm vi
   const status: LiveStatus = { rendering, kaggle: kaggleNow(r?.progress), queued, today: bySource(today), cliOk: cli, imageRoutes };
 

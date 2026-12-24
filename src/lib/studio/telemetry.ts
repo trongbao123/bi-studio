@@ -1,22 +1,18 @@
 import { createHash } from "node:crypto";
-import { and, count, desc, eq, inArray, lt, notLike, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { aiUsage, appSettings, chapters, crewJobs, series, videos } from "@/db/schema";
+import { appSettings, chapters, crewJobs, series, videos } from "@/db/schema";
 import { CREW_OVERRIDES_KEY } from "@/lib/crew/overrides";
-import { loadCliStatus } from "@/lib/ai/cli-status";
-import { quotaDay } from "@/lib/ai/usage";
-import { CARD_TITLES, PROGRESS_OF, TITLES, type NodeId } from "@/lib/flow/model";
+import { CARD_TITLES, PROGRESS_OF } from "@/lib/flow/model";
 import { TREE_EDGES } from "@/lib/flow/edges";
-import { kaggleNow, normalizeProgress } from "@/lib/flow/progress";
+import { normalizeProgress } from "@/lib/flow/progress";
 import { stableJson } from "@/lib/live/events";
-import { readMetricSeries, readRolePressure, pipelineStatusCounts } from "./metric-series";
-import { renderStage } from "./render-progress";
+import { loadMonitorRevision } from "./monitor/facts-query";
 import { taskStateOf } from "./task-state";
 
 const BOARD_LIMIT = 80;
 const ATTEMPT_LIMIT = 40;
 const JOB_PAGE_SIZE = 24;
-const MONITOR_LIMIT = 20;
 
 const attemptFields = {
   id: crewJobs.id, videoId: crewJobs.videoId, role: crewJobs.role, status: crewJobs.status,
@@ -97,44 +93,6 @@ export async function loadTaskBoard({ taskId, beforeJobId }: TaskBoardQuery = {}
 
 export type StudioAttempt = Pick<typeof crewJobs.$inferSelect, keyof typeof attemptFields>;
 
-async function readMonitorAttempts() {
-  return db().select(attemptFields).from(crewJobs)
-    .where(inArray(crewJobs.status, ["running", "failed", "returned"]))
-    .orderBy(sql`case when ${crewJobs.status} = 'running' then 0 else 1 end`, desc(crewJobs.id)).limit(MONITOR_LIMIT);
-}
-
-/** Active video runners and recent error signals from the database, independent of external quota endpoints. */
-export async function loadStudioMonitor() {
-  const [workers, attempts, renderCounts, usage, cli, failures, dailyCalls, pressure] = await Promise.all([
-    db().select({ id: videos.id, title: chapters.title, updatedAt: videos.updatedAt, progress: videos.progress, runUrl: videos.runUrl, uploadStatus: videos.uploadStatus })
-      .from(videos).innerJoin(chapters, eq(chapters.id, videos.chapterId))
-      .where(sql`${videos.status} = 'rendering' or ${videos.uploadStatus} = 'uploading'`)
-      .orderBy(desc(videos.updatedAt), desc(videos.id)).limit(MONITOR_LIMIT),
-    readMonitorAttempts(),
-    db().select({ status: videos.status, uploadStatus: videos.uploadStatus, total: count() }).from(videos)
-      .where(or(inArray(videos.status, ["queued", "rendering", "awaiting_approval", "held", "failed"]), inArray(videos.uploadStatus, ["uploading", "failed"])))
-      .groupBy(videos.status, videos.uploadStatus).orderBy(videos.status, videos.uploadStatus),
-    db().select({ model: aiUsage.model, calls: aiUsage.calls, limited: aiUsage.limited }).from(aiUsage)
-      .where(and(eq(aiUsage.day, quotaDay()), notLike(aiUsage.model, "\\_%"))).orderBy(aiUsage.model),
-    loadCliStatus(),
-    db().select({ id: videos.id, title: chapters.title, error: videos.error, uploadError: videos.uploadError, updatedAt: videos.updatedAt })
-      .from(videos).innerJoin(chapters, eq(chapters.id, videos.chapterId))
-      .where(sql`(${videos.status} = 'failed' or ${videos.uploadStatus} = 'failed') and
-        (${videos.error} is not null or ${videos.uploadError} is not null)`)
-      .orderBy(desc(videos.updatedAt), desc(videos.id)).limit(MONITOR_LIMIT),
-    readMetricSeries("aiCalls"),
-    readRolePressure(),
-  ]);
-  const now = new Date();
-  const active = workers.map(({ progress, ...worker }) => {
-    const snapshot = normalizeProgress(progress);
-    const errors = Object.entries(snapshot.steps).flatMap(([node, step]) =>
-      step.state === "error" && step.error ? [{ step: TITLES[node as NodeId] ?? node, error: step.error }] : []);
-    return { ...worker, errors, kaggle: kaggleNow(snapshot), stage: renderStage({ progress, updatedAt: worker.updatedAt, now }) };
-  });
-  return { active, attempts, renderCounts: pipelineStatusCounts(renderCounts), usage, cli, failures, dailyCalls, pressure, limit: MONITOR_LIMIT };
-}
-
 export async function loadWorkforceEvents() {
   // A queued or long-running attempt may change outside the visible console window.
   const counts = db().select({ role: crewJobs.role, status: crewJobs.status, total: count(), latest: sql<number>`max(${crewJobs.id})` })
@@ -153,16 +111,22 @@ export async function loadWorkforceEvents() {
 
 export type StudioScope = { view: "tasks" | "monitor" | "workforce" } & TaskBoardQuery;
 export type TaskBoard = Awaited<ReturnType<typeof loadTaskBoard>>;
-export type MonitorSnapshot = Awaited<ReturnType<typeof loadStudioMonitor>>;
+export type MonitorRevision = Awaited<ReturnType<typeof loadMonitorRevision>>;
 
 /** Return an opaque stable hash, without sending task or provider details over SSE. */
-export function snapshotFingerprint(snapshot: TaskBoard | MonitorSnapshot | Awaited<ReturnType<typeof loadWorkforceEvents>>): string {
+export function snapshotFingerprint(snapshot: TaskBoard | MonitorRevision | Awaited<ReturnType<typeof loadWorkforceEvents>>): string {
   return createHash("sha256").update(stableJson(snapshot)).digest("base64url");
 }
 
+const SNAPSHOT_READERS = {
+  workforce: () => loadWorkforceEvents(),
+  tasks: (query: TaskBoardQuery) => loadTaskBoard(query),
+  monitor: () => loadMonitorRevision(new Date()),
+};
+
 /** Read the same scoped projection used by the initial page and the refreshed server view. */
 export async function studioFingerprint({ view, taskId, beforeJobId }: StudioScope) {
-  if (view === "workforce") return snapshotFingerprint(await loadWorkforceEvents());
-  const snapshot = view === "tasks" ? await loadTaskBoard({ taskId, beforeJobId }) : await loadStudioMonitor();
+  const snapshot = await SNAPSHOT_READERS[view]({ taskId, beforeJobId });
+
   return snapshotFingerprint(snapshot);
 }
