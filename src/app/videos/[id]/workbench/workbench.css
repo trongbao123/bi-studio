@@ -215,7 +215,9 @@
 /* ===== Vùng chính ===== */
 .wb-main { display: grid; grid-template-columns: var(--wb-left-w) minmax(0, 1fr) var(--wb-right-w); min-height: 0; }
 .wb-pane { background: var(--wb-panel); min-height: 0; min-width: 0; display: flex; flex-direction: column; }
-.wb-pane.wb-left { border-right: 1px solid var(--wb-line); }
+.wb-pane.wb-left { border-right: 1px solid var(--wb-line); overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--wb-line-strong) transparent; }
+.wb-left > .wb-res { flex: none; }
+.wb-left > .wb-scroll { min-height: 96px; }
 .wb-pane.wb-right { border-left: 1px solid var(--wb-line); }
 .wb-pane-h { display: flex; align-items: center; gap: var(--wb-s2); height: 40px; padding: 0 var(--wb-s5); border-bottom: 1px solid var(--wb-line); flex: none; }
 .wb-pane-h .wb-t1 { flex: 1; }

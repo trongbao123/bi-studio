@@ -85,6 +85,11 @@ describe("UI-SWEEP xưởng video ở các cỡ màn giữa", () => {
     expect(workbenchCss).toMatch(/\.wb-frame \{ width: min\(100%, calc\(80dvh \* 16 \/ 9\)\)/u);
   });
 
+  it("cột tài nguyên tự cuộn khi màn thấp, khối Nhạc không tràn xuống timeline", () => {
+    expect(workbenchCss).toMatch(/\.wb-pane\.wb-left \{[^}]*overflow-y: auto/u);
+    expect(workbenchCss).toMatch(/\.wb-left > \.wb-res \{[^}]*flex: none/u);
+  });
+
   it("thanh điều khiển xuống hàng khi cột giữa hẹp", () => {
     expect(workbenchCss).toMatch(/@container \(max-width: 640px\) \{\s*\.wb-ctl \{[^}]*flex-wrap: wrap/u);
   });
