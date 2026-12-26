@@ -12,17 +12,17 @@ type PageHeaderProps = {
   action?: ReactNode;
 };
 
-/** Thanh đầu trang chuẩn Studio: ← quay lại, tiêu đề 1 dòng (cắt …), tối đa 1 hành động. */
+/** Thanh đầu trang chuẩn Studio: ← quay lại, tiêu đề 1 dòng (cắt …), tối đa 1 hành động. Điện thoại: hành động xuống dòng riêng để tiêu đề không bị cắt. */
 export function PageHeader({ title, backHref, action }: PageHeaderProps) {
   return (
-    <header className="flex min-h-12 items-center gap-2">
+    <header className="flex min-h-12 flex-wrap items-center gap-2 sm:flex-nowrap">
       {backHref && (
         <WorkspaceBackLink fallbackHref={backHref} aria-label="Quay lại" className="icon-btn -ml-2 grid size-11 shrink-0 place-items-center rounded-xl hover:bg-white/[.06]">
           <ArrowLeft size={BACK_ICON_SIZE} aria-hidden="true" />
         </WorkspaceBackLink>
       )}
       <h1 className="display min-w-0 flex-1 truncate text-3xl sm:text-4xl">{title}</h1>
-      {action && <div className="flex shrink-0 items-center">{action}</div>}
+      {action && <div className="flex shrink-0 items-center max-sm:basis-full">{action}</div>}
     </header>
   );
 }

@@ -126,7 +126,7 @@
   text-overflow: ellipsis;
 }
 
-.wb-title { min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+.wb-title { min-width: 0; display: flex; flex-direction: column; gap: 3px; line-height: 1.2; }
 .wb-title b { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wb-title span { font-size: 13.5px; color: var(--wb-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
@@ -215,7 +215,9 @@
 /* ===== Vùng chính ===== */
 .wb-main { display: grid; grid-template-columns: var(--wb-left-w) minmax(0, 1fr) var(--wb-right-w); min-height: 0; }
 .wb-pane { background: var(--wb-panel); min-height: 0; min-width: 0; display: flex; flex-direction: column; }
-.wb-pane.wb-left { border-right: 1px solid var(--wb-line); }
+.wb-pane.wb-left { border-right: 1px solid var(--wb-line); overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--wb-line-strong) transparent; }
+.wb-left > .wb-res { flex: none; }
+.wb-left > .wb-scroll { min-height: 96px; }
 .wb-pane.wb-right { border-left: 1px solid var(--wb-line); }
 .wb-pane-h { display: flex; align-items: center; gap: var(--wb-s2); height: 40px; padding: 0 var(--wb-s5); border-bottom: 1px solid var(--wb-line); flex: none; }
 .wb-pane-h .wb-t1 { flex: 1; }
@@ -250,6 +252,8 @@
   .wb-tl { height: 340px; }
   .wb-top { flex-wrap: wrap; height: auto; padding: var(--wb-s2) var(--wb-s3); }
   .wb-strip { flex-wrap: wrap; }
+  .wb-strip .wb-spacer { display: none; }
+  .wb-bar { width: auto; flex: 1 1 80px; }
 }
 
 /* ===== Timeline bốn làn ===== */
@@ -357,6 +361,22 @@
 .wb-next li::before { counter-increment: wb-step; content: counter(wb-step); width: 20px; flex: none; text-align: right; font-weight: 700; color: var(--wb-accent); }
 .wb-next li:first-child { color: var(--wb-fg); font-weight: 600; }
 
+/* Cột giữa hẹp (màn 1024–1150px): thanh điều khiển xuống hàng thay vì chui dưới cột phải. */
+@container (max-width: 640px) {
+  .wb-ctl { flex-wrap: wrap; height: auto; gap: var(--wb-s2) var(--wb-s3); padding: var(--wb-s2) var(--wb-s3); }
+  .wb-scrub { order: 1; flex: 1 0 100%; margin: var(--wb-s2) 0; }
+}
+
+/* Màn hẹp: cột giữa cao theo nội dung. Phải đứng sau container-type: size ở trên, nếu không khung phát cao 0 và thanh điều khiển đè lên cột chi tiết. */
+@media (max-width: 1023px) {
+  .wb-center { container-type: inline-size; flex: none; }
+  .wb-stage { container-type: inline-size; flex: none; }
+  .wb-frame { width: min(100%, calc(80dvh * 16 / 9)); }
+  .wb-empty-frame { aspect-ratio: auto; max-height: none; }
+  .wb-ctl { flex-wrap: wrap; height: auto; gap: var(--wb-s2) var(--wb-s3); padding: var(--wb-s2) var(--wb-s3); }
+  .wb-scrub { order: 1; flex: 1 0 100%; margin: var(--wb-s2) 0; }
+}
+
 /* ===== Cột tài nguyên ===== */
 .wb-res { padding: var(--wb-s4) var(--wb-s5); border-bottom: 1px solid var(--wb-line); display: flex; flex-direction: column; gap: var(--wb-s2); }
 .wb-res-tight { border-bottom: 0; padding-bottom: var(--wb-s2); }
@@ -395,6 +415,8 @@
 .wb-note { margin: var(--wb-s2) var(--wb-s5) 0; padding: var(--wb-s2) var(--wb-s3); border-radius: var(--wb-r); font-size: 13.5px; line-height: 1.5; border: 1px solid color-mix(in srgb, var(--wb-run) 40%, transparent); background: color-mix(in srgb, var(--wb-run) 8%, transparent); color: #bdf1fa; }
 .wb-quote { margin: 0; line-height: 1.5; }
 .wb-acts { display: flex; gap: var(--wb-s2); flex-wrap: wrap; }
+.wb-legacy { display: flex; flex-direction: column; align-items: stretch; gap: var(--wb-s4); }
+.wb-legacy > .wb-btn { align-self: flex-start; }
 .wb-legacy .ve-inspector { background: transparent; border: 0; padding: 0; overflow: visible; }
 .wb-legacy .ve-section-head { min-height: 28px; }
 .wb-legacy .ve-fields { padding: var(--wb-s3) 0; }
