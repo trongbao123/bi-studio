@@ -201,7 +201,7 @@ function ErrorRows({ rows, logOk }: { rows: TraceView["errors"]["rows"]; logOk: 
   if (rows.length === 0) return <StateBlock title="Không có lỗi trong khoảng này">Nhật ký lượt gọi chỉ có dữ liệu từ khi bật theo dõi.</StateBlock>;
 
   return (
-        <table className="ag-tbl">
+        <table className="ag-tbl ag-stack">
           <thead><tr><th>Lúc</th><th>Vai</th><th className="ag-hide-s">Nguồn</th><th>Nguyên nhân</th><th>Thông điệp lỗi</th><th className="ag-num ag-hide-m">Chờ</th></tr></thead>
           <tbody>
             {rows.map((row) => (

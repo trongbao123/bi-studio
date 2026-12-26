@@ -50,6 +50,44 @@ describe("UI-SWEEP xưởng video trên điện thoại", () => {
     expect(narrow).toMatch(/\.wb-stage \{[^}]*container-type: inline-size/u);
     expect(narrow).toMatch(/\.wb-ctl \{[^}]*flex-wrap: wrap/u);
   });
+
+  it("thanh tiến độ co theo bề ngang, số phần trăm không rơi xuống dòng riêng", () => {
+    const narrow = workbenchCss.match(/@media \(max-width: 1023px\) \{([\s\S]*?)\n\}/u)?.[1] ?? "";
+    expect(narrow).toMatch(/\.wb-strip \.wb-spacer \{[^}]*display: none/u);
+    expect(narrow).toMatch(/\.wb-bar \{[^}]*flex: 1 1 /u);
+  });
+});
+
+describe("UI-SWEEP số liệu không bị che hay cắt", () => {
+  it("cột Sửa của bảng việc AI cùng nền với bảng, bảng đủ hẹp để không che cột thời gian ở màn 1440", () => {
+    const table = sourceOf("components", "crew", "ai-jobs-table.tsx");
+    expect(table).toMatch(/sticky right-0[^`]*bg-surface-2/u);
+    expect(table).not.toContain("min-w-72");
+    expect(table).toMatch(/<th scope="col" className="sticky right-0/u);
+  });
+
+  it("ô hồi đủ chỗ cho tên và phần trăm, năm ô vẫn lọt cột giữa 508px của màn 1280", () => {
+    const wide = chapterCss.match(/@media \(min-width: 1280px\) \{([\s\S]*?)\n\}/u)?.[1] ?? "";
+    const minWidth = Number(wide.match(/\.ch \.ch-tl-act \{ min-width: (\d+)px/u)?.[1]);
+    const gapsAndPadding = 4 * 8 + 2 * 16;
+    expect(minWidth).toBeGreaterThanOrEqual(84);
+    expect(5 * minWidth + gapsAndPadding).toBeLessThanOrEqual(508);
+  });
+
+  it("bảng lỗi AI trên điện thoại xếp thành khối, không cắt tên vai và nguyên nhân", () => {
+    expect(sourceOf("components", "crew", "trace-board.tsx")).toContain('className="ag-tbl ag-stack"');
+    expect(agentsCss).toMatch(/@media \(max-width:600px\)\{\s*\.ag-tbl\.ag-stack/u);
+  });
+});
+
+describe("UI-SWEEP xưởng video ở các cỡ màn giữa", () => {
+  it("khung phát không cao hơn màn hình khi xoay ngang điện thoại", () => {
+    expect(workbenchCss).toMatch(/\.wb-frame \{ width: min\(100%, calc\(80dvh \* 16 \/ 9\)\)/u);
+  });
+
+  it("thanh điều khiển xuống hàng khi cột giữa hẹp", () => {
+    expect(workbenchCss).toMatch(/@container \(max-width: 640px\) \{\s*\.wb-ctl \{[^}]*flex-wrap: wrap/u);
+  });
 });
 
 describe("UI-SWEEP chữ đọc được", () => {
@@ -91,5 +129,9 @@ describe("UI-SWEEP đầu trang và trang trống", () => {
 
   it("chương chưa có lượt chấm hiện lời giải thích, không phải 404", () => {
     expect(sourceOf("app", "studio", "script-review", "[chapterId]", "page.tsx")).toContain("Chương này chưa có lượt chấm");
+  });
+
+  it("ca âm: chương không tồn tại vẫn trả 404", () => {
+    expect(sourceOf("app", "studio", "script-review", "[chapterId]", "page.tsx")).toContain("if (!(await chapterExists(id))) notFound();");
   });
 });

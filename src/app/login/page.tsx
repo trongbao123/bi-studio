@@ -17,12 +17,12 @@ export default function LoginPage() {
             <BrandMark size={84} />
           </div>
           <h1 className="display mt-6 text-5xl">Bi-Studio</h1>
-          <p className="mt-3 text-base text-muted">Chào mừng trở lại. Nhập mật khẩu để vào xưởng.</p>
+          <p className="login-legible mt-4 text-base">Chào mừng trở lại. Nhập mật khẩu để vào xưởng.</p>
         </div>
         <Suspense fallback={<LoginForm needUser={needUser} next="/" />}>
           <LoginForm needUser={needUser} />
         </Suspense>
-        <p className="mt-6 text-center text-xs text-muted">Trình duyệt này sẽ ghi nhớ đăng nhập 30 ngày — không cần nhập lại.</p>
+        <p className="login-legible mt-6 text-center text-sm">Trình duyệt này sẽ ghi nhớ đăng nhập 30 ngày — không cần nhập lại.</p>
       </main>
     </div>
   );

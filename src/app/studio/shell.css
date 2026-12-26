@@ -187,10 +187,10 @@
 .ui-mchevron { color: var(--ui-muted); flex: none; }
 .ui-mark {
   width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: 8px; font-size: 13.5px; font-weight: 800;
-  background: var(--ui-accent); color: #fff;
+  background: var(--ui-accent); color: #1a0f02;
 }
 .ui-mark[data-tone=a] { background: var(--ch-a); }
-.ui-mark[data-tone=b] { background: var(--ch-b); color: #1a0f02; }
+.ui-mark[data-tone=b] { background: var(--ch-b); }
 .ui-channel-menu {
   position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 30; display: grid; gap: 2px; padding: var(--ui-s2);
   background: var(--ui-panel); border: 1px solid var(--ui-line-strong); border-radius: 12px; box-shadow: 0 12px 32px rgb(0 0 0 / 35%);
@@ -228,7 +228,7 @@
 .ui-account button { display: flex; align-items: center; gap: var(--ui-s2); min-height: 32px; padding: 0 var(--ui-s2); border-radius: 8px; color: var(--ui-muted); }
 .ui-account button:hover { background: var(--ui-panel-2); color: var(--ui-fg); }
 .ui-account-out { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.today-badge { background: var(--ui-bad); }
+.today-badge { background: var(--ui-bad); color: #1a0509; }
 .ui-foot-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--ui-s2); }
 .ui-foot-tools .ui-account { flex: 1 1 100%; min-width: 0; }
 .ui-account-name b, .ui-account-name small { white-space: nowrap; }

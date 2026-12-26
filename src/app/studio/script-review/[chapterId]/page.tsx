@@ -10,7 +10,7 @@ import { ensurePromptPack } from "@/lib/prompts/store";
 import { channelName } from "@/lib/channel-filter";
 import { LIFE_DOCTOR_PASS_SCORE } from "@/lib/story/life-doctor";
 import { reviewScoreTone, type ChapterReview } from "@/lib/studio/script-review";
-import { loadChapterReviews } from "@/lib/studio/script-review-query";
+import { chapterExists, loadChapterReviews } from "@/lib/studio/script-review-query";
 import { DisqualifierChip, ReviewTime } from "../review-meta";
 
 const panel = "glass min-w-0 space-y-4 rounded-2xl p-4 sm:p-5";
@@ -59,7 +59,18 @@ async function ReviewDetail({ params }: PageProps<"/studio/script-review/[chapte
   if (!/^\d+$/.test(chapterId) || !Number.isSafeInteger(id) || id < 1 || id > 2147483647) notFound();
   const history = await loadChapterReviews(id);
   const review = history[0];
-  if (!review) notFound();
+  if (!review) {
+    if (!(await chapterExists(id))) notFound();
+
+    return <div className="page-wrap-reading space-y-4">
+      <PageHeader title="Kiểm kịch bản" backHref="/studio/script-review" />
+      <section className={panel}>
+        <h2 className="text-xl font-bold">Chương này chưa có lượt chấm</h2>
+        <p className="text-base text-muted">Điểm và góp ý sẽ hiện ở đây sau khi Script Doctor chấm.</p>
+        <Link href={`/chapters/${id}`} className="inline-flex min-h-12 items-center text-base text-gold">Mở chương</Link>
+      </section>
+    </div>;
+  }
   const comments = [...review.reasons, ...review.conflicts.map(conflict => `Lệch hồ sơ: ${conflict}`)];
   const verdict = doctorVerdict(review.score);
 

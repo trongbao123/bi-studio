@@ -109,7 +109,7 @@ function PageTop(props: { title: string; query: StoriesQuery; seriesCount: numbe
     <header className="flex flex-wrap items-end gap-4">
       <div className="min-w-0 flex-1 max-sm:basis-full">
         <h1 className="text-[30px] leading-tight font-bold">{title}</h1>
-        <p className="text-[13.5px] text-muted">{`${seriesCount} bộ · ${needCount} chương cần bạn`}</p>
+        <p className="mt-1 text-[13.5px] text-muted">{`${seriesCount} bộ · ${needCount} chương cần bạn`}</p>
       </div>
       <nav aria-label="Kiểu xem" className={`flex gap-1 p-1 ${PANEL_CLASS} !rounded-[var(--ui-r-card)]`}>
         <Link href={storiesHref(query, { view: StoriesView.Shelf })} aria-current={query.view === StoriesView.Shelf ? "page" : undefined} className={`inline-flex min-h-10 items-center gap-2 rounded-lg px-3 text-[15px] font-semibold ${viewClass(StoriesView.Shelf)}`}><Columns3 size={ICON_SIZE} aria-hidden="true" />Kệ truyện</Link>

@@ -27,7 +27,7 @@ export function SettingsGroup({ title, hint, icon, status, defaultOpen = false, 
         <span className={`${SURFACE_ICON_BOX_CLASS} shrink-0`}>{icon}</span>
         <span className="min-w-0 flex-1">
           <span className="block text-[15px] font-bold leading-tight">{title}</span>
-          {status && <span className="mt-1 block"><StatusChip view={status} /></span>}
+          {status && <span className="mt-2 block"><StatusChip view={status} /></span>}
         </span>
         <ChevronDown size={CHEVRON_SIZE} aria-hidden="true" className="shrink-0 text-muted transition-transform group-open:rotate-180" />
       </summary>
