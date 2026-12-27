@@ -18,6 +18,8 @@ const NEXT_ERROR_BACKOFF_MS = 10_000;
 /** Số lần đẩy ảnh tối đa khi lỗi mạng/máy chủ trước khi bỏ ảnh. */
 const UPLOAD_TRIES = 3;
 const UPLOAD_BACKOFF_MS = 5_000;
+/** Trần số ảnh đẩy lỗi máy chủ trước khi chờ người: một chu kỳ đầu và một chu kỳ tự thử lại, vì mỗi ảnh tốn một lượt ChatGPT. */
+const MAX_UPLOAD_FAILURES = 2 * MAX_CONSECUTIVE_FAILURES;
 
 /** Vòng lặp đang chạy trong worker này (worker bị tắt thì alarm dựng lại). */
 let isLooping = false;
@@ -152,7 +154,13 @@ async function recordFailure({ job, message, isServerError = false }) {
   const state = await readState();
   const failures = state.failures + 1;
   const serverFailures = Number(state.serverFailures ?? 0) + Number(isServerError);
-  await patchState({ failures, serverFailures, lastError: message });
+  const uploadFailures = Number(state.uploadFailures ?? 0) + Number(isServerError);
+  await patchState({ failures, serverFailures, uploadFailures, lastError: message });
+  const isUploadCeilingReached = isServerError && uploadFailures >= MAX_UPLOAD_FAILURES;
+  if (isUploadCeilingReached) {
+    throw new StopLoop(`Đẩy ảnh lỗi ${uploadFailures} lần, đã tự thử lại mà chưa được. Kiểm Studio rồi bấm Bắt đầu. (${message})`);
+  }
+
   if (failures >= MAX_CONSECUTIVE_FAILURES) {
     const isRetryable = serverFailures >= failures;
     throw new StopLoop(`Dừng sau ${failures} lỗi liên tiếp: ${message}`, { isRetryable });
@@ -219,7 +227,7 @@ async function finishItem(job, outcome) {
 
   const done = upload.done ?? job.done + 1;
   const total = upload.total ?? job.total;
-  await patchState({ failures: 0, serverFailures: 0, retryCount: 0, lastError: "", done, total });
+  await patchState({ failures: 0, serverFailures: 0, uploadFailures: 0, retryCount: 0, lastError: "", done, total });
 
   return true;
 }
@@ -410,6 +418,10 @@ async function loop() {
 async function stopAfterError(error) {
   const message = String(error?.message ?? error);
   const state = await readState();
+  if (state.stoppedByUser) {
+    return;
+  }
+
   const isRetryable = Boolean(error?.isRetryable);
   const retry = planRetry({ isRetryable, retryCount: state.retryCount, now: Date.now() });
   await stopWith("error", message, retry);
@@ -439,8 +451,8 @@ async function start(isManual = false) {
 }
 
 async function stop() {
-  await stopWith("stopped", "");
-  await patchState({ stoppedByUser: true });
+  const userStop = { ...planRetry({ isRetryable: false }), stoppedByUser: true };
+  await stopWith("stopped", "", userStop);
 }
 
 chrome.alarms.onAlarm.addListener(async (alarm) => {
@@ -523,10 +535,6 @@ chrome.runtime.onStartup.addListener(() => {
   autoStart().catch((error) => console.warn("BI Studio Web tự khởi động:", error));
 });
 
-chrome.runtime.onInstalled.addListener(async () => {
-  await chrome.alarms.create(WATCH_ALARM, { periodInMinutes: WATCH_PERIOD_MINUTES });
-  const state = await readState();
-  if (!state.stoppedByUser) {
-    await start();
-  }
+chrome.runtime.onInstalled.addListener(() => {
+  autoStart().catch((error) => console.warn("BI Studio Web tự khởi động:", error));
 });

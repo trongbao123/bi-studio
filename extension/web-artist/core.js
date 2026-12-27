@@ -50,17 +50,26 @@ export async function readState() {
   return { ...IDLE_STATE, ...saved };
 }
 
-/**
- * Ghi một phần trạng thái và cập nhật huy hiệu.
- * @param patch - các trường đổi
- * @returns trạng thái mới
- */
-export async function patchState(patch) {
+let lastWrite = Promise.resolve();
+
+async function mergeState(patch) {
   const next = { ...(await readState()), ...patch };
   await chrome.storage.local.set({ [STATE_KEY]: next });
   await chrome.action.setBadgeText({ text: badgeLabelFor(next) });
 
   return next;
+}
+
+/**
+ * Ghi một phần trạng thái và cập nhật huy hiệu. Các lần ghi xếp hàng: đọc rồi ghi không nguyên tử nên ghi chồng làm mất lệnh Dừng.
+ * @param patch - các trường đổi
+ * @returns trạng thái mới
+ */
+export function patchState(patch) {
+  const write = Promise.allSettled([lastWrite]).then(() => mergeState(patch));
+  lastWrite = write;
+
+  return write;
 }
 
 export async function readActive() {

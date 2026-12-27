@@ -32,7 +32,7 @@ export function planRetry({ isRetryable, retryCount, now }) {
 export function startRetryPatch({ isManual }) {
   const base = { serverFailures: 0, retryAt: 0 };
 
-  return isManual ? { ...base, retryCount: 0 } : base;
+  return isManual ? { ...base, retryCount: 0, uploadFailures: 0 } : base;
 }
 
 function isLegacyStudioError(state) {

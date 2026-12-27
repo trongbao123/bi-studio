@@ -32,7 +32,8 @@ Extension viết truyện riêng đã bị bỏ, gộp vào đây. Mở `chrome:
 ## Tự chạy lại sau lỗi
 - Lỗi tạm (Studio trả HTTP 5xx, hoặc mất mạng) thì extension tự chạy lại, giãn dần 3 → 6 → 12 → 24 rồi tối đa 30 phút. Popup ghi giờ sẽ thử lại (có thể lệch vài phút theo nhịp kiểm 3 phút), không cần bấm gì. Studio trả lời được hết việc, hoặc xong một ảnh/truyện/việc chữ, thì đếm lại từ đầu. Chỉ báo thông báo ở lần lỗi đầu.
 - Lỗi cần người thì đứng yên tới khi bạn bấm Bắt đầu: chưa đăng nhập Studio (401), Studio từ chối (4xx) hoặc trả trang không đọc được, hết hạn mức ChatGPT, 3 lỗi liên tiếp khi vẽ/viết không phải do máy chủ (giao diện đổi, tab hỏng), không thấy content script.
-- Đã bấm Dừng thì không tự chạy, kể cả sau khi mở lại Chrome hay Reload extension.
+- Đẩy ảnh lỗi máy chủ chỉ được tự thử lại một chu kỳ, vì mỗi ảnh tốn một lượt ChatGPT: sau 6 ảnh đẩy lỗi thì chờ bạn. Đếm này chỉ về 0 khi đẩy được một ảnh hoặc bạn bấm Bắt đầu.
+- Đã bấm Dừng thì không tự chạy, kể cả sau khi mở lại Chrome hay Reload extension. Reload lúc đang chờ người cũng vẫn đứng yên.
 
 ## Cập nhật sau khi `git pull`
 Mở `chrome://extensions`, tìm "BI Studio Web" (bản cũ tên "BI Studio Web Artist", cùng thư mục nên chỉ cần Reload), bấm biểu tượng Reload (mũi tên tròn) trên thẻ extension. Chrome không tự nạp lại code của extension tải thủ công. Nạp lại extension làm tab đang mở mất kết nối với script cũ: việc dở bị bỏ, tính 1 lần lỗi rồi extension mở chat mới làm lại mục đó. Nên bấm Dừng và đợi việc đang chạy xong trước khi nạp lại.
