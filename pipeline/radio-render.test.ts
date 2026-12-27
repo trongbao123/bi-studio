@@ -421,7 +421,7 @@ describe("KEEP-APPROVED-META dựng lại video chủ kênh đã duyệt chữ v
   it("AC-6 [YC-1] meta cũ chỉ có một câu chữ ảnh: cả ba ảnh in câu đó, không in câu AI chưa duyệt", async () => {
     const { thumbnailText } = APPROVED_COPY;
     fixture.storedAssets = {};
-    fixture.heldEdit = { ownerCopyApprovedAt: APPROVED_COPY.ownerCopyApprovedAt, title: APPROVED_COPY.title, tags: [], description: APPROVED_DESCRIPTION, thumbnailText };
+    fixture.heldEdit = { ownerCopyApprovedAt: APPROVED_COPY.ownerCopyApprovedAt, title: APPROVED_COPY.title, tags: [], description: APPROVED_DESCRIPTION, thumbnailText, thumbnailTextReversal: "" };
     fixture.metadataIssues = ["thumbnailTextConfront: sai"];
     fixture.captions = { thumbnailTextConfront: "Vợ bán nhà đuổi chồng đi", passedCaptionFields: [] };
 
