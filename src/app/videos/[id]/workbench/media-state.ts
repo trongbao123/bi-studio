@@ -6,8 +6,7 @@ export interface Playable {
   play: () => Promise<void>;
 }
 
-/** Tên lỗi trình duyệt trả khi người xem dừng hoặc đổi đoạn trước lúc kịp phát. */
-const INTERRUPTED = "AbortError";
+const PLAY_INTERRUPTED_ERROR = "AbortError";
 
 /**
  * Phát và báo kết quả thay vì để lời hứa bị từ chối trôi đi.
@@ -21,7 +20,7 @@ export async function startPlayback(media: Playable): Promise<boolean> {
 
     return true;
   } catch (error) {
-    const isInterrupted = error instanceof DOMException && error.name === INTERRUPTED;
+    const isInterrupted = error instanceof DOMException && error.name === PLAY_INTERRUPTED_ERROR;
     if (isInterrupted) return true;
 
     console.warn("Không phát được media:", error);
