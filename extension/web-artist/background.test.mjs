@@ -16,8 +16,8 @@ test.afterEach(() => {
 });
 
 /** Đồng hồ giả: mỗi setTimeout nhảy thẳng tới hạn, để các quãng chờ của vòng lặp không tốn thời gian thật. */
-function installClock() {
-  const clock = { now: 1_000_000 };
+function installClock(startAt) {
+  const clock = { now: startAt };
   Date.now = () => clock.now;
   globalThis.setTimeout = (run, ms = 0) => {
     clock.now += ms;
@@ -81,9 +81,8 @@ const drawingTab = (message) => (message.type === "status" ? { state: "done", ou
 const refusingTab = (message) => (message.type === "draw" ? { ok: false } : { ok: true });
 
 /** Dựng service worker mới với chrome/Studio giả; `studio.answer` đổi được giữa chừng. */
-async function boot({ state, answer = idleStudio, tabReply = drawingTab }) {
-  const clock = installClock();
-  const storage = fakeStorage(state ? { [STATE]: state } : {});
+async function boot({ state, answer = idleStudio, tabReply = drawingTab, storage = fakeStorage(state ? { [STATE]: state } : {}), now = 1_000_000 }) {
+  const clock = installClock(now);
   const chrome = installChrome(storage, tabReply);
   const studio = { answer, calls: [] };
   globalThis.fetch = async (url) => {
@@ -124,7 +123,17 @@ async function boot({ state, answer = idleStudio, tabReply = drawingTab }) {
     await settle();
   };
 
-  return { clock, studio, readState, watch, install, notices: chrome.notices };
+  const press = (type) => {
+    for (const listener of chrome.events.message.listeners) {
+      listener({ type }, {}, () => undefined);
+    }
+  };
+  const command = async (type) => {
+    press(type);
+    await settle();
+  };
+
+  return { clock, storage, studio, readState, watch, install, press, command, notices: chrome.notices };
 }
 
 const retryIn = (worker) => worker.readState().retryAt - worker.clock.now;
@@ -215,4 +224,138 @@ test("tab ChatGPT từ chối 3 lần liên tiếp (giao diện đổi): cần n
   await worker.watch();
   assert.match(worker.readState().lastError, /3 lỗi liên tiếp/);
   assert.equal(worker.readState().retryAt, 0);
+});
+
+/** Tab giả đếm số lượt vẽ đã giao cho ChatGPT. */
+function countingTab() {
+  const counter = { draws: 0 };
+  counter.reply = (message) => {
+    counter.draws += Number(message.type === "draw");
+
+    return drawingTab(message);
+  };
+
+  return counter;
+}
+
+async function watchForADay(worker) {
+  for (let round = 0; round < (24 * 60) / 3; round += 1) {
+    await worker.watch(3 * MINUTE_MS);
+  }
+}
+
+test("đẩy ảnh lỗi máy chủ kéo dài: chỉ tự thử lại một chu kỳ rồi chờ người, cả ngày không vẽ quá 6 ảnh", async () => {
+  const tab = countingTab();
+  const worker = await boot({ answer: oneImage(502), tabReply: tab.reply });
+  await watchForADay(worker);
+  assert.equal(tab.draws, 6);
+  assert.equal(worker.readState().status, "error");
+  assert.equal(worker.readState().retryAt, 0);
+  assert.match(worker.readState().lastError, /đã tự thử lại.*bấm Bắt đầu/);
+  assert.equal(worker.notices.filter((notice) => /đã tự thử lại/.test(notice)).length, 1);
+
+  await worker.command("start");
+  assert.equal(tab.draws, 9, "người bấm Bắt đầu thì đếm lại từ đầu");
+});
+
+test("trần lượt vẽ vẫn giữ khi /next lỗi chen giữa và worker bị dựng lại", async () => {
+  const tab = countingTab();
+  let asks = 0;
+  const flaky = (path) => {
+    if (path !== "/api/web-artist/next") {
+      return oneImage(500)(path);
+    }
+
+    asks += 1;
+
+    return asks % 5 === 1 || asks % 5 === 2 ? oneImage(500)(path) : { status: 500, body: {} };
+  };
+  let worker = await boot({ answer: flaky, tabReply: tab.reply });
+  for (let round = 0; round < 40; round += 1) {
+    worker = await boot({ answer: flaky, tabReply: tab.reply, storage: worker.storage, now: worker.clock.now });
+    await worker.watch(30 * MINUTE_MS);
+  }
+
+  assert.equal(tab.draws, 6);
+  assert.equal(worker.readState().retryAt, 0);
+});
+
+test("đẩy được một ảnh thì đếm lỗi đẩy ảnh về 0, chỉ /next giao việc thì không", async () => {
+  const stuck = { status: "idle", uploadFailures: 5 };
+  const failing = await boot({ state: stuck, answer: oneImage(500) });
+  await failing.watch();
+  assert.equal(failing.readState().uploadFailures, 6);
+
+  let uploads = 0;
+  const onceThenIdle = (path) => {
+    if (path === "/api/web-artist/next") {
+      return uploads ? idleStudio() : oneImage(200)(path);
+    }
+
+    uploads += Number(path === "/api/web-artist/image");
+
+    return oneImage(200)(path);
+  };
+  const healthy = await boot({ state: stuck, answer: onceThenIdle });
+  await healthy.watch();
+  assert.equal(healthy.readState().uploadFailures, 0);
+});
+
+test("worker bị tắt lúc đang đợi: worker mới đọc storage, chưa tới giờ thì đứng, tới giờ thì chạy", async () => {
+  const before = await boot({ answer: failingStudio(500) });
+  await before.watch();
+  const after = await boot({ storage: before.storage, now: before.clock.now });
+  await after.watch(MINUTE_MS);
+  assert.equal(after.studio.calls.length, 0);
+  await after.watch(3 * MINUTE_MS);
+  assert.equal(after.readState().status, "idle");
+});
+
+test("bấm Dừng lúc đang đợi thử lại thì không tự chạy nữa", async () => {
+  const worker = await boot({ answer: failingStudio(500) });
+  await worker.watch();
+  const calls = worker.studio.calls.length;
+  await worker.command("stop");
+  await worker.watch(60 * MINUTE_MS);
+  assert.equal(worker.readState().status, "stopped");
+  assert.equal(worker.studio.calls.length, calls);
+});
+
+test("bấm Dừng đúng lúc vòng lặp đang ghi lỗi tạm: lệnh Dừng không bị đè", async () => {
+  const worker = await boot({ answer: failingStudio(500) });
+  const write = worker.storage.set;
+  let pressed = false;
+  worker.storage.set = async (values) => {
+    if (!pressed && values[STATE]?.status === "error") {
+      pressed = true;
+      worker.press("stop");
+      for (let tick = 0; tick < WARMUP_TICKS; tick += 1) {
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    }
+
+    await write.call(worker.storage, values);
+  };
+  await worker.watch();
+  for (let tick = 0; tick < WARMUP_TICKS * 3; tick += 1) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+
+  assert.equal(pressed, true);
+  assert.equal(worker.readState().stoppedByUser, true);
+  assert.equal(worker.readState().status, "stopped");
+});
+
+test("cập nhật extension: trạng thái kẹt của bản 0.2.0 tự hồi phục", async () => {
+  const stuck = { status: "error", stoppedByUser: false, lastError: "Studio lỗi, đã thử 3 lần: Studio trả HTTP 500: Failed query" };
+  const worker = await boot({ state: stuck });
+  await worker.install();
+  assert.equal(worker.readState().status, "idle");
+});
+
+test("cập nhật extension lúc đang hết hạn mức: vẫn đứng yên chờ người", async () => {
+  const worker = await boot({ state: { status: "error", stoppedByUser: false, retryAt: 0, lastError: "Hết hạn mức ChatGPT: limit" } });
+  await worker.install();
+  assert.equal(worker.readState().status, "error");
+  assert.equal(worker.studio.calls.length, 0);
 });
