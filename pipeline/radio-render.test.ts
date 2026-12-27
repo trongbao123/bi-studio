@@ -306,7 +306,7 @@ const APPROVED_COPY = {
   title: "Tiêu đề chủ kênh duyệt", tags: ["thẻ duyệt"], shortTitle: "Short duyệt", shortDescription: "Mô tả Short duyệt",
   thumbnailText: "Con trai bỏ mẹ ở bến xe", thumbnailTextConfront: "Mẹ già đứng đợi con cả ngày", thumbnailTextReversal: "Tối đó mẹ không về nhà ai",
 };
-const APPROVED_DESCRIPTION = "Tiêu đề chủ kênh duyệt\n\nLời dẫn duyệt\n\n00:00 Mốc cũ\n1:12:30 Mốc cũ hai\n\nAI\n\nVideo nền Pixabay: Người cũ";
+const APPROVED_DESCRIPTION = "Tiêu đề chủ kênh duyệt\n\nLời dẫn duyệt\n\n00:00 Mốc cũ\n1:12:30 Mốc cũ hai\n\nAI\n\nNhạc nền: Bài cũ\nLicensed under Creative Commons\nhttp://creativecommons.org\n\nVideo nền Pixabay: Người cũ";
 /** Tên các ảnh thumbnail mà lượt dựng tải lên release. */
 const uploadedThumbs = () => fixture.uploaded.mock.calls.map(([file]) => path.basename(file)).filter((name) => /^thumb(nail|-[abc])\.jpg$/.test(name));
 
@@ -397,6 +397,39 @@ describe("KEEP-APPROVED-META dựng lại video chủ kênh đã duyệt chữ v
     await renderVideo(fixture.videoId);
 
     expect(completedWrites()[0].meta).toMatchObject(APPROVED_COPY);
+  });
+
+  it("AC-10 [YC-1] chữ đã duyệt không lọt vào cache của bản AI", async () => {
+    await renderVideo(fixture.videoId);
+    fixture.persist.mockClear();
+    fixture.heldEdit = {};
+
+    await renderVideo(fixture.videoId);
+
+    expect(completedWrites()[0].meta.title).toBe("Người Cha Nghèo Đến Dự Đám Cưới Con Gái");
+  });
+
+  it("AC-4 [YC-1] metadata AI trượt không nằm lại cho lần dựng sau", async () => {
+    fixture.metadataIssues = ["tags: thiếu"];
+    await renderVideo(fixture.videoId);
+
+    await renderVideo(fixture.videoId);
+
+    expect(fixture.metaCalls).toBe(2);
+  });
+
+  it("AC-6 [YC-1] meta cũ chỉ có một câu chữ ảnh: cả ba ảnh in câu đó, không in câu AI chưa duyệt", async () => {
+    const { thumbnailText } = APPROVED_COPY;
+    fixture.storedAssets = {};
+    fixture.heldEdit = { ownerCopyApprovedAt: APPROVED_COPY.ownerCopyApprovedAt, title: APPROVED_COPY.title, tags: [], description: APPROVED_DESCRIPTION, thumbnailText };
+    fixture.metadataIssues = ["thumbnailTextConfront: sai"];
+    fixture.captions = { thumbnailTextConfront: "Vợ bán nhà đuổi chồng đi", passedCaptionFields: [] };
+
+    await renderVideo(fixture.videoId);
+
+    const printed = fixture.lettering.mock.calls.map(([text]) => text);
+    expect(printed).toEqual(Array(3).fill(thumbnailText.toUpperCase()));
+    expect(completedWrites()[0].meta.thumbnailTextConfront).not.toBe("Vợ bán nhà đuổi chồng đi");
   });
 
   it("AC-11 [YC-1] ảnh đã mất và chữ duyệt không in được thì dừng trước khi đọc giọng", async () => {
