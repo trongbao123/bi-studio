@@ -6,7 +6,7 @@ import type { RenderSections } from "@/lib/flow/progress";
 import { SECTION_PREVIEW_LIMITS } from "./constants/section-preview.constant";
 import { ffmpegAbortable } from "./ffmpeg";
 import { listReleaseAssets, removeReleaseAssets, uploadAssetWithSignal } from "./release";
-import { dropSectionPreviews, SectionPreviews } from "./section-preview";
+import { clipLimitMs, dropSectionPreviews, SectionPreviews } from "./section-preview";
 
 const stored = vi.hoisted(() => ({ assets: {} as Record<string, number> }));
 
@@ -23,7 +23,7 @@ const first = { index: 0, total: 2, start: 0, seconds: 114 };
 const second = { index: 1, total: 2, start: 114, seconds: 90 };
 
 /** Bản chụp mới nhất của `progress.sections` đã ghi qua tracker. */
-function harness(releaseId: number | null = 5, limits?: { clipMs: number; settleMs: number; maxConsecutiveFailures: number }) {
+function harness(releaseId: number | null = 5, limits?: { minClipMs: number; maxClipMs: number; settleMs: number; maxConsecutiveFailures: number }) {
   const snapshots: RenderSections[] = [];
   const track = {
     set: vi.fn((patch: { sections?: RenderSections }) => { if (patch.sections) snapshots.push(structuredClone(patch.sections)); }),
@@ -68,7 +68,9 @@ describe("SectionPreviews", () => {
     const { args, lowPriority, signal } = encode.mock.calls[0][0];
     expect(lowPriority).toBe(true);
     expect(signal).toBeInstanceOf(AbortSignal);
-    expect(args.join(" ")).toContain("-threads 1");
+    expect(args.join(" ")).toContain("-threads 1 -skip_loop_filter all -i section-0.mp4");
+    expect(args.join(" ")).toContain("fps=12,scale=640:-2:flags=fast_bilinear");
+    expect(args.join(" ")).toContain("-preset ultrafast");
     expect(args.join(" ")).toContain("-filter_threads 1");
     const sound = args.indexOf("mix.m4a");
     expect(args.slice(sound - 5, sound)).toEqual(["-ss", "228", "-t", "114", "-i"]);
@@ -130,14 +132,20 @@ describe("SectionPreviews", () => {
 });
 
 describe("clip treo", () => {
-  it("AC-18 [YC-1] trần mặc định: clip 90 giây, settle 120 giây, tắt sau 3 lỗi", () => {
-    expect(SECTION_PREVIEW_LIMITS).toEqual({ clipMs: 90_000, settleMs: 120_000, maxConsecutiveFailures: 3 });
+  it("AC-18 [YC-1] trần mặc định: clip 90 đến 300 giây, settle 180 giây, tắt sau 3 lỗi", () => {
+    expect(SECTION_PREVIEW_LIMITS).toEqual({ minClipMs: 90_000, maxClipMs: 300_000, settleMs: 180_000, maxConsecutiveFailures: 3 });
+  });
+
+  it("AC-18 [YC-1] trần một clip bằng thời lượng đoạn trong khoảng cho phép", () => {
+    const limitOf = (seconds: number) => clipLimitMs({ seconds, limits: SECTION_PREVIEW_LIMITS });
+
+    expect([limitOf(40), limitOf(240), limitOf(900)]).toEqual([90_000, 240_000, 300_000]);
   });
 
   it("AC-18 [YC-1] ffmpeg không bao giờ xong thì bị huỷ và clip kế vẫn chạy", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     encode.mockImplementationOnce(hang);
-    const { previews, latest } = harness(5, { clipMs: 20, settleMs: 5000, maxConsecutiveFailures: 3 });
+    const { previews, latest } = harness(5, { minClipMs: 20, maxClipMs: 20, settleMs: 5000, maxConsecutiveFailures: 3 });
 
     finish(previews, 0);
     finish(previews, 1);
@@ -151,7 +159,7 @@ describe("clip treo", () => {
   it("AC-18 [YC-1] upload treo cũng bị huỷ và file cục bộ bị xoá", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     upload.mockImplementationOnce(hang);
-    const { previews } = harness(5, { clipMs: 20, settleMs: 5000, maxConsecutiveFailures: 3 });
+    const { previews } = harness(5, { minClipMs: 20, maxClipMs: 20, settleMs: 5000, maxConsecutiveFailures: 3 });
 
     finish(previews, 0);
     await previews.settle();
@@ -164,7 +172,7 @@ describe("clip treo", () => {
   it("AC-18 [YC-1] settle quá trần thì bỏ clip còn lại và trả về", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     encode.mockImplementation(hang);
-    const { previews } = harness(5, { clipMs: 60_000, settleMs: 30, maxConsecutiveFailures: 3 });
+    const { previews } = harness(5, { minClipMs: 60_000, maxClipMs: 60_000, settleMs: 30, maxConsecutiveFailures: 3 });
 
     finish(previews, 0);
     finish(previews, 1);

@@ -737,4 +737,13 @@ describe("RENDER-PROGRESS nối dây render", () => {
     expect(await narrationBeforeImages()).toContain(3);
     expect(fixture.voiceEngine).not.toHaveBeenCalled();
   });
+
+  it("AC-6 [YC-1] lỗi sau khi trạng thái hoàn tất đã ghi vẫn dọn clip", async () => {
+    fixture.format = VisualFormat.RADIO;
+    vi.mocked(notify).mockRejectedValueOnce(new Error("đăng lỗi"));
+
+    await expect(renderVideo(fixture.videoId)).rejects.toThrow("đăng lỗi");
+
+    expect(fixture.dropPreviews).toHaveBeenCalledTimes(2);
+  });
 });

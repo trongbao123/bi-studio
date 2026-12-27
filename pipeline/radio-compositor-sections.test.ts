@@ -83,7 +83,7 @@ it("AC-18 [YC-1] clip treo không bao giờ xong thì lượt dựng vẫn ra vi
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   const hooks = new SectionPreviews({
     videoId: 7, releaseId: 5, soundtrack: "voice.wav", dir, track: { set: vi.fn(), log: vi.fn() },
-    limits: { clipMs: 20, settleMs: 100, maxConsecutiveFailures: 3 },
+    limits: { minClipMs: 20, maxClipMs: 20, settleMs: 100, maxConsecutiveFailures: 3 },
   });
 
   await renderRadioVideo({ ...program(), hooks });

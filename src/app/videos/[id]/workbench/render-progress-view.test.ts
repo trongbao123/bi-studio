@@ -201,4 +201,26 @@ describe("describeRenderProgress", () => {
     expect(describeRenderProgress(source({ ...queued, holdReason: "Hết lượt AI, chờ lượt sau." })).holdReason).toBe("Hết lượt AI, chờ lượt sau.");
     expect(describeRenderProgress(source({ ...queued, holdReason: `${WEB_ARTIST_PENDING_MESSAGE}: 1 ảnh.` })).holdReason).toBeNull();
   });
+
+  it("AC-21 [YC-1] ghép quá 10 phút mà chưa ghi đoạn nào thì nói rõ, không còn là chuẩn bị ghép", () => {
+    const stepsSince = (startedAt: string) => ({ steps: { tts: done, images: done, video: step("run", startedAt) } }) as unknown as VideoProgress;
+    const late = describeRenderProgress(source({ progress: stepsSince("2026-12-27T07:07:00Z") }));
+
+    expect(late.headline).toBe("Đang ghép video, lượt này chưa ghi từng đoạn");
+    expect(late.isUnrecordedRun).toBe(true);
+    expect(describeRenderProgress(source({ progress: stepsSince("2026-12-27T07:28:00Z") })).headline).toBe("Đang chuẩn bị ghép");
+  });
+
+  it("AC-8 [YC-1] không còn hàng vẽ thì chỉ lấy chân dung mới nhất", () => {
+    const view = describeRenderProgress(source({ assets: { "radio-narrator-old1.png": 4, "radio-narrator-new2.png": 9 } }));
+
+    expect(view.images.map(image => image.key)).toEqual(["radio-narrator-new2.png"]);
+  });
+
+  it("AC-12 [YC-1] không còn nền phải vẽ thì không hiện mục nền thumbnail", () => {
+    const approval = { approvedAt: "2026-12-20T00:00:00Z", isSuperseded: false };
+    const view = describeRenderProgress(source({ approval, assets: { "thumbnail.jpg": 9, "thumb-a.jpg": 3, "radio-narrator-ab12.png": 4 } }));
+
+    expect(view.images.map(image => image.key)).toEqual(["radio-narrator-ab12.png"]);
+  });
 });
