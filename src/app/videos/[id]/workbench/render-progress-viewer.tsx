@@ -15,6 +15,19 @@ const LEGEND: readonly SectionCellState[] = [
   SectionCellState.Viewable, SectionCellState.Done, SectionCellState.Run, SectionCellState.Error, SectionCellState.Todo,
 ];
 
+function SectionLegend({ cells }: Readonly<{ cells: SectionCell[] }>) {
+  return (
+    <div className="wbp-strip-head">
+      <h2>{`${cells.length} đoạn`}</h2>
+      {LEGEND.map((state) => {
+        const count = cells.filter((cell) => cell.state === state).length;
+
+        return count > 0 && <span key={state} className="wbp-key"><i className={`wbp-is-${state}`} />{`${CELL_LABEL[state]}: ${count}`}</span>;
+      })}
+    </div>
+  );
+}
+
 /**
  * Trình phát đoạn xem trước và lưới đoạn; làm mới trang không đổi đoạn đang phát.
  *
@@ -35,6 +48,8 @@ export function SectionViewer({ cells }: Readonly<{ cells: SectionCell[] }>) {
     videoRef.current = video;
     const hasMetadata = video !== null && video.readyState >= HTMLMediaElement.HAVE_METADATA;
     if (hasMetadata) setLength(video.duration);
+    const failedBeforeHydration = video !== null && video.error !== null;
+    if (failedBeforeHydration) setFailedUrl(video.getAttribute("src"));
   }, []);
   const kept = keepSectionSelection({ cells, current: selection, hasInteracted, isPlaying });
   if (kept?.url !== selection?.url) setSelection(kept);
@@ -119,14 +134,7 @@ export function SectionViewer({ cells }: Readonly<{ cells: SectionCell[] }>) {
         </div>
       </div>
       {cells.length > 0 && <div className="wbp-strip">
-        <div className="wbp-strip-head">
-          <h2>{`${cells.length} đoạn`}</h2>
-          {LEGEND.map((state) => {
-            const count = cells.filter((cell) => cell.state === state).length;
-
-            return count > 0 && <span key={state} className="wbp-key"><i className={`wbp-is-${state}`} />{`${CELL_LABEL[state]}: ${count}`}</span>;
-          })}
-        </div>
+        <SectionLegend cells={cells} />
         <div className="wbp-cells">
           {cells.map((cell) => (
             <button
