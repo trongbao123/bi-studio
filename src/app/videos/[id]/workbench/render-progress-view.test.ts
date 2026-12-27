@@ -100,17 +100,20 @@ describe("describeRenderProgress", () => {
     const view = describeRenderProgress(source({ status: "queued", progress: waiting, webImages }));
 
     expect(view.headline).toBe("Chờ vẽ ảnh 1/4, cần bạn mở Chrome");
-    expect(view.isThumbnailPending).toBe(true);
+    expect(view.images).toHaveLength(4);
     expect(textOf(view)).not.toContain("Vẽ sau khi ghép xong");
   });
 
-  it("AC-12 [YC-1] thumbnail đã duyệt thì không còn mục nền thumbnail", () => {
-    const webImages = [{ file: "thumb-a-ab12-src.jpg", status: "pending" }] as never;
+  it("AC-12 [YC-1] nền thumbnail đã vẽ xong vẫn xem được, chỉ ẩn khi chủ kênh đã duyệt thumbnail", () => {
+    const webImages = ["a", "b"].map((id, index) => ({ file: `thumb-${id}-ab12-src.jpg`, status: "done", assetId: index + 5 })) as never;
     const approval = { approvedAt: "2026-12-20T00:00:00Z", isSuperseded: false };
+    const assets = { "thumbnail.jpg": 9 };
 
-    expect(describeRenderProgress(source({ webImages })).isThumbnailPending).toBe(true);
-    expect(describeRenderProgress(source({ approval, assets: { "thumbnail.jpg": 9 } })).isThumbnailPending).toBe(false);
-    expect(describeRenderProgress(source()).isThumbnailPending).toBe(false);
+    expect(describeRenderProgress(source({ webImages })).images.map(image => image.url)).toEqual([
+      "/api/videos/7/thumb-a-ab12-src.jpg?v=5", "/api/videos/7/thumb-b-ab12-src.jpg?v=6",
+    ]);
+    expect(describeRenderProgress(source({ webImages, approval, assets })).images).toEqual([]);
+    expect(describeRenderProgress(source({ webImages, approval: { ...approval, isSuperseded: true }, assets })).images).toHaveLength(2);
   });
 
   it("AC-13 [YC-1] lượt cũ không có sections vẫn có bước, ảnh và câu giải thích", () => {
@@ -209,6 +212,14 @@ describe("describeRenderProgress", () => {
     expect(late.headline).toBe("Đang ghép video, lượt này chưa ghi từng đoạn");
     expect(late.isUnrecordedRun).toBe(true);
     expect(describeRenderProgress(source({ progress: stepsSince("2026-12-27T07:28:00Z") })).headline).toBe("Đang chuẩn bị ghép");
+  });
+
+  it("AC-13 [YC-1] lượt mới chuẩn bị ghép quá 10 phút vẫn không bị gọi là chưa ghi từng đoạn", () => {
+    const progress = { narrationSeconds: 8580, steps: { tts: done, images: done, video: step("run", "2026-12-27T07:07:00Z") } } as unknown as VideoProgress;
+    const view = describeRenderProgress(source({ progress }));
+
+    expect(view.headline).toBe("Đang chuẩn bị ghép");
+    expect(view.isUnrecordedRun).toBe(false);
   });
 
   it("AC-8 [YC-1] không còn hàng vẽ thì chỉ lấy chân dung mới nhất", () => {

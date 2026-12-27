@@ -12,4 +12,10 @@ describe("ảnh và trình phát lỗi", () => {
     await expect(startPlayback({ play: () => Promise.reject(new Error("NotSupportedError")) })).resolves.toBe(false);
     await expect(startPlayback({ play: () => Promise.resolve() })).resolves.toBe(true);
   });
+
+  it("AC-9 [YC-1] bấm dừng ngay sau khi phát không bị coi là đoạn hỏng", async () => {
+    const interrupted = new DOMException("The play() request was interrupted by a call to pause().", "AbortError");
+
+    await expect(startPlayback({ play: () => Promise.reject(interrupted) })).resolves.toBe(true);
+  });
 });
