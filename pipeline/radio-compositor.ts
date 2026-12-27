@@ -282,7 +282,7 @@ export async function renderRadioVideo(program: RadioVideoInput): Promise<void> 
 }
 
 /** Giữ hình gốc khi bản xuất cũ thiếu chân dung hoặc clip nền riêng. */
-export interface RadioCaptionPatch {
+interface RadioCaptionPatch {
   /** Video gốc đã có nền và người kể. */
   original: string;
   /** Mốc đầu theo video gốc. */
@@ -319,7 +319,7 @@ export async function renderLifeCaptionPatch(patch: RadioCaptionPatch) {
 }
 
 /** Mã hoá đoạn hình với track ASS theo đúng định dạng nguồn. */
-export async function burnCaptionPatch(patch: RadioCaptionPatch, captions: string) {
+async function burnCaptionPatch(patch: RadioCaptionPatch, captions: string) {
   const filename = path.join(patch.dir, `${path.basename(patch.out)}.ass`);
   await writeFile(filename, captions);
   const fontDirectory = filterPath(path.resolve("pipeline/fonts"));

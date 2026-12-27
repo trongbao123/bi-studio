@@ -11,6 +11,7 @@ import {
   BARE_LOG_TEXT, FACT_LABEL, FAILED_STATUS, HEADLINE, IMAGE_KINDS, MISSING_SECTIONS_NOTE, PHASE_CHIP, QUEUED_STATUS, RECENT_LOG_COUNT, PORTRAIT_IMAGE, RELEASE_IMAGE, RENDERING_STATUS,
   LOG_STEP_LABEL, SCENE_IMAGE_LABEL, STEP_LABEL, UNRECORDED_AFTER_MS,
 } from "./constants/render-progress.constant";
+import { RadioMediaFile } from "@/lib/radio-editor/enums/RadioMediaFile.enum";
 import { RenderPhase } from "./enums/RenderPhase.enum";
 import { clockOf, minutesText, positionText, spanText } from "./render-progress-format";
 import { SectionCellState } from "./enums/SectionCellState.enum";
@@ -118,8 +119,6 @@ export interface RenderProgressView {
   narrationSeconds: number | null;
   /** Ảnh của lượt. */
   images: ProgressImage[];
-  /** Còn nền thumbnail chưa vẽ. */
-  isThumbnailPending: boolean;
   /** Lưới đoạn, rỗng khi chưa ghi. */
   cells: SectionCell[];
   /** Sáu bước. */
@@ -214,11 +213,12 @@ function preparingHeadline({ steps }: VideoProgress): string {
 }
 
 function isUnrecorded({ progress, now }: RenderProgressSource): boolean {
-  const { sections, steps } = progress;
+  const { sections, narrationSeconds, steps } = progress;
   const video = steps.video;
   const isComposing = rawState(video) === StripState.Run;
-  const isRecorded = Boolean(sections) || !isComposing;
-  if (isRecorded || !video) return false;
+  const isNewRun = Boolean(sections) || narrationSeconds !== undefined;
+  const mayBeOldRun = isComposing && !isNewRun;
+  if (!mayBeOldRun || !video) return false;
 
   const elapsed = now.getTime() - Date.parse(video.startedAt ?? "");
 
@@ -437,18 +437,16 @@ function releaseImages({ videoId, assets }: RenderProgressSource): ProgressImage
 
 function imagesOf(source: RenderProgressSource): ProgressImage[] {
   const { videoId, webImages } = source;
-  const queued = webImages.length > 0;
-  const images = queued ? webImages.map((item) => queuedImage({ videoId, item })) : releaseImages(source);
-  if (isThumbnailPending(source)) return images;
+  const isQueued = webImages.length > 0;
+  const images = isQueued ? webImages.map((item) => queuedImage({ videoId, item })) : releaseImages(source);
+  const showsThumbnails = isQueued && !isThumbnailApproved(source);
+  if (showsThumbnails) return images;
 
   return images.filter((image) => !kindOf(image.key)?.isThumbnail);
 }
 
-function isThumbnailPending({ approval, assets, webImages }: RenderProgressSource): boolean {
-  const isApproved = Boolean(approval.approvedAt) && !approval.isSuperseded && Boolean(assets["thumbnail.jpg"]);
-  if (isApproved) return false;
-
-  return webImages.some((item) => item.status !== WebArtistItemStatus.Done && Boolean(kindOf(item.file)?.isThumbnail));
+function isThumbnailApproved({ approval, assets }: RenderProgressSource): boolean {
+  return Boolean(approval.approvedAt) && !approval.isSuperseded && Boolean(assets[RadioMediaFile.Cover]);
 }
 
 function cellState({ section, phase }: { section: RenderSection; phase: RenderPhase }): SectionCellState {
@@ -530,7 +528,6 @@ export function describeRenderProgress(source: RenderProgressSource): RenderProg
     facts: FACTS_BY_PHASE[phase](reading),
     narrationSeconds: source.progress.narrationSeconds ?? null,
     images: imagesOf(source),
-    isThumbnailPending: isThumbnailPending(source),
     cells,
     steps: stepsOf(reading),
     log: logOf(source.progress),

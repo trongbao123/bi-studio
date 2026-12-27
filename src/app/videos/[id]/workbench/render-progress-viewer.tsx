@@ -60,8 +60,7 @@ export function SectionViewer({ cells }: Readonly<{ cells: SectionCell[] }>) {
     if (video.paused) {
       const url = selection?.url ?? null;
       void startPlayback(video).then((started) => {
-        const brokenUrl = started ? null : url;
-        setFailedUrl(brokenUrl);
+        if (!started) setFailedUrl(url);
       });
 
       return;
@@ -89,7 +88,7 @@ export function SectionViewer({ cells }: Readonly<{ cells: SectionCell[] }>) {
                 key={selection.url} ref={attachVideo} src={selection.url} autoPlay={shouldAutoPlay} muted={isMuted} preload="metadata" playsInline
                 onClick={togglePlay}
                 onError={() => setFailedUrl(selection.url)}
-                onPlay={() => { setIsPlaying(true); setHasInteracted(true); }}
+                onPlay={() => { setIsPlaying(true); setHasInteracted(true); setFailedUrl(null); }}
                 onPause={() => setIsPlaying(false)}
                 onEnded={() => setIsPlaying(false)}
                 onLoadStart={() => { setTime(0); setLength(0); }}

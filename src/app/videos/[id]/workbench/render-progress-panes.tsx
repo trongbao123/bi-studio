@@ -86,7 +86,7 @@ export function ProgressResourcesPane({ view, chapterHref, scriptWords, narratio
       {showsImages && (
         <section className="wbp-block">
           <div className="wbp-block-head"><h2>Ảnh đã vẽ</h2><span>{`${drawn}/${view.images.length}`}</span></div>
-          {view.images.map((image) => <Shot key={image.key} image={image} />)}
+          {view.images.map((image) => <Shot key={`${image.key}-${image.url}`} image={image} />)}
         </section>
       )}
       <section className="wbp-block">
