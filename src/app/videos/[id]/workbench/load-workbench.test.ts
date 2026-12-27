@@ -18,7 +18,7 @@ vi.mock("@/lib/radio-editor/desk", () => ({ readEditorDesk: vi.fn() }));
 vi.mock("../load-video-detail", () => ({ loadVideoDetail: vi.fn() }));
 
 const lifeDetail = {
-  panel: { life: true, longAssetId: 81, card: { id: 12, durationSec: 5400 } }, storyboard: null, progress: { steps: {} }, music: [],
+  panel: { life: true, longAssetId: 81, card: { id: 12, durationSec: 5400 } }, storyboard: null, progress: { steps: {} }, music: [], isRadio: false, webImages: [],
 };
 const otherDetail = { ...lifeDetail, panel: { life: false, longAssetId: 81, card: { id: 12, durationSec: 60 } }, music: ["Bản B"] };
 const model = {

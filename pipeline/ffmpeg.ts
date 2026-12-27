@@ -1,5 +1,6 @@
 import { execFile, spawn } from "node:child_process";
 import { rename, rm, stat } from "node:fs/promises";
+import { constants as osConstants, setPriority } from "node:os";
 import { promisify } from "node:util";
 import { parseIntegratedLufs } from "./still";
 
@@ -43,6 +44,30 @@ export async function ffmpeg(args: string[]) {
     const err = e as { stderr?: string; message: string };
     throw new Error(`ffmpeg lỗi: ${(err.stderr || err.message).slice(-1500)}`);
   }
+}
+
+/** Một lượt ffmpeg phụ phải huỷ được. */
+export interface AbortableFfmpeg {
+  /** Đối số sau các cờ chung. */
+  args: string[];
+  /** Huỷ thì tiến trình bị giết ngay. */
+  signal: AbortSignal;
+  /** Hạ ưu tiên CPU để không tranh với lượt ghép chính. */
+  lowPriority?: boolean;
+}
+
+/**
+ * Chạy ffmpeg giết được giữa chừng.
+ *
+ * @param job - Đối số, tín hiệu huỷ và mức ưu tiên.
+ */
+export async function ffmpegAbortable({ args, signal, lowPriority }: AbortableFfmpeg): Promise<void> {
+  const running = run(FFMPEG, ["-hide_banner", "-v", "error", "-y", ...args], { maxBuffer: MAX_OUTPUT_BYTES, signal, killSignal: "SIGKILL" });
+  const { pid } = running.child;
+  if (lowPriority && pid) {
+    setPriority(pid, osConstants.priority.PRIORITY_LOW);
+  }
+  await running;
 }
 
 /** Chạy ffmpeg và trả về dữ liệu nhị phân ở stdout (`-f rawvideo -`) — để đọc điểm ảnh, không ghi file. */

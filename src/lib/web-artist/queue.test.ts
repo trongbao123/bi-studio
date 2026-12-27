@@ -338,12 +338,12 @@ describe("listWebImages: hàng vẽ cho màn tiến độ (RENDER-PROGRESS)", ()
   it("AC-23 [YC-1] web đứng đầu thì trả cả mục chờ lẫn mục xong", async () => {
     routingMock.isPrimary.mockResolvedValue(true);
 
-    expect(await listWebImages(7, await seeded())).toEqual([expect.objectContaining({ file: "long-img-0.jpg" })]);
+    expect(await listWebImages({ videoId: 7, deps: await seeded() })).toEqual([expect.objectContaining({ file: "long-img-0.jpg" })]);
   });
 
   it("AC-23 [YC-1] nguồn vẽ không phải web thì rỗng", async () => {
     routingMock.isPrimary.mockResolvedValue(false);
 
-    expect(await listWebImages(7, await seeded())).toEqual([]);
+    expect(await listWebImages({ videoId: 7, deps: await seeded() })).toEqual([]);
   });
 });

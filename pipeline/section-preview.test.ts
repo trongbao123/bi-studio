@@ -2,6 +2,7 @@ import { access, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { RenderSections } from "@/lib/flow/progress";
 import { SECTION_PREVIEW_LIMITS } from "./constants/section-preview.constant";
 import { ffmpegAbortable } from "./ffmpeg";
 import { listReleaseAssets, removeReleaseAssets, uploadAssetWithSignal } from "./release";
@@ -23,9 +24,9 @@ const second = { index: 1, total: 2, start: 114, seconds: 90 };
 
 /** Bản chụp mới nhất của `progress.sections` đã ghi qua tracker. */
 function harness(releaseId: number | null = 5, limits?: { clipMs: number; settleMs: number; maxConsecutiveFailures: number }) {
-  const snapshots: { total: number; items: Record<string, unknown>[] }[] = [];
+  const snapshots: RenderSections[] = [];
   const track = {
-    set: vi.fn((patch: { sections?: (typeof snapshots)[number] }) => { if (patch.sections) snapshots.push(structuredClone(patch.sections)); }),
+    set: vi.fn((patch: { sections?: RenderSections }) => { if (patch.sections) snapshots.push(structuredClone(patch.sections)); }),
     log: vi.fn(),
   };
   const previews = new SectionPreviews({ videoId: 7, releaseId, soundtrack: "mix.m4a", dir, track, limits });
@@ -155,7 +156,7 @@ describe("clip treo", () => {
     finish(previews, 0);
     await previews.settle();
 
-    expect(upload.mock.calls[0][0].signal.aborted).toBe(true);
+    expect(upload.mock.calls[0][0].signal?.aborted).toBe(true);
     await expect(access(path.join(dir, "preview-01.mp4"))).rejects.toThrow();
     warn.mockRestore();
   });

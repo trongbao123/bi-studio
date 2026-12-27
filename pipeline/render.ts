@@ -16,6 +16,7 @@ import { LIFE_NARRATION_TEMPO, LIFE_NARRATOR, LIFE_NARRATOR_VOICE } from "@/lib/
 import { usesRadioFormat } from "@/lib/story/visual-format";
 import { prepareRadioAssets } from "./radio-assets";
 import { renderRadioVideo } from "./radio-compositor";
+import { dropSectionPreviews, SectionPreviews } from "./section-preview";
 import { AUDIO_CHAIN_VERSION, exportPeakGuard } from "./audio-limits";
 import { parseRemasterArg } from "./remaster-arg";
 import { parseLifeNewCount } from "./life-new-arg";
@@ -806,6 +807,7 @@ type RadioBodyInput = SoundtrackOptions & {
   assets: Awaited<ReturnType<typeof prepareRadioAssets>>;
   channel: string;
   narration: Narration;
+  previews: Pick<ConstructorParameters<typeof SectionPreviews>[0], "videoId" | "releaseId" | "track">;
 };
 
 /** Sóng âm lấy từ giọng gốc, bản phát dùng nhạc và hiệu ứng do Film Editor duyệt. */
@@ -815,7 +817,8 @@ async function renderRadioBody(radioBody: RadioBodyInput): Promise<{ out: string
   const soundtrack = path.join(dir, `radio-mix-${randomUUID()}.m4a`);
   try {
     await mixSoundtrack({ ...radioBody, voiceFile: narration.audio, out: soundtrack });
-    await renderRadioVideo({ ...assets, dir, channel, narration, out, soundtrack });
+    const hooks = new SectionPreviews({ ...radioBody.previews, soundtrack, dir });
+    await renderRadioVideo({ ...assets, dir, channel, narration, out, soundtrack, hooks });
     return { out };
   } finally {
     await rm(soundtrack, { force: true });
@@ -2431,6 +2434,7 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
     const keepsRelease = keepsStoredRelease({ video: v, approved: approvedCopy, hasWebArtQueue, recording });
     const releaseId = await ensureRelease(videoId, !keepsRelease);
     ttsRelease = releaseId;
+    await dropSectionPreviews(videoId);
     if (s.episodeChapters > 0) {
       // QC đòi render lại từ đầu: bỏ video/đoạn/kế hoạch cảnh cũ (giọng TTS cache vẫn dùng lại) rồi dựng theo cách mới.
       if (v.meta?.forceRerender) {
@@ -2611,6 +2615,7 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
     const { engine } = picked;
     let long = picked.result;
     await resetVoiceFailStreak(videoId);
+    track.set({ narrationSeconds: long.seconds });
     if (!primaryGroups && ttsOutcome?.alignmentDownloaded && engine.name === "VieNeu") {
       long = await withAlignedCues({
         narration: long, dir, voice: `${engine.prefix}${engine.narrator}`, text: stripTags(longText), tempo: narrationTempo,
@@ -2791,7 +2796,7 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
       await holdForWebArtist([...sceneRequests, ...thumbnailBackdrops]);
     }
     const longVideo = radio ? await renderRadioBody({
-      dir, assets: radio, channel, narration: long, music, musicGain: 1, duck: true, noMusic: !music, sfx,
+      dir, assets: radio, channel, narration: long, previews: { videoId, releaseId, track }, music, musicGain: 1, duck: true, noMusic: !music, sfx,
     }) : await buildVideo(sceneBody);
 
     // Vòng sửa QC → Film Editor → dựng lại đoạn lỗi (spec §8.3, chỉ chuyện đời — lịch sử có đường riêng ở
@@ -3013,6 +3018,7 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
       await settleRenderPublications(s.channel, upload ? { id: videoId, upload } : undefined)
         .catch(error => console.warn("⚠ Chưa chốt lịch đăng theo hàng đợi:", error));
     } else if (publish && upload) await upload();
+    await dropSectionPreviews(videoId);
     if (process.env.GITHUB_ACTIONS) await rm(dir, { recursive: true, force: true });
     await clearWebArtistQueue(videoId);
     console.log(`✔ Xong video #${videoId} (${Math.round(long.seconds / 60)} phút)`);

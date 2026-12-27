@@ -101,4 +101,4 @@ export const NO_IMAGE_ROUTE_MESSAGE = "Không AI vẽ nào sẵn sàng — kiể
 export const WEB_ARTIST_IMMEDIATE_DRAW_MESSAGE = "Công cụ này cần vẽ ảnh ngay nên không dùng được 'Vẽ trên trình duyệt' — thêm AI vẽ khác ở Cài đặt AI.";
 
 /** Hướng dẫn chủ kênh hiện cạnh thông điệp chờ vẽ. */
-export const WEB_ARTIST_USER_HINT = "Mở extension Web Artist trên Chrome (đã đăng nhập chatgpt.com) rồi bấm Bắt đầu.";
+export const WEB_ARTIST_USER_HINT = "Mở extension BI Studio Web trên Chrome (đã đăng nhập chatgpt.com) rồi bấm Bắt đầu.";

@@ -62,19 +62,50 @@ export function stagingAssetName(name: string, stamp = Date.now()): string {
  * (upload lỗi thì asset cũ còn nguyên; đổi tên lỗi thì id vẫn đúng, chỉ tên trên release còn tên tạm).
  */
 export async function uploadAsset(videoId: number, releaseId: number | null, file: string, name = path.basename(file)) {
+  return storeAsset({ videoId, releaseId, file, name });
+}
+
+/** Một file cần cất lên release. */
+export interface AssetUpload {
+  /** Video nhận asset. */
+  videoId: number;
+  /** Release đích; null thì bỏ qua. */
+  releaseId: number | null;
+  /** File trên đĩa. */
+  file: string;
+  /** Tên asset, mặc định theo tên file. */
+  name?: string;
+  /** Huỷ kết nối đang gửi. */
+  signal?: AbortSignal;
+}
+
+/**
+ * Như `uploadAsset` nhưng huỷ được giữa chừng.
+ *
+ * @param upload - File, release đích và tín hiệu huỷ.
+ * @returns Id asset, undefined khi không chạy trên Actions.
+ */
+export async function uploadAssetWithSignal(upload: AssetUpload) {
+  return storeAsset(upload);
+}
+
+async function storeAsset({ videoId, releaseId, file, name = path.basename(file), signal }: AssetUpload) {
   const g = gh();
   if (!g || !releaseId) return;
+
   const headers = { Authorization: `Bearer ${g.token}`, Accept: "application/vnd.github+json" };
-  const [v] = await db().select({ assets: videos.assets }).from(videos).where(eq(videos.id, videoId));
-  const old = v?.assets[name];
+  const rows = await db().select({ assets: videos.assets }).from(videos).where(eq(videos.id, videoId));
+  const old = rows.at(0)?.assets[name];
   const uploadName = old ? stagingAssetName(name) : name;
 
   const size = (await stat(file)).size;
+  const contentType = TYPES[path.extname(name)] ?? "application/octet-stream";
   const uploadResponse = await fetch(`https://uploads.github.com/repos/${g.repo}/releases/${releaseId}/assets?name=${encodeURIComponent(uploadName)}`, {
     method: "POST",
-    headers: { ...headers, "Content-Type": TYPES[path.extname(name)] ?? "application/octet-stream", "Content-Length": String(size) },
+    headers: { ...headers, "Content-Type": contentType, "Content-Length": String(size) },
     body: Readable.toWeb(createReadStream(file)) as ReadableStream,
     duplex: "half",
+    signal,
   } as RequestInit);
   if (!uploadResponse.ok) throw new Error(`Upload ${name} lỗi: ${uploadResponse.status} ${(await uploadResponse.text()).slice(0, 200)}`);
   const { id } = (await uploadResponse.json()) as { id: number };
@@ -83,12 +114,12 @@ export async function uploadAsset(videoId: number, releaseId: number | null, fil
     .set({ assets: sql`${videos.assets} || ${JSON.stringify({ [name]: id })}::jsonb` })
     .where(eq(videos.id, videoId));
   if (old) {
-    await fetch(`https://api.github.com/repos/${g.repo}/releases/assets/${old}`, { method: "DELETE", headers }).catch(() => null);
-    const renamed = await fetch(`https://api.github.com/repos/${g.repo}/releases/assets/${id}`, {
-      method: "PATCH", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ name }),
-    }).catch(() => null);
-    // fetch không ném với 4xx/5xx — tên còn là tên tạm thì chỗ tải theo TÊN trên release sẽ hụt → phải thấy trong log.
-    if (!renamed?.ok) console.warn(`⚠ Release #${videoId}: chưa đổi được ${uploadName} → ${name} (${renamed?.status ?? "mạng"}) — DB vẫn trỏ đúng id ${id}`);
+    await requestStatus({ url: `https://api.github.com/repos/${g.repo}/releases/assets/${old}`, init: { method: DELETE_METHOD, headers, signal } });
+    const renameHeaders = { ...headers, "Content-Type": "application/json" };
+    const renameBody = JSON.stringify({ name });
+    const renameInit = { method: "PATCH", headers: renameHeaders, body: renameBody, signal };
+    const renamed = await requestStatus({ url: `https://api.github.com/repos/${g.repo}/releases/assets/${id}`, init: renameInit });
+    if (!isSuccess(renamed)) console.warn(`⚠ Release #${videoId}: chưa đổi được ${uploadName} → ${name} (${renamed || "mạng"}) — DB vẫn trỏ đúng id ${id}`);
   }
   return id;
 }
@@ -196,6 +227,12 @@ export const PLAN_CACHE_TAR = "plan-cache.tar";
 const TAR_OUTPUT_MAX_BYTES = 67_108_864;
 const TAR_LISTING_MAX_BYTES = 16_777_216;
 const HTTP_NOT_FOUND = 404;
+const HTTP_OK = 200;
+const HTTP_REDIRECT = 300;
+const RELEASE_API_TIMEOUT_MS = 15_000;
+const ASSETS_PER_PAGE = 100;
+const PURGE_CONCURRENCY = 6;
+const DELETE_METHOD = "DELETE";
 
 /**
  * File kế hoạch cảnh của video dài: nhãn kế hoạch ảnh (`long-plan.tag`), nhãn nội dung truyện (`content.tag`), cảnh do AI đạo diễn
@@ -251,22 +288,115 @@ async function readReleasePlanTag(assets: Readonly<Record<string, number>>): Pro
   }
 }
 
+/** Các asset cần gỡ khỏi release và `videos.assets`. */
+export interface AssetRemoval {
+  /** Video giữ asset. */
+  videoId: number;
+  /** Tên asset cần gỡ. */
+  names: string[];
+  /** Tên và id asset. */
+  assets: Readonly<Record<string, number>>;
+  /** Số lệnh xoá chạy cùng lúc; mặc định tuần tự. */
+  concurrency?: number;
+}
+
+function isSuccess(status: number): boolean {
+  return status >= HTTP_OK && status < HTTP_REDIRECT;
+}
+
+async function requestStatus({ url, init }: { url: string; init: RequestInit }): Promise<number> {
+  try {
+    const githubResponse = await fetch(url, init);
+
+    return githubResponse.status;
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    console.warn(`⚠ GitHub ${init.method} lỗi mạng: ${reason}`);
+
+    return 0;
+  }
+}
+
+/**
+ * Xoá asset khỏi release rồi gỡ khoá của những file đã xoá được bằng SQL nguyên tử.
+ *
+ * @param removal - Video, tên và id asset, số luồng.
+ * @throws Error khi còn file không xoá được (khoá của file đó được giữ).
+ */
+export async function removeReleaseAssets({ videoId, names, assets, concurrency = 1 }: AssetRemoval): Promise<void> {
+  const g = gh();
+  if (!g) return;
+
+  const headers = { Authorization: `Bearer ${g.token}`, Accept: "application/vnd.github+json" };
+  const removed: string[] = [];
+  const failed: string[] = [];
+  const queue = [...names];
+  const drain = async () => {
+    for (let name = queue.shift(); name !== undefined; name = queue.shift()) {
+      const signal = AbortSignal.timeout(RELEASE_API_TIMEOUT_MS);
+      const url = `https://api.github.com/repos/${g.repo}/releases/assets/${assets[name]}`;
+      const status = await requestStatus({ url, init: { method: DELETE_METHOD, headers, signal } });
+      const isGone = isSuccess(status) || status === HTTP_NOT_FOUND;
+      if (isGone) {
+        removed.push(name);
+      } else {
+        failed.push(`${name} (${status || "mạng"})`);
+      }
+    }
+  };
+  const workers = Array.from({ length: concurrency }, drain);
+  await Promise.all(workers);
+  if (removed.length) {
+    const orderedKeys = names.filter((name) => removed.includes(name)).map((name) => sql`${name}`);
+    const removedKeys = sql.join(orderedKeys, sql`, `);
+    await db().update(videos).set({ assets: sql`${videos.assets} - ARRAY[${removedKeys}]::text[]` }).where(eq(videos.id, videoId));
+  }
+  if (failed.length) {
+    throw new Error(`Xoá khỏi release lỗi: ${failed.join(", ")}`);
+  }
+}
+
+/**
+ * Mọi asset đang có trên release của video, đọc hết các trang.
+ *
+ * @param videoId - Video.
+ * @returns Tên và id; rỗng khi chưa có release hoặc không chạy trên Actions.
+ */
+export async function listReleaseAssets(videoId: number): Promise<Record<string, number>> {
+  const g = gh();
+  if (!g) return {};
+
+  const headers = { Authorization: `Bearer ${g.token}`, Accept: "application/vnd.github+json" };
+  const read = async (route: string): Promise<unknown> => {
+    const signal = AbortSignal.timeout(RELEASE_API_TIMEOUT_MS);
+    const response = await fetch(`https://api.github.com/repos/${g.repo}/releases/${route}`, { headers, signal });
+    if (response.status === HTTP_NOT_FOUND) return null;
+    if (!response.ok) throw new Error(`Đọc release lỗi: ${response.status}`);
+
+    return response.json();
+  };
+  const release = await read(`tags/video-${videoId}`) as { id: number } | null;
+  const listed: Record<string, number> = {};
+  if (!release) return listed;
+
+  for (let page = 1; ; page++) {
+    const batch = (await read(`${release.id}/assets?per_page=${ASSETS_PER_PAGE}&page=${page}`) ?? []) as { id: number; name: string }[];
+    const pageAssets = batch.map((asset) => [asset.name, asset.id] as const);
+    Object.assign(listed, Object.fromEntries(pageAssets));
+    if (batch.length < ASSETS_PER_PAGE) return listed;
+  }
+}
+
 type PurgePlanAssetsInput = { videoId: number; staleNames: string[]; assets: Readonly<Record<string, number>> };
 
 /**
- * Xoá khỏi release (và `videos.assets`, bằng SQL gỡ khoá nguyên tử) ảnh/đoạn dựng của kế hoạch cũ. Lỗi xoá bất kỳ asset nào thì ném:
+ * Xoá khỏi release (và `videos.assets`) ảnh/đoạn dựng của kế hoạch cũ. Lỗi xoá bất kỳ asset nào thì ném:
  * nhãn mới không được lên release khi release còn ảnh của kế hoạch cũ (lượt sau khôi phục sẽ thấy nhãn khớp và giữ ảnh sai cảnh).
  */
 async function purgeStalePlanAssets(o: PurgePlanAssetsInput): Promise<void> {
-  const g = gh();
-  if (!g) return;
-  const headers = { Authorization: `Bearer ${g.token}`, Accept: "application/vnd.github+json" };
-  await Promise.all(o.staleNames.map(async (name) => {
-    const res = await fetch(`https://api.github.com/repos/${g.repo}/releases/assets/${o.assets[name]}`, { method: "DELETE", headers });
-    if (!res.ok && res.status !== HTTP_NOT_FOUND) throw new Error(`Xoá ${name} khỏi release lỗi: ${res.status}`);
-  }));
-  const removedKeys = sql.join(o.staleNames.map((name) => sql`${name}`), sql`, `);
-  await db().update(videos).set({ assets: sql`${videos.assets} - ARRAY[${removedKeys}]::text[]` }).where(eq(videos.id, o.videoId));
+  if (!gh()) return;
+
+  await removeReleaseAssets({ videoId: o.videoId, names: o.staleNames, assets: o.assets, concurrency: PURGE_CONCURRENCY });
   console.log(`  Kế hoạch cảnh đổi — đã xoá ${o.staleNames.length} ảnh/đoạn cũ khỏi release`);
 }
 

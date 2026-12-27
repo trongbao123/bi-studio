@@ -34,7 +34,32 @@ type RadioVideoInput = {
   backgrounds: RadioBackground[];
   /** Optional final mix, sample-aligned with the narration. */
   soundtrack?: string;
+  hooks?: RadioSectionHooks;
 };
+
+/** One picture section about to be encoded, on the narration clock. */
+export interface RadioSection {
+  /** Position in the export, from zero. */
+  index: number;
+  /** Number of sections in the export. */
+  total: number;
+  /** Narration offset in seconds. */
+  start: number;
+  /** Encoded length in seconds. */
+  seconds: number;
+}
+
+/** Callbacks around section encoding. */
+export interface RadioSectionHooks {
+  /** A section starts encoding. */
+  onStart: (section: RadioSection) => void;
+  /** A section was written; its file lives until `settle` resolves. */
+  onDone: (section: RadioSection & { file: string }) => void;
+  /** A section failed to encode. */
+  onError: (section: RadioSection) => void;
+  /** Resolves when nothing reads the section files anymore; must not reject. */
+  settle: () => Promise<void>;
+}
 
 /** Remove ASS control characters from dynamic channel names and captions. */
 function assLiteral(value: string): string {
@@ -176,6 +201,25 @@ type SectionsInput = {
   titles: string;
 };
 
+/** Encode one section and tell the observer how it went. */
+async function renderObservedSection({ input, section, hooks }: ObservedSection): Promise<void> {
+  hooks?.onStart(section);
+  try {
+    await renderSection(input);
+  } catch (error) {
+    hooks?.onError(section);
+    throw error;
+  }
+  hooks?.onDone({ ...section, file: input.out });
+}
+
+/** A section encode together with its observer. */
+interface ObservedSection {
+  input: SectionInput;
+  section: RadioSection;
+  hooks?: RadioSectionHooks;
+}
+
 /** Round cumulative boundaries to frames so timing errors cannot accumulate across an hour. */
 async function renderSections({ program, work, titles }: SectionsInput): Promise<string[]> {
   const loops = new Map<string, BackgroundLoop>();
@@ -199,8 +243,10 @@ async function renderSections({ program, work, titles }: SectionsInput): Promise
     const frames = Math.round(elapsed * STILL_FPS) - startFrame;
     const name = `section-${sections.length}.mp4`;
     const sectionPath = path.join(work, name);
-    await renderSection({ loop, previous, frames, start: startFrame / STILL_FPS, portrait: program.portrait,
-      voice: program.narration.audio, titles, out: sectionPath });
+    const start = startFrame / STILL_FPS;
+    const input = { loop, previous, frames, start, portrait: program.portrait, voice: program.narration.audio, titles, out: sectionPath };
+    const placement = { index: sections.length, total: program.backgrounds.length, start, seconds: frames / STILL_FPS };
+    await renderObservedSection({ input, section: placement, hooks: program.hooks });
     previous = { loop, seconds: frames / STILL_FPS };
     sections.push(`file '${name}'`);
   }
@@ -230,11 +276,11 @@ export async function renderRadioVideo(program: RadioVideoInput): Promise<void> 
       "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-t", String(program.narration.seconds), "-movflags", "+faststart", finished]);
     await rename(finished, program.out);
   } finally {
+    await program.hooks?.settle();
     await rm(work, { recursive: true, force: true });
   }
 }
 
-/** Giữ hình gốc khi bản xuất cũ thiếu chân dung hoặc clip nền riêng. */
 interface RadioCaptionPatch {
   /** Video gốc đã có nền và người kể. */
   original: string;
@@ -271,7 +317,6 @@ export async function renderLifeCaptionPatch(patch: RadioCaptionPatch) {
   await burnCaptionPatch({ ...patch, fps: LIFE_PICTURE_FPS }, captions);
 }
 
-/** Mã hoá đoạn hình với track ASS theo đúng định dạng nguồn. */
 async function burnCaptionPatch(patch: RadioCaptionPatch, captions: string) {
   const filename = path.join(patch.dir, `${path.basename(patch.out)}.ass`);
   await writeFile(filename, captions);
