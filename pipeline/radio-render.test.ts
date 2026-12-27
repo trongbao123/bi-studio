@@ -17,12 +17,13 @@ import * as ffmpegTools from "./ffmpeg";
 import * as tts from "./tts-vieneu";
 import { notify } from "@/lib/notify";
 import { QuotaExhaustedError } from "@/lib/ai";
+import { WebArtistPendingError } from "@/lib/web-artist/web-artist";
 import { renderVideo } from "./render";
 import { VIENEU_VOICE_MALE } from "./tts-vieneu";
 
 const fixture = vi.hoisted(() => ({
   heldEdit: {} as Record<string, unknown>,
-  storedAssets: {} as Record<string, number>, release: vi.fn(), download: vi.fn(), uploaded: vi.fn(),
+  storedAssets: {} as Record<string, number>, release: vi.fn(), download: vi.fn(), uploaded: vi.fn(), lettering: vi.fn(), webImages: vi.fn(),
   createdAt: new Date(0),
   youtubeId: "uploaded" as string | null, metadataIssues: undefined as string[] | undefined, metaCalls: 0, captions: {} as Record<string, unknown>,
   settings: new Map<string, unknown>(), deleteFails: false,
@@ -104,7 +105,12 @@ vi.mock("./music-tracks", () => ({ approvedTracksByMood: () => ({}), isAiMusicFi
 vi.mock("./life-score", () => ({ scoreLifeHook: () => [], renderLifeScore: () => null, lifeMusicPlan: () => [] }));
 vi.mock("./sfx-release", () => ({ generatedSfxTrack: () => null }));
 vi.mock("./images", () => ({ imagesReady: () => true, drawImage: async () => "fixture", imageRouting: async () => [{ provider: "cloudflare", model: "" }] }));
-vi.mock("@/lib/web-artist/queue", () => ({ webArtistQueueState: async () => ({ pending: 0, total: 0 }), clearWebArtistQueue: async () => undefined, registerWebImages: async () => undefined, listDoneWebImages: async () => [] }));
+vi.mock("@/lib/web-artist/queue", () => ({ webArtistQueueState: async () => ({ pending: 0, total: 0 }), clearWebArtistQueue: async () => undefined, registerWebImages: async (_video: number, requests: unknown) => fixture.webImages(requests), listDoneWebImages: async () => [] }));
+vi.mock("./life-thumb-lettering", () => ({ renderLifeThumbnailLettering: async (lines: readonly string[]) => {
+  fixture.lettering(lines.join(" "));
+
+  return Buffer.from("png");
+} }));
 vi.mock("./ffmpeg", async (original) => ({ ...await original<typeof import("./ffmpeg")>(),
   ffmpeg: async (args: string[]) => writeFile(args[args.length - 1], "encoded"),
 }));
@@ -367,6 +373,19 @@ describe("KEEP-APPROVED-META dựng lại video chủ kênh đã duyệt chữ v
     expect(fixture.download).not.toHaveBeenCalled();
     expect(completedWrites()[0].meta).toMatchObject(APPROVED_COPY);
     expect(uploadedThumbs()).toEqual(expect.arrayContaining(["thumb-a.jpg", "thumb-b.jpg", "thumb-c.jpg"]));
+    const printed = fixture.lettering.mock.calls.map(([text]) => text);
+    expect(printed).toEqual(["MẸ GIÀ ĐỨNG ĐỢI CON CẢ NGÀY", "CON TRAI BỎ MẸ Ở BẾN XE", "TỐI ĐÓ MẸ KHÔNG VỀ NHÀ AI"]);
+  });
+
+  it("AC-3 [YC-1] còn chờ extension vẽ chân dung thì không đòi vẽ thêm nền thumbnail", async () => {
+    const portrait = { file: path.join(work, "host.png"), prompt: "Chân dung", width: 1024, height: 1024 };
+    fixture.assets.mockRejectedValue(new WebArtistPendingError([portrait]));
+
+    await expect(renderVideo(fixture.videoId)).resolves.toBe("deferred");
+
+    const queued = JSON.stringify(fixture.webImages.mock.calls);
+    expect(queued).toContain("host.png");
+    expect(queued).not.toContain("thumb-");
   });
 
   it("AC-10 [YC-1] bản AI đã lưu ở lượt dựng trước không quay lại sau khi chủ kênh duyệt", async () => {
@@ -401,6 +420,7 @@ describe("KEEP-APPROVED-META dựng lại video chủ kênh đã duyệt chữ v
 
   it("AC-13 [YC-1] release chỉ còn thumbnail.jpg: vẫn dùng ảnh đó cho video có hồ sơ người kể", async () => {
     fixture.profile = { age: 68, gender: "female", topicGroup: LifeElderTopicGroup.InheritanceConflict };
+    fixture.body = "Bà Lài lặng lẽ ngồi bên hiên. Năm nay bà 68 tuổi. Con trai bà đòi sổ đỏ.";
     fixture.storedAssets = { "thumbnail.jpg": 21 };
 
     await renderVideo(fixture.videoId);
