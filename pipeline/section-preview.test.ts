@@ -35,8 +35,8 @@ function harness(releaseId: number | null = 5, limits?: { minClipMs: number; max
 }
 
 /** Đưa một đoạn đã ghép vào hàng đợi clip. */
-function finish(previews: SectionPreviews, index: number) {
-  const section = { index, total: 8, start: index * 114, seconds: 114 };
+function finish(previews: SectionPreviews, index: number, seconds = 114) {
+  const section = { index, total: 8, start: index * 114, seconds };
   previews.onStart(section);
   previews.onDone({ ...section, file: `section-${index}.mp4` });
 }
@@ -145,9 +145,9 @@ describe("clip treo", () => {
   it("AC-18 [YC-1] ffmpeg không bao giờ xong thì bị huỷ và clip kế vẫn chạy", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     encode.mockImplementationOnce(hang);
-    const { previews, latest } = harness(5, { minClipMs: 20, maxClipMs: 20, settleMs: 5000, maxConsecutiveFailures: 3 });
+    const { previews, latest } = harness(5, { minClipMs: 20, maxClipMs: 4000, settleMs: 4500, maxConsecutiveFailures: 3 });
 
-    finish(previews, 0);
+    finish(previews, 0, 0.02);
     finish(previews, 1);
     await previews.settle();
 
@@ -159,7 +159,7 @@ describe("clip treo", () => {
   it("AC-18 [YC-1] upload treo cũng bị huỷ và file cục bộ bị xoá", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     upload.mockImplementationOnce(hang);
-    const { previews } = harness(5, { minClipMs: 20, maxClipMs: 20, settleMs: 5000, maxConsecutiveFailures: 3 });
+    const { previews } = harness(5, { minClipMs: 1000, maxClipMs: 1000, settleMs: 4500, maxConsecutiveFailures: 3 });
 
     finish(previews, 0);
     await previews.settle();
