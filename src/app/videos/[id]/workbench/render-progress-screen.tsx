@@ -39,6 +39,13 @@ function DrawingSlot({ view }: Readonly<{ view: RenderProgressView }>) {
   );
 }
 
+function keptText({ cells }: RenderProgressView): string | null {
+  const count = cells.filter((cell) => cell.url !== null).length;
+  const text = count > 0 ? `${count} đoạn đã xong vẫn xem được bên dưới.` : null;
+
+  return text;
+}
+
 function hasViewer({ phase, cells }: RenderProgressView): boolean {
   return cells.length > 0 || phase === RenderPhase.Composing || phase === RenderPhase.Preparing;
 }
@@ -51,13 +58,15 @@ function hasViewer({ phase, cells }: RenderProgressView): boolean {
  */
 export function RenderProgressCenter({ view, onRerender, editChapterHref = null }: Readonly<{ view: RenderProgressView; onRerender: (() => void) | null; editChapterHref?: string | null }>) {
   const isFailed = view.phase === RenderPhase.Failed;
+  const kept = isFailed ? keptText(view) : null;
 
   return (
-    <div className="wbp-col">
+    <div className={isFailed ? "wbp-col wbp-tall" : "wbp-col"}>
       <div className={isFailed ? "wbp-head wbp-failed" : "wbp-head"}>
         <div>
           <h1>{view.headline}</h1>
           {view.failureText && <p>{view.failureText}</p>}
+          {kept && <p>{kept}</p>}
           {view.holdReason && <p>{view.holdReason}</p>}
           {view.idleText && <p className="wbp-idle">{view.idleText}</p>}
           <p className="wbp-facts">

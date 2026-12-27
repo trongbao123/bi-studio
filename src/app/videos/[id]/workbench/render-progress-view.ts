@@ -9,8 +9,8 @@ import type { WebArtistItem } from "@/lib/web-artist/web-artist";
 import { StripState } from "../timeline/enums/StripState.enum";
 import { STRIP_STATE_BY_STEP_STATE } from "../timeline/step-strip";
 import {
-  FACT_LABEL, FAILED_STATUS, HEADLINE, IMAGE_KINDS, MISSING_SECTIONS_NOTE, PHASE_CHIP, QUEUED_STATUS, RECENT_LOG_COUNT, RELEASE_IMAGE, RENDERING_STATUS,
-  SCENE_IMAGE_LABEL, STEP_LABEL,
+  BARE_LOG_TEXT, FACT_LABEL, FAILED_STATUS, HEADLINE, IMAGE_KINDS, MISSING_SECTIONS_NOTE, PHASE_CHIP, QUEUED_STATUS, RECENT_LOG_COUNT, RELEASE_IMAGE, RENDERING_STATUS,
+  LOG_STEP_LABEL, SCENE_IMAGE_LABEL, STEP_LABEL,
 } from "./constants/render-progress.constant";
 import { RenderPhase } from "./enums/RenderPhase.enum";
 import { SectionCellState } from "./enums/SectionCellState.enum";
@@ -494,8 +494,17 @@ function cellOf({ reading: { source, phase }, index }: { reading: Reading; index
   return { index, state, url, start: section.start, end: section.end };
 }
 
+function logText({ id, text }: { id: string; text: string }): string {
+  const label = LOG_STEP_LABEL[id];
+  const isBare = BARE_LOG_TEXT.includes(text);
+  const needsLabel = isBare && Boolean(label);
+  const named = needsLabel ? `${label}: ${text.toLocaleLowerCase("vi-VN")}` : text;
+
+  return named;
+}
+
 function logOf({ steps }: VideoProgress): RenderProgressView["log"] {
-  const entries = Object.values(steps).flatMap((step) => step.log);
+  const entries = Object.entries(steps).flatMap(([id, step]) => step.log.map(({ at, text }) => ({ at, text: logText({ id, text }) })));
   const sorted = entries.toSorted((a, b) => Date.parse(b.at) - Date.parse(a.at));
   const newest = sorted.slice(0, RECENT_LOG_COUNT);
 

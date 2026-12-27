@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronsLeft, ChevronsRight, Maximize, Pause, Play, Volume2, VolumeX } from "lucide-react";
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { CELL_LABEL, PROGRESS_COPY } from "./constants/render-progress.constant";
 import { SectionCellState } from "./enums/SectionCellState.enum";
 import { positionText, type SectionCell } from "./render-progress-view";
@@ -28,6 +28,11 @@ export function SectionViewer({ cells }: Readonly<{ cells: SectionCell[] }>) {
   const [isMuted, setIsMuted] = useState(false);
   const [time, setTime] = useState(0);
   const [length, setLength] = useState(0);
+  const attachVideo = useCallback((video: HTMLVideoElement | null) => {
+    videoRef.current = video;
+    const hasMetadata = video !== null && video.readyState >= HTMLMediaElement.HAVE_METADATA;
+    if (hasMetadata) setLength(video.duration);
+  }, []);
   const kept = keepSectionSelection({ cells, current: selection, hasInteracted, isPlaying });
   if (kept?.url !== selection?.url) setSelection(kept);
 
@@ -74,7 +79,7 @@ export function SectionViewer({ cells }: Readonly<{ cells: SectionCell[] }>) {
           {selection ? (
             <>
               <video
-                key={selection.url} ref={videoRef} src={selection.url} autoPlay={shouldAutoPlay} muted={isMuted} preload="metadata" playsInline
+                key={selection.url} ref={attachVideo} src={selection.url} autoPlay={shouldAutoPlay} muted={isMuted} preload="metadata" playsInline
                 onClick={togglePlay}
                 onPlay={() => { setIsPlaying(true); setHasInteracted(true); }}
                 onPause={() => setIsPlaying(false)}
@@ -105,7 +110,7 @@ export function SectionViewer({ cells }: Readonly<{ cells: SectionCell[] }>) {
           <button type="button" className="wb-btn wb-icon-btn wb-ghost" aria-label="Toàn màn hình" disabled={!selection} onClick={() => void videoRef.current?.requestFullscreen()}><Maximize size={ICON_SIZE} aria-hidden="true" /></button>
         </div>
       </div>
-      <div className="wbp-strip">
+      {cells.length > 0 && <div className="wbp-strip">
         <div className="wbp-strip-head">
           <h2>{`${cells.length} đoạn`}</h2>
           {LEGEND.map((state) => {
@@ -124,7 +129,7 @@ export function SectionViewer({ cells }: Readonly<{ cells: SectionCell[] }>) {
             </button>
           ))}
         </div>
-      </div>
+      </div>}
     </>
   );
 }

@@ -54,6 +54,17 @@ export const FACT_LABEL = {
   average: "Trung bình",
 } as const;
 
+/** Dòng log chỉ có động từ; phải kèm tên bước mới hiểu được. */
+export const BARE_LOG_TEXT: readonly string[] = ["Bắt đầu", "Xong", "Bỏ qua"];
+
+/** Tên bước đứng trước dòng log chỉ có động từ. */
+export const LOG_STEP_LABEL: Readonly<Record<string, string>> = {
+  agent: STEP_LABEL.story,
+  tts: STEP_LABEL.voice,
+  images: STEP_LABEL.images,
+  video: STEP_LABEL.video,
+};
+
 /** Câu báo lượt dựng bằng code cũ. */
 export const MISSING_SECTIONS_NOTE = "Lượt dựng này chưa ghi từng đoạn";
 
