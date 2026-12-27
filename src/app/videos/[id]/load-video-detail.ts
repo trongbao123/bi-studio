@@ -8,7 +8,10 @@ import type { VideoPhase } from "@/lib/story-flow/enums/VideoPhase.enum";
 import { videoPanel, type VideoPanelData } from "@/lib/studio";
 import type { FootballReview } from "@/lib/football/edition-review";
 import { decidePanelActions } from "../panel-decision";
-import { webArtProgressForDisplay } from "@/lib/web-artist/queue";
+import { listWebImages, webArtProgressForDisplay } from "@/lib/web-artist/queue";
+import type { WebArtistItem } from "@/lib/web-artist/web-artist";
+import { usesRadioFormat } from "@/lib/story/visual-format";
+import { LEAN_PROGRESS_SQL } from "./constants/lean-progress.constant";
 import { webTextProgress } from "@/lib/web-text/records";
 import { classifyVideoError } from "@/app/videos/video-error";
 import { availableVideoTools } from "@/lib/flow/video-tools";
@@ -53,18 +56,19 @@ export interface VideoDetail {
   music: string[];
   /** Bây giờ. */
   now: Date;
+  /** Video dựng theo kiểu radio. */
+  isRadio: boolean;
+  /** Hàng vẽ trên trình duyệt; rỗng khi web không đứng đầu hoặc không phải radio. */
+  webImages: WebArtistItem[];
+  /** Dấu chủ kênh duyệt chữ và ảnh. */
+  approval: { approvedAt: string | null; isSuperseded: boolean };
+  /** File trên release của video. */
+  assets: Record<string, number>;
+  /** Số từ của chương. */
+  scriptWords: number;
   /** Bản tin bóng đá: hạn đăng và cảnh báo; null hoặc vắng với kênh khác. */
   football?: FootballReview | null;
 }
-
-/**
- * Tiến độ gọn cho trang: giữ `steps` và `scenes.long` nhưng bỏ `prompt` từng cảnh (nặng, trang không dùng).
- * Trả null khi video chưa có tiến độ.
- */
-const LEAN_PROGRESS_SQL = sql`case when ${videos.progress} is null then null else jsonb_build_object(
-  'steps', coalesce(${videos.progress}->'steps', '{}'::jsonb),
-  'scenes', jsonb_build_object('long', (select coalesce(jsonb_agg(scene - 'prompt'), '[]'::jsonb)
-    from jsonb_array_elements(case when jsonb_typeof(${videos.progress}->'scenes'->'long') = 'array' then ${videos.progress}->'scenes'->'long' else '[]'::jsonb end) scene))) end`;
 
 /**
  * Đọc phần dữ liệu panel chưa có: trạng thái chương, điểm QC từng tiêu chí, tiêu đề YouTube.
@@ -82,6 +86,11 @@ async function loadExtras(videoId: number) {
       progress: LEAN_PROGRESS_SQL,
       musicSources: sql<unknown>`${videos.meta}->'musicSources'`,
       ...videoOwnerColumns,
+      visualFormat: videos.visualFormat,
+      assets: videos.assets,
+      scriptWords: sql<number>`coalesce(array_length(regexp_split_to_array(nullif(trim(${chapters.content}), ''), '\\s+'), 1), 0)`,
+      approvedAt: sql<string | null>`${videos.meta}->>'ownerCopyApprovedAt'`,
+      isSuperseded: sql<boolean>`coalesce(${videos.meta}->>'ownerFeedbackSuperseded', 'false') not in ('false', '')`,
     })
     .from(videos)
     .innerJoin(chapters, eq(chapters.id, videos.chapterId))
@@ -117,5 +126,10 @@ export async function loadVideoDetail(videoId: number): Promise<VideoDetail | nu
   const canRerender = !panel.editableChapter && tools.includes(RERENDER_TOOL);
   const phase = videoPhaseOf(video);
 
-  return { panel, flow, phase, storyboard: extras.storyboard, progress: normalizeProgress(extras.progress), music: musicAssetNames(extras.musicSources), qc: extras.qc, passScore: thresholds.pass, title: extras.title, isLoginExpired, now, editChapterHref, canApprove, canRerender, canRepublish, football };
+  const isRadio = usesRadioFormat({ visualFormat: extras.visualFormat, series: { channel: extras.channel, genre: extras.genre } });
+  const webImages = isRadio ? await listWebImages({ videoId: card.id }) : [];
+  const approval = { approvedAt: extras.approvedAt, isSuperseded: extras.isSuperseded };
+  const radio = { isRadio, webImages, approval, assets: extras.assets, scriptWords: extras.scriptWords };
+
+  return { ...radio, panel, flow, phase, storyboard: extras.storyboard, progress: normalizeProgress(extras.progress), music: musicAssetNames(extras.musicSources), qc: extras.qc, passScore: thresholds.pass, title: extras.title, isLoginExpired, now, editChapterHref, canApprove, canRerender, canRepublish, football };
 }

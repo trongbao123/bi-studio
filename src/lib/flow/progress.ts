@@ -1,4 +1,5 @@
 import type { SceneMatrixSnapshot } from "@/lib/crew/scene-matrix";
+import { SectionState } from "./enums/SectionState.enum";
 import type { NodeId, StepState } from "./model";
 
 /** Tiến độ pipeline ghi vào `videos.progress` — dùng chung cho pipeline (ghi) và màn flow (đọc). */
@@ -52,6 +53,33 @@ export function kaggleNow(p: VideoProgress | null | undefined): KaggleNow | null
   return { done: clips.filter((c) => c.ok).length, total: step.long?.total ?? clips.length, stage: p?.i2v?.stage ?? "upload" };
 }
 
+/** Một đoạn radio đã hoặc đang ghép. */
+export interface RenderSection {
+  /** Chỉ số đoạn, từ 0. */
+  i: number;
+  /** Giây bắt đầu trên trục video. */
+  start: number;
+  /** Giây kết thúc trên trục video. */
+  end: number;
+  /** Trạng thái ghép. */
+  state: SectionState;
+  /** Mốc bắt đầu ghép (ISO). */
+  startedAt: string;
+  /** Mốc ghép xong hoặc lỗi (ISO). */
+  finishedAt?: string;
+  /** Tên clip xem trước trên release. */
+  file?: string;
+  /** Id asset của clip xem trước. */
+  assetId?: number;
+}
+/** Các đoạn của một lượt ghép radio. */
+export interface RenderSections {
+  /** Tổng số đoạn của lượt. */
+  total: number;
+  /** Các đoạn đã bắt đầu. */
+  items: RenderSection[];
+}
+
 export type VideoProgress = {
   steps: Partial<Record<NodeId, StepProgress>>;
   scenes?: { long: Scene[]; short: Scene[] };
@@ -60,6 +88,10 @@ export type VideoProgress = {
   prompts?: { meta?: string; scenes?: string };
   /** Clip động (Kaggle) của video chương nội bộ. */
   i2v?: I2vProgress;
+  /** Các đoạn ghép của lượt radio đang chạy. */
+  sections?: RenderSections;
+  /** Số giây lời đọc của lượt này, ghi ngay khi đọc xong. */
+  narrationSeconds?: number;
 };
 
 export const LOG_KEEP = 30;
@@ -71,6 +103,36 @@ function normalizeLog(raw: unknown): StepProgress["log"] {
   return arrayOf(raw).filter(
     (l): l is { at: string; text: string } => isRecord(l) && typeof l.at === "string" && typeof l.text === "string",
   );
+}
+
+const SECTION_STATES: readonly unknown[] = Object.values(SectionState);
+
+function sectionOf(raw: unknown): RenderSection[] {
+  if (!isRecord(raw)) return [];
+
+  const { i, start, end, state, startedAt, finishedAt, file, assetId } = raw;
+  const isPlaced = Number.isInteger(i) && Number.isFinite(start) && Number.isFinite(end);
+  const isKnown = SECTION_STATES.includes(state) && typeof startedAt === "string";
+  const isUsable = isPlaced && isKnown;
+  if (!isUsable) return [];
+
+  const section = { i, start, end, state, startedAt } as RenderSection;
+  if (typeof finishedAt === "string") section.finishedAt = finishedAt;
+  if (typeof file === "string") section.file = file;
+  if (Number.isInteger(assetId)) section.assetId = assetId as number;
+
+  return [section];
+}
+
+function normalizeSections(raw: unknown): RenderSections | undefined {
+  if (!isRecord(raw)) return undefined;
+
+  const { total } = raw;
+  if (!Number.isInteger(total) || (total as number) < 1) return undefined;
+
+  const items = arrayOf(raw.items).flatMap(sectionOf);
+
+  return { total: total as number, items };
 }
 
 /**
@@ -89,6 +151,9 @@ export function normalizeProgress(raw: unknown): VideoProgress {
   if (isRecord(src.scenes)) out.scenes = { long: arrayOf(src.scenes.long) as Scene[], short: arrayOf(src.scenes.short) as Scene[] };
   if (isRecord(src.prompts)) out.prompts = src.prompts as VideoProgress["prompts"];
   if (isRecord(src.i2v)) out.i2v = { ...(src.i2v as I2vProgress), clips: arrayOf(src.i2v.clips) as I2vClip[] };
+  const sections = normalizeSections(src.sections);
+  if (sections) out.sections = sections;
+  if (typeof src.narrationSeconds === "number" && src.narrationSeconds > 0) out.narrationSeconds = src.narrationSeconds;
   return out;
 }
 

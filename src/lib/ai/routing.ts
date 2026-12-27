@@ -105,7 +105,7 @@ export const IMAGE_PROVIDERS: { id: ImageProviderId; label: string; env: string;
     label: "Vẽ trên trình duyệt (ChatGPT)",
     env: "",
     models: [WEB_IMAGE_MODEL],
-    note: "extension Web Artist trên Chrome đã đăng nhập chatgpt.com vẽ; render chờ đủ ảnh rồi tự dựng tiếp",
+    note: "extension BI Studio Web trên Chrome đã đăng nhập chatgpt.com vẽ; render chờ đủ ảnh rồi tự dựng tiếp",
   },
 ];
 

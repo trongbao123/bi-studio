@@ -18,7 +18,7 @@ vi.mock("@/lib/radio-editor/desk", () => ({ readEditorDesk: vi.fn() }));
 vi.mock("../load-video-detail", () => ({ loadVideoDetail: vi.fn() }));
 
 const lifeDetail = {
-  panel: { life: true, longAssetId: 81, card: { id: 12, durationSec: 5400 } }, storyboard: null, progress: { steps: {} }, music: [],
+  panel: { life: true, longAssetId: 81, card: { id: 12, durationSec: 5400 } }, storyboard: null, progress: { steps: {} }, music: [], isRadio: false, webImages: [],
 };
 const otherDetail = { ...lifeDetail, panel: { life: false, longAssetId: 81, card: { id: 12, durationSec: 60 } }, music: ["Bản B"] };
 const model = {
@@ -145,5 +145,21 @@ describe("loadWorkbench", () => {
   it("Chuyện đời mà kho trạng thái duyệt không có -> Missing", async () => {
     vi.mocked(readEditorDesk).mockResolvedValue(null);
     expect((await open()).kind).toBe(WorkbenchLoadKind.Missing);
+  });
+
+  it("AC-7 [YC-1] đang dựng lại mà mở link bản cũ thì vẫn vào trang, không báo Stale", async () => {
+    const rendering = { ...lifeDetail, isRadio: true, webImages: [], panel: { ...lifeDetail.panel, card: { ...lifeDetail.panel.card, status: "rendering" } } };
+    vi.mocked(loadVideoDetail).mockResolvedValue(rendering as never);
+
+    expect((await open({ asset: "999" })).kind).toBe(WorkbenchLoadKind.Ready);
+  });
+
+  it("AC-7 [YC-1] dựng lỗi không còn bản cũ mà mở link cũ thì vẫn vào trang", async () => {
+    const card = { ...lifeDetail.panel.card, status: "failed" };
+    const failed = { ...lifeDetail, isRadio: true, webImages: [], panel: { ...lifeDetail.panel, longAssetId: null, card } };
+    vi.mocked(loadVideoDetail).mockResolvedValue(failed as never);
+    vi.mocked(loadRadioEditor).mockResolvedValue({ ...model, currentAssetId: null } as never);
+
+    expect((await open({ asset: "999" })).kind).toBe(WorkbenchLoadKind.Ready);
   });
 });

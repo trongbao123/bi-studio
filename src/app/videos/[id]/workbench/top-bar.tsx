@@ -49,6 +49,8 @@ export interface WorkbenchTopBarProps {
   menuLinks: WorkbenchMenuLink[];
   /** Việc đăng lại YouTube, null khi không có. */
   onRepublish: (() => void) | null;
+  /** Việc dựng lại trong menu Nâng cao, null hoặc vắng khi không có. */
+  onRerender?: (() => void) | null;
   /** Mở hoặc đóng lịch sử chỉnh sửa, null khi video không có lịch sử. */
   onHistory: (() => void) | null;
   /** Lịch sử chỉnh sửa đang mở. */
@@ -135,6 +137,7 @@ export function WorkbenchTopBar(props: WorkbenchTopBarProps) {
         <div className="wb-menu-list">
           {menuLinks.map((link) => <Link key={`wb-menu-${videoId}-${link.key}`} href={link.href}>{link.label}</Link>)}
           {onRepublish && <button type="button" onClick={onRepublish}>Đăng lại</button>}
+          {props.onRerender && <button type="button" onClick={props.onRerender}>Dựng lại từ đầu…</button>}
         </div>
       </details>
       <span className="wb-vr" />

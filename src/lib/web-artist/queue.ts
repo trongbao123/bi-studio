@@ -237,6 +237,23 @@ export async function webArtProgressForDisplay(videoIds: number[], deps: WebArti
 }
 
 /**
+ * Mọi mục vẽ của video cho màn tiến độ; chỉ đọc khi web còn đứng đầu cài đặt AI vẽ.
+ *
+ * @param query - video và phụ thuộc
+ * @returns mục theo thứ tự vẽ; rỗng khi web không đứng đầu
+ */
+export async function listWebImages({ videoId, deps = defaultWebArtistDeps }: { videoId: number; deps?: WebArtistQueueDeps }): Promise<WebArtistItem[]> {
+  const isPrimary = await isWebArtistPrimary();
+  if (!isPrimary) {
+    return [];
+  }
+
+  const items = await deps.store.listItems([videoId]);
+
+  return [...items].sort((a, b) => a.order - b.order);
+}
+
+/**
  * Số mục còn chờ và tổng của một video.
  * @param videoId - video
  * @param deps - phụ thuộc

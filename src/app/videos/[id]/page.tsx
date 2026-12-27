@@ -15,7 +15,9 @@ import { VideoAdvanced } from "./video-advanced";
 import { QcCard, qcEmptyText, TitleCard } from "./workbench/video-cards";
 import { VideoPhase } from "@/lib/story-flow/enums/VideoPhase.enum";
 import { WorkbenchLoadKind } from "./workbench/enums/WorkbenchLoadKind.enum";
-import { loadWorkbench } from "./workbench/load-workbench";
+import { loadWorkbench, opensRenderProgress } from "./workbench/load-workbench";
+import { renderProgressProps } from "./workbench/render-progress-props";
+import { RenderProgressScreen } from "./workbench/render-progress-screen";
 import { NoSource } from "./workbench/no-source";
 import { StaleExport } from "./workbench/stale-export";
 import { reviewLabelOf, savedLabelOf, workbenchSubtitle } from "./workbench/build-detail-view";
@@ -70,6 +72,13 @@ async function WorkbenchPage({ videoId, search }: { videoId: number; search: Edi
   }
 
   const { detail, tracks, editor } = loaded;
+  if (opensRenderProgress(detail)) {
+    const downloadHref = editor?.desk.downloadUrl ?? null;
+    const progressProps = renderProgressProps({ detail, downloadHref });
+
+    return <RenderProgressScreen {...progressProps} />;
+  }
+
   const { view, rows, hold, poster, title } = describeWorkbenchView(detail);
   const savedLabel = savedLabelOf(editor?.history.entries ?? null);
   const subtitle = workbenchSubtitle({ channel: view.channel, chapterNo: view.chapterNo, videoId, savedLabel });

@@ -16,6 +16,7 @@ import { loadVideoDetail, type VideoDetail } from "../load-video-detail";
 import { buildTimelineModel } from "../timeline/timeline-data";
 import { ASSET_PARAM, SEGMENT_PARAM, SHOT_PARAM, VERSION_PARAM } from "./constants/workbench.constant";
 import { WorkbenchLoadKind } from "./enums/WorkbenchLoadKind.enum";
+import { showsRenderProgress } from "./render-progress-view";
 import { toWorkbenchTracks, type WorkbenchTracks } from "./workbench-tracks";
 
 /** Video cần mở và query của trang. */
@@ -167,6 +168,20 @@ function guardLifeRequest({ videoId, search }: WorkbenchRequest, model: RadioEdi
 }
 
 /**
+ * Trang có phải mở màn tiến độ dựng thay cho xưởng không.
+ *
+ * @param detail - Chi tiết video.
+ * @returns Đúng khi lượt dựng radio đang chờ, đang chạy hoặc lỗi mà không còn bản cũ.
+ */
+export function opensRenderProgress(detail: VideoDetail): boolean {
+  const { card, longAssetId } = detail.panel;
+  const hasArtQueue = detail.webImages.length > 0;
+  const hasExport = Boolean(longAssetId);
+
+  return showsRenderProgress({ status: card.status, isRadio: detail.isRadio, hasArtQueue, hasExport });
+}
+
+/**
  * Tải dữ liệu để dựng xưởng của một video.
  *
  * @remarks
@@ -188,7 +203,7 @@ export async function loadWorkbench(request: WorkbenchRequest): Promise<Workbenc
   if (!desk) return MISSING;
   if (!model) return { kind: WorkbenchLoadKind.Ready, detail, tracks: buildTracks(detail, null), editor: null };
 
-  const guard = guardLifeRequest(request, model);
+  const guard = opensRenderProgress(detail) ? null : guardLifeRequest(request, model);
   if (guard) return guard;
 
   const editor = buildEditorBundle(sources, model, desk);
