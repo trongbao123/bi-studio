@@ -2,10 +2,13 @@ import { access, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { ffmpeg } from "./ffmpeg";
+import { ffmpeg, ffmpegAbortable } from "./ffmpeg";
 import { renderRadioVideo } from "./radio-compositor";
+import { SectionPreviews } from "./section-preview";
 
-vi.mock("./ffmpeg", async original => ({ ...(await original<typeof import("./ffmpeg")>()), ffmpeg: vi.fn() }));
+vi.mock("./ffmpeg", async original => ({ ...(await original<typeof import("./ffmpeg")>()), ffmpeg: vi.fn(), ffmpegAbortable: vi.fn() }));
+vi.mock("@/db", () => ({ db: vi.fn() }));
+vi.mock("./release", () => ({ uploadAssetWithSignal: vi.fn(), removeReleaseAssets: vi.fn(), listReleaseAssets: vi.fn() }));
 
 const encode = vi.mocked(ffmpeg);
 let dir: string;
@@ -73,4 +76,18 @@ it("AC-3 [YC-1] đoạn lỗi thì báo lỗi đúng đoạn, vẫn đợi hàng
   await expect(renderRadioVideo({ ...program(), hooks })).rejects.toThrow("hết bộ nhớ");
 
   expect(events).toEqual(["start 0/2 0+2", "done 0", "start 1/2 2+3", "error 1", "settle"]);
+});
+
+it("AC-18 [YC-1] clip treo không bao giờ xong thì lượt dựng vẫn ra video", async () => {
+  vi.mocked(ffmpegAbortable).mockImplementation(() => new Promise<never>(() => {}));
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const hooks = new SectionPreviews({
+    videoId: 7, releaseId: 5, soundtrack: "voice.wav", dir, track: { set: vi.fn(), log: vi.fn() },
+    limits: { clipMs: 20, settleMs: 100, maxConsecutiveFailures: 3 },
+  });
+
+  await renderRadioVideo({ ...program(), hooks });
+
+  await access(path.join(dir, "radio.mp4"));
+  warn.mockRestore();
 });

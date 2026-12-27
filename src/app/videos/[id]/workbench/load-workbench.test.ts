@@ -146,4 +146,11 @@ describe("loadWorkbench", () => {
     vi.mocked(readEditorDesk).mockResolvedValue(null);
     expect((await open()).kind).toBe(WorkbenchLoadKind.Missing);
   });
+
+  it("AC-7 [YC-1] đang dựng lại mà mở link bản cũ thì vẫn vào trang, không báo Stale", async () => {
+    const rendering = { ...lifeDetail, isRadio: true, webImages: [], panel: { ...lifeDetail.panel, card: { ...lifeDetail.panel.card, status: "rendering" } } };
+    vi.mocked(loadVideoDetail).mockResolvedValue(rendering as never);
+
+    expect((await open({ asset: "999" })).kind).toBe(WorkbenchLoadKind.Ready);
+  });
 });

@@ -43,12 +43,12 @@ function source(overrides: Partial<Parameters<typeof describeRenderProgress>[0]>
 const textOf = (value: unknown) => JSON.stringify(value);
 
 describe("showsRenderProgress", () => {
-  const gate = (status: string, overrides: { isRadio?: boolean; isWaitingForArt?: boolean; hasExport?: boolean } = {}) =>
-    showsRenderProgress({ status, isRadio: true, isWaitingForArt: false, hasExport: false, ...overrides });
+  const gate = (status: string, overrides: { isRadio?: boolean; hasArtQueue?: boolean; hasExport?: boolean } = {}) =>
+    showsRenderProgress({ status, isRadio: true, hasArtQueue: false, hasExport: false, ...overrides });
 
-  it("AC-7 [YC-1] đang dựng hoặc chờ vẽ ảnh thì hiện kể cả còn bản cũ", () => {
+  it("AC-7 [YC-1] đang dựng hoặc có hàng vẽ thì hiện kể cả còn bản cũ", () => {
     expect(gate("rendering", { hasExport: true })).toBe(true);
-    expect(gate("queued", { isWaitingForArt: true, hasExport: true })).toBe(true);
+    expect(gate("queued", { hasArtQueue: true, hasExport: true })).toBe(true);
   });
 
   it("AC-7 [YC-1] dựng lỗi chỉ hiện khi không còn bản cũ xem được", () => {
@@ -82,7 +82,7 @@ describe("describeRenderProgress", () => {
 
     expect(view.chipText).toBe("Đang chờ bạn");
     expect(view.headline).toBe("Chờ vẽ ảnh 0/1, cần bạn mở Chrome");
-    expect(view.steps.find(item => item.label === "Viết truyện")?.state).toBe("done");
+    expect(view.steps.find(item => item.label === "Viết truyện")).toMatchObject({ state: "done", durationText: "19 phút" });
   });
 
   it("AC-11 [YC-1] thời lượng lấy từ lượt này; không có số đo thì null", () => {
@@ -113,7 +113,8 @@ describe("describeRenderProgress", () => {
   });
 
   it("AC-13 [YC-1] lượt cũ không có sections vẫn có bước, ảnh và câu giải thích", () => {
-    const progress = { ...composing, sections: undefined };
+    const steps = { ...composing.steps, video: step("done", "2026-12-27T07:07:00Z", "2026-12-27T07:30:00Z") };
+    const progress = { steps };
     const view = describeRenderProgress(source({ progress, assets: { "radio-narrator-ab12.png": 4 } }));
 
     expect(view.missingSectionsNote).toBe("Lượt dựng này chưa ghi từng đoạn");
@@ -135,5 +136,45 @@ describe("describeRenderProgress", () => {
     expect(view.failureText).toBe("Máy hết bộ nhớ.");
     expect(view.cells[11].state).toBe("error");
     expect(view.cells.filter(cell => cell.url)).toHaveLength(11);
+  });
+
+  const headlineOf = (progress: unknown) => describeRenderProgress(source({ progress: progress as VideoProgress })).headline;
+  const done = step("done", "2026-12-27T06:00:00Z", "2026-12-27T06:10:00Z");
+  const running = step("run", "2026-12-27T06:10:00Z");
+
+  it("AC-21 [YC-1] dòng lớn theo pha trước khi ghép", () => {
+    expect(headlineOf({ steps: { agent: running } })).toBe("Đang chuẩn bị đọc giọng");
+    expect(headlineOf({ steps: { agent: running, tts: running } })).toBe("Đang đọc giọng");
+    expect(headlineOf({ steps: { tts: done, images: running } })).toBe("Đang vẽ ảnh");
+    expect(headlineOf({ narrationSeconds: 9, steps: { tts: done, images: done, video: running } })).toBe("Đang chuẩn bị ghép");
+  });
+
+  it("AC-13 [YC-1] lượt mới chưa có đoạn không bị gọi là lượt cũ", () => {
+    for (const progress of [
+      { narrationSeconds: 9, steps: { video: running } },
+      { narrationSeconds: 9, steps: { video: step("error", "2026-12-27T07:00:00Z") } },
+      { steps: { video: running } },
+    ]) {
+      expect(describeRenderProgress(source({ progress: progress as unknown as VideoProgress })).missingSectionsNote).toBeNull();
+    }
+  });
+
+  it("AC-21 [YC-1] đã ghép đủ đoạn thì báo đang nối và kiểm tra", () => {
+    const item = { i: 0, start: 0, end: 114, state: "done", startedAt: "2026-12-27T07:00:00Z" };
+
+    expect(headlineOf({ ...composing, sections: { total: 1, items: [item] } })).toBe("Đã ghép đủ 1/1, đang nối và kiểm tra");
+  });
+
+  it("AC-23 [YC-1] hàng vẽ đã đủ mà còn queued thì chờ máy, không nói mở Chrome", () => {
+    const webImages = [{ file: "radio-narrator-ab12.jpg", status: "done", assetId: 3 }] as never;
+    const view = describeRenderProgress(source({ status: "queued", progress: waiting, webImages }));
+
+    expect(view.headline).toBe("Đã vẽ xong, chờ máy nhận việc");
+    expect(view.chipText).not.toBe("Đang chờ bạn");
+    expect(textOf(view)).not.toContain("mở Chrome");
+  });
+
+  it("AC-23 [YC-1] không có hàng vẽ web thì không nói mở Chrome", () => {
+    expect(textOf(describeRenderProgress(source({ progress: { steps: { tts: done, images: running } } as unknown as VideoProgress })))).not.toContain("Chrome");
   });
 });

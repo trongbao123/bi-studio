@@ -691,15 +691,15 @@ describe("RENDER-PROGRESS nối dây render", () => {
     expect(fixture.compositor).toHaveBeenCalledWith(expect.objectContaining({ hooks: expect.anything() }));
   });
 
-  it("AC-6 [YC-1] dọn clip đầu lượt và sau khi long.mp4 đã lưu", async () => {
+  it("AC-6 [YC-1] dọn clip đầu lượt và sau khi trạng thái hoàn tất đã ghi", async () => {
     fixture.format = VisualFormat.RADIO;
     await renderVideo(fixture.videoId);
 
     expect(fixture.dropPreviews.mock.calls).toEqual([[fixture.videoId], [fixture.videoId]]);
     const [atStart, afterSave] = fixture.dropPreviews.mock.invocationCallOrder;
-    const longUpload = fixture.uploaded.mock.calls.findIndex(([file]) => String(file).endsWith("long-radio.mp4"));
+    const completed = fixture.persist.mock.calls.findIndex(([values]) => values && "durationSec" in values);
     expect(atStart).toBeLessThan(fixture.compositor.mock.invocationCallOrder[0]);
-    expect(afterSave).toBeGreaterThan(fixture.uploaded.mock.invocationCallOrder[longUpload]);
+    expect(afterSave).toBeGreaterThan(fixture.persist.mock.invocationCallOrder[completed]);
   });
 
   it("AC-6 [YC-1] dựng lỗi thì giữ clip để xem", async () => {
@@ -709,5 +709,32 @@ describe("RENDER-PROGRESS nối dây render", () => {
     await expect(renderVideo(fixture.videoId)).rejects.toThrow("hết bộ nhớ");
 
     expect(fixture.dropPreviews).toHaveBeenCalledTimes(1);
+  });
+
+  /** Số giây lời đọc đã ghi vào tiến độ trước khi lượt dựng hỏng ở bước ảnh. */
+  async function narrationBeforeImages() {
+    fixture.assets.mockRejectedValue(new Error("ảnh hỏng"));
+    await expect(renderVideo(fixture.videoId)).rejects.toThrow("ảnh hỏng");
+
+    return fixture.persist.mock.calls.map(([values]) => values?.progress?.narrationSeconds).filter(Boolean);
+  }
+
+  it("AC-22 [YC-1] giọng máy: ghi số giây lời đọc trước bước ảnh", async () => {
+    fixture.format = VisualFormat.RADIO;
+
+    expect(await narrationBeforeImages()).toContain(3);
+  });
+
+  it("AC-22 [YC-1] bản thu chủ kênh: cũng ghi số giây lời đọc", async () => {
+    fixture.format = VisualFormat.RADIO;
+    fixture.youtubeId = null;
+    vi.spyOn(ffmpegTools, "duration").mockResolvedValue(3);
+    const content = assembleLifeTeaser(fixture.cues[0].text, fixture.cues[1].text, fixture.text);
+    fixture.settings.set(recordedNarrationKey(fixture.videoId), {
+      version: 1, textHash: narrationTextHash(content), audioAssetId: 88, seconds: 3, voice: "Mỹ Duyên", narrator: { gender: "female", age: 63 }, cues: fixture.cues,
+    });
+
+    expect(await narrationBeforeImages()).toContain(3);
+    expect(fixture.voiceEngine).not.toHaveBeenCalled();
   });
 });

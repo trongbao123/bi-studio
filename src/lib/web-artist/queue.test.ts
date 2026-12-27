@@ -3,7 +3,7 @@ import { WEB_ARTIST_LEASE_MS, WEB_ARTIST_RETRY_AFTER_MS, WEB_IMAGE_MAX_BYTES } f
 import { WebArtistEventKind } from "./enums/WebArtistEventKind.enum";
 import { WebArtistItemStatus } from "./enums/WebArtistItemStatus.enum";
 import {
-  WebArtistInputError, claimNextWebImage, clearWebArtistQueue, completeWebImage, dispatchReadyWebArt, listDoneWebImages,
+  WebArtistInputError, claimNextWebImage, clearWebArtistQueue, completeWebImage, dispatchReadyWebArt, listDoneWebImages, listWebImages,
   recordWebImageEvent, registerWebImages, webArtProgress, webArtProgressForDisplay, webArtistQueueState,
 } from "./queue";
 import type { WebArtistQueueDeps, WebArtistStore } from "./queue.types";
@@ -324,5 +324,26 @@ describe("webArtProgressForDisplay: UI chỉ thấy tiến độ vẽ khi web đ
     routingMock.isPrimary.mockResolvedValue(false);
 
     expect((await webArtProgressForDisplay([7], await displayDeps())).size).toBe(0);
+  });
+});
+
+describe("listWebImages: hàng vẽ cho màn tiến độ (RENDER-PROGRESS)", () => {
+  const seeded = async (): Promise<WebArtistQueueDeps> => {
+    const deps: WebArtistQueueDeps = { store: memoryStore(), upload: vi.fn(), dispatch: vi.fn(), now: () => new Date() };
+    await registerWebImages(7, [request("long-img-0.jpg")], deps);
+
+    return deps;
+  };
+
+  it("AC-23 [YC-1] web đứng đầu thì trả cả mục chờ lẫn mục xong", async () => {
+    routingMock.isPrimary.mockResolvedValue(true);
+
+    expect(await listWebImages(7, await seeded())).toEqual([expect.objectContaining({ file: "long-img-0.jpg" })]);
+  });
+
+  it("AC-23 [YC-1] nguồn vẽ không phải web thì rỗng", async () => {
+    routingMock.isPrimary.mockResolvedValue(false);
+
+    expect(await listWebImages(7, await seeded())).toEqual([]);
   });
 });

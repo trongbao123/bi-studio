@@ -6,11 +6,11 @@ import { describeRenderProgress } from "./render-progress-view";
 
 const now = new Date("2026-12-27T07:32:20Z");
 
-function markup(status: string, sections: unknown) {
+function markup(status: string, sections: unknown, videoState = "run") {
   const view = describeRenderProgress({
     videoId: 7, status, updatedAt: "2026-12-27T07:32:00Z", now, assets: {}, webImages: [],
     approval: { approvedAt: null, isSuperseded: false }, failureText: status === "failed" ? "Máy hết bộ nhớ." : null,
-    progress: { steps: { video: { state: "run", startedAt: "2026-12-27T07:07:00Z", log: [] } }, sections } as never,
+    progress: { steps: { video: { state: videoState, startedAt: "2026-12-27T07:07:00Z", log: [] } }, sections } as never,
   });
 
   return renderToStaticMarkup(createElement(RenderProgressCenter, { view, onRerender: status === "failed" ? () => {} : null }));
@@ -35,7 +35,7 @@ describe("màn tiến độ dựng", () => {
   });
 
   it("AC-13 [YC-1] không có sections thì ghi rõ", () => {
-    expect(markup("rendering", undefined)).toContain("Lượt dựng này chưa ghi từng đoạn");
+    expect(markup("rendering", undefined, "done")).toContain("Lượt dựng này chưa ghi từng đoạn");
   });
 
   it("AC-15 [YC-1] dựng lỗi có nút Dựng lại từ đầu", () => {
