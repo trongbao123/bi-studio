@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { VideoProgress } from "@/lib/flow/progress";
+import { WEB_ARTIST_PENDING_MESSAGE } from "@/lib/web-artist/constants/web-artist.constant";
 import { describeRenderProgress, showsRenderProgress } from "./render-progress-view";
 
 const NOW = new Date("2026-12-27T07:32:20Z");
@@ -36,7 +37,7 @@ const waiting = {
 function source(overrides: Partial<Parameters<typeof describeRenderProgress>[0]> = {}): Parameters<typeof describeRenderProgress>[0] {
   return {
     videoId: 7, status: "rendering", updatedAt: "2026-12-27T07:32:00Z", now: NOW, progress: composing, assets: {}, webImages: [],
-    approval: { approvedAt: null, isSuperseded: false }, failureText: null, ...overrides,
+    approval: { approvedAt: null, isSuperseded: false }, failureText: null, holdReason: null, ...overrides,
   };
 }
 
@@ -176,5 +177,28 @@ describe("describeRenderProgress", () => {
 
   it("AC-23 [YC-1] không có hàng vẽ web thì không nói mở Chrome", () => {
     expect(textOf(describeRenderProgress(source({ progress: { steps: { tts: done, images: running } } as unknown as VideoProgress })))).not.toContain("Chrome");
+  });
+
+  it("AC-21 [YC-1] bước ảnh còn run khi đã ghép thì vẫn báo đang ghép, thời gian vẽ dừng ở mốc ghép", () => {
+    const steps = { ...composing.steps, images: step("run", "2026-12-27T07:04:00Z") };
+    const view = describeRenderProgress(source({ progress: { ...composing, steps } as VideoProgress }));
+
+    expect(view.headline).toBe("Đang ghép đoạn 12/48");
+    expect(view.steps.find(item => item.label === "Vẽ ảnh")).toMatchObject({ state: "done", durationText: "3 phút" });
+  });
+
+  it("AC-21 [YC-1] còn viết truyện mà đã vẽ thì báo đang vẽ, Viết truyện xong", () => {
+    const view = describeRenderProgress(source({ progress: { steps: { agent: running, images: running } } as unknown as VideoProgress }));
+
+    expect(view.headline).toBe("Đang vẽ ảnh");
+    expect(view.steps.find(item => item.label === "Viết truyện")?.state).toBe("done");
+  });
+
+  it("AC-23 [YC-1] vẽ đủ mà video về hàng đợi vì lỗi thì nêu lý do, không lặp lời nhắc mở Chrome", () => {
+    const webImages = [{ file: "radio-narrator-ab12.jpg", status: "done", assetId: 3 }] as never;
+    const queued = { status: "queued", progress: waiting, webImages };
+
+    expect(describeRenderProgress(source({ ...queued, holdReason: "Hết lượt AI, chờ lượt sau." })).holdReason).toBe("Hết lượt AI, chờ lượt sau.");
+    expect(describeRenderProgress(source({ ...queued, holdReason: `${WEB_ARTIST_PENDING_MESSAGE}: 1 ảnh.` })).holdReason).toBeNull();
   });
 });

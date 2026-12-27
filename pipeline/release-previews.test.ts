@@ -4,7 +4,7 @@ import path from "node:path";
 import { PgDialect } from "drizzle-orm/pg-core";
 import type { SQL } from "drizzle-orm";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { removeReleaseAssets, uploadAssetWithSignal } from "./release";
+import { listReleaseAssets, removeReleaseAssets, uploadAssetWithSignal } from "./release";
 
 const written = vi.hoisted(() => [] as unknown[]);
 
@@ -57,4 +57,40 @@ it("AC-18 [YC-1] upload truyền AbortSignal cho kết nối", async () => {
 
   expect(request.mock.calls[0][1].signal).toBe(signal);
   await rm(dir, { recursive: true, force: true });
+});
+
+it("AC-24 [YC-1] lệnh xoá có trần thời gian và nhận số luồng nhỏ", async () => {
+  let active = 0;
+  let peak = 0;
+  const request = vi.fn(async (_url: string, init: RequestInit) => {
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+    peak = Math.max(peak, ++active);
+    await new Promise(resolve => setTimeout(resolve, 5));
+    active--;
+
+    return new Response(null, { status: 204 });
+  });
+  vi.stubGlobal("fetch", request);
+
+  await removeReleaseAssets({ videoId: 7, names: Object.keys(assets), assets, concurrency: 2 });
+
+  expect(request).toHaveBeenCalledTimes(3);
+  expect(peak).toBe(2);
+});
+
+it("AC-24 [YC-1] đọc hết các trang asset của release", async () => {
+  const page = (from: number, count: number) => Array.from({ length: count }, (_, i) => ({ id: from + i, name: `preview-${from + i}.mp4` }));
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    if (url.includes("/releases/tags/")) return Response.json({ id: 5 });
+
+    return Response.json(url.endsWith("page=1") ? page(1, 100) : page(101, 2));
+  }));
+
+  expect(Object.keys(await listReleaseAssets(7))).toHaveLength(102);
+});
+
+it("AC-24 [YC-1] chưa có release thì danh sách rỗng", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 404 })));
+
+  await expect(listReleaseAssets(7)).resolves.toEqual({});
 });

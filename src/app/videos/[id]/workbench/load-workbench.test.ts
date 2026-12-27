@@ -153,4 +153,13 @@ describe("loadWorkbench", () => {
 
     expect((await open({ asset: "999" })).kind).toBe(WorkbenchLoadKind.Ready);
   });
+
+  it("AC-7 [YC-1] dựng lỗi không còn bản cũ mà mở link cũ thì vẫn vào trang", async () => {
+    const card = { ...lifeDetail.panel.card, status: "failed" };
+    const failed = { ...lifeDetail, isRadio: true, webImages: [], panel: { ...lifeDetail.panel, longAssetId: null, card } };
+    vi.mocked(loadVideoDetail).mockResolvedValue(failed as never);
+    vi.mocked(loadRadioEditor).mockResolvedValue({ ...model, currentAssetId: null } as never);
+
+    expect((await open({ asset: "999" })).kind).toBe(WorkbenchLoadKind.Ready);
+  });
 });

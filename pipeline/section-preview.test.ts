@@ -190,6 +190,20 @@ describe("clip treo", () => {
 });
 
 describe("dropSectionPreviews", () => {
+  it("AC-24 [YC-1] GitHub treo thì bỏ sau trần thời gian, không kẹt bước sau", async () => {
+    vi.useFakeTimers();
+    listed.mockImplementation(hang);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const dropped = dropSectionPreviews(7);
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    await expect(dropped).resolves.toBeUndefined();
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+    vi.useRealTimers();
+  });
+
   it("AC-24 [YC-1] dọn cả clip mồ côi chỉ có trên release", async () => {
     stored.assets = { "preview-01.mp4": 1 };
     listed.mockResolvedValue({ "preview-02.mp4": 2, "long.mp4": 3 });

@@ -9,7 +9,7 @@ const now = new Date("2026-12-27T07:32:20Z");
 function markup(status: string, sections: unknown, videoState = "run") {
   const view = describeRenderProgress({
     videoId: 7, status, updatedAt: "2026-12-27T07:32:00Z", now, assets: {}, webImages: [],
-    approval: { approvedAt: null, isSuperseded: false }, failureText: status === "failed" ? "Máy hết bộ nhớ." : null,
+    approval: { approvedAt: null, isSuperseded: false }, failureText: status === "failed" ? "Máy hết bộ nhớ." : null, holdReason: null,
     progress: { steps: { video: { state: videoState, startedAt: "2026-12-27T07:07:00Z", log: [] } }, sections } as never,
   });
 
