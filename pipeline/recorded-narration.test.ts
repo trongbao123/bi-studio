@@ -31,12 +31,17 @@ it("AC-3 [YC-1] chữ chương khác bản thu thì báo lỗi", async () => {
   await expect(loadRecordedNarration({ videoId: 10108, content: "Chữ khác." })).rejects.toThrow("Bản thu không khớp chữ chương");
 });
 
-it("AC-3 [YC-1] khai báo hỏng thì báo lỗi, không coi như không có bản thu", async () => {
-  mocks.rows = [{ value: { ...RECORDING, cues: [] } }];
+it.each([
+  ["không có phụ đề", []],
+  ["phụ đề trống chữ", [{ start: 0, end: 12, text: " " }]],
+  ["mốc lùi", [{ start: 5, end: 8, text: "a" }, { start: 2, end: 9, text: "b" }]],
+  ["mốc vượt thời lượng", [{ start: 0, end: 13, text: "a" }]],
+])("AC-3 [YC-1] khai báo hỏng (%s) thì báo lỗi, không coi như không có bản thu", async (_name, cues) => {
+  mocks.rows = [{ value: { ...RECORDING, cues } }];
   await expect(loadRecordedNarration({ videoId: 10108, content: CONTENT })).rejects.toThrow("Khai báo bản thu");
 });
 
-it.each([[12.9, true], [13.2, false], [0, false]])("AC-4 [YC-1] file dài %s giây so với khai báo 12 giây", async (seconds, isAccepted) => {
+it.each([[12.15, true], [11.7, false], [12.3, false], [0, false]])("AC-4 [YC-1] file dài %s giây so với khai báo 12 giây", async (seconds, isAccepted) => {
   mocks.duration.mockResolvedValue(seconds);
   const restored = restoreRecordedNarration({ recording: RECORDING as never, dir: "work" });
 

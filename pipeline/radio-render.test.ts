@@ -24,7 +24,7 @@ import { VIENEU_VOICE_MALE } from "./tts-vieneu";
 
 const fixture = vi.hoisted(() => ({
   heldEdit: {} as Record<string, unknown>,
-  storedAssets: {} as Record<string, number>, release: vi.fn(), download: vi.fn(), uploaded: vi.fn(), lettering: vi.fn(), webImages: vi.fn(),
+  storedAssets: {} as Record<string, number>, release: vi.fn(), download: vi.fn(), uploaded: vi.fn(), lettering: vi.fn(), webImages: vi.fn(), cast: vi.fn(), prefetch: vi.fn(),
   createdAt: new Date(0),
   youtubeId: "uploaded" as string | null, metadataIssues: undefined as string[] | undefined, metaCalls: 0, captions: {} as Record<string, unknown>,
   settings: new Map<string, unknown>(), deleteFails: false,
@@ -93,8 +93,13 @@ vi.mock("./prompts", () => ({
   },
 }));
 vi.mock("./voice-cast", async (original) => ({ ...await original<typeof import("./voice-cast")>(),
-  directScript: (text: string) => ({ narrator: fixture.voice, characters: [], turns: [{ speaker: "narrator", style: "", text }] }),
+  directScript: (text: string) => {
+    fixture.cast();
+
+    return { narrator: fixture.voice, characters: [], turns: [{ speaker: "narrator", style: "", text }] };
+  },
 }));
+vi.mock("./tts-kaggle", async (original) => ({ ...await original<typeof import("./tts-kaggle")>(), prefetchKaggleTts: fixture.prefetch }));
 vi.mock("./voice-engines-policy", async (original) => ({ ...await original<typeof import("./voice-engines-policy")>(), narrateUsingEngines: fixture.voiceEngine }));
 vi.mock("@/lib/story/life-director", async (original) => ({ ...await original<typeof import("@/lib/story/life-director")>(),
   directLifeStory: () => ({ cast: [], places: [] }),
@@ -323,11 +328,23 @@ describe("CH42-VOICE dựng bằng bản thu chủ kênh đã duyệt", () => {
     vi.spyOn(ffmpegTools, "duration").mockResolvedValue(3);
   });
 
-  it("AC-1 [YC-1] dùng file thu và phụ đề của nó, không đọc lại bằng bộ máy giọng", async () => {
+  it("AC-7 [YC-1] video không phải kiểu radio thì báo lỗi rõ", async () => {
     storeRecording(spokenChapter());
+    fixture.format = null;
+
+    await expect(renderVideo(fixture.videoId)).rejects.toThrow("chỉ dùng cho video radio");
+  });
+
+  it("AC-1 [YC-1] dùng file thu và phụ đề của nó, không phân vai, không đọc lại, không đẩy Kaggle", async () => {
+    storeRecording(spokenChapter());
+    vi.stubEnv("TTS_HOST", "kaggle");
 
     await renderVideo(fixture.videoId);
 
+    expect(fixture.cast).not.toHaveBeenCalled();
+    expect(fixture.prefetch).not.toHaveBeenCalled();
+    expect(await readFile(path.join(work, "narration.wav"), "utf8")).toBe("encoded");
+    expect(completedWrites()[0].meta.ttsEngine).toBe("vieneu");
     expect(fixture.voiceEngine).not.toHaveBeenCalled();
     expect(fixture.download).toHaveBeenCalledWith(88, expect.stringContaining(work));
     expect(fixture.compositor).toHaveBeenCalledWith(expect.objectContaining({ narration: { audio: path.join(work, "narration.wav"), seconds: 3, cues: recordedCues } }));
