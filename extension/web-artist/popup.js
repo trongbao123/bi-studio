@@ -1,4 +1,5 @@
 import { summarizeProgress } from "./lib.mjs";
+import { retryNoticeOf } from "./retry-lib.mjs";
 
 const STATE_KEY = "webArtistState";
 const LABELS = { running: "Đang chạy", stopped: "Đã dừng", idle: "Hết việc", error: "Lỗi" };
@@ -11,6 +12,7 @@ function render(state) {
   document.getElementById("progress").textContent = lines.imageLine;
   document.getElementById("writing").textContent = lines.writeLine;
   document.getElementById("stories").textContent = lines.doneLine;
+  document.getElementById("advice").textContent = retryNoticeOf(current);
   document.getElementById("error").textContent = lines.errorLine;
 }
 
