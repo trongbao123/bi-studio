@@ -21,7 +21,8 @@ import { renderVideo } from "./render";
 import { VIENEU_VOICE_MALE } from "./tts-vieneu";
 
 const fixture = vi.hoisted(() => ({
-  heldEdit: {} as Record<string, string>,
+  heldEdit: {} as Record<string, unknown>,
+  storedAssets: {} as Record<string, number>, release: vi.fn(), download: vi.fn(), uploaded: vi.fn(),
   createdAt: new Date(0),
   youtubeId: "uploaded" as string | null, metadataIssues: undefined as string[] | undefined, metaCalls: 0, captions: {} as Record<string, unknown>,
   settings: new Map<string, unknown>(), deleteFails: false,
@@ -48,7 +49,7 @@ vi.mock("@/db", () => ({
         return fixture.settings.has(key) ? [{ value: fixture.settings.get(key) }] : [];
       }
 
-      if (table === videos) return [{ id: fixture.videoId, chapterId: 2, createdAt: fixture.createdAt, visualFormat: fixture.format, radioClipIds: [71, 71], meta: { title: "Bản cũ", elderRewriteState: "approved", ...fixture.heldEdit }, youtubeVideoId: fixture.youtubeId }];
+      if (table === videos) return [{ id: fixture.videoId, chapterId: 2, createdAt: fixture.createdAt, visualFormat: fixture.format, assets: fixture.storedAssets, radioClipIds: [71, 71], meta: { title: "Bản cũ", elderRewriteState: "approved", ...fixture.heldEdit }, youtubeVideoId: fixture.youtubeId }];
       if (table === chapters) return [{ elderRewriteHeld: fixture.elderRewriteHeld, id: 2, seriesId: 3, number: 1, title: "Người Cha Nghèo Đến Dự Đám Cưới Con Gái", outline: "Tôi trở về", elderProfile: fixture.profile, content: assembleLifeTeaser(fixture.cues[0].text, fixture.cues[1].text, fixture.body ?? fixture.text) }];
       if (table === series) return [{ id: 3, channel: "chuyen-doi", genre: "Chuyện đời", title: "Bộ truyện", episodeChapters: fixture.episodeChapters, ttsVoice: "male" }];
       return [];
@@ -122,13 +123,19 @@ vi.mock("./crew/revision", () => ({ reviewFinalExport: () => ({ decision: "publi
 vi.mock("./youtube", () => ({ autoPublishEligible: () => false }));
 vi.mock("./release", async (original) => ({
   ...await original<typeof import("./release")>(),
-  ensureRelease: () => 1, restoreImages: () => 0, restoreTts: () => 0, saveTts: vi.fn(async () => undefined),
-  savePlanCache: vi.fn(async () => undefined), uploadAsset: async (_video: number, release: number | null) => release ? fixture.assetId : undefined, fitForRelease: (file: string) => file,
+  ensureRelease: fixture.release, downloadReleaseAsset: fixture.download, restoreImages: () => 0, restoreTts: () => 0, saveTts: vi.fn(async () => undefined),
+  savePlanCache: vi.fn(async () => undefined), fitForRelease: (file: string) => file,
+  uploadAsset: async (_video: number, release: number | null, file: string) => {
+    fixture.uploaded(file);
+
+    return release ? fixture.assetId : undefined;
+  },
 }));
 
 let work: string;
 beforeEach(async () => {
   fixture.heldEdit = {};
+  fixture.storedAssets = {};
   fixture.youtubeId = "uploaded";
   fixture.metadataIssues = undefined;
   fixture.metaCalls = 0;
@@ -149,6 +156,8 @@ beforeEach(async () => {
   work = await mkdtemp(path.join(tmpdir(), "radio-dispatch-"));
   const resolve = path.resolve;
   vi.spyOn(path, "resolve").mockImplementation((...parts: string[]) => parts[0] === `.render/video-${fixture.videoId}` || parts[0] === "pipeline/music" ? work : resolve(...parts));
+  fixture.release.mockReturnValue(1);
+  fixture.download.mockImplementation((assetId: number, file: string) => writeFile(file, `asset-${assetId}`));
   fixture.persist.mockReturnValue({ where: async () => undefined });
   fixture.voiceEngine.mockImplementation(({ engines }) => ({ engine: engines[0], result: { seconds: 3, cues: fixture.cues, audio: "voice.wav" } }));
   fixture.assets.mockResolvedValue({
@@ -284,6 +293,92 @@ describe.each([
 
 /** Mọi lần ghi trạng thái cuối của bản xuất. */
 const completedWrites = () => fixture.persist.mock.calls.map(([patch]) => patch).filter(patch => "radioClipIds" in patch);
+
+/** Bản chữ chủ kênh đã duyệt; mô tả còn mục lục và ghi công của bản dựng cũ. */
+const APPROVED_COPY = {
+  ownerCopyApprovedAt: "2026-12-25T00:00:00.000Z",
+  title: "Tiêu đề chủ kênh duyệt", tags: ["thẻ duyệt"], shortTitle: "Short duyệt", shortDescription: "Mô tả Short duyệt",
+  thumbnailText: "Con trai bỏ mẹ ở bến xe", thumbnailTextConfront: "Con trai bỏ mẹ ở bến xe", thumbnailTextReversal: "Con trai bỏ mẹ ở bến xe",
+};
+const APPROVED_DESCRIPTION = "Tiêu đề chủ kênh duyệt\n\nLời dẫn duyệt\n\n00:00 Mốc cũ\n1:12:30 Mốc cũ hai\n\nAI\n\nVideo nền Pixabay: Người cũ";
+/** Tên các ảnh thumbnail mà lượt dựng tải lên release. */
+const uploadedThumbs = () => fixture.uploaded.mock.calls.map(([file]) => path.basename(file)).filter((name) => /^thumb(nail|-[abc])\.jpg$/.test(name));
+
+describe("KEEP-APPROVED-META dựng lại video chủ kênh đã duyệt chữ và ảnh", () => {
+  beforeEach(() => {
+    fixture.format = VisualFormat.RADIO;
+    fixture.youtubeId = null;
+    fixture.heldEdit = { ...APPROVED_COPY, description: APPROVED_DESCRIPTION };
+    fixture.storedAssets = { "long.mp4": 11, "thumbnail.jpg": 21, "thumb-a.jpg": 22, "thumb-b.jpg": 23, "thumb-c.jpg": 24 };
+  });
+
+  it("AC-1 [YC-1] mọi lần ghi meta đều giữ tiêu đề, thẻ, chữ ảnh và dấu đã duyệt", async () => {
+    await renderVideo(fixture.videoId);
+
+    const metas = fixture.persist.mock.calls.map(([patch]) => patch.meta).filter((meta) => meta?.title);
+    expect(metas.length).toBeGreaterThan(1);
+    for (const meta of metas) {
+      expect(meta).toMatchObject(APPROVED_COPY);
+    }
+  });
+
+  it("AC-2 [YC-1] mô tả giữ lời dẫn đã duyệt, bỏ mục lục và ghi công của bản dựng cũ", async () => {
+    await renderVideo(fixture.videoId);
+
+    const [{ meta }] = completedWrites();
+    expect(meta.description).toBe(`Tiêu đề chủ kênh duyệt\n\nLời dẫn duyệt\n\nAI\n\n${fixture.credit}`);
+  });
+
+  it("AC-3 [YC-1] không xoá release cũ, dùng lại đúng thumbnail đã duyệt", async () => {
+    await renderVideo(fixture.videoId);
+
+    expect(fixture.release).toHaveBeenCalledWith(fixture.videoId, false);
+    expect(fixture.download).toHaveBeenCalledWith(21, path.join(work, "thumbnail.jpg"));
+    expect(await readFile(path.join(work, "thumbnail.jpg"), "utf8")).toBe("asset-21");
+    expect(uploadedThumbs()).toEqual([]);
+  });
+
+  it("AC-4 [YC-1] metadata AI mới trượt kiểm định không giữ video có chữ đã duyệt", async () => {
+    fixture.metadataIssues = ["tags: thiếu"];
+
+    await renderVideo(fixture.videoId);
+
+    const [{ status, meta }] = completedWrites();
+    expect(status).not.toBe("held");
+    expect(meta.metadataIssues).toBeUndefined();
+  });
+
+  it("AC-5 [YC-1] tải thumbnail đã duyệt lỗi thì dừng trước khi đọc giọng, không vẽ ảnh thay", async () => {
+    fixture.download.mockRejectedValue(new Error("mất mạng"));
+
+    await expect(renderVideo(fixture.videoId)).rejects.toThrow("mất mạng");
+
+    expect(fixture.voiceEngine).not.toHaveBeenCalled();
+    expect(uploadedThumbs()).toEqual([]);
+  });
+
+  it("AC-6 [YC-1] thumbnail đã mất thì vẽ lại bằng đúng chữ đã duyệt", async () => {
+    fixture.storedAssets = {};
+
+    await renderVideo(fixture.videoId);
+
+    expect(fixture.download).not.toHaveBeenCalled();
+    expect(completedWrites()[0].meta).toMatchObject(APPROVED_COPY);
+    expect(uploadedThumbs()).toEqual(expect.arrayContaining(["thumb-a.jpg", "thumb-b.jpg", "thumb-c.jpg"]));
+  });
+
+  it("AC-7 [YC-1] ca âm: video chưa duyệt vẫn nhận tiêu đề, mô tả và ảnh mới", async () => {
+    fixture.heldEdit = {};
+
+    await renderVideo(fixture.videoId);
+
+    expect(fixture.release).toHaveBeenCalledWith(fixture.videoId, true);
+    expect(fixture.download).not.toHaveBeenCalled();
+    const [{ meta }] = completedWrites();
+    expect(meta.title).toBe("Người Cha Nghèo Đến Dự Đám Cưới Con Gái");
+    expect(meta.ownerCopyApprovedAt).toBeUndefined();
+  });
+});
 
 describe("META-GATE-HOLD nối dây render", () => {
   it("AC-5 metadata chưa đạt: held, lý do đứng đầu error, meta giữ danh sách lỗi", async () => {
