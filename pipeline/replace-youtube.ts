@@ -11,7 +11,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
-import { chapters, series, videos } from "@/db/schema";
+import { chapters, series, videos, type Series, type VideoMeta } from "@/db/schema";
 import { isLifeStory } from "@/lib/story/life";
 import { loadSecrets } from "@/lib/secrets";
 import { accessToken, channelOfVideo, getYoutubeAuth } from "@/lib/youtube";
@@ -22,6 +22,12 @@ import { YOUTUBE_RECONCILE_UNKNOWN_ID } from "@/lib/constants/youtube-upload.con
 import { isAwaitingUploadReconcile, reconcileCommand } from "@/lib/youtube-reconcile";
 
 const run = promisify(execFile);
+
+function hasStaleTitle({ story, meta, chapterTitle }: { story: Series; meta: VideoMeta; chapterTitle: string }): boolean {
+  const followsChapterTitle = isLifeStory(story) && !approvedCopyOf(meta);
+
+  return followsChapterTitle && meta.title !== chapterTitle;
+}
 
 export async function replaceOnYoutube(videoId: number) {
   const [v] = await db().select().from(videos).where(eq(videos.id, videoId));
@@ -38,13 +44,10 @@ export async function replaceOnYoutube(videoId: number) {
   if (v.status !== "published") throw new Error(`Video #${videoId} đang ${v.status} — chờ render xong.`);
   const longAssetId = v.assets["long.mp4"];
   if (!passesPublicationReview({ qc: v.qc, assetId: longAssetId, passScore: (await loadQcThresholds()).pass })) throw new Error(PUBLICATION_REVIEW_REQUIRED);
-  // Chuyện đời: tiêu đề = tiêu đề truyện MỚI NHẤT (render chạy song song có thể đã ghi lại tiêu đề cũ đọc lúc khởi động),
-  // trừ khi chủ kênh đã duyệt tiêu đề đang lưu.
+  // Chuyện đời: tiêu đề = tiêu đề truyện MỚI NHẤT (render chạy song song có thể đã ghi lại tiêu đề cũ đọc lúc khởi động).
   const [c] = await db().select().from(chapters).where(eq(chapters.id, v.chapterId));
   const [s] = await db().select().from(series).where(eq(series.id, c.seriesId));
-  const followsChapterTitle = isLifeStory(s) && !approvedCopyOf(v.meta);
-  const hasStaleTitle = followsChapterTitle && v.meta?.title !== c.title;
-  if (v.meta && hasStaleTitle) {
+  if (v.meta && hasStaleTitle({ story: s, meta: v.meta, chapterTitle: c.title })) {
     await db().update(videos).set({ meta: { ...v.meta, title: c.title.slice(0, 100) } }).where(eq(videos.id, videoId));
     console.log(`  Tiêu đề theo truyện: ${c.title}`);
   }

@@ -2223,6 +2223,79 @@ async function resolveMetadata({ videoId, storyHash, life, slots, source }: { vi
   return { m: generated, isWebMeta: false, model: textProvider().lastModel };
 }
 
+type RenderMetadata = Awaited<ReturnType<typeof resolveMetadata>>["m"];
+type LifeThumb = Awaited<ReturnType<typeof lifeThumbnails>>[number];
+
+interface StoredReleaseSource {
+  video: typeof videos.$inferSelect;
+  approved: VideoMeta | null;
+  hasWebArtQueue: boolean;
+}
+
+interface ApprovedCaptionsInput {
+  approved: VideoMeta | null;
+  approvedThumbs: LifeThumb[] | null;
+  copy: RenderMetadata;
+  elderAudience: boolean;
+}
+
+interface LifeThumbsInput {
+  input: LifeThumbnailsInput;
+  isLife: boolean;
+  approvedThumbs: LifeThumb[] | null;
+}
+
+function lifeApprovedCopy({ story, meta }: { story: Series; meta: VideoMeta | null }): VideoMeta | null {
+  return isLifeStory(story) ? approvedCopyOf(meta) : null;
+}
+
+function keepsStoredRelease({ video, approved, hasWebArtQueue }: StoredReleaseSource): boolean {
+  const isPublished = Boolean(video.youtubeVideoId);
+  const isThumbnailApproved = hasApprovedThumbnail({ approved, assets: video.assets });
+  const hasDrawnFiles = hasWebArtQueue || isThumbnailApproved;
+
+  return isPublished || hasDrawnFiles;
+}
+
+function skipsSeoCache({ copy, approved }: { copy: RenderMetadata; approved: VideoMeta | null }): boolean {
+  const hasIssues = Boolean(copy.metadataIssues);
+
+  return hasIssues || approved !== null;
+}
+
+function ownerApprovalMark(approved: VideoMeta | null): Pick<VideoMeta, "ownerCopyApprovedAt"> {
+  return approved ? { ownerCopyApprovedAt: approved.ownerCopyApprovedAt } : {};
+}
+
+function throwIfApprovedCaptionsUnprintable({ approved, approvedThumbs, copy, elderAudience }: ApprovedCaptionsInput): void {
+  const redrawsApproved = approved !== null && approvedThumbs === null;
+  if (!redrawsApproved) {
+    return;
+  }
+
+  for (const field of LIFE_CAPTION_FIELDS) {
+    const suggestedText = copy[field] ?? copy.thumbnailText;
+    const publicationAudited = isCaptionAudited(copy, field);
+    lifeThumbnailCaption({ title: copy.title, suggestedText, publicationAudited, elderAudience });
+  }
+}
+
+async function prepareLifeThumbs({ input, isLife, approvedThumbs }: LifeThumbsInput): Promise<{ lifeThumbs: LifeThumb[]; primary: LifeThumb | undefined }> {
+  const drawsThumbs = isLife && !approvedThumbs;
+  const drawn = drawsThumbs ? await lifeThumbnails(input) : [];
+  const lifeThumbs = approvedThumbs ?? drawn;
+  const primary = lifeThumbs.find((t) => t.id === DEFAULT_THUMB) ?? lifeThumbs.at(0);
+  if (input.narrator && !primary) {
+    throw new Error("Thiếu thumbnail người kể đã xác thực cho bản xuất truyện đời.");
+  }
+
+  if (primary && !approvedThumbs) {
+    await copyFile(primary.file, path.join(input.dir, PRIMARY_THUMB_FILE));
+  }
+
+  return { lifeThumbs, primary };
+}
+
 /** Dữ liệu `renderVideo` đã đọc để nhánh truyện đời dựng tiếp. */
 type LifeRenderInput = {
   /** Video đang dựng. */
@@ -2299,8 +2372,8 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
     if (restoredTts) console.log(`  Lấy lại ${restoredTts} file giọng đã đọc từ release — không đọc lại (không tốn tiền)`);
     // Video đã lên YouTube thì giữ release cũ (thay dần từng file); chưa thì làm sạch để xem tiến độ từ đầu.
     const hasWebArtQueue = (await webArtistQueueState(videoId)).total > 0;
-    const approvedCopy = isLifeStory(s) ? approvedCopyOf(v.meta) : null;
-    const keepsRelease = Boolean(v.youtubeVideoId) || hasWebArtQueue || hasApprovedThumbnail({ approved: approvedCopy, assets: v.assets });
+    const approvedCopy = lifeApprovedCopy({ story: s, meta: v.meta });
+    const keepsRelease = keepsStoredRelease({ video: v, approved: approvedCopy, hasWebArtQueue });
     const releaseId = await ensureRelease(videoId, !keepsRelease);
     ttsRelease = releaseId;
     if (s.episodeChapters > 0) {
@@ -2398,17 +2471,12 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
     const storyHash = storyHashOf(textSource);
     const { m: generatedMeta, isWebMeta, model } = await resolveMetadata({ videoId, storyHash, life, slots: metaSlots, source: metadataSource });
     const m = withApprovedCopy({ draft: generatedMeta, approved: approvedCopy });
-
-    if (approvedCopy) {
-      track.log("video", "Giữ tiêu đề, mô tả, thẻ và thumbnail chủ kênh đã duyệt");
-    }
-
     track.model("agent", model); /* clean-scan-allow: khoá bước của Tracker, cả file gọi bằng chuỗi */
     const options = life ? lifeTitleOptions(m.title, m.titleAlternatives) : [m.title, ...(m.titleAlternatives ?? [])].filter(Boolean);
     const titleTag = renderCacheTag({ publicationTag, storyHash, isWebMeta });
     const scoresName = life ? `vidiq-titles-${titleTag}.json` : "vidiq-titles-v2.json";
     const scoreCache = path.join(dir, scoresName);
-    const titleChoices = m.metadataIssues || approvedCopy ? [] : options;
+    const titleChoices = m.metadataIssues ? [] : options;
     const scores = process.env.VIDIQ_API_KEY && titleChoices.length > 1 ? await cached(scoreCache, () => scoreTitles(options)) : null;
     const chosen = chooseVideoTitle({ life, aiTitle: m.title, options, scores, keywords: searchKeywords });
     const { title } = chosen;
@@ -2435,7 +2503,7 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
     const seoOptions = { rounds: life ? 0 : undefined, log: (message: string) => track.log("agent", message) };
     const seoCache = path.join(dir, `meta-seo-v2${titleTag}.json`);
     const optimize = () => optimizeMeta(draft, seoContext, seoOptions);
-    const fixed = m.metadataIssues || approvedCopy ? await optimize() : await cached(seoCache, optimize);
+    const fixed = skipsSeoCache({ copy: m, approved: approvedCopy }) ? await optimize() : await cached(seoCache, optimize);
     // Chuyện đời: nền nhạc cảm xúc ghép nhiều bài (chủ kênh 20/11/2026 muốn có nhạc; trước đó 18/11 chốt không nhạc).
     let music = life ? null : await pickMusic(videoId);
     // Ghi công nhạc nền (bắt buộc với CC BY) — gắn sau bước tối ưu SEO để AI không xoá mất.
@@ -2443,8 +2511,7 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
     const publicationMeta = credit
       ? { ...fixed.meta, description: `${fixed.meta.description}\n\n${credit}`, shortDescription: `${fixed.meta.shortDescription}\n\n${credit}` }
       : fixed.meta;
-    const approvalMark = approvedCopy ? { ownerCopyApprovedAt: approvedCopy.ownerCopyApprovedAt } : {};
-    let meta: VideoMeta = { ...publicationMeta, ...approvedRewriteMarker(v.meta), ...approvalMark };
+    let meta: VideoMeta = { ...publicationMeta, ...approvedRewriteMarker(v.meta), ...ownerApprovalMark(approvedCopy) };
 
     track.log("agent", fixed.rounds ? `Điểm SEO: ${fixed.from} → ${fixed.score} sau ${fixed.rounds} lượt tối ưu` : `Điểm SEO: ${fixed.score} (đạt)`);
     const keepsPublishedCopy = v.youtubeVideoId && m.metadataIssues?.length;
@@ -2452,13 +2519,8 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
     if (publishedMeta) track.log("video", "Metadata mới chưa đạt — giữ tiêu đề/mô tả/thẻ đang đăng trên YouTube");
     const storedMeta = publishedMeta ? keepPublishedCopy(meta, publishedMeta) : meta;
     await db().update(videos).set({ meta: storedMeta }).where(eq(videos.id, videoId));
-    // Làm trước khi chờ giọng và dựng hình: ảnh duyệt tải lỗi, hoặc chữ duyệt không in lại được, thì dừng sớm.
     const approvedThumbs = await restoreApprovedThumbs({ approved: approvedCopy, assets: v.assets, releaseId, dir });
-    if (approvedCopy && !approvedThumbs) {
-      for (const field of LIFE_CAPTION_FIELDS) {
-        lifeThumbnailCaption({ title: meta.title, suggestedText: m[field] || m.thumbnailText, publicationAudited: isCaptionAudited(m, field), elderAudience: Boolean(elderNarrator) });
-      }
-    }
+    throwIfApprovedCaptionsUnprintable({ approved: approvedCopy, approvedThumbs, copy: m, elderAudience: Boolean(elderNarrator) });
 
     // ── Giọng đọc
     const ttsOutcome = await kaggleTts?.join();
@@ -2711,20 +2773,10 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
     // Không chấm được (không có vidIQ/YouTube) thì đăng phương án (a); (a) cũng là thumbnail.jpg.
     const thumbnailRules = publicationContext?.playbook.thumbnailRules;
     const channelName = elderNarrator ? publicationContext?.channel.name : undefined;
-    const drawsThumbs = life && !approvedThumbs;
-    const drawnThumbs = drawsThumbs ? await lifeThumbnails({ dir, m, narrator: elderNarrator, channelName, number: c.number, title: meta.title, thumbnailRules, log: (t) => track.warn("images", t) }) : [];
-    const lifeThumbs = approvedThumbs ?? drawnThumbs;
-    const lifeCaption = drawsThumbs ? lifeThumbnailCaption({ title: meta.title, suggestedText: m.thumbnailText, publicationAudited: isCaptionAudited(m, LifePublicationField.ThumbnailText), elderAudience: Boolean(elderNarrator) }) : undefined;
+    const thumbsInput = { dir, m, narrator: elderNarrator, channelName, number: c.number, title: meta.title, thumbnailRules, log: (t: string) => track.warn("images", t) };
+    const { lifeThumbs, primary } = await prepareLifeThumbs({ input: thumbsInput, isLife: life, approvedThumbs });
+    const lifeCaption = life && !approvedThumbs ? lifeThumbnailCaption({ title: meta.title, suggestedText: m.thumbnailText, publicationAudited: isCaptionAudited(m, LifePublicationField.ThumbnailText), elderAudience: Boolean(elderNarrator) }) : undefined;
     const thumbText = lifeCaption?.join(" ") ?? m.thumbnailText;
-    const primary = lifeThumbs.find((t) => t.id === DEFAULT_THUMB) ?? lifeThumbs[0];
-    if (elderNarrator && !primary) {
-      throw new Error("Thiếu thumbnail người kể đã xác thực cho bản xuất truyện đời.");
-    }
-
-    if (primary && !approvedThumbs) {
-      await copyFile(primary.file, path.join(dir, PRIMARY_THUMB_FILE));
-    }
-
     const legacyLifeCaption = life && !m.lifePublicationAudit;
     meta = legacyLifeCaption && !m.passedCaptionFields ? { ...meta, thumbnailText: primary?.caption ?? thumbText } : meta;
     meta = { ...meta, ...printedCaptionPatch(m.passedCaptionFields, lifeThumbs) };

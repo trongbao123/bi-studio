@@ -4,7 +4,7 @@ import { LIFE_CAPTION_FIELDS } from "@/lib/story/constants/life-publication.cons
 import { downloadReleaseAsset } from "./release";
 import { DEFAULT_THUMB, PRIMARY_THUMB_FILE, THUMB_IDS, thumbFile, type ThumbId } from "./thumb-plan";
 
-const APPROVED_COPY_FIELDS = ["title", "tags", "shortTitle", "shortDescription", "lifePublicationAudit", ...LIFE_CAPTION_FIELDS] as const;
+const APPROVED_COPY_FIELDS = ["title", "tags", "shortTitle", "shortDescription", "lifePublicationAudit"] as const;
 const PARAGRAPH_BREAK = "\n\n";
 const CREDIT_PARAGRAPH = /^(Nhạc nền|Video nền Pixabay):/u;
 const TIMESTAMP_LINE = /^\d{1,2}(:\d{2}){1,2}\s/u;
@@ -59,6 +59,19 @@ function descriptionWithoutBuildParts(description: string): string {
   return written.join(PARAGRAPH_BREAK);
 }
 
+function approvedCaptionsOf(approved: VideoMeta): Partial<VideoMeta> & Pick<MetadataDraft, "passedCaptionFields"> {
+  const { thumbnailText } = approved;
+  if (!thumbnailText) {
+    return {};
+  }
+
+  const written = LIFE_CAPTION_FIELDS.filter((field) => approved[field]);
+  const entries = written.map((field) => [field, approved[field]] as const);
+  const captions = Object.fromEntries(entries);
+
+  return { thumbnailTextConfront: thumbnailText, thumbnailTextReversal: thumbnailText, ...captions, passedCaptionFields: [...LIFE_CAPTION_FIELDS] };
+}
+
 /**
  * Thay chữ AI bằng chữ đã duyệt trước mọi bước sau, để QC, chữ ảnh và cổng giữ video cùng đọc một bản.
  * Mục lục và ghi công của bản dựng cũ bị bỏ khỏi mô tả vì lượt dựng tự nối phần mới.
@@ -73,13 +86,10 @@ export function withApprovedCopy<T extends MetadataDraft>({ draft, approved }: A
   const present = APPROVED_COPY_FIELDS.filter((field) => approved[field] !== undefined);
   const entries = present.map((field) => [field, approved[field]] as const);
   const copy = Object.fromEntries(entries);
+  const captions = approvedCaptionsOf(approved);
   const description = descriptionWithoutBuildParts(approved.description);
-  // Câu A/C để trống thì ảnh in thumbnailText; giữ câu AI ở đây là in chữ chưa ai duyệt.
-  const onlyApprovedCaptions = approved.thumbnailText
-    ? { thumbnailTextConfront: "", thumbnailTextReversal: "", passedCaptionFields: [...LIFE_CAPTION_FIELDS] }
-    : {};
 
-  return { ...draft, lifePublicationAudit: undefined, ...onlyApprovedCaptions, ...copy, description, titleAlternatives: [], metadataIssues: undefined };
+  return { ...draft, lifePublicationAudit: undefined, ...copy, ...captions, description, titleAlternatives: [], metadataIssues: undefined };
 }
 
 /**
