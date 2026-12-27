@@ -1,0 +1,120 @@
+import { describe, expect, it } from "vitest";
+import type { VideoProgress } from "@/lib/flow/progress";
+import { describeRenderProgress, showsRenderProgress } from "./render-progress-view";
+
+const NOW = new Date("2026-12-27T07:32:20Z");
+
+function step(state: "run" | "done" | "error", startedAt: string, finishedAt?: string) {
+  return { state, startedAt, finishedAt, log: [] };
+}
+
+/** 48 đoạn: 11 đoạn đã xong có clip, đoạn 12 đang ở `twelfth`. */
+function sections(twelfth: "run" | "error"): VideoProgress["sections"] {
+  const items = Array.from({ length: 12 }, (_, i) => ({
+    i, start: i * 114, end: (i + 1) * 114, state: i < 11 ? "done" : twelfth, startedAt: "2026-12-27T07:00:00Z",
+    ...(i < 11 ? { finishedAt: "2026-12-27T07:02:00Z", file: `preview-${String(i + 1).padStart(2, "0")}.mp4`, assetId: 100 + i } : {}),
+  }));
+
+  return { total: 48, items } as VideoProgress["sections"];
+}
+
+const composing = {
+  narrationSeconds: 5472,
+  steps: {
+    agent: step("done", "2026-12-27T06:00:00Z", "2026-12-27T06:40:00Z"),
+    tts: step("done", "2026-12-27T06:19:00Z", "2026-12-27T06:45:00Z"),
+    images: step("done", "2026-12-27T06:45:00Z", "2026-12-27T06:48:00Z"),
+    video: { ...step("run", "2026-12-27T07:07:00Z"), log: [{ at: "2026-12-27T07:31:00Z", text: "Xong đoạn 11 (2 phút 4 giây)" }] },
+  },
+  sections: sections("run"),
+} as VideoProgress;
+
+const waiting = {
+  steps: { agent: step("run", "2026-12-27T05:54:00Z"), tts: step("done", "2026-12-27T06:13:00Z", "2026-12-27T06:40:00Z"), images: step("run", "2026-12-27T06:40:00Z") },
+} as unknown as VideoProgress;
+
+function source(overrides: Partial<Parameters<typeof describeRenderProgress>[0]> = {}): Parameters<typeof describeRenderProgress>[0] {
+  return {
+    videoId: 7, status: "rendering", updatedAt: "2026-12-27T07:32:00Z", now: NOW, progress: composing, assets: {}, webImages: [],
+    approval: { approvedAt: null, isSuperseded: false }, failureText: null, ...overrides,
+  };
+}
+
+const textOf = (value: unknown) => JSON.stringify(value);
+
+describe("showsRenderProgress", () => {
+  it("AC-7 [YC-1] radio chưa có đoạn và đang chờ, dựng, lỗi thì hiện", () => {
+    for (const status of ["queued", "rendering", "failed"]) {
+      expect(showsRenderProgress({ status, isRadio: true, segmentCount: 0 })).toBe(true);
+    }
+  });
+
+  it("AC-7 [YC-1] trạng thái khác, đã có đoạn hoặc không phải radio thì giữ như cũ", () => {
+    expect(showsRenderProgress({ status: "held", isRadio: true, segmentCount: 0 })).toBe(false);
+    expect(showsRenderProgress({ status: "rendering", isRadio: true, segmentCount: 3 })).toBe(false);
+    expect(showsRenderProgress({ status: "rendering", isRadio: false, segmentCount: 0 })).toBe(false);
+  });
+});
+
+describe("describeRenderProgress", () => {
+  it("AC-8 [YC-1] đang ghép: dòng lớn, 48 ô, clip mang id asset, log và thời gian đo được", () => {
+    const view = describeRenderProgress(source());
+
+    expect(view.headline).toBe("Đang ghép đoạn 12/48");
+    expect(view.chipText).toBe("Đang ghép video");
+    expect(view.cells).toHaveLength(48);
+    expect(view.cells[0].url).toBe("/api/videos/7/preview-01.mp4?v=100");
+    expect(view.cells[11].url).toBeNull();
+    expect(view.cells[47].url).toBeNull();
+    expect(view.log.map(entry => entry.text)).toContain("Xong đoạn 11 (2 phút 4 giây)");
+    expect(view.steps.find(item => item.label === "Đọc giọng")?.durationText).toBe("26 phút");
+  });
+
+  it("AC-10 [YC-1] chờ vẽ ảnh: chip, dòng lớn, Viết truyện đã xong", () => {
+    const view = describeRenderProgress(source({ status: "queued", progress: waiting, webImages: [{ file: "radio-narrator-ab12.jpg", status: "pending" }] as never }));
+
+    expect(view.chipText).toBe("Đang chờ bạn");
+    expect(view.headline).toBe("Chờ vẽ ảnh 0/1, cần bạn mở Chrome");
+    expect(view.steps.find(item => item.label === "Viết truyện")?.state).toBe("done");
+  });
+
+  it("AC-11 [YC-1] thời lượng lấy từ lượt này; không có số đo thì null", () => {
+    expect(describeRenderProgress(source()).narrationSeconds).toBe(5472);
+    const bare = describeRenderProgress(source({ progress: waiting }));
+    expect(bare.narrationSeconds).toBeNull();
+  });
+
+  it("AC-12 [YC-1] thumbnail đã duyệt thì không còn mục nền thumbnail", () => {
+    const webImages = [{ file: "thumb-a-ab12-src.jpg", status: "pending" }] as never;
+    const approval = { approvedAt: "2026-12-20T00:00:00Z", isSuperseded: false };
+
+    expect(describeRenderProgress(source({ webImages })).isThumbnailPending).toBe(true);
+    expect(describeRenderProgress(source({ approval, assets: { "thumbnail.jpg": 9 } })).isThumbnailPending).toBe(false);
+    expect(describeRenderProgress(source()).isThumbnailPending).toBe(false);
+  });
+
+  it("AC-13 [YC-1] lượt cũ không có sections vẫn có bước, ảnh và câu giải thích", () => {
+    const progress = { ...composing, sections: undefined };
+    const view = describeRenderProgress(source({ progress, assets: { "radio-narrator-ab12.png": 4 } }));
+
+    expect(view.missingSectionsNote).toBe("Lượt dựng này chưa ghi từng đoạn");
+    expect(view.cells).toEqual([]);
+    expect(view.steps).toHaveLength(6);
+    expect(textOf(view.images)).toContain("/api/videos/7/radio-narrator-ab12.png?v=4");
+  });
+
+  it("AC-14 [YC-1] máy im quá ngưỡng thì báo, còn mới thì không", () => {
+    expect(describeRenderProgress(source()).idleText).toBeNull();
+    expect(describeRenderProgress(source({ now: new Date("2026-12-27T08:10:00Z") })).idleText).toBe("Máy im lặng từ 14:32");
+  });
+
+  it("AC-15 [YC-1] dựng lỗi: chip, đoạn dừng, lý do, đoạn xong vẫn xem được", () => {
+    const view = describeRenderProgress(source({ status: "failed", progress: { ...composing, sections: sections("run") }, failureText: "Máy hết bộ nhớ." }));
+
+    expect(view.chipText).toBe("Dựng lỗi");
+    expect(view.headline).toBe("Dựng dừng ở đoạn 12/48");
+    expect(view.failureText).toBe("Máy hết bộ nhớ.");
+    expect(view.cells[11].state).toBe("error");
+    expect(view.cells.filter(cell => cell.url)).toHaveLength(11);
+  });
+});

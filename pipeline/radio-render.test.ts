@@ -38,7 +38,7 @@ const fixture = vi.hoisted(() => ({
   ],
   credit: "Video nền Pixabay: Ngọc Lan",
   assets: vi.fn(), compositor: vi.fn(), voiceEngine: vi.fn(), movie: vi.fn(),
-  revision: vi.fn(), snapshot: vi.fn(), saveManual: vi.fn(), persist: vi.fn(),
+  revision: vi.fn(), snapshot: vi.fn(), saveManual: vi.fn(), persist: vi.fn(), dropPreviews: vi.fn(),
 }));
 /** Khoá `app_settings` mà điều kiện truy vấn nhắm tới. */
 const settingKeyOf = (predicate: SQL) => String(new PgDialect().sqlToQuery(predicate).params[0]);
@@ -125,6 +125,7 @@ vi.mock("./render-kaggle", async (original) => ({ ...await original<typeof impor
 }));
 vi.mock("./radio-assets", () => ({ prepareRadioAssets: fixture.assets }));
 vi.mock("./radio-compositor", () => ({ renderRadioVideo: fixture.compositor }));
+vi.mock("./section-preview", () => ({ dropSectionPreviews: fixture.dropPreviews, SectionPreviews: class { settle = async () => undefined; } }));
 vi.mock("./life-revision", () => ({ runLifeRevision: fixture.revision }));
 vi.mock("./manual-life-input", () => ({ snapshotLifeInput: fixture.snapshot }));
 vi.mock("@/lib/crew/edl-draft", () => ({ saveManualSource: fixture.saveManual }));
@@ -679,5 +680,34 @@ describe("META-GATE-HOLD nối dây render", () => {
 
     const [{ meta }] = completedWrites();
     expect(meta.description).toBe(`Lời dẫn đang đăng\n\n${fixture.credit}`);
+  });
+});
+
+describe("RENDER-PROGRESS nối dây render", () => {
+  it("AC-2 [YC-1] radio truyền hook đoạn cho compositor", async () => {
+    fixture.format = VisualFormat.RADIO;
+    await renderVideo(fixture.videoId);
+
+    expect(fixture.compositor).toHaveBeenCalledWith(expect.objectContaining({ hooks: expect.anything() }));
+  });
+
+  it("AC-6 [YC-1] dọn clip đầu lượt và sau khi long.mp4 đã lưu", async () => {
+    fixture.format = VisualFormat.RADIO;
+    await renderVideo(fixture.videoId);
+
+    expect(fixture.dropPreviews.mock.calls).toEqual([[fixture.videoId], [fixture.videoId]]);
+    const [atStart, afterSave] = fixture.dropPreviews.mock.invocationCallOrder;
+    const longUpload = fixture.uploaded.mock.calls.findIndex(([file]) => String(file).endsWith("long-radio.mp4"));
+    expect(atStart).toBeLessThan(fixture.compositor.mock.invocationCallOrder[0]);
+    expect(afterSave).toBeGreaterThan(fixture.uploaded.mock.invocationCallOrder[longUpload]);
+  });
+
+  it("AC-6 [YC-1] dựng lỗi thì giữ clip để xem", async () => {
+    fixture.format = VisualFormat.RADIO;
+    fixture.compositor.mockRejectedValue(new Error("hết bộ nhớ"));
+
+    await expect(renderVideo(fixture.videoId)).rejects.toThrow("hết bộ nhớ");
+
+    expect(fixture.dropPreviews).toHaveBeenCalledTimes(1);
   });
 });

@@ -75,3 +75,31 @@ describe("meta dở (video lịch sử chỉ có historyCredits)", () => {
     expect(hasSeoMeta({ title: "Quang Trung" })).toBe(true);
   });
 });
+
+describe("normalizeProgress sections (RENDER-PROGRESS)", () => {
+  const done = { i: 0, start: 0, end: 114, state: "done", startedAt: "2026-12-27T07:00:00Z", finishedAt: "2026-12-27T07:02:00Z", file: "preview-01.mp4", assetId: 11 };
+
+  it("AC-1 giữ đoạn hợp lệ và số giây lời đọc", () => {
+    const progress = normalizeProgress({ steps: {}, narrationSeconds: 5472, sections: { total: 48, items: [done] } });
+
+    expect(progress.sections).toEqual({ total: 48, items: [done] });
+    expect(progress.narrationSeconds).toBe(5472);
+  });
+
+  it("AC-1 dữ liệu cũ không có sections thì không thêm trường", () => {
+    expect(normalizeProgress({ steps: {} })).toEqual({ steps: {} });
+  });
+
+  it("AC-1 sections hỏng thì bỏ, không ném", () => {
+    for (const sections of [null, "x", [], { total: "48", items: [] }, { total: 0, items: [done] }]) {
+      expect(normalizeProgress({ steps: {}, sections, narrationSeconds: "90" })).toEqual({ steps: {} });
+    }
+  });
+
+  it("AC-1 lọc đoạn hỏng và trường phụ sai kiểu", () => {
+    const items = [null, { ...done, state: "xong" }, { ...done, i: "1" }, { ...done, i: 1, file: 5, assetId: "9", finishedAt: 1 }];
+    const progress = normalizeProgress({ steps: {}, sections: { total: 2, items } });
+
+    expect(progress.sections?.items).toEqual([{ i: 1, start: 0, end: 114, state: "done", startedAt: done.startedAt }]);
+  });
+});
