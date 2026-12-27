@@ -26,6 +26,14 @@ interface ReaderControlsProps {
   onJump: (page: number) => void;
 }
 
+function segmentStateClass(fill: number): string {
+  if (fill <= 0) {
+    return "unread";
+  }
+
+  return fill >= 1 ? "read" : "";
+}
+
 /**
  * Thanh tiến độ 5 đoạn theo hồi, chú thích vị trí, nút trang trước/sau và nút nhảy tới Hồi 1–5.
  * @param props - Số trang, trang hiện tại, nhãn hồi và hai hàm điều khiển.
@@ -58,7 +66,7 @@ export function ReaderControls({ acts, paging, index, perView, names, onTurn, on
 
               return (
                 <button
-                  key={`segment-${segment.act}`} type="button" className={`ch-seg5 ${fill <= 0 ? "unread" : ""}`} style={style}
+                  key={`segment-${segment.act}`} type="button" className={`ch-seg5 ${segmentStateClass(fill)}`} style={style}
                   aria-label={`Hồi ${segment.act}, ${names[segment.act] ?? ""}, ${pagesInAct} trang`}
                   onClick={(event) => onSegmentClick(event, segment.from, segment.to, segment.act)}
                 >

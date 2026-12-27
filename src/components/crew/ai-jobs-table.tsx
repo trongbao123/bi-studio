@@ -19,11 +19,11 @@ function SourceBadge({ row }: { row: AiJobRow }) {
 function JobCells({ row, open, onEdit }: { row: AiJobRow; open: boolean; onEdit: () => void }) {
   return (
     <>
-      <td className={`${CELL} min-w-56`}>
+      <td className={`${CELL} min-w-44`}>
         <span className="block font-medium">{row.label}</span>
-        <span className="block text-sm text-muted">{row.job}</span>
+        <span className="mt-0.5 block text-sm text-muted">{row.job}</span>
       </td>
-      <td className={`${CELL} min-w-72`}>
+      <td className={`${CELL} min-w-56`}>
         <span className="block text-base">{row.chainText}</span>
         <span className="mt-1 flex flex-wrap items-center gap-1.5"><SourceBadge row={row} />{row.warnings.map((warning) => <span key={warning} className="text-sm text-amber-200">{warning}</span>)}</span>
       </td>
@@ -33,7 +33,7 @@ function JobCells({ row, open, onEdit }: { row: AiJobRow; open: boolean; onEdit:
       <td className={NUMERIC}>{row.usage.cost}</td>
       <td className={NUMERIC}>{row.usage.gpu}</td>
       <td className={NUMERIC}>{row.usage.avgDuration}</td>
-      <td className={`${CELL} whitespace-nowrap text-right`}>
+      <td className={`${CELL} sticky right-0 whitespace-nowrap border-l border-border bg-surface-2 text-right`}>
         {row.editable
           ? <button type="button" className="btn-secondary inline-flex min-h-11 items-center gap-1.5" aria-expanded={open} aria-label={`Sửa chuỗi AI: ${row.label}`} onClick={onEdit}><Pencil size={EDIT_ICON_SIZE} aria-hidden="true" /> Sửa</button>
           : <span className="text-sm text-muted">Không sửa</span>}
@@ -78,7 +78,7 @@ export function AiJobsTable({ view }: { view: AiJobsView }) {
                   <th scope="col" className="px-3 py-2 text-right">Chi phí quy đổi API</th>
                   <th scope="col" className="px-3 py-2 text-right">GPU</th>
                   <th scope="col" className="px-3 py-2 text-right">Thời gian TB / lượt</th>
-                  <th scope="col" className="px-3 py-2"><span className="sr-only">Sửa</span></th>
+                  <th scope="col" className="sticky right-0 border-l border-border bg-surface-2 px-3 py-2"><span className="sr-only">Sửa</span></th>
                 </tr>
               </thead>
               <tbody>

@@ -71,6 +71,17 @@ export function reviewChannels() {
     where ${doctorJobs} and ${validReview} order by s.channel`);
 }
 
+/**
+ * Phân biệt chương chưa được chấm với chương không tồn tại.
+ * @param chapterId - Id chương.
+ * @returns `true` khi có chương này.
+ */
+export async function chapterExists(chapterId: number): Promise<boolean> {
+  const rows = await db().execute(sql`select 1 from chapters where id = ${chapterId}`);
+
+  return rows.length > 0;
+}
+
 export async function loadChapterReviews(chapterId: number) {
   const rows = await db().execute<Omit<ReviewSummary, "score" | "disqualified"> & {
     jobId: number; videoId: number | null; status: Video["status"] | null; output: unknown;
