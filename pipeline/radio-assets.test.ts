@@ -110,6 +110,21 @@ it("VOICE-NORTH AC-2 [YC-5] radio portrait is always the middle-aged male narrat
   expect(portrait).not.toMatch(/female|woman|elderly/iu);
 });
 
+it("CH42-VOICE AC-2 [YC-1] chân dung theo người kể của bản thu, không dùng ông trung niên", async () => {
+  const recordedNarrator = { gender: "female", age: 63 } as const;
+  const portrait = radioPortraitPrompt(recordedNarrator);
+  expect(portrait).toMatch(/woman around 63 years old/u);
+  expect(portrait).not.toContain(LIFE_NARRATOR_PORTRAIT);
+  const base = await radioRender();
+  webDrawImage();
+  try {
+    const error = await prepareRadioAssets({ ...base, recordedNarrator }).catch((e: unknown) => e) as WebArtistPendingError;
+    expect(error.requests[0].prompt).toBe(portrait);
+  } finally {
+    await rm(base.dir, { recursive: true, force: true });
+  }
+});
+
 it("VOICE-NORTH AC-2 [YC-5] the drawn portrait request carries the narrator, not the protagonist look, for a female elder story", async () => {
   const base = await radioRender();
   const render = { ...base, characterLook: "elderly woman, grey bun, áo bà ba", outline: "Người kể: bà Lài, 68 tuổi", narrator: { gender: "female", age: 68 } };

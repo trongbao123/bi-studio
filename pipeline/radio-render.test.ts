@@ -18,12 +18,13 @@ import * as tts from "./tts-vieneu";
 import { notify } from "@/lib/notify";
 import { QuotaExhaustedError } from "@/lib/ai";
 import { WebArtistPendingError } from "@/lib/web-artist/web-artist";
+import { narrationTextHash, recordedNarrationKey } from "./recorded-narration";
 import { renderVideo } from "./render";
 import { VIENEU_VOICE_MALE } from "./tts-vieneu";
 
 const fixture = vi.hoisted(() => ({
   heldEdit: {} as Record<string, unknown>,
-  storedAssets: {} as Record<string, number>, release: vi.fn(), download: vi.fn(), uploaded: vi.fn(), lettering: vi.fn(), webImages: vi.fn(),
+  storedAssets: {} as Record<string, number>, release: vi.fn(), download: vi.fn(), uploaded: vi.fn(), lettering: vi.fn(), webImages: vi.fn(), cast: vi.fn(), prefetch: vi.fn(),
   createdAt: new Date(0),
   youtubeId: "uploaded" as string | null, metadataIssues: undefined as string[] | undefined, metaCalls: 0, captions: {} as Record<string, unknown>,
   settings: new Map<string, unknown>(), deleteFails: false,
@@ -92,8 +93,13 @@ vi.mock("./prompts", () => ({
   },
 }));
 vi.mock("./voice-cast", async (original) => ({ ...await original<typeof import("./voice-cast")>(),
-  directScript: (text: string) => ({ narrator: fixture.voice, characters: [], turns: [{ speaker: "narrator", style: "", text }] }),
+  directScript: (text: string) => {
+    fixture.cast();
+
+    return { narrator: fixture.voice, characters: [], turns: [{ speaker: "narrator", style: "", text }] };
+  },
 }));
+vi.mock("./tts-kaggle", async (original) => ({ ...await original<typeof import("./tts-kaggle")>(), prefetchKaggleTts: fixture.prefetch }));
 vi.mock("./voice-engines-policy", async (original) => ({ ...await original<typeof import("./voice-engines-policy")>(), narrateUsingEngines: fixture.voiceEngine }));
 vi.mock("@/lib/story/life-director", async (original) => ({ ...await original<typeof import("@/lib/story/life-director")>(),
   directLifeStory: () => ({ cast: [], places: [] }),
@@ -309,6 +315,75 @@ const APPROVED_COPY = {
 const APPROVED_DESCRIPTION = "Tiêu đề chủ kênh duyệt\n\nLời dẫn duyệt\n\n00:00 Mốc cũ\n1:12:30 Mốc cũ hai\n\nAI\n\nNhạc nền: Bài cũ\nLicensed under Creative Commons\nhttp://creativecommons.org\n\nVideo nền Pixabay: Người cũ";
 /** Tên các ảnh thumbnail mà lượt dựng tải lên release. */
 const uploadedThumbs = () => fixture.uploaded.mock.calls.map(([file]) => path.basename(file)).filter((name) => /^thumb(nail|-[abc])\.jpg$/.test(name));
+
+describe("CH42-VOICE dựng bằng bản thu chủ kênh đã duyệt", () => {
+  const recordedCues = [{ start: 0, end: 2.5, text: "Cửa khóa bên ngoài." }, { start: 2.5, end: 3, text: "Má ơi." }];
+  const spokenChapter = () => assembleLifeTeaser(fixture.cues[0].text, fixture.cues[1].text, fixture.text);
+  const storeRecording = (content: string) => fixture.settings.set(recordedNarrationKey(fixture.videoId), {
+    version: 1, textHash: narrationTextHash(content), audioAssetId: 88, seconds: 3, voice: "Mỹ Duyên", narrator: { gender: "female", age: 63 }, cues: recordedCues,
+  });
+  beforeEach(() => {
+    fixture.format = VisualFormat.RADIO;
+    fixture.youtubeId = null;
+    vi.spyOn(ffmpegTools, "duration").mockResolvedValue(3);
+  });
+
+  it("AC-7 [YC-1] video không phải kiểu radio thì báo lỗi rõ", async () => {
+    storeRecording(spokenChapter());
+    fixture.format = null;
+
+    await expect(renderVideo(fixture.videoId)).rejects.toThrow("chỉ dùng cho video radio");
+  });
+
+  it("AC-1 [YC-1] dùng file thu và phụ đề của nó, không phân vai, không đọc lại, không đẩy Kaggle", async () => {
+    storeRecording(spokenChapter());
+    vi.stubEnv("TTS_HOST", "kaggle");
+
+    await renderVideo(fixture.videoId);
+
+    expect(fixture.cast).not.toHaveBeenCalled();
+    expect(fixture.prefetch).not.toHaveBeenCalled();
+    expect(await readFile(path.join(work, "narration.wav"), "utf8")).toBe("encoded");
+    expect(completedWrites()[0].meta.ttsEngine).toBe("vieneu");
+    expect(fixture.voiceEngine).not.toHaveBeenCalled();
+    expect(fixture.download).toHaveBeenCalledWith(88, expect.stringContaining(work));
+    expect(fixture.compositor).toHaveBeenCalledWith(expect.objectContaining({ narration: { audio: path.join(work, "narration.wav"), seconds: 3, cues: recordedCues } }));
+    expect(completedWrites()[0].meta.exportCaptions.cues).toEqual(recordedCues);
+  });
+
+  it("AC-2 [YC-1] ảnh người kể theo bản thu", async () => {
+    storeRecording(spokenChapter());
+
+    await renderVideo(fixture.videoId);
+
+    expect(fixture.assets).toHaveBeenCalledWith(expect.objectContaining({ recordedNarrator: { gender: "female", age: 63 } }));
+  });
+
+  it("AC-3 [YC-1] chữ chương đổi sau khi thu thì dừng, không lùi về giọng máy", async () => {
+    storeRecording("Chữ của bản thu cũ.");
+
+    await expect(renderVideo(fixture.videoId)).rejects.toThrow("Bản thu không khớp chữ chương");
+
+    expect(fixture.voiceEngine).not.toHaveBeenCalled();
+    expect(fixture.release).not.toHaveBeenCalledWith(fixture.videoId, true);
+  });
+
+  it("AC-6 [YC-1] giữ release đang chứa file thu", async () => {
+    storeRecording(spokenChapter());
+
+    await renderVideo(fixture.videoId);
+
+    expect(fixture.release).toHaveBeenCalledWith(fixture.videoId, false);
+  });
+
+  it("AC-5 [YC-1] ca âm: không có bản thu thì vẫn đọc bằng bộ máy giọng nam", async () => {
+    await renderVideo(fixture.videoId);
+
+    expect(fixture.voiceEngine).toHaveBeenCalledWith(expect.objectContaining({ engines: [expect.objectContaining({ narrator: VIENEU_VOICE_MALE })] }));
+    expect(fixture.release).toHaveBeenCalledWith(fixture.videoId, true);
+    expect(fixture.assets.mock.calls[0][0].recordedNarrator).toBeUndefined();
+  });
+});
 
 describe("KEEP-APPROVED-META dựng lại video chủ kênh đã duyệt chữ và ảnh", () => {
   beforeEach(() => {
