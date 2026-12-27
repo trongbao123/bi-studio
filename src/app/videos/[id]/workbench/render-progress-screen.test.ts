@@ -30,6 +30,10 @@ describe("màn tiến độ dựng", () => {
     expect(markup("rendering", sections)).not.toContain("Dựng lại");
   });
 
+  it("AC-12 [YC-1] không còn câu vẽ sau khi ghép", () => {
+    expect(markup("rendering", sections)).not.toContain("Vẽ sau khi ghép xong");
+  });
+
   it("AC-13 [YC-1] không có sections thì ghi rõ", () => {
     expect(markup("rendering", undefined)).toContain("Lượt dựng này chưa ghi từng đoạn");
   });

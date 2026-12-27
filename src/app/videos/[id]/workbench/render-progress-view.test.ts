@@ -43,16 +43,23 @@ function source(overrides: Partial<Parameters<typeof describeRenderProgress>[0]>
 const textOf = (value: unknown) => JSON.stringify(value);
 
 describe("showsRenderProgress", () => {
-  it("AC-7 [YC-1] radio chưa có đoạn và đang chờ, dựng, lỗi thì hiện", () => {
-    for (const status of ["queued", "rendering", "failed"]) {
-      expect(showsRenderProgress({ status, isRadio: true, segmentCount: 0 })).toBe(true);
-    }
+  const gate = (status: string, overrides: { isRadio?: boolean; isWaitingForArt?: boolean; hasExport?: boolean } = {}) =>
+    showsRenderProgress({ status, isRadio: true, isWaitingForArt: false, hasExport: false, ...overrides });
+
+  it("AC-7 [YC-1] đang dựng hoặc chờ vẽ ảnh thì hiện kể cả còn bản cũ", () => {
+    expect(gate("rendering", { hasExport: true })).toBe(true);
+    expect(gate("queued", { isWaitingForArt: true, hasExport: true })).toBe(true);
   });
 
-  it("AC-7 [YC-1] trạng thái khác, đã có đoạn hoặc không phải radio thì giữ như cũ", () => {
-    expect(showsRenderProgress({ status: "held", isRadio: true, segmentCount: 0 })).toBe(false);
-    expect(showsRenderProgress({ status: "rendering", isRadio: true, segmentCount: 3 })).toBe(false);
-    expect(showsRenderProgress({ status: "rendering", isRadio: false, segmentCount: 0 })).toBe(false);
+  it("AC-7 [YC-1] dựng lỗi chỉ hiện khi không còn bản cũ xem được", () => {
+    expect(gate("failed")).toBe(true);
+    expect(gate("failed", { hasExport: true })).toBe(false);
+  });
+
+  it("AC-7 [YC-1] chưa tới lượt, trạng thái khác hoặc không phải radio thì giữ như cũ", () => {
+    expect(gate("queued")).toBe(false);
+    expect(gate("held")).toBe(false);
+    expect(gate("rendering", { isRadio: false })).toBe(false);
   });
 });
 
@@ -82,6 +89,18 @@ describe("describeRenderProgress", () => {
     expect(describeRenderProgress(source()).narrationSeconds).toBe(5472);
     const bare = describeRenderProgress(source({ progress: waiting }));
     expect(bare.narrationSeconds).toBeNull();
+  });
+
+  it("AC-12 [YC-1] chân dung và nền thumbnail cùng lượt chờ: đếm theo hàng vẽ thật", () => {
+    const webImages = [
+      { file: "radio-narrator-ab12.jpg", status: "done", assetId: 3 },
+      ...["a", "b", "c"].map(id => ({ file: `thumb-${id}-ab12-src.jpg`, status: "pending" })),
+    ] as never;
+    const view = describeRenderProgress(source({ status: "queued", progress: waiting, webImages }));
+
+    expect(view.headline).toBe("Chờ vẽ ảnh 1/4, cần bạn mở Chrome");
+    expect(view.isThumbnailPending).toBe(true);
+    expect(textOf(view)).not.toContain("Vẽ sau khi ghép xong");
   });
 
   it("AC-12 [YC-1] thumbnail đã duyệt thì không còn mục nền thumbnail", () => {
