@@ -31,6 +31,7 @@ export const HEADLINE = {
   drawing: "Đang vẽ ảnh",
   beforeCompose: "Đang chuẩn bị ghép",
   finishing: "Đang nối và kiểm tra",
+  unrecorded: "Đang ghép video, lượt này chưa ghi từng đoạn",
   failed: "Dựng lỗi",
 } as const;
 
@@ -67,6 +68,12 @@ export const LOG_STEP_LABEL: Readonly<Record<string, string>> = {
 
 /** Câu báo lượt dựng bằng code cũ. */
 export const MISSING_SECTIONS_NOTE = "Lượt dựng này chưa ghi từng đoạn";
+
+/** Ghép quá ngần này mà chưa ghi đoạn nào thì coi là lượt không ghi từng đoạn. */
+export const UNRECORDED_AFTER_MS = 600_000;
+
+/** Ảnh chân dung người kể; mỗi lượt dựng có thể để lại một ảnh. */
+export const PORTRAIT_IMAGE = /^radio-narrator-.*\.png$/u;
 
 /** Số dòng "Máy vừa làm" hiện trên trang. */
 export const RECENT_LOG_COUNT = 6;
@@ -113,6 +120,9 @@ export const PROGRESS_COPY = {
   stopListening: "Dừng nghe",
   waitingImage: "Đang chờ vẽ",
   drawnImage: "Xong",
+  brokenImage: "Chưa tải được ảnh",
+  playFailed: "Chưa phát được đoạn này",
+  listenFailed: "Chưa phát được bản thu",
   timelineLater: "Dòng thời gian để sửa từng cảnh sẽ mở khi video dựng xong.",
 } as const;
 

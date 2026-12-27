@@ -65,9 +65,18 @@ export async function ffmpegAbortable({ args, signal, lowPriority }: AbortableFf
   const running = run(FFMPEG, ["-hide_banner", "-v", "error", "-y", ...args], { maxBuffer: MAX_OUTPUT_BYTES, signal, killSignal: "SIGKILL" });
   const { pid } = running.child;
   if (lowPriority && pid) {
-    setPriority(pid, osConstants.priority.PRIORITY_LOW);
+    lowerPriority(pid);
   }
   await running;
+}
+
+function lowerPriority(pid: number): void {
+  try {
+    setPriority(pid, osConstants.priority.PRIORITY_BELOW_NORMAL);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    console.warn(`⚠ Không hạ được ưu tiên ffmpeg: ${reason}`);
+  }
 }
 
 /** Chạy ffmpeg và trả về dữ liệu nhị phân ở stdout (`-f rawvideo -`) — để đọc điểm ảnh, không ghi file. */

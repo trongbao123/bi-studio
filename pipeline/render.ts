@@ -3025,6 +3025,7 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
     recordLocalDuration({ job: "render", model: "ffmpeg" }, renderStartedAt);
   } catch (e) {
     if (e instanceof PublicationStateUnrecorded || e instanceof YoutubeUploadClaimed) {
+      await dropSectionPreviews(videoId);
       throw e;
     }
 

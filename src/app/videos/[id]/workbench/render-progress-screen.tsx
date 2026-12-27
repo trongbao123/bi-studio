@@ -46,7 +46,9 @@ function keptText({ cells }: RenderProgressView): string | null {
   return text;
 }
 
-function hasViewer({ phase, cells }: RenderProgressView): boolean {
+function hasViewer({ phase, cells, isUnrecordedRun }: RenderProgressView): boolean {
+  if (isUnrecordedRun) return false;
+
   return cells.length > 0 || phase === RenderPhase.Composing || phase === RenderPhase.Preparing;
 }
 

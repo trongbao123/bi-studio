@@ -39,6 +39,7 @@
 .wbp-tag { position: absolute; left: var(--wb-s3); top: var(--wb-s3); padding: var(--wb-s1) var(--wb-s2); background: rgba(8, 10, 14, 0.82); border: 1px solid rgba(255, 255, 255, 0.16); border-radius: var(--wb-r); pointer-events: none; }
 .wbp-tag-right { left: auto; right: var(--wb-s3); color: var(--wb-muted); }
 .wbp-root .wbp-blank { position: absolute; inset: 0; display: grid; place-items: center; padding: var(--wb-s5); text-align: center; color: var(--wb-muted); background: repeating-linear-gradient(135deg, #140d10 0 10px, #0f0a0c 10px 20px); }
+.wbp-root .wbp-broken { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: var(--wb-s2) var(--wb-s4); background: rgba(8, 10, 14, 0.88); border: 1px solid var(--wb-bad); border-radius: var(--wb-r); color: var(--wb-bad); white-space: nowrap; }
 .wbp-ctl { display: flex; align-items: center; gap: var(--wb-s3); min-height: 48px; padding: var(--wb-s2) var(--wb-s3); background: var(--wb-panel); border-top: 1px solid var(--wb-line); }
 .wbp-time { white-space: nowrap; min-width: 92px; }
 .wbp-scrub { flex: 1; min-width: 80px; accent-color: var(--wb-ok); }

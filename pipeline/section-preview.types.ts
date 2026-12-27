@@ -9,7 +9,8 @@ export interface SectionTracker {
 
 /** Ngưỡng của một lượt tạo clip. */
 export interface PreviewLimits {
-  clipMs: number;
+  minClipMs: number;
+  maxClipMs: number;
   settleMs: number;
   maxConsecutiveFailures: number;
 }

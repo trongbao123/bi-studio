@@ -4,7 +4,9 @@ import { ChevronsLeft, ChevronsRight, Maximize, Pause, Play, Volume2, VolumeX } 
 import { useCallback, useRef, useState } from "react";
 import { CELL_LABEL, PROGRESS_COPY } from "./constants/render-progress.constant";
 import { SectionCellState } from "./enums/SectionCellState.enum";
-import { positionText, type SectionCell } from "./render-progress-view";
+import { startPlayback } from "./media-state";
+import { positionText } from "./render-progress-format";
+import type { SectionCell } from "./render-progress-view";
 import { keepSectionSelection, latestViewableSection } from "./section-selection";
 
 const ICON_SIZE = 18;
@@ -25,6 +27,7 @@ export function SectionViewer({ cells }: Readonly<{ cells: SectionCell[] }>) {
   const [hasInteracted, setHasInteracted] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [shouldAutoPlay, setShouldAutoPlay] = useState(false);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const [isMuted, setIsMuted] = useState(false);
   const [time, setTime] = useState(0);
   const [length, setLength] = useState(0);
@@ -55,7 +58,11 @@ export function SectionViewer({ cells }: Readonly<{ cells: SectionCell[] }>) {
     if (!video) return;
 
     if (video.paused) {
-      void video.play();
+      const url = selection?.url ?? null;
+      void startPlayback(video).then((started) => {
+        const brokenUrl = started ? null : url;
+        setFailedUrl(brokenUrl);
+      });
 
       return;
     }
@@ -81,6 +88,7 @@ export function SectionViewer({ cells }: Readonly<{ cells: SectionCell[] }>) {
               <video
                 key={selection.url} ref={attachVideo} src={selection.url} autoPlay={shouldAutoPlay} muted={isMuted} preload="metadata" playsInline
                 onClick={togglePlay}
+                onError={() => setFailedUrl(selection.url)}
                 onPlay={() => { setIsPlaying(true); setHasInteracted(true); }}
                 onPause={() => setIsPlaying(false)}
                 onEnded={() => setIsPlaying(false)}
@@ -92,6 +100,7 @@ export function SectionViewer({ cells }: Readonly<{ cells: SectionCell[] }>) {
               </video>
               <span className="wbp-tag">{`Đoạn ${selection.index + 1}${freshness}${range}`}</span>
               <span className="wbp-tag wbp-tag-right">{PROGRESS_COPY.lowQuality}</span>
+              {failedUrl === selection.url && <p className="wbp-broken" role="alert">{PROGRESS_COPY.playFailed}</p>}
             </>
           ) : <p className="wbp-blank">{PROGRESS_COPY.noClipYet}</p>}
         </div>

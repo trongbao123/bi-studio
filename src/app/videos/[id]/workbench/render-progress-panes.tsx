@@ -2,11 +2,13 @@
 
 import { Check, Pause, Play } from "lucide-react";
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { StripState } from "../timeline/enums/StripState.enum";
 import { PROGRESS_COPY } from "./constants/render-progress.constant";
 import { RenderPhase } from "./enums/RenderPhase.enum";
-import { positionText, type ProgressStep, type RenderProgressView } from "./render-progress-view";
+import { imageCaption, startPlayback } from "./media-state";
+import { positionText } from "./render-progress-format";
+import type { ProgressImage, ProgressStep, RenderProgressView } from "./render-progress-view";
 
 const ICON_SIZE = 14;
 
@@ -23,12 +25,13 @@ export interface ProgressResources {
 function Narration({ url, seconds }: Readonly<{ url: string; seconds: number | null }>) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [hasFailed, setHasFailed] = useState(false);
   const toggle = () => {
     const audio = audioRef.current;
     if (!audio) return;
 
     if (audio.paused) {
-      void audio.play();
+      void startPlayback(audio).then((started) => setHasFailed(!started));
 
       return;
     }
@@ -43,7 +46,27 @@ function Narration({ url, seconds }: Readonly<{ url: string; seconds: number | n
         {isPlaying ? <Pause size={ICON_SIZE} aria-hidden="true" /> : <Play size={ICON_SIZE} aria-hidden="true" />}
         {isPlaying ? PROGRESS_COPY.stopListening : PROGRESS_COPY.listen}
       </button>
+      {hasFailed && <p className="wbp-idle" role="alert">{PROGRESS_COPY.listenFailed}</p>}
     </section>
+  );
+}
+
+function Shot({ image }: Readonly<{ image: ProgressImage }>) {
+  const [isBroken, setIsBroken] = useState(false);
+  const attach = useCallback((picture: HTMLImageElement | null) => {
+    const failedBeforeHydration = picture !== null && picture.complete && picture.naturalWidth === 0;
+    if (failedBeforeHydration) setIsBroken(true);
+  }, []);
+  const caption = imageCaption({ isDrawn: image.url !== null, isBroken });
+  const placeholder = isBroken ? PROGRESS_COPY.brokenImage : PROGRESS_COPY.waitingImage;
+  const shows = image.url !== null && !isBroken;
+
+  return (
+    <figure className="wbp-shot">
+      {/* eslint-disable-next-line @next/next/no-img-element -- ảnh release đi qua route file, không qua bộ tối ưu */}
+      {shows ? <img ref={attach} src={image.url ?? undefined} alt={image.label} onError={() => setIsBroken(true)} /> : <div className="wbp-shot-wait">{placeholder}</div>}
+      <figcaption><b>{image.label}</b>{caption && !isBroken && <span>{caption}</span>}</figcaption>
+    </figure>
   );
 }
 
@@ -63,13 +86,7 @@ export function ProgressResourcesPane({ view, chapterHref, scriptWords, narratio
       {showsImages && (
         <section className="wbp-block">
           <div className="wbp-block-head"><h2>Ảnh đã vẽ</h2><span>{`${drawn}/${view.images.length}`}</span></div>
-          {view.images.map((image) => (
-            <figure key={image.key} className="wbp-shot">
-              {/* eslint-disable-next-line @next/next/no-img-element -- ảnh release đi qua route file, không qua bộ tối ưu */}
-              {image.url ? <img src={image.url} alt={image.label} /> : <div className="wbp-shot-wait">{PROGRESS_COPY.waitingImage}</div>}
-              <figcaption><b>{image.label}</b>{image.url && <span>{PROGRESS_COPY.drawnImage}</span>}</figcaption>
-            </figure>
-          ))}
+          {view.images.map((image) => <Shot key={image.key} image={image} />)}
         </section>
       )}
       <section className="wbp-block">

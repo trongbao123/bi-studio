@@ -7,7 +7,7 @@ import { videos } from "@/db/schema";
 import { SectionState } from "@/lib/flow/enums/SectionState.enum";
 import type { RenderSection } from "@/lib/flow/progress";
 import {
-  SECTION_PREVIEW_DIGITS, SECTION_PREVIEW_DROP_TIMEOUT_MS, SECTION_PREVIEW_ENCODER, SECTION_PREVIEW_LIMITS, SECTION_PREVIEW_NAME,
+  SECTION_PREVIEW_DECODER, SECTION_PREVIEW_DIGITS, SECTION_PREVIEW_DROP_TIMEOUT_MS, SECTION_PREVIEW_ENCODER, SECTION_PREVIEW_LIMITS, SECTION_PREVIEW_NAME,
   SECTION_PREVIEW_PICTURE,
 } from "./constants/section-preview.constant";
 import { ffmpegAbortable } from "./ffmpeg";
@@ -40,6 +40,19 @@ async function outlives({ work, limitMs }: { work: Promise<void>; limitMs: numbe
 
 function reasonOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Trần thời gian của một clip: bằng thời lượng đoạn, kẹp trong khoảng cho phép.
+ *
+ * @param clip - Số giây của đoạn và ngưỡng.
+ * @returns Mili giây.
+ */
+export function clipLimitMs({ seconds, limits }: { seconds: number; limits: PreviewLimits }): number {
+  const sectionMs = seconds * MS_PER_SECOND;
+  const floored = Math.max(limits.minClipMs, sectionMs);
+
+  return Math.min(limits.maxClipMs, floored);
 }
 
 /**
@@ -82,7 +95,7 @@ export class SectionPreviews implements RadioSectionHooks {
    * @param section - Vị trí và file hình của đoạn.
    */
   onDone(section: RadioSection & { file: string }): void {
-    const record = this.close({ index: section.index, state: SectionState.Done });
+    const record = this.finish({ index: section.index, state: SectionState.Done });
     if (!record) {
       return;
     }
@@ -98,7 +111,7 @@ export class SectionPreviews implements RadioSectionHooks {
    * @param section - Vị trí đoạn.
    */
   onError({ index }: RadioSection): void {
-    this.close({ index, state: SectionState.Error });
+    this.finish({ index, state: SectionState.Error });
     this.source.track.log("video", `Đoạn ${index + 1} lỗi`);
   }
 
@@ -112,7 +125,7 @@ export class SectionPreviews implements RadioSectionHooks {
     }
   }
 
-  private close({ index, state }: { index: number; state: SectionState }): RenderSection | undefined {
+  private finish({ index, state }: { index: number; state: SectionState }): RenderSection | undefined {
     const record = this.items.get(index);
     if (record) {
       record.state = state;
@@ -139,7 +152,8 @@ export class SectionPreviews implements RadioSectionHooks {
     const name = `preview-${number}.mp4`;
     const out = path.join(this.source.dir, name);
     const aborted = once(controller.signal, "abort").then(() => { throw new Error("quá giờ"); });
-    const timer = setTimeout(() => controller.abort(), this.limits.clipMs);
+    const limitMs = clipLimitMs({ seconds: job.section.seconds, limits: this.limits });
+    const timer = setTimeout(() => controller.abort(), limitMs);
     try {
       const assetId = await Promise.race([this.makeClip({ job, out, signal: controller.signal }), aborted]);
       if (assetId) {
@@ -161,7 +175,7 @@ export class SectionPreviews implements RadioSectionHooks {
     const { videoId, releaseId, soundtrack } = this.source;
     const { file, start, seconds } = job.section;
     const args = [
-      "-i", file, "-ss", String(start), "-t", String(seconds), "-i", soundtrack, "-map", "0:v:0", "-map", "1:a:0",
+      ...SECTION_PREVIEW_DECODER, "-i", file, "-ss", String(start), "-t", String(seconds), "-i", soundtrack, "-map", "0:v:0", "-map", "1:a:0",
       ...SECTION_PREVIEW_PICTURE, ...SECTION_PREVIEW_ENCODER, out,
     ];
     await ffmpegAbortable({ args, signal, lowPriority: true });

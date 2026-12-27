@@ -18,6 +18,7 @@ import * as tts from "./tts-vieneu";
 import { notify } from "@/lib/notify";
 import { QuotaExhaustedError } from "@/lib/ai";
 import { WebArtistPendingError } from "@/lib/web-artist/web-artist";
+import { PublicationStateUnrecorded } from "./youtube-publication-unrecorded";
 import { narrationTextHash, recordedNarrationKey } from "./recorded-narration";
 import { renderVideo } from "./render";
 import { VIENEU_VOICE_MALE } from "./tts-vieneu";
@@ -740,7 +741,12 @@ describe("RENDER-PROGRESS nối dây render", () => {
 
   it("AC-6 [YC-1] lỗi sau khi trạng thái hoàn tất đã ghi vẫn dọn clip", async () => {
     fixture.format = VisualFormat.RADIO;
-    vi.mocked(notify).mockRejectedValueOnce(new Error("đăng lỗi"));
+    fixture.compositor.mockReset();
+    vi.mocked(notify).mockImplementation(async (message) => {
+      if (message.includes("Video sẵn sàng")) throw new PublicationStateUnrecorded("đăng lỗi");
+
+      return true;
+    });
 
     await expect(renderVideo(fixture.videoId)).rejects.toThrow("đăng lỗi");
 

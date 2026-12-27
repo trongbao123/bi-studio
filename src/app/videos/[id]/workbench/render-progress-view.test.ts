@@ -147,7 +147,7 @@ describe("describeRenderProgress", () => {
     expect(headlineOf({ steps: { agent: running } })).toBe("Đang chuẩn bị đọc giọng");
     expect(headlineOf({ steps: { agent: running, tts: running } })).toBe("Đang đọc giọng");
     expect(headlineOf({ steps: { tts: done, images: running } })).toBe("Đang vẽ ảnh");
-    expect(headlineOf({ narrationSeconds: 9, steps: { tts: done, images: done, video: running } })).toBe("Đang chuẩn bị ghép");
+    expect(headlineOf({ narrationSeconds: 9, steps: { tts: done, images: done, video: step("run", "2026-12-27T07:28:00Z") } })).toBe("Đang chuẩn bị ghép");
   });
 
   it("AC-13 [YC-1] lượt mới chưa có đoạn không bị gọi là lượt cũ", () => {

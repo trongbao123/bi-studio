@@ -1,7 +1,6 @@
 import { assetUrl } from "@/lib/asset-url";
 import { SectionState } from "@/lib/flow/enums/SectionState.enum";
 import type { RenderSection, StepProgress, VideoProgress } from "@/lib/flow/progress";
-import { clockVn } from "@/lib/home-schedule";
 import { RENDER_IDLE_WARN_MINUTES } from "@/lib/studio/render-progress";
 import { WEB_ARTIST_PENDING_MESSAGE } from "@/lib/web-artist/constants/web-artist.constant";
 import { WebArtistItemStatus } from "@/lib/web-artist/enums/WebArtistItemStatus.enum";
@@ -9,10 +8,11 @@ import type { WebArtistItem } from "@/lib/web-artist/web-artist";
 import { StripState } from "../timeline/enums/StripState.enum";
 import { STRIP_STATE_BY_STEP_STATE } from "../timeline/step-strip";
 import {
-  BARE_LOG_TEXT, FACT_LABEL, FAILED_STATUS, HEADLINE, IMAGE_KINDS, MISSING_SECTIONS_NOTE, PHASE_CHIP, QUEUED_STATUS, RECENT_LOG_COUNT, RELEASE_IMAGE, RENDERING_STATUS,
-  LOG_STEP_LABEL, SCENE_IMAGE_LABEL, STEP_LABEL,
+  BARE_LOG_TEXT, FACT_LABEL, FAILED_STATUS, HEADLINE, IMAGE_KINDS, MISSING_SECTIONS_NOTE, PHASE_CHIP, QUEUED_STATUS, RECENT_LOG_COUNT, PORTRAIT_IMAGE, RELEASE_IMAGE, RENDERING_STATUS,
+  LOG_STEP_LABEL, SCENE_IMAGE_LABEL, STEP_LABEL, UNRECORDED_AFTER_MS,
 } from "./constants/render-progress.constant";
 import { RenderPhase } from "./enums/RenderPhase.enum";
+import { clockOf, minutesText, positionText, spanText } from "./render-progress-format";
 import { SectionCellState } from "./enums/SectionCellState.enum";
 import type { WorkbenchTone } from "./enums/WorkbenchTone.enum";
 
@@ -130,6 +130,8 @@ export interface RenderProgressView {
   idleText: string | null;
   /** Câu báo lượt cũ không ghi đoạn. */
   missingSectionsNote: string | null;
+  /** Đang ghép đã lâu mà không ghi đoạn nào, nên không có trình phát. */
+  isUnrecordedRun: boolean;
 }
 
 interface Reading {
@@ -142,8 +144,6 @@ interface Reading {
 const MS_PER_SECOND = 1000;
 const SECONDS_PER_MINUTE = 60;
 const MS_PER_MINUTE = SECONDS_PER_MINUTE * MS_PER_SECOND;
-const SECONDS_PER_HOUR = 3600;
-const PAD = 2;
 
 /**
  * Trang có hiện màn tiến độ không.
@@ -159,54 +159,6 @@ export function showsRenderProgress({ status, isRadio, hasArtQueue, hasExport }:
   if (status === QUEUED_STATUS) return hasArtQueue;
 
   return status === FAILED_STATUS && !hasExport;
-}
-
-/**
- * Giờ:phút:giây của một vị trí trên video.
- *
- * @param totalSeconds - Số giây.
- * @returns "1:31:12" hoặc "19:00".
- */
-export function positionText(totalSeconds: number): string {
-  const rounded = Math.round(totalSeconds);
-  const hours = Math.floor(rounded / SECONDS_PER_HOUR);
-  const withinHour = rounded % SECONDS_PER_HOUR;
-  const minutes = Math.floor(withinHour / SECONDS_PER_MINUTE);
-  const seconds = String(rounded % SECONDS_PER_MINUTE).padStart(PAD, "0");
-  const paddedMinutes = String(minutes).padStart(PAD, "0");
-  const text = hours > 0 ? `${hours}:${paddedMinutes}:${seconds}` : `${minutes}:${seconds}`;
-
-  return text;
-}
-
-function spanText(milliseconds: number): string {
-  const wholeSeconds = Math.round(milliseconds / MS_PER_SECOND);
-  const seconds = Math.max(0, wholeSeconds);
-  const minutes = Math.floor(seconds / SECONDS_PER_MINUTE);
-  const rest = seconds % SECONDS_PER_MINUTE;
-  const text = minutes === 0 ? `${seconds} giây` : `${minutes} phút ${rest} giây`;
-
-  return text;
-}
-
-function minutesText({ from, to }: { from: string | undefined; to: string | number | undefined }): string | null {
-  if (!from || to === undefined) return null;
-
-  const end = typeof to === "number" ? to : Date.parse(to);
-  const elapsed = end - Date.parse(from);
-  if (!Number.isFinite(elapsed) || elapsed < 0) return null;
-
-  const minutes = Math.round(elapsed / MS_PER_MINUTE);
-  const text = minutes > 0 ? `${minutes} phút` : "dưới 1 phút";
-
-  return text;
-}
-
-function clockOf(at: string | undefined): string | null {
-  const time = at ? Date.parse(at) : Number.NaN;
-  const clock = Number.isFinite(time) ? clockVn(new Date(time)) : null;
-
-  return clock;
 }
 
 function rawState(step: StepProgress | undefined): StripState {
@@ -261,7 +213,21 @@ function preparingHeadline({ steps }: VideoProgress): string {
   return isStarted(tts) ? HEADLINE.voice : HEADLINE.beforeVoice;
 }
 
+function isUnrecorded({ progress, now }: RenderProgressSource): boolean {
+  const { sections, steps } = progress;
+  const video = steps.video;
+  const isComposing = rawState(video) === StripState.Run;
+  const isRecorded = Boolean(sections) || !isComposing;
+  if (isRecorded || !video) return false;
+
+  const elapsed = now.getTime() - Date.parse(video.startedAt ?? "");
+
+  return elapsed > UNRECORDED_AFTER_MS;
+}
+
 function composingHeadline({ source, currentNumber }: Reading): string {
+  if (isUnrecorded(source)) return HEADLINE.unrecorded;
+
   const { sections, steps } = source.progress;
   if (!sections) return isFinished(steps.video) ? HEADLINE.finishing : HEADLINE.beforeCompose;
   if (currentNumber === null) return `Đã ghép đủ ${sections.total}/${sections.total}, đang nối và kiểm tra`;
@@ -460,13 +426,22 @@ function queuedImage({ videoId, item: { file, status, assetId } }: { videoId: nu
   return { key: file, label: kindOf(file)?.label ?? SCENE_IMAGE_LABEL, url };
 }
 
-function imagesOf({ videoId, webImages, assets }: RenderProgressSource): ProgressImage[] {
-  if (webImages.length) return webImages.map((item) => queuedImage({ videoId, item }));
-
+function releaseImages({ videoId, assets }: RenderProgressSource): ProgressImage[] {
   const stored = Object.keys(assets).filter((file) => RELEASE_IMAGE.test(file));
-  const images = stored.map((file) => ({ key: file, label: kindOf(file)?.label ?? SCENE_IMAGE_LABEL, url: assetUrl(videoId, file, assets[file]) }));
+  const portraits = stored.filter((file) => PORTRAIT_IMAGE.test(file)).toSorted((first, second) => assets[second] - assets[first]);
+  const older = new Set(portraits.slice(1));
+  const current = stored.filter((file) => !older.has(file));
 
-  return images;
+  return current.map((file) => ({ key: file, label: kindOf(file)?.label ?? SCENE_IMAGE_LABEL, url: assetUrl(videoId, file, assets[file]) }));
+}
+
+function imagesOf(source: RenderProgressSource): ProgressImage[] {
+  const { videoId, webImages } = source;
+  const queued = webImages.length > 0;
+  const images = queued ? webImages.map((item) => queuedImage({ videoId, item })) : releaseImages(source);
+  if (isThumbnailPending(source)) return images;
+
+  return images.filter((image) => !kindOf(image.key)?.isThumbnail);
 }
 
 function isThumbnailPending({ approval, assets, webImages }: RenderProgressSource): boolean {
@@ -561,5 +536,6 @@ export function describeRenderProgress(source: RenderProgressSource): RenderProg
     log: logOf(source.progress),
     idleText: idleTextOf(source),
     missingSectionsNote: missingNoteOf(source.progress),
+    isUnrecordedRun: phase === RenderPhase.Composing && isUnrecorded(source),
   };
 }
