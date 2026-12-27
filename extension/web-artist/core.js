@@ -31,8 +31,17 @@ export const IDLE_STATE = {
   status: "stopped", done: 0, total: 0, lastError: "", failures: 0, writePausedUntil: 0, windowId: null, tabId: null, work: null, write: null, storiesDone: 0,
 };
 
-/** Dừng vòng lặp với thông điệp cho chủ kênh. */
-export class StopLoop extends Error {}
+/** Dừng vòng lặp với thông điệp cho chủ kênh; `isRetryable` là lỗi tạm (máy chủ/mạng) nên alarm canh được tự chạy lại. */
+export class StopLoop extends Error {
+  /**
+   * @param message - thông điệp cho chủ kênh
+   * @param options - { isRetryable }, mặc định cần người xử lý
+   */
+  constructor(message, { isRetryable = false } = {}) {
+    super(message);
+    this.isRetryable = isRetryable;
+  }
+}
 
 export async function readState() {
   const stored = await chrome.storage.local.get(STATE_KEY);

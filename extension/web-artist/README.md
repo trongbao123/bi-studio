@@ -29,6 +29,11 @@ Extension viết truyện riêng đã bị bỏ, gộp vào đây. Mở `chrome:
 - Viết một chương dài mất vài chục phút (nhiều hồi). Gemini hỏng (không thấy ô nhập, hết lượt, quá 30 phút) thì viết lại từ hồi đầu trên ChatGPT; cả hai hỏng thì bỏ chương (Studio giao lại sau 40 phút) và extension chạy tiếp việc vẽ.
 - Extension tự dừng khi hết việc, hết hạn mức (ChatGPT vẽ, hoặc cả Gemini lẫn ChatGPT viết), hoặc 3 lỗi liên tiếp. Còn ảnh đang được giữ chỗ thì extension chờ rồi hỏi lại, không báo "Hết việc". Mỗi 3 phút extension tự hỏi Studio lại khi đang "Hết việc". Đăng xuất Studio thì popup báo "Đăng nhập Studio trước".
 
+## Tự chạy lại sau lỗi
+- Lỗi tạm (Studio trả HTTP 5xx, hoặc mất mạng) thì extension tự chạy lại, giãn dần 3 → 6 → 12 → 24 rồi tối đa 30 phút. Popup ghi giờ sẽ thử lại (có thể lệch vài phút theo nhịp kiểm 3 phút), không cần bấm gì. Studio trả lời được hết việc, hoặc xong một ảnh/truyện/việc chữ, thì đếm lại từ đầu. Chỉ báo thông báo ở lần lỗi đầu.
+- Lỗi cần người thì đứng yên tới khi bạn bấm Bắt đầu: chưa đăng nhập Studio (401), Studio từ chối (4xx) hoặc trả trang không đọc được, hết hạn mức ChatGPT, 3 lỗi liên tiếp khi vẽ/viết không phải do máy chủ (giao diện đổi, tab hỏng), không thấy content script.
+- Đã bấm Dừng thì không tự chạy, kể cả sau khi mở lại Chrome hay Reload extension.
+
 ## Cập nhật sau khi `git pull`
 Mở `chrome://extensions`, tìm "BI Studio Web" (bản cũ tên "BI Studio Web Artist", cùng thư mục nên chỉ cần Reload), bấm biểu tượng Reload (mũi tên tròn) trên thẻ extension. Chrome không tự nạp lại code của extension tải thủ công. Nạp lại extension làm tab đang mở mất kết nối với script cũ: việc dở bị bỏ, tính 1 lần lỗi rồi extension mở chat mới làm lại mục đó. Nên bấm Dừng và đợi việc đang chạy xong trước khi nạp lại.
 
@@ -36,7 +41,7 @@ Mở `chrome://extensions`, tìm "BI Studio Web" (bản cũ tên "BI Studio Web 
 Mọi selector DOM của Gemini nằm trong `gemini.js` (hằng `GEMINI`, `MODEL_MENU`, `MODEL_OPTION`); của ChatGPT nằm trong `chatgpt.js` (hằng `SELECTORS`). Kết quả viết không dựa vào khung câu trả lời: extension lấy JSON truyện từ phần chữ MỚI hiện ra sau khi gửi. Gemini đổi giao diện thì chỉ cần sửa `GEMINI`.
 
 ## Kiểm thử
-`node --test extension/web-artist/lib.test.mjs extension/web-artist/write-flow.test.mjs` (hàm thuần: chọn việc viết/vẽ, đọc JSON truyện từ chữ trang, phán quyết lượt viết, tiến độ popup; và luồng viết nhiều hồi với chrome/Studio giả). Vitest của repo không quét thư mục này.
+`node --test extension/web-artist/*.test.mjs` (hàm thuần: chọn việc viết/vẽ, đọc JSON truyện từ chữ trang, phán quyết lượt viết, tiến độ popup; luồng viết nhiều hồi và tự thử lại sau lỗi với chrome/Studio giả). Vitest của repo không quét thư mục này.
 
 ## Việc chữ (tiêu đề, mô tả, thẻ, chữ ảnh bìa)
 

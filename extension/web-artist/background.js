@@ -2,6 +2,7 @@ import {
   CHATGPT_HOME_URL, NETWORK_ERROR_STATUS, activeKindOf, clampMessage, interpretNextReply, interpretWriteNextReply, isAllowedImageHost, isTransientStatus,
   needsImageReply, nextErrorStreakAfter, planActiveWait, planAfterWriteOutcome, routeWork, shouldAskWrite, startPatch,
 } from "./lib.mjs";
+import { STUDIO_ERROR_PREFIX, planRetry, shouldAutoStart, startRetryPatch } from "./retry-lib.mjs";
 import {
   KEEPALIVE_PORT, MAX_CONSECUTIVE_FAILURES, StopLoop, TICK_ALARM, WATCH_ALARM, WATCH_PERIOD_MINUTES, clearActive, ensureChatTab, keepAwakeSleep,
   openFreshChat, patchState, readActive, readSettings, readState, studioCall, writeActive,
@@ -140,19 +141,21 @@ async function uploadImage(job, base64) {
   return upload;
 }
 
-async function stopWith(status, message) {
+async function stopWith(status, message, retry = planRetry({ isRetryable: false })) {
   const lastError = message ?? "";
-  await patchState({ status, lastError, work: null, write: null, text: null });
+  await patchState({ status, lastError, work: null, write: null, text: null, ...retry });
   await chrome.alarms.clear(TICK_ALARM);
 }
 
-async function recordFailure(job, kind, message) {
-  await reportEvent(job, kind, message);
+async function recordFailure({ job, message, isServerError = false }) {
+  await reportEvent(job, "failed", message);
   const state = await readState();
   const failures = state.failures + 1;
-  await patchState({ failures, lastError: message });
+  const serverFailures = Number(state.serverFailures ?? 0) + Number(isServerError);
+  await patchState({ failures, serverFailures, lastError: message });
   if (failures >= MAX_CONSECUTIVE_FAILURES) {
-    throw new StopLoop(`Dừng sau ${failures} lỗi liên tiếp: ${message}`);
+    const isRetryable = serverFailures >= failures;
+    throw new StopLoop(`Dừng sau ${failures} lỗi liên tiếp: ${message}`, { isRetryable });
   }
 }
 
@@ -163,7 +166,10 @@ async function recordFailure(job, kind, message) {
 async function fetchNextReply() {
   const { status, data } = await studioCall("/api/web-artist/next");
 
-  return interpretNextReply(status, data);
+  const reply = interpretNextReply(status, data);
+  const isTransient = isTransientStatus(status);
+
+  return { ...reply, isTransient };
 }
 
 /**
@@ -198,21 +204,22 @@ async function finishItem(job, outcome) {
   }
 
   if (!outcome.ok) {
-    await recordFailure(job, "failed", outcome.message);
+    await recordFailure({ job, message: outcome.message });
 
     return true;
   }
 
   const upload = await uploadImage(job, outcome.base64);
   if (!upload.ok) {
-    await recordFailure(job, "failed", upload.message);
+    const isServerError = isTransientStatus(upload.status);
+    await recordFailure({ job, message: upload.message, isServerError });
 
     return true;
   }
 
   const done = upload.done ?? job.done + 1;
   const total = upload.total ?? job.total;
-  await patchState({ failures: 0, lastError: "", done, total });
+  await patchState({ failures: 0, serverFailures: 0, retryCount: 0, lastError: "", done, total });
 
   return true;
 }
@@ -258,7 +265,8 @@ async function chooseNextWork() {
 async function finishText(outcome) {
   const state = await readState();
   const plan = planAfterTextOutcome({ outcome, state, now: Date.now() });
-  await patchState(plan.patch);
+  const recovered = outcome.ok ? { retryCount: 0 } : {};
+  await patchState({ ...plan.patch, ...recovered });
   if (plan.dropActive) {
     await clearActive();
   }
@@ -294,15 +302,11 @@ async function fetchWriteReply() {
   return interpretWriteNextReply(status, data);
 }
 
-/**
- * Xong việc viết: ghi kết quả theo planAfterWriteOutcome. Hết lượt trên mọi web chỉ tạm ngưng việc viết; Studio lỗi thì giữ hồi đã viết và chờ gửi lại.
- * @param outcome - kết quả của writeStory/resumeWrite
- * @returns true để vòng lặp chạy tiếp
- */
 async function finishWrite(outcome) {
   const state = await readState();
   const plan = planAfterWriteOutcome({ outcome, state, now: Date.now() });
-  await patchState(plan.patch);
+  const recovered = outcome.ok ? { serverFailures: 0, retryCount: 0 } : {};
+  await patchState({ ...plan.patch, ...recovered });
   if (plan.stopMessage) {
     throw new StopLoop(plan.stopMessage);
   }
@@ -314,7 +318,6 @@ async function finishWrite(outcome) {
   return true;
 }
 
-/** Tiếp tục việc đang chạy dở (vẽ hoặc viết) lưu trong storage khi worker mới dậy. @returns true để vòng lặp chạy tiếp */
 async function resumeActive(active) {
   if (activeKindOf(active) === "text") {
     const answered = await resumeText(active);
@@ -348,7 +351,8 @@ async function runOneItem() {
   const isRetryLimitReached = nextErrorStreak >= NEXT_ERROR_RETRIES;
   if (isRetryLimitReached) {
     nextErrorStreak = 0;
-    throw new StopLoop(`Studio lỗi, đã thử ${NEXT_ERROR_RETRIES} lần: ${work.message}`);
+    const isRetryable = Boolean(work.isTransient);
+    throw new StopLoop(`${STUDIO_ERROR_PREFIX} ${NEXT_ERROR_RETRIES} lần: ${work.message}`, { isRetryable });
   }
 
   if (work.kind === "idle") {
@@ -397,11 +401,21 @@ async function loop() {
       }
     }
   } catch (error) {
-    const message = String(error?.message ?? error);
-    await stopWith("error", message);
-    notify(message);
+    await stopAfterError(error);
   } finally {
     isLooping = false;
+  }
+}
+
+async function stopAfterError(error) {
+  const message = String(error?.message ?? error);
+  const state = await readState();
+  const isRetryable = Boolean(error?.isRetryable);
+  const retry = planRetry({ isRetryable, retryCount: state.retryCount, now: Date.now() });
+  await stopWith("error", message, retry);
+  const isRepeatedRetry = retry.retryCount > 1;
+  if (!isRepeatedRetry) {
+    notify(message);
   }
 }
 
@@ -415,7 +429,7 @@ function notify(message) {
 }
 
 async function start(isManual = false) {
-  await patchState(startPatch({ isManual }));
+  await patchState({ ...startPatch({ isManual }), ...startRetryPatch({ isManual }) });
   if (isManual) {
     await patchState({ textPausedUntil: 0, textFailures: 0 });
   }
@@ -492,11 +506,7 @@ chrome.runtime.onConnect.addListener((port) => {
 async function autoStart() {
   await chrome.alarms.create(WATCH_ALARM, { periodInMinutes: WATCH_PERIOD_MINUTES });
   const state = await readState();
-  const isUserStopped = state.status === "stopped" && state.stoppedByUser;
-  const needsAttention = state.status === "error";
-  const isBusy = state.status === "running" && isLooping;
-  const shouldStayIdle = [isUserStopped, needsAttention, isBusy].some(Boolean);
-  if (shouldStayIdle) {
+  if (!shouldAutoStart({ state, isLooping, now: Date.now() })) {
     return;
   }
 
@@ -515,5 +525,8 @@ chrome.runtime.onStartup.addListener(() => {
 
 chrome.runtime.onInstalled.addListener(async () => {
   await chrome.alarms.create(WATCH_ALARM, { periodInMinutes: WATCH_PERIOD_MINUTES });
-  await start();
+  const state = await readState();
+  if (!state.stoppedByUser) {
+    await start();
+  }
 });
