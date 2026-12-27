@@ -24,8 +24,11 @@ function claimPublish(connection: ReturnType<typeof db>, { videoId, reviewedAsse
     sql`${videos.meta}->>'slimRewriting' is distinct from 'true'`,
     sql`not ${elderPublicationHeld}`, sourceAssetMatches, notAwaitingUploadReconcile,
   );
+  const now = new Date();
+  const approvalMark = JSON.stringify({ ownerCopyApprovedAt: now.toISOString() });
+  const meta = sql`${videos.meta} || ${approvalMark}::jsonb`;
   const claim = connection.update(videos)
-    .set({ uploadStatus: YOUTUBE_UPLOAD_RESERVED_STATUS, uploadError: null, updatedAt: new Date() })
+    .set({ meta, uploadStatus: YOUTUBE_UPLOAD_RESERVED_STATUS, uploadError: null, updatedAt: now })
     .where(reservationConditions)
     .returning({ id: videos.id });
 

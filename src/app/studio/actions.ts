@@ -16,7 +16,7 @@ import { isHistoryStory } from "@/lib/story/history";
 import { assertCommonWriting, isFootballStory } from "@/lib/football/football-story";
 import { FOOTBALL_DROP_REFUSED_MESSAGE, FOOTBALL_DROPPED_DONE_MESSAGE, FOOTBALL_DROPPED_PREFIX } from "@/lib/football/constants/publication.constant";
 import { assertPublishable } from "@/../pipeline/football-publication";
-import { YOUTUBE_UPLOAD_FAILED_STATUS } from "@/lib/constants/youtube-upload.constant";
+import { YOUTUBE_UPLOAD_FAILED_STATUS, YOUTUBE_UPLOAD_RESERVED_STATUS } from "@/lib/constants/youtube-upload.constant";
 import { videoOwnerColumns } from "@/lib/video-owner-columns";
 import { dispatchPublish } from "@/lib/story/videos";
 import { ChapterVideoStatus } from "@/lib/story/enums/ChapterVideoStatus.enum";
@@ -126,12 +126,13 @@ export async function approveVideo(videoId: number, reviewedAssetId: number | nu
 
     const qc: VideoQc = isOwnerOverride ? { ...v.qc, decision: "publish", ownerOverride: true } : { ...v.qc, decision: "publish" };
     const readyForUpload = "ready" as const;
-    const approval = requiresEditorApproval(v) ? {
-      meta: sql`(${videos.meta} - 'editorApprovalAssetId') || ${JSON.stringify({ editorApprovedAssetId: reviewedAssetId })}::jsonb`,
-    } : {};
+    const ownerCopyApprovedAt = new Date().toISOString();
+    const approvedMeta = requiresEditorApproval(v)
+      ? sql`(${videos.meta} - 'editorApprovalAssetId') || ${JSON.stringify({ ownerCopyApprovedAt, editorApprovedAssetId: reviewedAssetId })}::jsonb`
+      : sql`${videos.meta} || ${JSON.stringify({ ownerCopyApprovedAt })}::jsonb`;
     const claimed = await db()
       .update(videos)
-      .set({ ...approval, status: readyForUpload, qc, uploadStatus: "uploading", uploadError: null, error: null, updatedAt: new Date() })
+      .set({ meta: approvedMeta, status: readyForUpload, qc, uploadStatus: YOUTUBE_UPLOAD_RESERVED_STATUS, uploadError: null, error: null, updatedAt: new Date() })
       .where(and(eq(videos.id, videoId), eq(videos.qc, v.qc), sql`${videos.assets}->>'long.mp4' = ${String(reviewedAssetId)}`, reviewableVideo(), isNull(videos.youtubeVideoId), inArray(videos.uploadStatus, ["none", "failed"])))
       .returning({ id: videos.id });
     if (!claimed.length) throw new Error("Không duyệt được: video không ở hàng chờ duyệt/giữ lại, đang đăng, hoặc đã có trên YouTube.");
