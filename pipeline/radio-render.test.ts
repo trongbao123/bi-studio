@@ -298,7 +298,7 @@ const completedWrites = () => fixture.persist.mock.calls.map(([patch]) => patch)
 const APPROVED_COPY = {
   ownerCopyApprovedAt: "2026-12-25T00:00:00.000Z",
   title: "Tiêu đề chủ kênh duyệt", tags: ["thẻ duyệt"], shortTitle: "Short duyệt", shortDescription: "Mô tả Short duyệt",
-  thumbnailText: "Con trai bỏ mẹ ở bến xe", thumbnailTextConfront: "Con trai bỏ mẹ ở bến xe", thumbnailTextReversal: "Con trai bỏ mẹ ở bến xe",
+  thumbnailText: "Con trai bỏ mẹ ở bến xe", thumbnailTextConfront: "Mẹ già đứng đợi con cả ngày", thumbnailTextReversal: "Tối đó mẹ không về nhà ai",
 };
 const APPROVED_DESCRIPTION = "Tiêu đề chủ kênh duyệt\n\nLời dẫn duyệt\n\n00:00 Mốc cũ\n1:12:30 Mốc cũ hai\n\nAI\n\nVideo nền Pixabay: Người cũ";
 /** Tên các ảnh thumbnail mà lượt dựng tải lên release. */
@@ -359,12 +359,54 @@ describe("KEEP-APPROVED-META dựng lại video chủ kênh đã duyệt chữ v
 
   it("AC-6 [YC-1] thumbnail đã mất thì vẽ lại bằng đúng chữ đã duyệt", async () => {
     fixture.storedAssets = {};
+    fixture.metadataIssues = ["thumbnailText: sai"];
+    fixture.captions = { passedCaptionFields: [] };
 
     await renderVideo(fixture.videoId);
 
     expect(fixture.download).not.toHaveBeenCalled();
     expect(completedWrites()[0].meta).toMatchObject(APPROVED_COPY);
     expect(uploadedThumbs()).toEqual(expect.arrayContaining(["thumb-a.jpg", "thumb-b.jpg", "thumb-c.jpg"]));
+  });
+
+  it("AC-10 [YC-1] bản AI đã lưu ở lượt dựng trước không quay lại sau khi chủ kênh duyệt", async () => {
+    fixture.heldEdit = {};
+    await renderVideo(fixture.videoId);
+    fixture.persist.mockClear();
+    fixture.heldEdit = { ...APPROVED_COPY, description: APPROVED_DESCRIPTION };
+
+    await renderVideo(fixture.videoId);
+
+    expect(completedWrites()[0].meta).toMatchObject(APPROVED_COPY);
+  });
+
+  it("AC-11 [YC-1] ảnh đã mất và chữ duyệt không in được thì dừng trước khi đọc giọng", async () => {
+    fixture.storedAssets = {};
+    fixture.heldEdit = { ...APPROVED_COPY, thumbnailText: "MẸ", description: APPROVED_DESCRIPTION };
+
+    await expect(renderVideo(fixture.videoId)).rejects.toThrow("Câu thumbnail");
+
+    expect(fixture.voiceEngine).not.toHaveBeenCalled();
+  });
+
+  it("AC-12 [YC-1] AI đã viết lại cả truyện thì chữ duyệt cũ hết hiệu lực", async () => {
+    fixture.heldEdit = { ...APPROVED_COPY, description: APPROVED_DESCRIPTION, ownerFeedbackSuperseded: true };
+
+    await renderVideo(fixture.videoId);
+
+    const [{ meta }] = completedWrites();
+    expect(meta.title).toBe("Người Cha Nghèo Đến Dự Đám Cưới Con Gái");
+    expect(meta.ownerCopyApprovedAt).toBeUndefined();
+  });
+
+  it("AC-13 [YC-1] release chỉ còn thumbnail.jpg: vẫn dùng ảnh đó cho video có hồ sơ người kể", async () => {
+    fixture.profile = { age: 68, gender: "female", topicGroup: LifeElderTopicGroup.InheritanceConflict };
+    fixture.storedAssets = { "thumbnail.jpg": 21 };
+
+    await renderVideo(fixture.videoId);
+
+    expect(completedWrites()).toHaveLength(1);
+    expect(uploadedThumbs()).toEqual([]);
   });
 
   it("AC-7 [YC-1] ca âm: video chưa duyệt vẫn nhận tiêu đề, mô tả và ảnh mới", async () => {
