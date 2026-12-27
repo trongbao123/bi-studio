@@ -1,6 +1,8 @@
 // clean-scan-allow: file-length — file điều phối render có từ trước (~1.100 dòng logic); tách là việc riêng. Lệnh CLI mới đặt ở new-series.ts (seriesCommand).
 import { LifePublicationField } from "@/lib/story/enums/LifePublicationField.enum";
 import { keepPublishedCopy, METADATA_HOLD_NOTIFY_CHARS, metadataHold, printedCaptionPatch, withBuildCredits } from "./life-meta-hold";
+import { approvedCopyOf, hasApprovedThumbnail, restoreApprovedThumbs, withApprovedCopy } from "./owner-copy";
+import { LIFE_CAPTION_FIELDS } from "@/lib/story/constants/life-publication.constant";
 import { LIFE_LONG_CAPTION } from "./constants/life-caption.constant";
 import { IMAGE_PROGRESS_NODE, IMAGE_ARTIST_ROLE, LONG_VIDEO_PROGRESS } from "./constants/image-progress.constant";
 import { channelProfile } from "@/lib/channel-profile";
@@ -2221,6 +2223,79 @@ async function resolveMetadata({ videoId, storyHash, life, slots, source }: { vi
   return { m: generated, isWebMeta: false, model: textProvider().lastModel };
 }
 
+type RenderMetadata = Awaited<ReturnType<typeof resolveMetadata>>["m"];
+type LifeThumb = Awaited<ReturnType<typeof lifeThumbnails>>[number];
+
+interface StoredReleaseSource {
+  video: typeof videos.$inferSelect;
+  approved: VideoMeta | null;
+  hasWebArtQueue: boolean;
+}
+
+interface ApprovedCaptionsInput {
+  approved: VideoMeta | null;
+  approvedThumbs: LifeThumb[] | null;
+  copy: RenderMetadata;
+  elderAudience: boolean;
+}
+
+interface LifeThumbsInput {
+  input: LifeThumbnailsInput;
+  isLife: boolean;
+  approvedThumbs: LifeThumb[] | null;
+}
+
+function lifeApprovedCopy({ story, meta }: { story: Series; meta: VideoMeta | null }): VideoMeta | null {
+  return isLifeStory(story) ? approvedCopyOf(meta) : null;
+}
+
+function keepsStoredRelease({ video, approved, hasWebArtQueue }: StoredReleaseSource): boolean {
+  const isPublished = Boolean(video.youtubeVideoId);
+  const isThumbnailApproved = hasApprovedThumbnail({ approved, assets: video.assets });
+  const hasDrawnFiles = hasWebArtQueue || isThumbnailApproved;
+
+  return isPublished || hasDrawnFiles;
+}
+
+function skipsSeoCache({ copy, approved }: { copy: RenderMetadata; approved: VideoMeta | null }): boolean {
+  const hasIssues = Boolean(copy.metadataIssues);
+
+  return hasIssues || approved !== null;
+}
+
+function ownerApprovalMark(approved: VideoMeta | null): Pick<VideoMeta, "ownerCopyApprovedAt"> {
+  return approved ? { ownerCopyApprovedAt: approved.ownerCopyApprovedAt } : {};
+}
+
+function throwIfApprovedCaptionsUnprintable({ approved, approvedThumbs, copy, elderAudience }: ApprovedCaptionsInput): void {
+  const redrawsApproved = approved !== null && approvedThumbs === null;
+  if (!redrawsApproved) {
+    return;
+  }
+
+  for (const field of LIFE_CAPTION_FIELDS) {
+    const suggestedText = copy[field] ?? copy.thumbnailText;
+    const publicationAudited = isCaptionAudited(copy, field);
+    lifeThumbnailCaption({ title: copy.title, suggestedText, publicationAudited, elderAudience });
+  }
+}
+
+async function prepareLifeThumbs({ input, isLife, approvedThumbs }: LifeThumbsInput): Promise<{ lifeThumbs: LifeThumb[]; primary: LifeThumb | undefined }> {
+  const drawsThumbs = isLife && !approvedThumbs;
+  const drawn = drawsThumbs ? await lifeThumbnails(input) : [];
+  const lifeThumbs = approvedThumbs ?? drawn;
+  const primary = lifeThumbs.find((t) => t.id === DEFAULT_THUMB) ?? lifeThumbs.at(0);
+  if (input.narrator && !primary) {
+    throw new Error("Thiếu thumbnail người kể đã xác thực cho bản xuất truyện đời.");
+  }
+
+  if (primary && !approvedThumbs) {
+    await copyFile(primary.file, path.join(input.dir, PRIMARY_THUMB_FILE));
+  }
+
+  return { lifeThumbs, primary };
+}
+
 /** Dữ liệu `renderVideo` đã đọc để nhánh truyện đời dựng tiếp. */
 type LifeRenderInput = {
   /** Video đang dựng. */
@@ -2297,7 +2372,9 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
     if (restoredTts) console.log(`  Lấy lại ${restoredTts} file giọng đã đọc từ release — không đọc lại (không tốn tiền)`);
     // Video đã lên YouTube thì giữ release cũ (thay dần từng file); chưa thì làm sạch để xem tiến độ từ đầu.
     const hasWebArtQueue = (await webArtistQueueState(videoId)).total > 0;
-    const releaseId = await ensureRelease(videoId, !v.youtubeVideoId && !hasWebArtQueue);
+    const approvedCopy = lifeApprovedCopy({ story: s, meta: v.meta });
+    const keepsRelease = keepsStoredRelease({ video: v, approved: approvedCopy, hasWebArtQueue });
+    const releaseId = await ensureRelease(videoId, !keepsRelease);
     ttsRelease = releaseId;
     if (s.episodeChapters > 0) {
       // QC đòi render lại từ đầu: bỏ video/đoạn/kế hoạch cảnh cũ (giọng TTS cache vẫn dùng lại) rồi dựng theo cách mới.
@@ -2392,7 +2469,8 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
     const pendingMetaFile = path.join(dir, PENDING_META_FILE);
     const metaSlots = { file: path.join(dir, `meta-v2${publicationTag}.json`), pending: pendingMetaFile, tag: publicationTag };
     const storyHash = storyHashOf(textSource);
-    const { m, isWebMeta, model } = await resolveMetadata({ videoId, storyHash, life, slots: metaSlots, source: metadataSource });
+    const { m: generatedMeta, isWebMeta, model } = await resolveMetadata({ videoId, storyHash, life, slots: metaSlots, source: metadataSource });
+    const m = withApprovedCopy({ draft: generatedMeta, approved: approvedCopy });
     track.model("agent", model); /* clean-scan-allow: khoá bước của Tracker, cả file gọi bằng chuỗi */
     const options = life ? lifeTitleOptions(m.title, m.titleAlternatives) : [m.title, ...(m.titleAlternatives ?? [])].filter(Boolean);
     const titleTag = renderCacheTag({ publicationTag, storyHash, isWebMeta });
@@ -2425,7 +2503,7 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
     const seoOptions = { rounds: life ? 0 : undefined, log: (message: string) => track.log("agent", message) };
     const seoCache = path.join(dir, `meta-seo-v2${titleTag}.json`);
     const optimize = () => optimizeMeta(draft, seoContext, seoOptions);
-    const fixed = m.metadataIssues ? await optimize() : await cached(seoCache, optimize);
+    const fixed = skipsSeoCache({ copy: m, approved: approvedCopy }) ? await optimize() : await cached(seoCache, optimize);
     // Chuyện đời: nền nhạc cảm xúc ghép nhiều bài (chủ kênh 20/11/2026 muốn có nhạc; trước đó 18/11 chốt không nhạc).
     let music = life ? null : await pickMusic(videoId);
     // Ghi công nhạc nền (bắt buộc với CC BY) — gắn sau bước tối ưu SEO để AI không xoá mất.
@@ -2433,7 +2511,7 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
     const publicationMeta = credit
       ? { ...fixed.meta, description: `${fixed.meta.description}\n\n${credit}`, shortDescription: `${fixed.meta.shortDescription}\n\n${credit}` }
       : fixed.meta;
-    let meta: VideoMeta = { ...publicationMeta, ...approvedRewriteMarker(v.meta) };
+    let meta: VideoMeta = { ...publicationMeta, ...approvedRewriteMarker(v.meta), ...ownerApprovalMark(approvedCopy) };
 
     track.log("agent", fixed.rounds ? `Điểm SEO: ${fixed.from} → ${fixed.score} sau ${fixed.rounds} lượt tối ưu` : `Điểm SEO: ${fixed.score} (đạt)`);
     const keepsPublishedCopy = v.youtubeVideoId && m.metadataIssues?.length;
@@ -2441,6 +2519,8 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
     if (publishedMeta) track.log("video", "Metadata mới chưa đạt — giữ tiêu đề/mô tả/thẻ đang đăng trên YouTube");
     const storedMeta = publishedMeta ? keepPublishedCopy(meta, publishedMeta) : meta;
     await db().update(videos).set({ meta: storedMeta }).where(eq(videos.id, videoId));
+    const approvedThumbs = await restoreApprovedThumbs({ approved: approvedCopy, assets: v.assets, releaseId, dir });
+    throwIfApprovedCaptionsUnprintable({ approved: approvedCopy, approvedThumbs, copy: m, elderAudience: Boolean(elderNarrator) });
 
     // ── Giọng đọc
     const ttsOutcome = await kaggleTts?.join();
@@ -2502,7 +2582,7 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
     const backdropChannelName = elderNarrator ? publicationContext?.channel.name : undefined;
     const backdropRules = publicationContext?.playbook.thumbnailRules;
     const backdropInput = { dir, m, narrator: elderNarrator, channelName: backdropChannelName, number: c.number, title: meta.title, thumbnailRules: backdropRules, log: (t: string) => track.warn("images", t) };
-    const loadWebBackdrops = async () => (life ? lifeThumbnailRequests(backdropInput) : []);
+    const loadWebBackdrops = async () => (life && !approvedThumbs ? lifeThumbnailRequests(backdropInput) : []);
     const radio = renderRadio ? await prepareOrGatherWebImages(() => prepareRadioAssets({
       dir, story: narratedStory,
       seconds: long.seconds, cues: long.cues, log: (message) => track.log(IMAGE_PROGRESS_NODE, message),
@@ -2693,16 +2773,10 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
     // Không chấm được (không có vidIQ/YouTube) thì đăng phương án (a); (a) cũng là thumbnail.jpg.
     const thumbnailRules = publicationContext?.playbook.thumbnailRules;
     const channelName = elderNarrator ? publicationContext?.channel.name : undefined;
-    const lifeThumbs = life ? await lifeThumbnails({ dir, m, narrator: elderNarrator, channelName, number: c.number, title: meta.title, thumbnailRules, log: (t) => track.warn("images", t) }) : [];
-    const lifeCaption = life ? lifeThumbnailCaption({ title: meta.title, suggestedText: m.thumbnailText, publicationAudited: isCaptionAudited(m, LifePublicationField.ThumbnailText), elderAudience: Boolean(elderNarrator) }) : undefined;
+    const thumbsInput = { dir, m, narrator: elderNarrator, channelName, number: c.number, title: meta.title, thumbnailRules, log: (t: string) => track.warn("images", t) };
+    const { lifeThumbs, primary } = await prepareLifeThumbs({ input: thumbsInput, isLife: life, approvedThumbs });
+    const lifeCaption = life && !approvedThumbs ? lifeThumbnailCaption({ title: meta.title, suggestedText: m.thumbnailText, publicationAudited: isCaptionAudited(m, LifePublicationField.ThumbnailText), elderAudience: Boolean(elderNarrator) }) : undefined;
     const thumbText = lifeCaption?.join(" ") ?? m.thumbnailText;
-    const primary = lifeThumbs.find((t) => t.id === DEFAULT_THUMB) ?? lifeThumbs[0];
-    if (elderNarrator && !primary) {
-      throw new Error("Thiếu thumbnail người kể đã xác thực cho bản xuất truyện đời.");
-    }
-    if (primary) {
-      await copyFile(primary.file, path.join(dir, PRIMARY_THUMB_FILE));
-    }
     const legacyLifeCaption = life && !m.lifePublicationAudit;
     meta = legacyLifeCaption && !m.passedCaptionFields ? { ...meta, thumbnailText: primary?.caption ?? thumbText } : meta;
     meta = { ...meta, ...printedCaptionPatch(m.passedCaptionFields, lifeThumbs) };
@@ -2826,7 +2900,8 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
       if (storyboardIndex) meta.storyboard = storyboardIndex;
     }
     console.log(`⏱ fitForRelease+upload long.mp4 ${secondsSince(uploadStart)}s`);
-    for (const f of [thumb, metaFile, ...lifeThumbs.map((t) => t.file)]) await uploadAsset(videoId, releaseId, f);
+    const newThumbFiles = approvedThumbs ? [] : [thumb, ...lifeThumbs.map((t) => t.file)];
+    for (const f of [metaFile, ...newThumbFiles]) await uploadAsset(videoId, releaseId, f);
     track.finish("video");
     await track.flush();
 
@@ -2861,7 +2936,7 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
       ...(publish && !ordered ? { uploadStatus: "uploading" as const, uploadError: null } : {}),
     };
     await db().update(videos).set(completedExport).where(eq(videos.id, videoId));
-    if (m.metadataIssues?.length) await forgetCached(pendingMetaFile);
+    if (generatedMeta.metadataIssues?.length) await forgetCached(pendingMetaFile);
     await releaseWebTextAfterRender({ videoId });
     // QC giữ lại (held/reject/approval) đã có cảnh báo riêng từ `runLifeRevision` (`qcHeldOrRejectWarning`) —
     // "Video sẵn sàng" chỉ đúng khi QC cho tự đăng (hoặc không đi đường QC mới).

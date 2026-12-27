@@ -162,6 +162,10 @@ export type VideoMeta = {
   editorApprovalAssetId?: number;
   /** Chỉ approveVideo ghi ID bản dài mà chủ kênh đã xem. */
   editorApprovedAssetId?: number;
+  /** Lúc chủ kênh duyệt chữ và thumbnail đang lưu (ISO); có thì dựng lại truyện đời phải giữ cả hai. */
+  ownerCopyApprovedAt?: string;
+  /** AI đã viết lại cả truyện theo góp ý sau bản dựng này; chữ duyệt cho truyện cũ hết hiệu lực. */
+  ownerFeedbackSuperseded?: boolean;
   musicSources?: { asset: string; engine: "kaggle" | "cpu" | "library" }[];
   /** liferewrite đang viết lại truyện (chương tạm trống) — render hoãn nhận video. */
   slimRewriting?: boolean;

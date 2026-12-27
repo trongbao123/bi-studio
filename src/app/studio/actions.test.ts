@@ -122,6 +122,19 @@ describe("Studio duyệt đăng và trả lại", () => {
     expect(await autoPublishEligible(1, currentQc)).toBe(false);
   });
 
+  it("AC-8 [YC-1] duyệt đăng ghi dấu chữ và ảnh đã duyệt vào meta", async () => {
+    const qc = { decision: "approval", machinePass: true, editorialFloor: 94, aiCoverage: 1, score: 94, sourceAssetId: 21, issues: [] };
+    mocks.selectRows.mockResolvedValue([{ qc, channel: "chuyen-doi", assets: { "long.mp4": 21 }, meta: { title: "Đã xem", description: "Mô tả" } }]);
+    mocks.returning.mockResolvedValue([{ id: 1 }]);
+    mocks.dispatchPublish.mockResolvedValue(true);
+
+    expect((await approveVideo(1, 21)).error).toBeUndefined();
+
+    const [{ meta }] = mocks.set.mock.calls[0];
+    const patch = meta?.queryChunks.find((chunk: unknown) => typeof chunk === "string" && chunk.includes("ownerCopyApprovedAt")) ?? "{}";
+    expect(Date.parse(JSON.parse(patch).ownerCopyApprovedAt)).not.toBeNaN();
+  });
+
   it("đăng tự động theo QC mới thay vì kết quả của lượt dựng bị trả lại", async () => {
     vi.stubEnv("GITHUB_ACTIONS", "true");
     mocks.selectRows.mockResolvedValue([{
