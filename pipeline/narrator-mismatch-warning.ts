@@ -4,6 +4,7 @@ import { videos } from "@/db/schema";
 import { notify, WEB_URL } from "@/lib/notify";
 import { LIFE_FEMALE_FIRST_PERSON_MESSAGE } from "@/lib/story/constants/life-elder.constant";
 import { hasFemaleFirstPersonNarration } from "@/lib/story/life-elder";
+import { hasRecordedNarration } from "./recorded-narration";
 import { metaPatchSql } from "./video-meta";
 
 /** Chương và video cần soi ngôi kể trước khi dựng. */
@@ -20,7 +21,7 @@ export interface NarratorMismatchWarningInput {
 
 /**
  * Cảnh báo không chặn: chương có vẻ kể ngôi thứ nhất của nhân vật nữ trong khi người dẫn là giọng nam.
- * Ghi vào meta video và báo chủ kênh đúng một lần; render vẫn tiếp tục.
+ * Ghi vào meta video và báo chủ kênh đúng một lần; render vẫn tiếp tục. Video dùng bản thu của chủ kênh thì bỏ qua.
  * @param chapterToRender - video, chương và cảnh báo đã ghi trước đó
  * @returns true khi lượt này vừa ghi và báo cảnh báo mới
  */
@@ -30,6 +31,10 @@ export async function warnFemaleFirstPersonNarration(chapterToRender: NarratorMi
   const hasNoContent = !content;
   const isSkipped = alreadyWarned || hasNoContent;
   if (isSkipped || !hasFemaleFirstPersonNarration({ content })) {
+    return false;
+  }
+
+  if (await hasRecordedNarration(videoId)) {
     return false;
   }
 

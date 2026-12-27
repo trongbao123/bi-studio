@@ -12,6 +12,7 @@ import { QuotaExhaustedError } from "@/lib/ai";
 import { WebArtistPendingError } from "@/lib/web-artist/web-artist";
 import { drawRadioPortrait, throwIfWebArtPending } from "./radio-web-images";
 import { RadioScene } from "./enums/RadioScene.enum";
+import type { RecordedNarration } from "./recorded-narration";
 import type { Cue } from "./text";
 import { planRadioSegments, radioPortraitPrompt, radioSceneryPrompt, type RadioSegment, type RadioStoryContext } from "./radio-story";
 
@@ -469,6 +470,7 @@ function imageFailureReason(error: unknown) {
  */
 export async function prepareRadioAssets(storyRender: RadioStoryContext & {
   dir: string; cues: readonly Cue[]; seconds: number; log: (message: string) => void;
+  recordedNarrator?: RecordedNarration["narrator"];
 }) {
   const segments = planRadioSegments(storyRender);
   const configuredCache = process.env.RADIO_STOCK_CACHE_DIR || path.resolve(storyRender.dir, "..", STOCK_CACHE_FOLDER);
@@ -478,7 +480,7 @@ export async function prepareRadioAssets(storyRender: RadioStoryContext & {
   const cacheDir = sharesLibrary ? path.join(configuredCache, STOCK_CACHE_FOLDER) : configuredCache;
   const catalog = await loadRadioCatalog();
   const stock = await resolveRadioStock({ catalog, renderDir: storyRender.dir, registerSupplement: registerRadioSupplement, segments, cacheDir, libraryDir, apiKey, storySeed: storyRender.story, log: storyRender.log });
-  const prompt = radioPortraitPrompt();
+  const prompt = radioPortraitPrompt(storyRender.recordedNarrator);
   const portraitTag = assetTag(prompt);
   const original = path.join(storyRender.dir, `radio-narrator-${portraitTag}.jpg`);
   const portrait = path.join(storyRender.dir, `radio-narrator-${portraitTag}.png`);

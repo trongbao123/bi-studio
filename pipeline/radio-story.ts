@@ -2,10 +2,13 @@ import { LIFE_NARRATOR_PORTRAIT } from "@/lib/story/constants/visual-format.cons
 import { PipelinePromptKey } from "@/lib/prompts/enums/PipelinePromptKey.enum";
 import { promptText } from "@/lib/prompts/store";
 import type { RadioScene } from "./enums/RadioScene.enum";
+import type { RecordedNarration } from "./recorded-narration";
 import type { Cue } from "./text";
 import {
   DEFAULT_SCENERY, MAX_RADIO_SEGMENT_SECONDS, RADIO_SCENERY, RADIO_SEGMENT_SECONDS,
 } from "./constants/radio-assets.constant";
+
+const PORTRAIT_PERSON: Record<RecordedNarration["narrator"]["gender"], string> = { female: "woman", male: "man" };
 
 /** Truyện đang dựng: chỉ quyết định nền, không quyết định người dẫn chuyện trong ảnh. */
 export type RadioStoryContext = {
@@ -15,10 +18,17 @@ export type RadioStoryContext = {
 
 /**
  * Ảnh người dẫn chuyện là một vai cố định (ông trung niên), không ghép giới/tuổi/ngoại hình nhân vật chính.
+ * @param recordedNarrator - người kể thật của bản thu; có thì vẽ người này thay vai cố định
  * @returns prompt chân dung cho khung radio
  */
-export function radioPortraitPrompt(): string {
-  return promptText(PipelinePromptKey.ImageRadioPortrait, { narrator: LIFE_NARRATOR_PORTRAIT, look: "" });
+export function radioPortraitPrompt(recordedNarrator?: RecordedNarration["narrator"]): string {
+  const narrator = recordedNarrator ? recordedPortrait(recordedNarrator) : LIFE_NARRATOR_PORTRAIT;
+
+  return promptText(PipelinePromptKey.ImageRadioPortrait, { narrator, look: "" });
+}
+
+function recordedPortrait({ gender, age }: RecordedNarration["narrator"]): string {
+  return `a Vietnamese ${PORTRAIT_PERSON[gender]} around ${age} years old`;
 }
 
 /** Cùng địa điểm dùng nền riêng; một ảnh phủ nhiều địa điểm dùng bối cảnh phòng thu. */
