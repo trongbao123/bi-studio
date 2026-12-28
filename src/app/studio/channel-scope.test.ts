@@ -92,8 +92,8 @@ describe("Studio channel scope", () => {
     await renderRoute(await AnalyticsPage());
     const statement = publishedEpisodesStatement();
 
-    expect(statement?.sql).toContain('"series"."channel" in ($1, $2, $3)');
+    expect(statement?.sql).toContain('"series"."channel" in ($1, $2, $3, $4)');
     expect(statement?.sql).toContain('"videos"."youtube_video_id" is not null');
-    expect(statement?.params).toEqual(["chuyen-doi", "lich-su", "bong-da"]);
+    expect(statement?.params).toEqual(["chuyen-doi", "lich-su", "bong-da", "trinh-tham"]);
   });
 });

@@ -150,6 +150,19 @@ describe("vòng chung bỏ qua bóng đá", () => {
     await expect(renderVideo(7)).rejects.toThrow("bóng đá");
     expect(mocks.updated).not.toHaveBeenCalled();
   });
+
+  it("kênh trinh thám: không gộp, không dựng, không trả về hàng đợi", async () => {
+    const detective = { ...football, title: "Bộ trinh thám", genre: "Trinh thám", channel: "trinh-tham" };
+    mocks.seriesRows = [detective];
+    await compileSeries(1);
+    expect(vi.mocked(console.log).mock.calls).toEqual([[expect.stringContaining("Bộ trinh thám: Kênh trinh thám")]]);
+    mocks.videoRows = [{ id: 7, chapterId: 5, meta: null, status: "queued" }];
+    await expect(renderVideo(7)).rejects.toThrow("trinh thám");
+    mocks.videoRows = [{ ...detective, id: 11, updatedAt: new Date(0), runUrl: null }];
+    await requeueStuck();
+    expect(mocks.updated).not.toHaveBeenCalled();
+    expect(mocks.inserted).not.toHaveBeenCalled();
+  });
 });
 
 const historyOnFootballChannel = { ...football, genre: "Lịch sử", targetWords: 7000 };
@@ -192,18 +205,18 @@ describe("câu SQL và tham số của các bộ lọc bóng đá", () => {
     vi.useFakeTimers({ now: new Date("2026-12-23T00:00:00Z") });
     await reserveRenderJobs();
     vi.useRealTimers();
-    const notFootball = '(("series"."genre" is distinct from $1 and ("series"."genre" is distinct from $2 and "series"."channel" is distinct from $3) and "videos"."meta"->\'manualEditLease\' is null) and ';
-    const queued = `${notFootball}"series"."autopilot" = $4 and "videos"."status" = $5 and not exists (
+    const sharedRenderer = '(("series"."genre" is distinct from $1 and ("series"."genre" is distinct from $2 and "series"."channel" is distinct from $3 and "series"."genre" is distinct from $4 and "series"."channel" is distinct from $5) and "videos"."meta"->\'manualEditLease\' is null) and ';
+    const queued = `${sharedRenderer}"series"."autopilot" = $6 and "videos"."status" = $7 and not exists (
     select 1 from "crew_jobs"
     where "crew_jobs"."video_id" = "videos"."id" and "crew_jobs"."run_url" = "videos"."run_url"
       and "crew_jobs"."role" = 'film-editor' and "crew_jobs"."model" = 'người' and "crew_jobs"."status" = 'running'
-  ) and "videos"."meta"->>'slimRewriting' is distinct from 'true' and true and coalesce(("videos"."meta"->>'renderDispatchedAt')::timestamptz, 'epoch'::timestamptz) < $6::timestamptz)`;
-    const inFlight = `${notFootball}(("videos"."status" = $4 and "videos"."meta"->'compilation' is null) or ("videos"."status" = $5 and not (coalesce(("videos"."meta"->>'renderDispatchedAt')::timestamptz, 'epoch'::timestamptz) < $6::timestamptz))))`;
+  ) and "videos"."meta"->>'slimRewriting' is distinct from 'true' and true and coalesce(("videos"."meta"->>'renderDispatchedAt')::timestamptz, 'epoch'::timestamptz) < $8::timestamptz)`;
+    const inFlight = `${sharedRenderer}(("videos"."status" = $6 and "videos"."meta"->'compilation' is null) or ("videos"."status" = $7 and not (coalesce(("videos"."meta"->>'renderDispatchedAt')::timestamptz, 'epoch'::timestamptz) < $8::timestamptz))))`;
     const cutoff = "2026-12-22T23:30:00.000Z";
     const renderQueries = queries().filter((query) => query.sql.includes('"series"'));
     expect(renderQueries).toEqual([
-      { sql: queued, params: ["Lịch sử", "Bóng đá", "bong-da", true, "queued", cutoff] },
-      { sql: inFlight, params: ["Lịch sử", "Bóng đá", "bong-da", "rendering", "queued", cutoff] },
+      { sql: queued, params: ["Lịch sử", "Bóng đá", "bong-da", "Trinh thám", "trinh-tham", true, "queued", cutoff] },
+      { sql: inFlight, params: ["Lịch sử", "Bóng đá", "bong-da", "Trinh thám", "trinh-tham", "rendering", "queued", cutoff] },
     ]);
   });
 

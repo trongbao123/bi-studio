@@ -13,6 +13,7 @@ import { CREW_OVERRIDES_KEY, normalizeCrewOverrides, pruneOverrideToChanges, set
 import { isCrewRoleId, roleById } from "@/lib/crew/roster";
 import { QC_CRITERIA, type QcCriterion, type QcIssue } from "@/lib/crew/qc-types";
 import { isHistoryStory } from "@/lib/story/history";
+import { isDetectiveStory } from "@/lib/detective/detective-story";
 import { assertCommonWriting, isFootballStory } from "@/lib/football/football-story";
 import { FOOTBALL_DROP_REFUSED_MESSAGE, FOOTBALL_DROPPED_DONE_MESSAGE, FOOTBALL_DROPPED_PREFIX } from "@/lib/football/constants/publication.constant";
 import { assertPublishable } from "@/../pipeline/football-publication";
@@ -245,6 +246,28 @@ async function discardFootballVideo({ videoId, note, sourceAssetId }: FootballDi
   return FOOTBALL_DROPPED_DONE_MESSAGE;
 }
 
+interface ReturnedVideo {
+  isCompilation: boolean;
+  isDetective: boolean;
+  note: string;
+}
+
+/** Bản gộp và video trinh thám được giữ lại vì hàng dựng chung không sửa được; video khác về hàng dựng. */
+function describeReturn({ isCompilation, isDetective, note }: ReturnedVideo) {
+  if (isCompilation) {
+    return {
+      status: ChapterVideoStatus.Held, error: `Bản gộp cần sửa chương nguồn rồi ghép lại. ${note}`,
+      message: "Đã giữ bản gộp và ghi lý do để khâu sản xuất sửa các chương nguồn.",
+    };
+  }
+
+  if (isDetective) {
+    return { status: ChapterVideoStatus.Held, error: note, message: "Đã giữ lại video kèm lý do. Video này không tự dựng lại." };
+  }
+
+  return { status: ChapterVideoStatus.Queued, error: null, message: "Đã trả lại — vòng sửa tiếp theo sẽ chạy lại với ghi chú này." };
+}
+
 /**
  * Trả một video đang `awaiting_approval`/`held` về hàng sửa kèm các ghi chú theo đoạn (§8.4).
  *
@@ -275,19 +298,19 @@ async function applyVideoReturn({ videoId, notes, reviewedAssetId }: ReturnVideo
     if (!isReviewedAssetCurrent) throw new Error("Bản xuất đã đổi. Hãy mở lại video trước khi trả lại.");
     if (isFootballStory(v)) return discardFootballVideo({ videoId, note: returnNote, sourceAssetId });
 
-    assertCommonWriting(v);
+    const isDetective = isDetectiveStory(v);
+    if (!isDetective) assertCommonWriting(v);
 
     const issues: QcIssue[] = trimmedNotes.map(({ at, until, note }) => ({ at, until, criterion: "pacing", severity: "major", note, suggestion: note }));
     const isCompilation = Boolean(v.meta?.compilation);
     const base = v.qc ?? emptyQc();
     const qc: VideoQc = { ...base, issues: [...base.issues, ...issues] };
     const meta = sql`coalesce(${videos.meta}, '{}'::jsonb) || ${JSON.stringify({ qcReturn: { note: returnNote, sourceAssetId } })}::jsonb`;
-    const nextStatus = isCompilation ? "held" : "queued";
-    const nextError = isCompilation ? `Bản gộp cần sửa chương nguồn rồi ghép lại. ${returnNote}` : null;
+    const outcome = describeReturn({ isCompilation, isDetective, note: returnNote });
     const sourceAssetText = sourceAssetId === undefined ? null : String(sourceAssetId);
     const claimed = await db()
       .update(videos)
-      .set({ status: nextStatus, qc, meta, error: nextError, uploadStatus: UPLOAD_STATUS_NONE, uploadError: null, updatedAt: new Date() })
+      .set({ status: outcome.status, qc, meta, error: outcome.error, uploadStatus: UPLOAD_STATUS_NONE, uploadError: null, updatedAt: new Date() })
       .where(and(eq(videos.id, videoId), reviewableVideo(), isNull(videos.youtubeVideoId), inArray(videos.uploadStatus, [UPLOAD_STATUS_NONE, "failed"]),
         sql`${videos.assets}->>'long.mp4' is not distinct from ${sourceAssetText}::text`))
       .returning({ id: videos.id });
@@ -297,9 +320,7 @@ async function applyVideoReturn({ videoId, notes, reviewedAssetId }: ReturnVideo
     revalidatePath("/studio");
     revalidatePath("/studio/inbox");
 
-    const successMessage = isCompilation ? "Đã giữ bản gộp và ghi lý do để khâu sản xuất sửa các chương nguồn." : "Đã trả lại — vòng sửa tiếp theo sẽ chạy lại với ghi chú này.";
-
-    return successMessage;
+    return outcome.message;
   });
 }
 

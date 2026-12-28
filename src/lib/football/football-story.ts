@@ -1,3 +1,4 @@
+import { DETECTIVE_PIPELINE_MESSAGE, isDetectiveStory } from "@/lib/detective/detective-story";
 import { HISTORY_GENRE_NAME } from "@/lib/story/constants/listen-speed.constant";
 
 /** Khoá kênh YouTube của bộ bóng đá. */
@@ -21,22 +22,43 @@ export const isFootballStory = (story: StoryOwner | null | undefined) =>
   story?.channel === FOOTBALL_CHANNEL_KEY || story?.genre === FOOTBALL_GENRE;
 
 /**
- * Bộ có pipeline riêng (lịch sử, bóng đá): vòng chung không được viết, dựng hay gộp.
+ * Câu báo của bộ có bộ dựng riêng (bóng đá, trinh thám), không dùng `render.ts`.
+ * @param story - bộ truyện
+ * @returns câu báo cho chủ kênh, null khi bộ dựng bằng đường chung
+ */
+export function ownRendererMessage(story: StoryOwner | null | undefined): string | null {
+  if (isFootballStory(story)) {
+    return FOOTBALL_PIPELINE_MESSAGE;
+  }
+
+  return isDetectiveStory(story) ? DETECTIVE_PIPELINE_MESSAGE : null;
+}
+
+/**
+ * Bộ có bộ dựng riêng: vòng dựng chung và nút "Dựng lại" không được đụng.
+ * @param story - bộ truyện
+ * @returns true nếu bộ là bóng đá hoặc trinh thám
+ */
+export const hasOwnRenderer = (story: StoryOwner | null | undefined) => ownRendererMessage(story) !== null;
+
+/**
+ * Bộ có pipeline riêng (lịch sử, bóng đá, trinh thám): vòng chung không được viết, dựng hay gộp.
  * @param story - bộ truyện
  * @returns true nếu vòng chung phải bỏ qua
  */
 export const hasDedicatedPipeline = (story: StoryOwner | null | undefined) =>
-  story?.genre === HISTORY_GENRE_NAME || isFootballStory(story);
+  story?.genre === HISTORY_GENRE_NAME || hasOwnRenderer(story);
 
 /**
  * Chặn luồng viết chung với bộ không viết bằng nó.
  * @param story - bộ truyện sắp viết
  * @returns chính bộ đó khi được phép viết
- * @throws Error khi bộ thuộc kênh bóng đá
+ * @throws Error khi bộ thuộc kênh bóng đá hoặc trinh thám
  */
 export function assertCommonWriting<Story extends StoryOwner>(story: Story): Story {
-  if (isFootballStory(story)) {
-    throw new Error(FOOTBALL_PIPELINE_MESSAGE);
+  const blockedMessage = ownRendererMessage(story);
+  if (blockedMessage) {
+    throw new Error(blockedMessage);
   }
 
   return story;

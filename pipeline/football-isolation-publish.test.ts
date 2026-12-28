@@ -129,6 +129,29 @@ describe("duyệt video bóng đá thì công khai ngay, không Short", () => {
     expect(patches()).toContainEqual({ uploadStatus: "none", uploadError: expect.stringContaining("chủ kênh bấm duyệt") });
   });
 
+  it("kênh trinh thám: chỉ đăng khi chủ kênh bấm duyệt, theo khung giờ của kênh, không kèm tag tu tiên", async () => {
+    mocks.genre = "Trinh thám";
+    mocks.channel = "trinh-tham";
+    await publishToYoutube(1, { long: file, longAssetId: 17 });
+    expect(mocks.bodies).toEqual([]);
+    expect(patches()).toContainEqual({ uploadStatus: "none", uploadError: expect.stringContaining("chủ kênh bấm duyệt") });
+
+    await publishToYoutube(1, { long: file, longAssetId: 17, ownerPublication: true });
+    expect(mocks.slot).toHaveBeenCalledWith(null, "trinh-tham");
+    expect(mocks.bodies).toHaveLength(1);
+    expect(mocks.bodies[0]).not.toContain("tu tiên");
+    expect(uploaded()).not.toHaveProperty("meta");
+  });
+
+  it("kênh trinh thám: remaster và chấm lại QC từ chối, không ghi gì", async () => {
+    mocks.genre = "Trinh thám";
+    mocks.channel = "trinh-tham";
+    mocks.status = "held";
+    await expect(remasterVideo(1)).rejects.toThrow("Kênh trinh thám");
+    await requcVideos("requc:1").catch(() => undefined);
+    expect(mocks.set).not.toHaveBeenCalled();
+  });
+
   it("phản ví dụ: chuyện đời vẫn theo khung giờ và xếp companionShort", async () => {
     mocks.genre = "Chuyện đời";
     mocks.channel = "chuyen-doi";
@@ -148,8 +171,8 @@ describe("duyệt video bóng đá thì công khai ngay, không Short", () => {
 
   it("NOT EXISTS của Short nối đúng chương của video và xét cả kênh lẫn thể loại", () => {
     const resume = dialect.sqlToQuery(resumableCompanion as SQL);
-    expect(resume.sql.replace(/\s+/g, " ")).toContain('NOT EXISTS (SELECT 1 FROM "chapters" JOIN "series" ON "series"."id" = "chapters"."series_id" WHERE "chapters"."id" = "videos"."chapter_id" AND ("series"."channel" = $1 OR "series"."genre" = $2))');
-    expect(resume.params.slice(0, 2)).toEqual(["bong-da", "Bóng đá"]);
+    expect(resume.sql.replace(/\s+/g, " ")).toContain('NOT EXISTS (SELECT 1 FROM "chapters" JOIN "series" ON "series"."id" = "chapters"."series_id" WHERE "chapters"."id" = "videos"."chapter_id" AND ("series"."channel" = $1 OR "series"."genre" = $2 OR "series"."channel" = $3 OR "series"."genre" = $4))');
+    expect(resume.params.slice(0, 4)).toEqual(["bong-da", "Bóng đá", "trinh-tham", "Trinh thám"]);
   });
 
   it("cron Short và lượt claim đều loại bộ bóng đá trong SQL", async () => {

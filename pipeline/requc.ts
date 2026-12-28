@@ -25,6 +25,7 @@ import { shouldAutoPublish } from "./render";
 import { radioQcContext } from "./radio-qc-context";
 import { parseRequcArg, requcOutcome, requcSkipReason } from "./requc-plan";
 import { autoPublishEligible } from "./youtube";
+import { DETECTIVE_PIPELINE_MESSAGE, isDetectiveStory } from "@/lib/detective/detective-story";
 import { FOOTBALL_CHANNEL_KEY, isFootballStory } from "@/lib/football/football-story";
 
 const LONG_ASSET = "long.mp4";
@@ -45,6 +46,11 @@ async function requcVideo(videoId: number): Promise<boolean> {
   const assetId = v.assets[LONG_ASSET];
   const [c] = await db().select().from(chapters).where(eq(chapters.id, v.chapterId));
   const [s] = await db().select().from(series).where(eq(series.id, c.seriesId));
+  if (isDetectiveStory(s)) {
+    console.log(`#${videoId}: bỏ qua — ${DETECTIVE_PIPELINE_MESSAGE}`);
+    return false;
+  }
+
   const channel = s.channel === "lich-su" ? "lich-su" : "chuyen-doi";
 
   const dir = await mkdtemp(path.join(tmpdir(), `requc-${videoId}-`));

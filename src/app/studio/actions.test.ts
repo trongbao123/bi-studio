@@ -112,6 +112,19 @@ describe("Studio duyệt đăng và trả lại", () => {
     expect(mocks.set).toHaveBeenCalledWith(expect.objectContaining({ status: "held", error: expect.stringContaining("Âm thanh chương 2 bị lặp") }));
   });
 
+  it("AC-5 giữ video trinh thám kèm lý do trả về, không xếp vào hàng dựng chung", async () => {
+    mocks.selectRows.mockResolvedValue([{
+      qc: null, assets: { "long.mp4": 21 }, meta: null, channel: "trinh-tham", genre: "Trinh thám",
+    }]);
+    mocks.returning.mockResolvedValue([{ id: 1 }]);
+
+    const result = await returnVideo(1, "Phụ đề lệch tiếng", 21);
+
+    expect(result.error).toBeUndefined();
+    expect(result.ok).toContain("giữ lại");
+    expect(mocks.set).toHaveBeenCalledWith(expect.objectContaining({ status: "held", error: "Phụ đề lệch tiếng" }));
+  });
+
   it("series tắt tự đăng thì không tự upload dù QC đạt", async () => {
     vi.stubEnv("GITHUB_ACTIONS", "true");
     mocks.selectRows.mockResolvedValue([{

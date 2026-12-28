@@ -91,7 +91,7 @@ import { castChunkFile, dropStaleTts, fileSafe, MAX_TTS_CHARS, markTts, ttsChunk
 import { kaggleTtsEngine, prefetchKaggleTts, ttsHost, whisperAlignEnabled, withAlignedCues } from "./tts-kaggle";
 import { imageCount, isEpisodeOpener, planChapterScenes, planShots } from "./episode-plan";
 import { HISTORY_IVOI_VOICE, isHistoryStory } from "@/lib/story/history";
-import { assertCommonWriting, FOOTBALL_PIPELINE_MESSAGE, isFootballStory } from "@/lib/football/football-story";
+import { assertCommonWriting, ownRendererMessage } from "@/lib/football/football-story";
 import { videoOwnerColumns } from "@/lib/video-owner-columns";
 import { isLifeStory, LIFE_IMAGE_SECONDS, lifeLengthVariant, LIFE_MAX_IMAGES, LIFE_TTS_VOICE_FEMALE } from "@/lib/story/life";
 import { OPENER_CLIPS, OPENER_SEGMENT_BUDGET } from "./i2v-plan";
@@ -2171,8 +2171,9 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
   }
 
   const [s] = await db().select().from(series).where(eq(series.id, c.seriesId));
-  if (isFootballStory(s)) {
-    throw new Error(`Video #${videoId}: ${FOOTBALL_PIPELINE_MESSAGE}`);
+  const ownRenderer = ownRendererMessage(s);
+  if (ownRenderer) {
+    throw new Error(`Video #${videoId}: ${ownRenderer}`);
   }
 
   if (isLifeStory(s)) {
@@ -3088,7 +3089,15 @@ async function runRadioEditorCommand(argument: string) {
   await runRadioEditorJob(jobId);
 }
 
-async function runReconcileCommand(argument: string) {
+/** Lệnh cho video đã lên YouTube: đối soát lượt đăng, hoặc đưa chữ và ảnh bìa đang lưu của video trinh thám lên (`detectivemeta:<id>`). */
+async function runPublishedVideoCommand(argument: string) {
+  if (argument.startsWith("detectivemeta:")) {
+    const { refreshDetectivePublication } = await import("./detective-refresh");
+    const videoId = Number(argument.split(":")[1]);
+
+    return refreshDetectivePublication(videoId);
+  }
+
   const { reconcileUpload } = await import("./reconcile");
   await reconcileUpload(argument);
 }
@@ -3121,7 +3130,7 @@ if (process.argv[1]?.endsWith("render.ts")) {
       return runRadioEditorCommand(arg);
     }
     if (arg.startsWith("seo:")) return import("./seo-redo").then((x) => x.redoSeo(Number(arg.slice(4))));
-    if (arg.startsWith("reconcile:")) return runReconcileCommand(arg);
+    if (/^(?:reconcile|detectivemeta):/u.test(arg)) return runPublishedVideoCommand(arg);
     if (arg.startsWith("setpublish:")) {
       const [, id, iso] = arg.match(/^setpublish:(\d+):(.+)$/) ?? [];
       return import("./schedule").then((x) => x.setPublishAt(Number(id), new Date(iso)));

@@ -1,4 +1,4 @@
-import { FOOTBALL_CHANNEL_KEY } from "@/lib/football/football-story";
+import { hasOwnRenderer } from "@/lib/football/football-story";
 import { HISTORY_CHANNEL_KEY } from "@/lib/story/constants/default-words.constant";
 import { defaultTargetWords } from "@/lib/story/default-words";
 import { HISTORY_GENRE_NAME, HISTORY_WORDS_PER_MINUTE, LIFE_WORDS_PER_MINUTE } from "@/lib/story/constants/listen-speed.constant";
@@ -33,12 +33,12 @@ export interface WizardChannels {
 }
 
 /**
- * Bỏ kênh bóng đá khỏi form tạo truyện vì server từ chối; đang lọc kênh đó thì rơi về kênh đầu.
+ * Bỏ kênh có bộ dựng riêng (bóng đá, trinh thám) khỏi form tạo truyện vì server từ chối; đang lọc kênh đó thì rơi về kênh đầu.
  * @param source - kênh đang có, kênh đang xem và kênh dự phòng
  * @returns lựa chọn và kênh chọn sẵn
  */
 export function wizardChannels({ options, current, fallback }: { options: { key: string; name: string }[]; current: string | null; fallback: string }): WizardChannels {
-  const open = options.filter((option) => option.key !== FOOTBALL_CHANNEL_KEY);
+  const open = options.filter((option) => !hasOwnRenderer({ channel: option.key }));
   const channels = open.map((option) => ({ value: option.key, label: option.name }));
   const picked = channels.find((channel) => channel.value === current) ?? channels[0];
   const initialChannel = picked?.value ?? fallback;

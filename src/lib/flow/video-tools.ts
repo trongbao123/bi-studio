@@ -1,5 +1,6 @@
 import type { Video } from "@/db/schema";
-import { FOOTBALL_PIPELINE_MESSAGE, isFootballStory } from "@/lib/football/football-story";
+import { isDetectiveStory } from "@/lib/detective/detective-story";
+import { hasOwnRenderer, isFootballStory, ownRendererMessage } from "@/lib/football/football-story";
 
 export { assertCommonWriting } from "@/lib/football/football-story";
 import type { StatusView } from "@/lib/settings-status";
@@ -38,12 +39,16 @@ const COMMAND_BUILDERS: Record<Exclude<VideoToolId, "rerender">, (ids: { videoId
  * @param video - Render state and available export.
  * @returns Whether the long video is available for review.
  */
-function canRerunQc({ status, youtubeVideoId, hasExport }: VideoToolInput): boolean {
+function canRerunQc({ status, youtubeVideoId, hasExport, genre, channel }: VideoToolInput): boolean {
+  if (isDetectiveStory({ genre, channel })) {
+    return false;
+  }
+
   return hasExport && !youtubeVideoId && QC_RERUN_STATUSES.includes(status);
 }
 
 function canRerender({ status, uploadStatus, youtubeVideoId, genre, channel }: VideoToolInput): boolean {
-  if (isFootballStory({ genre, channel })) {
+  if (hasOwnRenderer({ genre, channel })) {
     return false;
   }
 
@@ -75,10 +80,10 @@ export type RerenderCandidate = Pick<VideoToolInput, "status" | "uploadStatus" |
  * @returns câu báo cho chủ kênh hoặc null
  */
 export function rerenderBlockedReason({ status, uploadStatus, slimRewriting, genre, channel }: RerenderCandidate): string | null {
-  const footballStory = isFootballStory({ genre, channel });
+  const ownRenderer = ownRendererMessage({ genre, channel });
   const rules: [boolean, string][] = [
     [slimRewriting, REWRITE_HOLD_MESSAGE],
-    [footballStory, FOOTBALL_PIPELINE_MESSAGE],
+    [ownRenderer !== null, ownRenderer ?? ""],
     [status === PUBLISHED_STATUS, "Video đã đăng — không render lại."],
     [uploadStatus === UPLOADING_STATUS, "Đang upload YouTube — chờ xong rồi hãy render lại."],
   ];
@@ -92,7 +97,7 @@ const QUICK_RERENDER_STATUSES: readonly Video["status"][] = ["failed", "ready", 
 
 /** Nút "Render lại" ở thanh trên màn flow: video lỗi/sẵn sàng/chờ dựng, hoặc đang dựng nhưng treo; video đang khoá viết lại thì chỉ đọc. */
 export function canQuickRerender({ status, slimRewriting, genre, channel }: Pick<VideoToolInput, "status" | "slimRewriting" | "genre" | "channel">, stale: boolean): boolean {
-  if (slimRewriting || isFootballStory({ genre, channel })) return false;
+  if (slimRewriting || hasOwnRenderer({ genre, channel })) return false;
   return QUICK_RERENDER_STATUSES.includes(status) || stale;
 }
 
@@ -116,6 +121,10 @@ export function chapterApprovalMessage({ approved, openingGate, genre, channel }
 
   if (isFootballStory({ genre, channel })) {
     return "Đã duyệt — kênh bóng đá chưa có đường dựng, video đang chờ.";
+  }
+
+  if (isDetectiveStory({ genre, channel })) {
+    return "Đã duyệt — video trinh thám dựng bằng bộ vẽ 2D, xong sẽ hiện ở trang Video.";
   }
 
   const openingStatus = openingGate?.status ?? "";

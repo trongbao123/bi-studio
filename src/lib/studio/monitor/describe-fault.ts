@@ -1,5 +1,5 @@
 import { classifyVideoError } from "@/app/videos/video-error";
-import { FOOTBALL_CHANNEL_KEY } from "@/lib/football/football-story";
+import { hasOwnRenderer } from "@/lib/football/football-story";
 import { normalizeProgress } from "@/lib/flow/progress";
 import { STATUS_READY, STATUS_RENDERING, UPLOAD_FAILED, UPLOAD_UPLOADING } from "./constants/monitor.constant";
 import { FaultFix } from "./enums/FaultFix.enum";
@@ -71,8 +71,8 @@ function rawError(video: MonitorVideo): string | null {
 
 function pickFix({ video, classification }: FaultInput): FaultFix {
   const error = rawError(video) ?? "";
-  const isFootball = video.channel === FOOTBALL_CHANNEL_KEY;
-  const rerender = video.hasYoutube || isFootball ? FaultFix.OpenVideo : FaultFix.Rerender;
+  const ownRenderer = hasOwnRenderer({ channel: video.channel });
+  const rerender = video.hasYoutube || ownRenderer ? FaultFix.OpenVideo : FaultFix.Rerender;
   if (classification.isMachineDead) {
     return rerender;
   }

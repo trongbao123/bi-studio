@@ -103,7 +103,7 @@ describe("nhận diện kênh bóng đá", () => {
     expect(channelProfile("bong-da").youtubeTitle).toBe("Bóng Đá Cà Khịa");
     expect(channelName("bong-da")).toBe("Bóng Đá Cà Khịa");
     expect(channelProfile("chuyen-doi").youtubeTitle).toBe("Chuyện Đời Lắng Đọng");
-    expect(ACTIVE_CHANNELS).toEqual(["chuyen-doi", "lich-su", "bong-da"]);
+    expect(ACTIVE_CHANNELS).toEqual(["chuyen-doi", "lich-su", "bong-da", "trinh-tham"]);
     expect(normalizePublishPolicies({ "bong-da": "approve", "chuyen-doi": "auto", la: "auto" })).toEqual({ "bong-da": "approve", "chuyen-doi": "auto" });
   });
 
