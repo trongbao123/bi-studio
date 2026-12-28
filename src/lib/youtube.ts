@@ -3,6 +3,8 @@ import { db } from "@/db";
 import { appSettings, chapters, series, videos, type VideoMeta } from "@/db/schema";
 import { CHANNEL_URL } from "./channel";
 import { decrypt, encrypt } from "./crypto";
+import { DETECTIVE_CHANNEL_KEY } from "./detective/detective-story";
+import { footballTags } from "./football/youtube-meta";
 import { recordYoutubeUnits } from "./yt-units";
 import { cleanTags } from "./youtube-tags";
 import { PUBLIC_TITLE_LIMIT as YOUTUBE_TITLE_LIMIT } from "./story/constants/life-publication.constant";
@@ -299,11 +301,13 @@ const VIETNAMESE = "vi";
 
 /** Sửa tiêu đề / mô tả / tag của video đã có trên YouTube (videos.update ghi đè cả snippet nên gửi đủ trường). */
 export async function updateYoutubeSnippet(youtubeId: string, s: Pick<VideoMeta, "title" | "description" | "tags" | "lifeMetadataVersion">, life = false) {
-  const auth = await getYoutubeAuth(await channelOfYoutubeId(youtubeId));
+  const channel = await channelOfYoutubeId(youtubeId);
+  const auth = await getYoutubeAuth(channel);
   if (!auth) throw new YoutubeAuthError("Chưa kết nối YouTube.");
 
   const publicationChannel = s.lifeMetadataVersion ? auth.channel : undefined;
-  const tags = cleanTags(s.tags, life, publicationChannel);
+  const keepsOwnTags = channel === DETECTIVE_CHANNEL_KEY;
+  const tags = keepsOwnTags ? footballTags(s.tags) : cleanTags(s.tags, life, publicationChannel);
   const token = await accessToken(auth.refreshToken);
   const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
   const snippet = { title: noAngle(s.title).slice(0, YOUTUBE_TITLE_LIMIT), description: noAngle(s.description).slice(0, YOUTUBE_DESCRIPTION_LIMIT), tags, categoryId: ENTERTAINMENT_CATEGORY, defaultLanguage: VIETNAMESE };

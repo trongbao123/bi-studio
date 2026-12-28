@@ -3089,7 +3089,15 @@ async function runRadioEditorCommand(argument: string) {
   await runRadioEditorJob(jobId);
 }
 
-async function runReconcileCommand(argument: string) {
+/** Lệnh cho video đã lên YouTube: đối soát lượt đăng, hoặc đưa chữ và ảnh bìa đang lưu của video trinh thám lên (`detectivemeta:<id>`). */
+async function runPublishedVideoCommand(argument: string) {
+  if (argument.startsWith("detectivemeta:")) {
+    const { refreshDetectivePublication } = await import("./detective-refresh");
+    const videoId = Number(argument.split(":")[1]);
+
+    return refreshDetectivePublication(videoId);
+  }
+
   const { reconcileUpload } = await import("./reconcile");
   await reconcileUpload(argument);
 }
@@ -3122,7 +3130,7 @@ if (process.argv[1]?.endsWith("render.ts")) {
       return runRadioEditorCommand(arg);
     }
     if (arg.startsWith("seo:")) return import("./seo-redo").then((x) => x.redoSeo(Number(arg.slice(4))));
-    if (arg.startsWith("reconcile:")) return runReconcileCommand(arg);
+    if (/^(?:reconcile|detectivemeta):/u.test(arg)) return runPublishedVideoCommand(arg);
     if (arg.startsWith("setpublish:")) {
       const [, id, iso] = arg.match(/^setpublish:(\d+):(.+)$/) ?? [];
       return import("./schedule").then((x) => x.setPublishAt(Number(id), new Date(iso)));
