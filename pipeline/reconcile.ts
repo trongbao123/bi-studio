@@ -1,7 +1,7 @@
 import { and, eq, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { chapters, series, videos } from "@/db/schema";
-import { isFootballStory } from "@/lib/football/football-story";
+import { hasOwnRenderer } from "@/lib/football/football-story";
 import { escapeHtml, notify, WEB_URL } from "@/lib/notify";
 import {
   YOUTUBE_RECONCILE_ABSENT_ID, YOUTUBE_UPLOAD_FAILED_STATUS, YOUTUBE_UPLOAD_RECONCILE_PATTERN, YOUTUBE_UPLOAD_SCHEDULED_STATUS,
@@ -121,7 +121,7 @@ async function announceManualSteps({ videoId, youtubeId }: ReconcileTarget) {
   const steps = [
     inPlaylist ? `Thêm vào danh sách phát: chạy workflow render với video_id = playlist:${owner.seriesId}` : "",
     "Đặt thumbnail trong YouTube Studio",
-    isFootballStory(owner) ? "" : "Đăng Short: lượt đăng này chưa xếp Short",
+    hasOwnRenderer(owner) ?"" : "Đăng Short: lượt đăng này chưa xếp Short",
   ];
   const bulletLines = steps.filter(Boolean).map((step) => `• ${step}`).join("\n");
   const link = `https://youtu.be/${youtubeId}`;

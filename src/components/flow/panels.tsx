@@ -8,7 +8,7 @@ import { AudioLines, Check, ChevronDown, Inbox, Wand2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { disconnectYoutubeAction, markPublishedAction, optimizeSeoAction, retryPublishAction, updateFlowSettingsAction, updateNarratorAction } from "@/app/actions";
 import { confirmMetadataPublish } from "@/lib/story/metadata-hold";
-import { isFootballStory } from "@/lib/football/football-story";
+import { hasOwnRenderer } from "@/lib/football/football-story";
 import { saveJobRoutesAction } from "@/app/studio/ai/actions";
 import { BrandIcon } from "@/components/brand-icons";
 import { PublicationLinks, Row } from "./publication-links";
@@ -358,7 +358,7 @@ function Seo({ data, tab }: PanelProps) {
   const model = data.video.progress?.steps.agent?.model;
   const score = hasSeoMeta(m) ? scoreMeta(m!, data.series.title) : null;
   const owner = { genre: data.series.genre, channel: data.youtube.channelKey };
-  const rewritable = !isFootballStory(owner);
+  const rewritable = !hasOwnRenderer(owner);
   const sections = (
     <>
       <Sec

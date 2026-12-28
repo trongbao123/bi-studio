@@ -12,6 +12,7 @@ import { metaPatchSql, metaWithoutKeysSql, sameHeldRevision } from "./video-meta
 import { studioAiPaused } from "@/lib/ai/studio-pause";
 import { HISTORY_GENRE } from "@/lib/story/history";
 import { notAwaitingUploadReconcile } from "@/lib/youtube-reconcile";
+import { DETECTIVE_CHANNEL_KEY, DETECTIVE_GENRE } from "@/lib/detective/detective-story";
 import { FOOTBALL_CHANNEL_KEY, FOOTBALL_GENRE, sharedPipelineSeries } from "@/lib/football/football-story";
 import { WEB_ARTIST_ITEM_PREFIX } from "@/lib/web-artist/constants/web-artist.constant";
 import { WebArtistItemStatus } from "@/lib/web-artist/enums/WebArtistItemStatus.enum";
@@ -169,15 +170,15 @@ export function notDispatchedRecently(now: Date) {
   return sql`coalesce((${videos.meta}->>'renderDispatchedAt')::timestamptz, 'epoch'::timestamptz) < ${cutoff}::timestamptz`;
 }
 
-/** Bộ không thuộc kênh bóng đá (xét cả thể loại lẫn khoá kênh, như `isFootballStory`). */
-const notFootballSeries = sql`(${series.genre} is distinct from ${FOOTBALL_GENRE} and ${series.channel} is distinct from ${FOOTBALL_CHANNEL_KEY})`;
+/** Bộ không có bộ dựng riêng (xét cả thể loại lẫn khoá kênh, như `hasOwnRenderer`). */
+const sharedRendererSeries = sql`(${series.genre} is distinct from ${FOOTBALL_GENRE} and ${series.channel} is distinct from ${FOOTBALL_CHANNEL_KEY} and ${series.genre} is distinct from ${DETECTIVE_GENRE} and ${series.channel} is distinct from ${DETECTIVE_CHANNEL_KEY})`;
 
-/** Video thường (không lịch sử, không bóng đá, không tập hợp, không đang sửa tay) — điều kiện chung của hàng đợi render job riêng. */
+/** Video thường (không lịch sử, không bóng đá hay trinh thám, không tập hợp, không đang sửa tay) — điều kiện chung của hàng đợi render job riêng. */
 const regularVideo = (includeCompilations = false) => {
   const singleOnly = includeCompilations ? undefined : sql`${videos.meta}->'compilation' is null`;
   const condition = and(
     sql`${series.genre} is distinct from ${HISTORY_GENRE}`,
-    notFootballSeries,
+    sharedRendererSeries,
     singleOnly,
     sql`${videos.meta}->'manualEditLease' is null`,
   );

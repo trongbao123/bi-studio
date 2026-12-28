@@ -24,7 +24,7 @@ import { DesktopTools } from "./desktop-tools";
 import { MetadataHoldNotice } from "@/components/flow/metadata-hold-notice";
 import { PanelActions } from "@/app/videos/hub-client";
 import { canOwnerApprove } from "@/lib/video-review";
-import { isFootballStory } from "@/lib/football/football-story";
+import { hasOwnRenderer, isFootballStory } from "@/lib/football/football-story";
 
 /** Canvas React Flow nạp lười, chỉ ở trình duyệt: JS của @xyflow không nằm trong gói đầu trang; trong lúc chờ hiện khung xương. */
 const FlowCanvas = dynamic(() => import("./flow-canvas"), {
@@ -242,7 +242,7 @@ function rerenderControls({ data, stale, baseIssues }: { data: FlowData; stale: 
   const football = isFootballStory(owner);
   const candidate = { ...owner, status: video.status, slimRewriting };
   const rerenderShown = canQuickRerender(candidate, stale);
-  const offersRerenderAdvice = stale && !football;
+  const offersRerenderAdvice = stale && !hasOwnRenderer(owner);
   const issues: Issue[] = offersRerenderAdvice
     ? [{ tone: "warn", text: "Video kẹt ở \"đang render\" — job có thể đã bị huỷ, bấm Render lại", card: "video" }, ...baseIssues]
     : baseIssues;

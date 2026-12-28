@@ -12,14 +12,14 @@ import { escapeHtml, notify } from "@/lib/notify";
 import {
   lifeBible, LIFE_GENRE, lifePilot, lifePremise, lifeStyle, LIFE_TARGET_WORDS, LIFE_TTS_VOICE, lifeVoiceStyle, pilotOutline,
 } from "@/lib/story/life";
-import { assertCommonWriting, FOOTBALL_CHANNEL_KEY, FOOTBALL_GENRE, isFootballStory } from "@/lib/football/football-story";
+import { assertCommonWriting, FOOTBALL_CHANNEL_KEY, FOOTBALL_GENRE, hasOwnRenderer } from "@/lib/football/football-story";
 import { historyBible, HISTORY_GENRE, historyPilot, historyPremise, historyStyle, HISTORY_TARGET_WORDS, topicOutline } from "@/lib/story/history";
 
 export async function newSeries(keys: string[]) {
   await loadSecrets(true);
   const all = await db().select().from(series).orderBy(asc(series.id));
   // Mẫu: bộ autopilot chạy chế độ tập (đang lên kênh) — bộ mới đi theo đúng nhịp đó.
-  const storyRows = all.filter((s) => !isFootballStory(s));
+  const storyRows = all.filter((s) => !hasOwnRenderer(s));
   const template = storyRows.find((s) => s.autopilot && s.episodeChapters > 0) ?? storyRows.find((s) => s.autopilot);
   console.log(`Mẫu cấu hình: ${template ? `#${template.id} ${template.title}` : "(không có — dùng mặc định)"}`);
   for (const key of keys) {

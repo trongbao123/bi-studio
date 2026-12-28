@@ -17,6 +17,7 @@ import { accessToken, channelOfVideo, getYoutubeAuth, noAngle } from "@/lib/yout
 import { companionMetadata, planCompanionHighlights, renderCompanionHighlight } from "./companion-export";
 import { downloadReleaseAsset, ensureRelease, uploadAsset } from "./release";
 import { publishReviewedShort, ShortReviewHeld } from "./short-publication";
+import { DETECTIVE_CHANNEL_KEY, DETECTIVE_GENRE } from "@/lib/detective/detective-story";
 import { FOOTBALL_CHANNEL_KEY, FOOTBALL_GENRE } from "@/lib/football/football-story";
 import { uploadVideo, YoutubeUploadNotStarted } from "./youtube";
 
@@ -24,12 +25,12 @@ type Companion = NonNullable<VideoMeta["companionShort"]>;
 type Clip = NonNullable<Companion["clips"]>[number];
 const state = sql`${videos.meta}->'companionShort'`;
 const sourceMatches = sql`${videos.status} IN ('ready', 'published') AND ${videos.youtubeVideoId} = ${state}->>'youtubeId' AND ${videos.assets}->>'long.mp4' = ${state}->>'sourceAssetId'`;
-/** Source and current export must both permit an automatic companion; football videos never get one. */
+/** Source and current export must both permit an automatic companion; football and detective videos never get one. */
 const automaticSourceAllowed = sql`NOT (${elderManualPublication}) AND NOT (${videos.meta} ? 'elderRewriteState')
   AND ${videos.meta}->>'slimRewriting' IS DISTINCT FROM 'true'
   AND (${videos.meta}->>'editorApprovalAssetId' IS NULL OR ${videos.meta}->>'editorApprovalAssetId' IS DISTINCT FROM ${videos.assets}->>'long.mp4')
   AND NOT EXISTS (SELECT 1 FROM ${chapters} JOIN ${series} ON ${series.id} = ${chapters.seriesId}
-    WHERE ${chapters.id} = ${videos.chapterId} AND (${series.channel} = ${FOOTBALL_CHANNEL_KEY} OR ${series.genre} = ${FOOTBALL_GENRE}))`;
+    WHERE ${chapters.id} = ${videos.chapterId} AND (${series.channel} = ${FOOTBALL_CHANNEL_KEY} OR ${series.genre} = ${FOOTBALL_GENRE} OR ${series.channel} = ${DETECTIVE_CHANNEL_KEY} OR ${series.genre} = ${DETECTIVE_GENRE}))`;
 const claimable = sql`(
   (${state}->>'status' = 'queued' AND coalesce((${state}->>'retryAt')::timestamptz, now()) <= now())
   OR (${state}->>'status' = 'preparing' AND (${state}->>'startedAt')::timestamptz < now() - interval '2 hours')

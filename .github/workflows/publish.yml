@@ -6,7 +6,7 @@ on:
         description: "ID video cần đăng lại lên YouTube"
         required: true
 permissions:
-  contents: read
+  contents: write # release nháp chỉ hiện với quyền ghi; thiếu thì không tải được ảnh bìa
 concurrency:
   group: publish-${{ inputs.video_id }}
 jobs:

@@ -9,7 +9,7 @@ import { QcHoldNotice } from "../video-panel";
 import type { VideoDetail } from "./load-video-detail";
 import { describeReviewExtras } from "./video-detail";
 import { FootballReviewNote } from "@/components/football-review-note";
-import { isFootballStory } from "@/lib/football/football-story";
+import { hasOwnRenderer } from "@/lib/football/football-story";
 
 /** Công cụ đã có nút riêng trong hộp Việc của bạn nên không lặp ở thẻ công cụ. */
 const OWNER_BOX_TOOLS = ["rerender"] as const;
@@ -35,7 +35,7 @@ export async function ReviewExtras({ detail, hold }: ReviewExtrasProps) {
   const hasExport = Boolean(longAssetId);
   const candidate = { ...owner, hasExport, status: card.status, uploadStatus: card.uploadStatus, youtubeVideoId: card.youtubeVideoId, slimRewriting, life };
   const tools = availableVideoTools(candidate);
-  const football = isFootballStory(owner);
+  const ownRenderer = hasOwnRenderer(owner);
   const { elderOpeningWarning, editableChapter, scriptIssues } = panel;
   const isCompilation = Boolean(card.compilation);
   const extras = describeReviewExtras({ status: card.status, isCompilation, slimRewriting, elderOpeningWarning, editableChapter, scriptIssues, canApprove, tools });
@@ -58,7 +58,7 @@ export async function ReviewExtras({ detail, hold }: ReviewExtrasProps) {
       <MetadataHoldNotice issues={panel.metadataIssues} />
       {detail.football && <FootballReviewNote review={detail.football} />}
       {extras.showHold && <QcHoldNotice hold={hold} canJump={hasExport} />}
-      {extras.showFeedback && !football && <OwnerFeedback chapterId={panel.chapterId} />}
+      {extras.showFeedback && !ownRenderer && <OwnerFeedback chapterId={panel.chapterId} />}
       {extras.showTools && (
         <details className="rounded-2xl border border-border-strong bg-panel p-4">
           <summary className="cursor-pointer text-base font-bold">Thêm công cụ duyệt</summary>

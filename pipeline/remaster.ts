@@ -20,6 +20,7 @@ import { duration, ffmpeg } from "./ffmpeg";
 import { metadataHold } from "./life-meta-hold";
 import { radioQcContext } from "./radio-qc-context";
 import { canonicalLongAssetName, downloadReleaseAsset, ensureRelease, uploadAsset } from "./release";
+import { DETECTIVE_PIPELINE_MESSAGE, isDetectiveStory } from "@/lib/detective/detective-story";
 import { FOOTBALL_CHANNEL_KEY, isFootballStory } from "@/lib/football/football-story";
 
 const LONG_ASSET = "long.mp4";
@@ -41,6 +42,10 @@ export async function remasterVideo(videoId: number): Promise<void> {
   if (!assetId) throw new Error(`Video #${videoId} chưa có ${LONG_ASSET} trên release.`);
   const [c] = await db().select().from(chapters).where(eq(chapters.id, v.chapterId));
   const [s] = await db().select().from(series).where(eq(series.id, c.seriesId));
+  if (isDetectiveStory(s)) {
+    throw new Error(`Video #${videoId}: ${DETECTIVE_PIPELINE_MESSAGE}`);
+  }
+
   const channel = s.channel === "lich-su" ? "lich-su" : "chuyen-doi";
   const policyChannel = isFootballStory(s) ? FOOTBALL_CHANNEL_KEY : channel;
 

@@ -1,4 +1,4 @@
-import { isFootballStory } from "@/lib/football/football-story";
+import { hasOwnRenderer, isFootballStory } from "@/lib/football/football-story";
 import type { VideoPanelData } from "@/lib/studio";
 import { canOwnerApprove, REVIEW_STATUSES } from "@/lib/video-review";
 import { readFootballReviews } from "@/../pipeline/football-review";
@@ -23,7 +23,7 @@ export async function decidePanelActions(panel: VideoPanelData) {
   const failedUpload = video.status === REPUBLISH_VIDEO_STATUS && video.uploadStatus === FAILED_UPLOAD_STATUS;
   const canRepublish = failedUpload && !published && !expired;
   const awaitsOwner = REVIEW_STATUSES.includes(video.status);
-  const rewritable = !football && !editableChapter && !video.compilation;
+  const rewritable = !hasOwnRenderer(owner) && !editableChapter && !video.compilation;
   const offersFeedback = awaitsOwner && rewritable;
 
   return { owner, review, canApprove, discards, canRepublish, offersFeedback, published };

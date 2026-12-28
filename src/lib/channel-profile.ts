@@ -2,6 +2,7 @@
  * Hồ sơ nội dung theo kênh: mỗi kênh một ngách (kênh gốc = tiên hiệp, "chuyen-doi" = chuyện đời / tâm lý).
  * Những chỗ chữ cố định kiểu tiên hiệp (hashtag, tên playlist, câu kêu gọi) đọc từ đây thay vì viết cứng.
  */
+import { DETECTIVE_CHANNEL_KEY } from "@/lib/detective/detective-story";
 import { FOOTBALL_CHANNEL_KEY } from "@/lib/football/football-story";
 
 export type ChannelProfile = {
@@ -64,6 +65,15 @@ const PROFILES: Record<string, ChannelProfile> = {
     publishHourUtc: 13,
     cadence: "bản tin sáng và tối mỗi ngày",
     youtubeTitle: "Bóng Đá Cà Khịa",
+  },
+  [DETECTIVE_CHANNEL_KEY]: {
+    playlistLabel: "Truyện Trinh Thám Audio",
+    hashtags: ["#TruyenTrinhTham", "#TrinhTham", "#PhaAn"],
+    shortHashtags: ["#shorts", "#trinhtham", "#phaan"],
+    publishEveryDays: 1,
+    publishHourUtc: 14,
+    cadence: "vụ án mới mỗi đêm",
+    youtubeTitle: "Trinh Thám Nửa Đêm",
   },
 };
 

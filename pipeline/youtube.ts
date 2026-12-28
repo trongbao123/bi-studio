@@ -19,7 +19,8 @@ import { Tracker } from "./progress";
 import { isLifeStory } from "@/lib/story/life";
 import { METADATA_HOLD_REASON } from "@/lib/story/metadata-hold";
 import { keepOrNextSlot } from "./schedule";
-import { isFootballStory, type StoryOwner } from "@/lib/football/football-story";
+import { DETECTIVE_OWNER_ONLY_MESSAGE, isDetectiveStory } from "@/lib/detective/detective-story";
+import { hasOwnRenderer, isFootballStory, type StoryOwner } from "@/lib/football/football-story";
 import { FOOTBALL_OWNER_ONLY_MESSAGE, FOOTBALL_PUBLISH_EXPIRED_MESSAGE } from "@/lib/football/constants/publication.constant";
 import { footballTags } from "@/lib/football/youtube-meta";
 import { videoOwnerColumns } from "@/lib/video-owner-columns";
@@ -136,7 +137,7 @@ export async function autoPublishEligible(videoId: number, currentQc?: typeof vi
     return false;
   }
 
-  if (isFootballStory(row)) {
+  if (hasOwnRenderer(row)) {
     return false;
   }
 
@@ -262,6 +263,10 @@ async function assertContentPublishable({ video, ownerPublication }: ReservedUpl
   if (!ownerPublication && isFootballStory(owner)) {
     throw new Error(FOOTBALL_OWNER_ONLY_MESSAGE);
   }
+
+  if (!ownerPublication && isDetectiveStory(owner)) {
+    throw new Error(DETECTIVE_OWNER_ONLY_MESSAGE);
+  }
 }
 
 /** Release declined reservations while preserving their rendered assets and status. */
@@ -301,7 +306,7 @@ interface UploadTagSource {
 }
 
 function uploadTags({ owner, tags, life, publicationChannel }: UploadTagSource): string[] {
-  if (isFootballStory(owner)) {
+  if (hasOwnRenderer(owner)) {
     return footballTags(tags);
   }
 
@@ -360,7 +365,7 @@ export async function publishToYoutube(videoId: number, files: YoutubePublicatio
     const upload = { file: files.long, title: noAngle(meta.title), description: noAngle(meta.description), tags, publishAt };
     const id = await uploadVideo(token, upload, markBeforeTransfer({ videoId, receipt }));
     // Lưu id ngay: lỗi ở bước sau cũng không upload trùng lần nữa.
-    const companion = publishAt ? { meta: companionMeta(queueCompanion(files.longAssetId, id, tags)) } : {};
+    const companion = publishAt && !hasOwnRenderer(ser) ?{ meta: companionMeta(queueCompanion(files.longAssetId, id, tags)) } : {};
 
     receipt.row = { youtubeVideoId: id, youtubeUrl: `https://youtu.be/${id}`, publishAt: publishAt ?? new Date(), ...companion };
     await writeUploadState({ videoId, patch: { ...receipt.row, uploadError: null } });

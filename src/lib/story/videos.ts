@@ -8,7 +8,7 @@ import { studioAiPaused } from "@/lib/ai/studio-pause";
 import { db } from "@/db";
 import { chapters, series, videos } from "@/db/schema";
 import { newVideoFormat } from "./visual-format";
-import { isFootballStory } from "@/lib/football/football-story";
+import { hasOwnRenderer } from "@/lib/football/football-story";
 import { isAwaitingWebText } from "@/lib/web-text/records";
 import { withReservedTransaction } from "@/db/transaction";
 import { metaWithoutKeysSql } from "@/../pipeline/video-meta";
@@ -59,7 +59,7 @@ async function queueReleasedOrNewVideo({ chapterId, connection }: ApprovedChapte
 
 /**
  * Chọn định dạng hình theo bộ truyện lúc chương vào hàng dựng.
- * Chương bóng đá chỉ giữ một video và không bao giờ gọi bộ dựng chung.
+ * Chương bóng đá và trinh thám chỉ giữ một video và không bao giờ gọi bộ dựng chung.
  */
 async function insertQueuedVideo(chapterId: number, connection = db()): Promise<QueuedVideo> {
   const [owner] = await connection.select({ channel: series.channel, genre: series.genre, elderHeld: sql<boolean>`exists (select 1 from videos held where held.chapter_id=${chapterId} and held.meta->>'slimRewriting'='true' and held.meta->>'elderRewriteState' in ('pending','generating','awaiting_approval','conflict','failed'))` })
@@ -72,8 +72,8 @@ async function insertQueuedVideo(chapterId: number, connection = db()): Promise<
     throw new Error("Truyện đang chờ viết lại hoặc chờ chủ kênh duyệt bản tuổi già.");
   }
 
-  const football = isFootballStory(owner);
-  const [existing] = football ? await connection.select({ id: videos.id }).from(videos).where(eq(videos.chapterId, chapterId)) : [];
+  const ownRenderer = hasOwnRenderer(owner);
+  const [existing] = ownRenderer ? await connection.select({ id: videos.id }).from(videos).where(eq(videos.chapterId, chapterId)) : [];
   if (existing) {
     return { videoId: existing.id, dispatchRequired: false };
   }
@@ -81,7 +81,7 @@ async function insertQueuedVideo(chapterId: number, connection = db()): Promise<
   const visualFormat = newVideoFormat(owner);
   const [v] = await connection.insert(videos).values({ chapterId, visualFormat }).returning({ id: videos.id });
 
-  return { videoId: v.id, dispatchRequired: !football };
+  return { videoId: v.id, dispatchRequired: !ownRenderer };
 }
 
 /**

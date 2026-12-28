@@ -5,7 +5,7 @@ import { channelName } from "@/lib/channel-filter";
 import type { StoryRow } from "@/lib/story-flow/board";
 import { Urgency } from "@/lib/story-flow/enums/Urgency.enum";
 import type { SeriesCard } from "@/lib/studio";
-import { isFootballStory } from "@/lib/football/football-story";
+import { hasOwnRenderer } from "@/lib/football/football-story";
 import { WORD_COUNT_FORMAT } from "./constants/stories.constant";
 import { ProgressBucket } from "./enums/ProgressBucket.enum";
 import { coverUrlOf, nextTaskOf, progressOf, type SeriesInsight } from "./shelf-view";
@@ -68,10 +68,10 @@ function idleTextOf(total: number): string {
  * @param props - các chương của bộ
  * @returns hàng việc
  */
-function NextTask(props: { rows: StoryRow[]; total: number; seriesId: number; football: boolean }) {
+function NextTask(props: { rows: StoryRow[]; total: number; seriesId: number; ownRenderer: boolean }) {
   const task = nextTaskOf(props.rows);
   const text = task?.text ?? idleTextOf(props.total);
-  const needsPlan = props.total === 0 && !props.football;
+  const needsPlan = props.total === 0 && !props.ownRenderer;
   const action = task?.action ?? (needsPlan ? { label: "Lên dàn ý", href: `/series/${props.seriesId}` } : null);
   const isUrgent = props.rows.some((row) => row.flow.urgency === Urgency.Urgent);
 
@@ -112,7 +112,7 @@ export function ShelfCard(props: ShelfCardProps) {
   const { card, rows, insight } = props;
   const progress = progressOf(rows);
   const autoWriteText = `Tự viết ${card.chaptersPerDay} chương mỗi ngày`;
-  const football = isFootballStory(card);
+  const ownRenderer = hasOwnRenderer(card);
 
   return (
     <article className="st-book">
@@ -126,7 +126,7 @@ export function ShelfCard(props: ShelfCardProps) {
         {rows.length > 0 && <ProgressBar progress={progress} total={rows.length} />}
       </div>
       <div className="st-bottom">
-        <NextTask rows={rows} total={card.total} seriesId={card.id} football={football} />
+        <NextTask rows={rows} total={card.total} seriesId={card.id} ownRenderer={ownRenderer} />
         <div className="st-bfoot">
           <span className="st-auto" data-on={card.autopilot}><i aria-hidden="true" />{autoWriteText}<b>{card.autopilot ? "đang bật" : "đang tắt"}</b></span>
           <SeriesPauseControl seriesId={card.id} autopilot={card.autopilot} />

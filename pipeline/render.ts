@@ -91,7 +91,7 @@ import { castChunkFile, dropStaleTts, fileSafe, MAX_TTS_CHARS, markTts, ttsChunk
 import { kaggleTtsEngine, prefetchKaggleTts, ttsHost, whisperAlignEnabled, withAlignedCues } from "./tts-kaggle";
 import { imageCount, isEpisodeOpener, planChapterScenes, planShots } from "./episode-plan";
 import { HISTORY_IVOI_VOICE, isHistoryStory } from "@/lib/story/history";
-import { assertCommonWriting, FOOTBALL_PIPELINE_MESSAGE, isFootballStory } from "@/lib/football/football-story";
+import { assertCommonWriting, ownRendererMessage } from "@/lib/football/football-story";
 import { videoOwnerColumns } from "@/lib/video-owner-columns";
 import { isLifeStory, LIFE_IMAGE_SECONDS, lifeLengthVariant, LIFE_MAX_IMAGES, LIFE_TTS_VOICE_FEMALE } from "@/lib/story/life";
 import { OPENER_CLIPS, OPENER_SEGMENT_BUDGET } from "./i2v-plan";
@@ -2171,8 +2171,9 @@ export async function renderVideo(videoId: number, admission: RenderAdmission = 
   }
 
   const [s] = await db().select().from(series).where(eq(series.id, c.seriesId));
-  if (isFootballStory(s)) {
-    throw new Error(`Video #${videoId}: ${FOOTBALL_PIPELINE_MESSAGE}`);
+  const ownRenderer = ownRendererMessage(s);
+  if (ownRenderer) {
+    throw new Error(`Video #${videoId}: ${ownRenderer}`);
   }
 
   if (isLifeStory(s)) {
