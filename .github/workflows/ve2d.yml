@@ -1,0 +1,68 @@
+name: ve2d
+# Dựng video 2D (kênh trinh thám): 16 máy vẽ song song, 1 máy trộn tiếng, 1 máy ghép.
+# Phân cảnh, giọng và nhạc nằm trong release NHÁP ghi ở ve2d/job.json (người ngoài repo không thấy); video xong cũng về đó.
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat-VE2D]
+    paths: ["ve2d/job.json"]
+permissions:
+  contents: write
+concurrency:
+  group: ve2d
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  CHROME: /usr/bin/google-chrome
+  PW: /tmp/pw/node_modules/playwright-core
+defaults:
+  run:
+    working-directory: ve2d
+jobs:
+  hinh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      matrix:
+        may: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-ffmpeg
+      - run: npm i --silent --no-audit --no-fund --prefix /tmp/pw playwright-core@1.65.1
+      - run: |
+          gh release download "$(jq -r .release job.json)" -p du-lieu.tgz
+          tar xzf du-lieu.tgz
+          mkdir -p font && cp ../pipeline/fonts/BeVietnamPro-Bold.ttf font/
+          node nenxem.js
+      - env:
+          MAY: ${{ matrix.may }}
+        run: |
+          bash dung-doan.sh "$MAY" 16 "$(jq -r .seconds job.json)"
+          tar cf "hinh-$MAY.tar" seg
+          gh release upload "$(jq -r .release job.json)" "hinh-$MAY.tar" --clobber
+  tieng:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-ffmpeg
+      - run: |
+          release=$(jq -r .release job.json)
+          gh release download "$release" -p am-thanh.tar
+          tar xf am-thanh.tar
+          bash tron-tieng.sh "$(jq -r .seconds job.json)"
+          gh release upload "$release" tieng.m4a --clobber
+  ghep:
+    needs: [hinh, tieng]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-ffmpeg
+      - run: |
+          release=$(jq -r .release job.json)
+          gh release download "$release" -p 'hinh-*.tar' -p tieng.m4a
+          for part in hinh-*.tar; do tar xf "$part"; done
+          bash ghep.sh 64 "$(jq -r .seconds job.json)"
+          ls -la video.mp4
+          gh release upload "$release" video.mp4 --clobber
