@@ -365,7 +365,7 @@ export async function publishToYoutube(videoId: number, files: YoutubePublicatio
     const upload = { file: files.long, title: noAngle(meta.title), description: noAngle(meta.description), tags, publishAt };
     const id = await uploadVideo(token, upload, markBeforeTransfer({ videoId, receipt }));
     // Lưu id ngay: lỗi ở bước sau cũng không upload trùng lần nữa.
-    const companion = publishAt && !hasOwnRenderer(ser) ?{ meta: companionMeta(queueCompanion(files.longAssetId, id, tags)) } : {};
+    const companion = publishAt && !hasOwnRenderer(ser) ? { meta: companionMeta(queueCompanion(files.longAssetId, id, tags)) } : {};
 
     receipt.row = { youtubeVideoId: id, youtubeUrl: `https://youtu.be/${id}`, publishAt: publishAt ?? new Date(), ...companion };
     await writeUploadState({ videoId, patch: { ...receipt.row, uploadError: null } });
