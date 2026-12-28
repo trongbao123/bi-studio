@@ -27,6 +27,7 @@ jobs:
         may: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
     steps:
       - uses: actions/checkout@v4
+      - run: bash tai-ffmpeg.sh
       - uses: ./.github/actions/setup-ffmpeg
       - run: npm i --silent --no-audit --no-fund --prefix /tmp/pw playwright-core@1.65.1
       - run: |
@@ -45,6 +46,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - run: bash tai-ffmpeg.sh
       - uses: ./.github/actions/setup-ffmpeg
       - run: |
           release=$(jq -r .release job.json)
@@ -58,6 +60,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - run: bash tai-ffmpeg.sh
       - uses: ./.github/actions/setup-ffmpeg
       - run: |
           release=$(jq -r .release job.json)
