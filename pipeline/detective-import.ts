@@ -5,6 +5,7 @@ import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { chapters, series, videos } from "@/db/schema";
 import { withReservedTransaction } from "@/db/transaction";
+import { exitWhenUsageSettled } from "@/lib/ai/job-usage";
 import { channelProfile } from "@/lib/channel-profile";
 import { QC_CRITERIA, type QcCriterion } from "@/lib/crew/qc-types";
 import { DETECTIVE_CHANNEL_KEY, DETECTIVE_GENRE } from "@/lib/detective/detective-story";
@@ -154,7 +155,7 @@ interface RenderedRelease {
   assets: ReleaseAsset[];
 }
 
-async function findReleaseWithDrafts({ repo, tag }: { repo: string; tag: string }): Promise<RenderedRelease> {
+async function requireRenderedRelease({ repo, tag }: { repo: string; tag: string }): Promise<RenderedRelease> {
   const endpoint = `repos/${repo}/releases?per_page=100`;
   const { stdout } = await run("gh", ["api", "--paginate", endpoint, "--jq", ALL_RELEASES_FILTER], { maxBuffer: RELEASE_LIST_MAX_BYTES });
   const lines = stdout.split("\n").filter(Boolean);
@@ -187,7 +188,7 @@ async function importFromManifest(file: string): Promise<void> {
   const text = await readFile(file, "utf8");
   const content: unknown = JSON.parse(text);
   const manifest = parseDetectiveManifest(content);
-  const release = await findReleaseWithDrafts({ repo, tag: manifest.release });
+  const release = await requireRenderedRelease({ repo, tag: manifest.release });
   const assets = pickDetectiveAssets(release.assets);
 
   await loadSecrets(true);
@@ -202,10 +203,10 @@ const [, entryFile = "", manifestFile = ""] = process.argv;
 const entryPath = entryFile.replaceAll("\\", "/");
 if (entryPath.endsWith("/detective-import.ts")) {
   importFromManifest(manifestFile).then(
-    () => process.exit(0),
+    () => exitWhenUsageSettled(0),
     (error: unknown) => {
       console.error(error);
-      process.exit(1);
+      void exitWhenUsageSettled(1);
     },
   );
 }
