@@ -421,5 +421,5 @@ const pauseCalls = pauses.map(pauseCall);
 const closingAt = round(episode.het - CLOSING_SECONDS);
 const calls = [...sceneCalls, ...pauseCalls, `KET(${closingAt});`];
 const body = calls.join("\n");
-fs.writeFileSync("canh9.js", `HET=${episode.het};C.length=0;\n${body}\nC.sort((p,q)=>p[0]-q[0]);\n`);
+fs.writeFileSync("canh9.js", `HET=${episode.het};C.length=0;\n${body}\nC.sort((p,q)=>p[0]-q[0]);C[0][0]=0;\n`); // Lời vào sau vài khung hình: cảnh đầu phải có từ giây 0.
 console.log(`${scenes.length} cảnh, ${captions.length} dòng phụ đề`);
