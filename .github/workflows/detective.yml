@@ -7,14 +7,10 @@ on:
       video_id:
         description: "Mã video trinh thám, hoặc thu-<tên> để chạy thử từ kich-ban.txt trên release nháp cùng tên"
         required: true
-  # TẠM: chạy thử trước khi gộp, gỡ cùng ve2d/thu.json.
-  push:
-    branches: [feat-DETECTIVE-AUTO]
-    paths: ["ve2d/thu.json"]
 permissions:
   contents: write
 concurrency:
-  group: detective-${{ inputs.video_id || github.ref_name }}
+  group: detective-${{ inputs.video_id }}
   cancel-in-progress: false
 env:
   GH_TOKEN: ${{ github.token }}
@@ -30,12 +26,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
-      video_id: ${{ steps.ma.outputs.video_id }}
       co_viec: ${{ steps.nhan.outputs.co_viec }}
       khoa: ${{ steps.nhan.outputs.khoa }}
       tag: ${{ steps.nhan.outputs.tag }}
     env: &ai
-      VIDEO_ID: ${{ inputs.video_id || needs.ke-hoach.outputs.video_id }}
+      VIDEO_ID: ${{ inputs.video_id }}
       EPISODE_KEY: ${{ needs.ke-hoach.outputs.khoa }}
       TAG: ${{ needs.ke-hoach.outputs.tag }}
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
@@ -54,13 +49,8 @@ jobs:
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
     steps:
       - uses: actions/checkout@v4
-      - id: ma
-        env:
-          ASKED_ID: ${{ inputs.video_id }}
-        run: |
-          id="${ASKED_ID:-$(jq -r '.video_id // empty' thu.json)}"
-          [[ "$id" =~ ^([1-9][0-9]*|thu(-[a-z0-9]+)+)$ ]] || { echo "Mã video sai khuôn"; exit 1; }
-          echo "video_id=$id" >> "$GITHUB_OUTPUT"
+      - run: |
+          [[ "$VIDEO_ID" =~ ^([1-9][0-9]*|thu(-[a-z0-9]+)+)$ ]] || { echo "Mã video sai khuôn"; exit 1; }
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: pnpm }
@@ -69,8 +59,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
         working-directory: .
       - id: nhan
-        env:
-          VIDEO_ID: ${{ steps.ma.outputs.video_id }}
         run: pnpm exec tsx pipeline/detective/step.ts nhan-viec
         working-directory: .
   giong:
@@ -192,7 +180,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      VIDEO_ID: ${{ inputs.video_id || needs.ke-hoach.outputs.video_id }}
+      VIDEO_ID: ${{ inputs.video_id }}
       EPISODE_KEY: ${{ needs.ke-hoach.outputs.khoa }}
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
       NEEDS: ${{ toJSON(needs) }}
