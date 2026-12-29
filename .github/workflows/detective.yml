@@ -1,0 +1,207 @@
+name: detective
+# Kênh trinh thám: từ chương đã duyệt tới video chờ duyệt. Không bao giờ đăng.
+# Mỗi máy đọc và cất kết quả ở release NHÁP của tập, tên file mang khoá nội dung: chạy lại thì phần đã xong được bỏ qua.
+on:
+  workflow_dispatch:
+    inputs:
+      video_id:
+        description: "Mã video trinh thám, hoặc thu-<tên> để chạy thử từ kich-ban.txt trên release nháp cùng tên"
+        required: true
+  # TẠM: chạy thử trước khi gộp, gỡ cùng ve2d/thu.json.
+  push:
+    branches: [feat-DETECTIVE-AUTO]
+    paths: ["ve2d/thu.json"]
+permissions:
+  contents: write
+concurrency:
+  group: detective-${{ inputs.video_id || github.ref_name }}
+  cancel-in-progress: false
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+  CHROME: /usr/bin/google-chrome
+  PW: /tmp/pw/node_modules/playwright-core
+defaults:
+  run:
+    working-directory: ve2d
+jobs:
+  ke-hoach:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      video_id: ${{ steps.ma.outputs.video_id }}
+      co_viec: ${{ steps.nhan.outputs.co_viec }}
+      khoa: ${{ steps.nhan.outputs.khoa }}
+      tag: ${{ steps.nhan.outputs.tag }}
+    env: &ai
+      VIDEO_ID: ${{ inputs.video_id || needs.ke-hoach.outputs.video_id }}
+      EPISODE_KEY: ${{ needs.ke-hoach.outputs.khoa }}
+      TAG: ${{ needs.ke-hoach.outputs.tag }}
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      SECRETS_KEY: ${{ secrets.SECRETS_KEY }}
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      CLAUDE_CODE_OAUTH_TOKEN_2: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_2 }}
+      CLAUDE_CODE_OAUTH_TOKEN_3: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_3 }}
+      CODEX_AUTH_JSON: ${{ secrets.CODEX_AUTH_JSON }}
+      CODEX_TEXT_AUTH_JSON: ${{ secrets.CODEX_TEXT_AUTH_JSON }}
+      GROK_AUTH_JSON: ${{ secrets.GROK_AUTH_JSON }}
+      GOOGLE_CLOUD_PROJECT: ${{ vars.GOOGLE_CLOUD_PROJECT }}
+      GEMINI_OAUTH_CREDS: ${{ secrets.GEMINI_OAUTH_CREDS }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: ma
+        env:
+          ASKED_ID: ${{ inputs.video_id }}
+        run: |
+          id="${ASKED_ID:-$(jq -r '.video_id // empty' thu.json)}"
+          [[ "$id" =~ ^([1-9][0-9]*|thu(-[a-z0-9]+)+)$ ]] || { echo "Mã video sai khuôn"; exit 1; }
+          echo "video_id=$id" >> "$GITHUB_OUTPUT"
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - uses: ./.github/actions/setup-ai-cli
+        with: { agy-oauth-token: "${{ secrets.AGY_OAUTH_TOKEN }}" }
+      - run: pnpm install --frozen-lockfile
+        working-directory: .
+      - id: nhan
+        env:
+          VIDEO_ID: ${{ steps.ma.outputs.video_id }}
+        run: pnpm exec tsx pipeline/detective/step.ts nhan-viec
+        working-directory: .
+  giong:
+    needs: ke-hoach
+    if: needs.ke-hoach.outputs.co_viec == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        may: [0, 1, 2, 3, 4, 5, 6, 7]
+    env:
+      EPISODE_KEY: ${{ needs.ke-hoach.outputs.khoa }}
+      TAG: ${{ needs.ke-hoach.outputs.tag }}
+      MAY: ${{ matrix.may }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: co
+        run: |
+          if bash co-file.sh "am-thanh-$EPISODE_KEY.tgz" "giong-$EPISODE_KEY-$MAY.tgz"; then echo "xong=true" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.co.outputs.xong != 'true'
+        uses: ./.github/actions/setup-vieneu
+      - if: steps.co.outputs.xong != 'true'
+        run: bash chay.sh "giong-$MAY" "Thu giọng" bash thu-phan.sh "$MAY" 8
+  canh:
+    needs: [ke-hoach, giong]
+    runs-on: ubuntu-latest
+    timeout-minutes: 85
+    env: *ai
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash tai-ffmpeg.sh
+      - uses: ./.github/actions/setup-ffmpeg
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - uses: ./.github/actions/setup-ai-cli
+        with: { agy-oauth-token: "${{ secrets.AGY_OAUTH_TOKEN }}" }
+      - run: pnpm install --frozen-lockfile
+        working-directory: .
+      - run: npm i --silent --no-audit --no-fund --prefix /tmp/pw playwright-core@1.65.1
+      - run: bash chay.sh canh "Ghép giọng" bash lay-giong.sh
+      - run: pnpm exec tsx pipeline/detective/step.ts kiem-giong
+        working-directory: .
+      - run: pnpm exec tsx pipeline/detective/step.ts chia-canh
+        working-directory: .
+      - run: bash chay.sh canh "Xếp cảnh" bash xep-canh.sh
+      - run: pnpm exec tsx pipeline/detective/step.ts bat-dau-ve
+        working-directory: .
+  hinh:
+    needs: [ke-hoach, canh]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        may: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    env:
+      EPISODE_KEY: ${{ needs.ke-hoach.outputs.khoa }}
+      TAG: ${{ needs.ke-hoach.outputs.tag }}
+      MAY: ${{ matrix.may }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: co
+        run: |
+          if bash co-file.sh "hinh-$EPISODE_KEY-$MAY.tar"; then echo "xong=true" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.co.outputs.xong != 'true'
+        run: bash tai-ffmpeg.sh
+      - if: steps.co.outputs.xong != 'true'
+        uses: ./.github/actions/setup-ffmpeg
+      - if: steps.co.outputs.xong != 'true'
+        run: npm i --silent --no-audit --no-fund --prefix /tmp/pw playwright-core@1.65.1
+      - if: steps.co.outputs.xong != 'true'
+        run: bash chay.sh "hinh-$MAY" "Vẽ hình" bash ve-phan.sh "$MAY" 16
+  tieng:
+    needs: [ke-hoach, canh]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      EPISODE_KEY: ${{ needs.ke-hoach.outputs.khoa }}
+      TAG: ${{ needs.ke-hoach.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: co
+        run: |
+          if bash co-file.sh "tieng-$EPISODE_KEY.m4a"; then echo "xong=true" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.co.outputs.xong != 'true'
+        run: bash tai-ffmpeg.sh
+      - if: steps.co.outputs.xong != 'true'
+        uses: ./.github/actions/setup-ffmpeg
+      - if: steps.co.outputs.xong != 'true'
+        run: bash chay.sh tieng "Trộn tiếng" bash tron-tap.sh
+  xong:
+    needs: [ke-hoach, hinh, tieng]
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    env: *ai
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash tai-ffmpeg.sh
+      - uses: ./.github/actions/setup-ffmpeg
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - uses: ./.github/actions/setup-ai-cli
+        with: { agy-oauth-token: "${{ secrets.AGY_OAUTH_TOKEN }}" }
+      - run: pnpm install --frozen-lockfile
+        working-directory: .
+      - run: npm i --silent --no-audit --no-fund --prefix /tmp/pw playwright-core@1.65.1
+      - run: bash chay.sh xong "Ghép video" bash ghep-tap.sh 64
+      - run: pnpm exec tsx pipeline/detective/step.ts viet-chu
+        working-directory: .
+      - run: bash chay.sh xong "Vẽ ảnh bìa" node bia.js chu.json
+      - run: pnpm exec tsx pipeline/detective/step.ts dua-len
+        working-directory: .
+  bao-hong:
+    needs: [ke-hoach, giong, canh, hinh, tieng, xong]
+    if: always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      VIDEO_ID: ${{ inputs.video_id || needs.ke-hoach.outputs.video_id }}
+      EPISODE_KEY: ${{ needs.ke-hoach.outputs.khoa }}
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      NEEDS: ${{ toJSON(needs) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+        working-directory: .
+      - run: pnpm exec tsx pipeline/detective/step.ts bao-hong
+        working-directory: .

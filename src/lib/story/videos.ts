@@ -3,11 +3,13 @@ import { currentElderReviewCopy } from "./life-elder-review-copy";
 import { approvalBlockedReason } from "./history";
 import { LIFE_ELDER_RENDER_FAILED_STATUS, LIFE_ELDER_UNCLAIMED_STATUS, LIFE_ELDER_ASSET_LOCK_NAMESPACE, LIFE_ELDER_REWRITE_QUEUE_LOCK } from "./constants/life-elder-rewrite.constant";
 import { LifeElderRewriteState } from "./enums/LifeElderRewriteState.enum";
-import { and, eq, sql } from "drizzle-orm";
+import { ChapterVideoStatus } from "./enums/ChapterVideoStatus.enum";
+import { and, eq, lte, sql } from "drizzle-orm";
 import { studioAiPaused } from "@/lib/ai/studio-pause";
 import { db } from "@/db";
 import { chapters, series, videos } from "@/db/schema";
 import { newVideoFormat } from "./visual-format";
+import { canResumeDetective, DETECTIVE_DISPATCH_MESSAGE, isDetectiveStory } from "@/lib/detective/detective-story";
 import { hasOwnRenderer } from "@/lib/football/football-story";
 import { isAwaitingWebText } from "@/lib/web-text/records";
 import { withReservedTransaction } from "@/db/transaction";
@@ -38,6 +40,12 @@ interface QueueVideoApproval {
  */
 export async function queueVideo(chapterId: number, _approval: QueueVideoApproval) {
   const approvedVideo = await queueOwnerApprovedChapter(chapterId);
+  if (approvedVideo.dispatchRequired && approvedVideo.isDetective) {
+    await dispatchDetective(approvedVideo.videoId);
+
+    return approvedVideo.videoId;
+  }
+
   if (approvedVideo.dispatchRequired && !(await studioAiPaused().catch(() => true))) await dispatchRender(approvedVideo.videoId);
 
   return approvedVideo.videoId;
@@ -59,7 +67,8 @@ async function queueReleasedOrNewVideo({ chapterId, connection }: ApprovedChapte
 
 /**
  * Chọn định dạng hình theo bộ truyện lúc chương vào hàng dựng.
- * Chương bóng đá và trinh thám chỉ giữ một video và không bao giờ gọi bộ dựng chung.
+ * Chương bóng đá và trinh thám chỉ giữ một video và không bao giờ gọi bộ dựng chung;
+ * trinh thám gọi bộ dựng 2D riêng, bóng đá chưa gọi gì.
  */
 async function insertQueuedVideo(chapterId: number, connection = db()): Promise<QueuedVideo> {
   const [owner] = await connection.select({ channel: series.channel, genre: series.genre, elderHeld: sql<boolean>`exists (select 1 from videos held where held.chapter_id=${chapterId} and held.meta->>'slimRewriting'='true' and held.meta->>'elderRewriteState' in ('pending','generating','awaiting_approval','conflict','failed'))` })
@@ -73,15 +82,58 @@ async function insertQueuedVideo(chapterId: number, connection = db()): Promise<
   }
 
   const ownRenderer = hasOwnRenderer(owner);
+  const isDetective = isDetectiveStory(owner);
   const [existing] = ownRenderer ? await connection.select({ id: videos.id }).from(videos).where(eq(videos.chapterId, chapterId)) : [];
   if (existing) {
-    return { videoId: existing.id, dispatchRequired: false };
+    const dispatchRequired = isDetective && await requeueDetective(existing.id, connection);
+
+    return { videoId: existing.id, dispatchRequired, isDetective };
   }
 
   const visualFormat = newVideoFormat(owner);
   const [v] = await connection.insert(videos).values({ chapterId, visualFormat }).returning({ id: videos.id });
 
-  return { videoId: v.id, dispatchRequired: !ownRenderer };
+  return { videoId: v.id, dispatchRequired: isDetective || !ownRenderer, isDetective };
+}
+
+/**
+ * Xếp lại video trinh thám hỏng, còn chờ hoặc treo. Máy vừa nhận hoặc vừa ghi thêm giữa lúc đọc và lúc ghi thì để yên.
+ * @param videoId - video của chương
+ * @param connection - kết nối của giao dịch duyệt
+ * @returns true nếu đã xếp lại và phải gọi máy dựng
+ */
+async function requeueDetective(videoId: number, connection: ReturnType<typeof db>): Promise<boolean> {
+  const { status, updatedAt, uploadStatus, youtubeVideoId } = videos;
+  const [video] = await connection.select({ status, updatedAt, uploadStatus, youtubeVideoId }).from(videos).where(eq(videos.id, videoId));
+  if (!canResumeDetective(video)) {
+    return false;
+  }
+
+  // Cột chính xác tới micro giây, Date chỉ tới mili giây.
+  const lastSeen = new Date(video.updatedAt.getTime() + 1);
+  const requeued = await connection.update(videos)
+    .set({ status: ChapterVideoStatus.Queued, error: null, updatedAt: new Date() })
+    .where(and(eq(videos.id, videoId), eq(videos.status, video.status), lte(videos.updatedAt, lastSeen)))
+    .returning({ id: videos.id });
+
+  return requeued.length > 0;
+}
+
+/**
+ * Gọi bộ dựng 2D của kênh trinh thám.
+ * @param videoId - video đang ở hàng chờ
+ * @throws Error khi AI đang tạm ngưng, thiếu token hoặc GitHub từ chối; video vẫn ở hàng chờ
+ */
+async function dispatchDetective(videoId: number): Promise<void> {
+  const isPaused = await studioAiPaused().catch(() => true);
+  const isSent = !isPaused && await dispatch("detective.yml", videoId).catch((error: unknown) => {
+    console.warn("Chưa gọi được detective.yml:", error);
+
+    return false;
+  });
+  if (!isSent) {
+    throw new Error(DETECTIVE_DISPATCH_MESSAGE);
+  }
 }
 
 /**
@@ -133,6 +185,8 @@ interface QueuedVideo {
   videoId: number;
   /** Video mới hoặc dựng lại của bộ dựng chung thì phải gọi render. */
   dispatchRequired: boolean;
+  /** Video kênh trinh thám: gọi bộ dựng 2D thay cho render chung. */
+  isDetective?: boolean;
 }
 
 /** Serialize chapter approval with feedback rewrites and preserve frozen elder video evidence. */

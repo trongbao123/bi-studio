@@ -15,6 +15,10 @@ describe("phụ thuộc Python của QC AI", () => {
     expect(readRepoFile("scripts/qc-cpu.sh")).toMatch(AV_PIN);
   });
 
+  it("máy nghe lại giọng trinh thám ghim PyAV dưới 19", () => {
+    expect(readRepoFile("ve2d/cai-nghe.sh")).toMatch(AV_PIN);
+  });
+
   it("QC trên Kaggle ghim PyAV dưới 19", () => {
     expect(readRepoFile("kaggle/qcvlm/run.py")).toMatch(AV_PIN);
   });

@@ -1,0 +1,380 @@
+{
+ "nen": {
+  "giay": {
+   "ma": "giay",
+   "ta": "nền giấy cũ: liệt kê, đồ vật, con số, ý trừu tượng, người dẫn nói với khán giả"
+  },
+  "pho_dem": {
+   "ma": "xw_pho",
+   "ta": "phố nhà liền vách ban đêm"
+  },
+  "hem_sau_nha": {
+   "ma": "xw_hem",
+   "ta": "con hẻm và sân sau nhà, đêm"
+  },
+  "phong_khach_nho": {
+   "ma": "xw_khach",
+   "ta": "phòng khách nhà bình dân: đàn piano, lò sưởi, vĩ cầm"
+  },
+  "bep": {
+   "ma": "xw_bep",
+   "ta": "căn bếp có lò lửa"
+  },
+  "quan_ca_phe": {
+   "ma": "xw_quan",
+   "ta": "quán cà phê, câu lạc bộ cờ (có biển City Café)"
+  },
+  "bot_dien_thoai": {
+   "ma": "xw_bot",
+   "ta": "góc phố đêm có bốt điện thoại đỏ"
+  },
+  "trong_tau_dien": {
+   "ma": "xw_tau",
+   "ta": "trong tàu điện ban đêm"
+  },
+  "khu_ngoai_o": {
+   "ma": "xw_phonam",
+   "ta": "khu nhà ngoại ô ban đêm"
+  },
+  "tiem_bao": {
+   "ma": "xw_tiem",
+   "ta": "quầy cửa tiệm (tiệm báo, tiệm đồ sắt)"
+  },
+  "toa_an": {
+   "ma": "xw_toa",
+   "ta": "phòng xử án"
+  },
+  "nha_tu": {
+   "ma": "xw_giam",
+   "ta": "buồng giam"
+  },
+  "don_canh_sat": {
+   "ma": "xw_don",
+   "ta": "phòng làm việc cảnh sát"
+  },
+  "van_phong": {
+   "ma": "xw_vp",
+   "ta": "văn phòng (luật sư, bảo hiểm, cho thuê nhà)"
+  },
+  "ga_ra": {
+   "ma": "xw_gara",
+   "ta": "ga-ra sửa xe, đêm"
+  },
+  "nghia_trang": {
+   "ma": "xw_nghia",
+   "ta": "nghĩa trang"
+  },
+  "bo_bien": {
+   "ma": "xw_bien",
+   "ta": "lối dạo bờ biển"
+  },
+  "phong_tam": {
+   "ma": "xw_tam",
+   "ta": "phòng tắm có bồn"
+  },
+  "nha_tro": {
+   "ma": "xw_tro",
+   "ta": "sảnh nhà trọ có cầu thang"
+  },
+  "bao_tang": {
+   "ma": "xw_tranh",
+   "ta": "bảo tàng tranh"
+  },
+  "cong_vien": {
+   "ma": "xw_congvien",
+   "ta": "công viên"
+  },
+  "ba_bon_tam": {
+   "ma": "xw_tamhop",
+   "ta": "căn phòng lớn có ba bồn tắm trống đặt cạnh nhau (chỉ cho vụ có bồn tắm)"
+  },
+  "phong_kham": {
+   "ma": "xkham",
+   "ta": "phòng khám bác sĩ"
+  },
+  "phong_ngu": {
+   "ma": "ngu",
+   "ta": "phòng ngủ"
+  },
+  "nha_ga": {
+   "ma": "xw_ga",
+   "ta": "sân ga"
+  },
+  "toa_xe_lua": {
+   "ma": "xtoa",
+   "ta": "trong toa xe lửa"
+  },
+  "hanh_lang": {
+   "ma": "hl",
+   "ta": "hành lang"
+  },
+  "lang": {
+   "ma": "lang",
+   "ta": "làng quê"
+  },
+  "pho_ngay": {
+   "ma": "pho",
+   "ta": "đường phố thành phố lớn"
+  },
+  "phong_khach_kha_gia": {
+   "ma": "khach",
+   "ta": "phòng khách nhà khác"
+  }
+ },
+ "doVat": {
+  "dien_thoai": {
+   "ma": "dienthoai"
+  },
+  "bot_dien_thoai": {
+   "ma": "bot_dt"
+  },
+  "ban_co": {
+   "ma": "ban_co"
+  },
+  "vi_cam": {
+   "ma": "vi_cam"
+  },
+  "dan_piano": {
+   "ma": "dan_piano"
+  },
+  "dan_dap_hoi": {
+   "ma": "dan_dap_hoi"
+  },
+  "ao_mua": {
+   "ma": "ao_mua"
+  },
+  "que_coi": {
+   "ma": "que_coi"
+  },
+  "thanh_sat": {
+   "ma": "thanh_sat"
+  },
+  "binh_sua": {
+   "ma": "binh_sua"
+  },
+  "hop_tien": {
+   "ma": "hop_tien"
+  },
+  "to_tien": {
+   "ma": "to_tien"
+  },
+  "tui_tien": {
+   "ma": "tien"
+  },
+  "tau_dien": {
+   "ma": "tau_dien"
+  },
+  "xe_lua": {
+   "ma": "xelua"
+  },
+  "dieu_thuoc": {
+   "ma": "dieu_thuoc"
+  },
+  "tui_xach": {
+   "ma": "tui_xach"
+  },
+  "nhat_ky": {
+   "ma": "nhat_ky"
+  },
+  "so_ghi_chep": {
+   "ma": "so"
+  },
+  "can_cong_ly": {
+   "ma": "can_cong_ly"
+  },
+  "hoa_dien_vi": {
+   "ma": "hoa_dien_vi"
+  },
+  "hoa_thuy_tien": {
+   "ma": "hoa_thuy_tien"
+  },
+  "hoa": {
+   "ma": "hoa"
+  },
+  "xe_hoi": {
+   "ma": "xe_hoi"
+  },
+  "gang_tay_dinh_mau": {
+   "ma": "gang_tay"
+  },
+  "bon_tam": {
+   "ma": "bon_tam"
+  },
+  "bon_tam_trong": {
+   "ma": "bon_trong"
+  },
+  "xa_phong": {
+   "ma": "xa_phong"
+  },
+  "xo_nuoc": {
+   "ma": "xo_nuoc"
+  },
+  "trung_ga": {
+   "ma": "trung_ga"
+  },
+  "ca_chua": {
+   "ma": "ca_chua"
+  },
+  "ruong": {
+   "ma": "ruong"
+  },
+  "tranh": {
+   "ma": "tranh"
+  },
+  "tuong_co": {
+   "ma": "tuong_co"
+  },
+  "den_hien": {
+   "ma": "den_hien"
+  },
+  "thuoc_do": {
+   "ma": "thuoc_do"
+  },
+  "vet_nuoc_tran": {
+   "ma": "vet_nuoc"
+  },
+  "ghe_boi_tham": {
+   "ma": "ghe_boi_tham"
+  },
+  "vo_tim": {
+   "ma": "vo_tim"
+  },
+  "mat_khoc": {
+   "ma": "mat_khoc"
+  },
+  "o_khoa": {
+   "ma": "khoa_cua"
+  },
+  "nap_cong": {
+   "ma": "ong_cong"
+  },
+  "nhan_cuoi": {
+   "ma": "nhan_cuoi_2"
+  },
+  "chia_khoa": {
+   "ma": "khoa"
+  },
+  "que_diem": {
+   "ma": "diem"
+  },
+  "dau_hoi": {
+   "ma": "hoi"
+  },
+  "chai_ruou": {
+   "ma": "ruou"
+  },
+  "cua": {
+   "ma": "cua"
+  },
+  "cua_so": {
+   "ma": "cuaso"
+  },
+  "nha": {
+   "ma": "nha"
+  },
+  "song_sat": {
+   "ma": "nha_tu"
+  },
+  "la_thu": {
+   "ma": "lathu"
+  },
+  "kinh_lup": {
+   "ma": "lup"
+  },
+  "nen": {
+   "ma": "nen"
+  },
+  "giuong": {
+   "ma": "giuong_"
+  },
+  "to_thu_viet_tay": {
+   "ma": "giayx"
+  },
+  "tau_buom": {
+   "ma": "tau"
+  },
+  "set": {
+   "ma": "set"
+  },
+  "ban_do": {
+   "ma": "bando"
+  },
+  "chuong": {
+   "ma": "chuong"
+  },
+  "dong_ho": {
+   "ma": "dong_ho",
+   "mau": "giờ:phút, vd 7:45",
+   "canChu": true
+  },
+  "hai_dong_ho": {
+   "ma": "hai_dong_ho",
+   "mau": "giờ:phút",
+   "canChu": true
+  },
+  "giay_to": {
+   "ma": "giay_to",
+   "mau": "tên giấy|số tiền hoặc chi tiết (có thể bỏ)",
+   "canChu": true
+  },
+  "to_bao": {
+   "ma": "to_bao",
+   "mau": "tít|dòng phụ (có thể bỏ)",
+   "canChu": true
+  },
+  "mau_bao": {
+   "ma": "mau_bao",
+   "mau": "tít ngắn",
+   "canChu": true
+  },
+  "buu_thiep": {
+   "ma": "buu_thiep",
+   "mau": "dòng 1|dòng 2 (có thể bỏ)"
+  },
+  "lich": {
+   "ma": "lich",
+   "mau": "ngày|tháng, vd 20|tháng Một",
+   "canChu": true
+  },
+  "bang_ten": {
+   "ma": "bang_ten",
+   "mau": "dòng to|dòng nhỏ (có thể bỏ)",
+   "canChu": true
+  },
+  "so_tiet_kiem": {
+   "ma": "so_tiet_kiem",
+   "mau": "số tiền (có thể bỏ)"
+  },
+  "danh_thiep": {
+   "ma": "danhthiep",
+   "mau": "tên người|nghề",
+   "canChu": true
+  },
+  "dau_ban_an": {
+   "ma": "ban_an",
+   "mau": "CÓ TỘI hoặc HỦY BỎ…",
+   "canChu": true
+  }
+ },
+ "camXuc": [
+  "thuong",
+  "cuoi",
+  "gian",
+  "giat",
+  "nghi",
+  "so",
+  "buon",
+  "ngu"
+ ],
+ "dang": {
+  "buong_tay": "xuoi",
+  "mo_tay": "mo",
+  "chi_len": "chi",
+  "chap_tay": "chap",
+  "tay_sau_lung": "sau",
+  "om_dau": "om",
+  "hoang_hot": "quo",
+  "chi_ngang": "do",
+  "chong_cam": "cam"
+ }
+}

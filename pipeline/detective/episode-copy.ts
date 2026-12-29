@@ -1,0 +1,199 @@
+import { z } from "zod";
+import type { RoutedTextProvider } from "@/lib/ai/types";
+import { DetectivePromptKey } from "@/lib/prompts/enums/DetectivePromptKey.enum";
+import { promptText } from "@/lib/prompts/store";
+import vocabulary from "../../ve2d/kho/tu-vung.json";
+import type { Cast } from "./cast";
+import { askUntilValid } from "./ask-until-valid";
+
+const SECONDS_PER_MINUTE = 60;
+const SECONDS_PER_HOUR = 3600;
+const CLOCK_DIGITS = 2;
+const COPY_TOKENS = 8000;
+const LIMITS = {
+  titleMin: 40, titleMax: 100, marksMin: 5, marksMax: 24, markChars: 60, markGapSeconds: 10,
+  tagsMin: 5, tagsMax: 15, headlineChars: 16, labelChars: 14, introMin: 150, introMax: 1500,
+} as const;
+
+const REAL_CASE_NOTE = "Đây là án có thật, kể lại theo tư liệu đã xuất bản. Các giả thuyết trong video là của những người nghiên cứu, không phải lời kết tội. Lời thoại được dịch và rút gọn. Giọng đọc và hình minh họa có sử dụng AI.";
+const MUSIC_CREDIT = 'Nhạc nền: "Long Note Four", "Heart of Nowhere", "Long Note Two", "Darkest Child" của Kevin MacLeod (incompetech.com), giấy phép CC BY 4.0: https://creativecommons.org/licenses/by/4.0/';
+const HASHTAGS = "#vuancothat #trinhtham #kyan";
+
+const coverSideSchema = z.object({ nen: z.string(), ai: z.string(), cam: z.string(), nhan: z.string() });
+
+/** Bộ chữ đăng kèm video do AI viết. */
+export const copySchema = z.object({
+  tieuDe: z.string(), gioiThieu: z.string(), cauHoi: z.string(),
+  moc: z.array(z.object({ doan: z.number().int(), chu: z.string() })), the: z.array(z.string()),
+  bia: z.object({ chu: z.string(), trai: coverSideSchema, phai: coverSideSchema }),
+});
+
+/** Chữ đăng kèm video, đã đúng khuôn. */
+export type EpisodeCopy = z.infer<typeof copySchema>;
+
+/** Phần ảnh bìa trong bộ chữ. */
+export type EpisodeCover = EpisodeCopy["bia"];
+
+/** Mốc bắt đầu của một đoạn trong video. */
+export interface SectionMark {
+  /** Số thứ tự đoạn, từ 1. */
+  section: number;
+  /** Giây bắt đầu. */
+  start: number;
+}
+
+/** Thứ cần để viết chữ đăng kèm video. */
+export interface CopyRequest {
+  /** Bộ định tuyến AI. */
+  ai: RoutedTextProvider;
+  /** Kịch bản đã duyệt. */
+  script: string;
+  /** Tiêu đề các đoạn. */
+  headings: readonly string[];
+  /** Mốc các đoạn. */
+  marks: readonly SectionMark[];
+  /** Dàn vai của tập. */
+  cast: Cast;
+}
+
+type CopyContext = Pick<CopyRequest, "marks" | "cast">;
+
+const outside = (length: number, min: number, max: number) => length < min || length > max;
+
+function startsBySection(marks: readonly SectionMark[]): Map<number, number> {
+  const entries = marks.map(({ section, start }) => [section, start] as const);
+
+  return new Map(entries);
+}
+
+function coverProblems({ chu: headline, trai, phai }: EpisodeCover, cast: Cast): string[] {
+  const sides = [trai, phai];
+  const strangers = sides.filter(({ ai }) => !Object.hasOwn(cast, ai)).map(({ ai }) => ai);
+  const rooms = sides.filter(({ nen }) => !Object.hasOwn(vocabulary.nen, nen)).map(({ nen }) => nen);
+  const moods = sides.filter(({ cam }) => !vocabulary.camXuc.includes(cam)).map(({ cam }) => cam);
+  const longLabels = sides.filter(({ nhan }) => outside(nhan.length, 1, LIMITS.labelChars)).map(({ nhan }) => nhan);
+  const rules: [boolean, string][] = [
+    [outside(headline.length, 1, LIMITS.headlineChars), `chữ lớn ảnh bìa phải từ 1 tới ${LIMITS.headlineChars} ký tự`],
+    [strangers.length > 0, `ảnh bìa không có nhân vật ${strangers.join(", ")}`],
+    [trai.ai === phai.ai, "hai nửa ảnh bìa phải là hai người khác nhau"],
+    [rooms.length > 0, `ảnh bìa không có nền ${rooms.join(", ")}`],
+    [moods.length > 0, `ảnh bìa không có cảm xúc ${moods.join(", ")}`],
+    [longLabels.length > 0, `nhãn ảnh bìa phải từ 1 tới ${LIMITS.labelChars} ký tự: ${longLabels.join(", ")}`],
+  ];
+
+  return rules.flatMap(([failed, message]) => (failed ? [message] : []));
+}
+
+/**
+ * Chấm bộ chữ trước khi dùng.
+ * @param copy - bộ chữ AI viết
+ * @param context - mốc đoạn và dàn vai của tập
+ * @returns các lỗi để AI sửa, rỗng khi đạt
+ */
+export function copyProblems({ tieuDe, gioiThieu, cauHoi, moc, the, bia }: EpisodeCopy, { marks, cast }: CopyContext): string[] {
+  const startOf = startsBySection(marks);
+  const starts = moc.map(({ doan }) => startOf.get(doan) ?? Number.NaN);
+  const disordered = starts.some((start, index) => index > 0 && !(start - starts[index - 1] >= LIMITS.markGapSeconds));
+  const rules: [boolean, string][] = [
+    [outside(tieuDe.length, LIMITS.titleMin, LIMITS.titleMax), `tiêu đề phải từ ${LIMITS.titleMin} tới ${LIMITS.titleMax} ký tự, đang ${tieuDe.length}`],
+    [outside(gioiThieu.length, LIMITS.introMin, LIMITS.introMax), `giới thiệu phải từ ${LIMITS.introMin} tới ${LIMITS.introMax} ký tự`],
+    [cauHoi.trim() === "", "thiếu câu hỏi cho khán giả"],
+    [outside(moc.length, LIMITS.marksMin, LIMITS.marksMax), `phải có ${LIMITS.marksMin} tới ${LIMITS.marksMax} mốc`],
+    [moc[0]?.doan !== 1, "mốc đầu phải là đoạn 1"],
+    [starts.some(Number.isNaN) || disordered, "mốc phải trỏ đoạn có thật và tăng dần"],
+    [moc.some(({ chu }) => outside(chu.length, 1, LIMITS.markChars)), `chữ mỗi mốc phải từ 1 tới ${LIMITS.markChars} ký tự`],
+    [outside(the.length, LIMITS.tagsMin, LIMITS.tagsMax), `phải có ${LIMITS.tagsMin} tới ${LIMITS.tagsMax} thẻ`],
+  ];
+  const textProblems = rules.flatMap(([failed, message]) => (failed ? [message] : []));
+
+  return [...textProblems, ...coverProblems(bia, cast)];
+}
+
+function clock(seconds: number): string {
+  const whole = Math.floor(seconds);
+  const hours = Math.floor(whole / SECONDS_PER_HOUR);
+  const inHour = whole % SECONDS_PER_HOUR;
+  const minutes = Math.floor(inHour / SECONDS_PER_MINUTE);
+  const rest = whole % SECONDS_PER_MINUTE;
+  const padded = [minutes, rest].map(twoDigits).join(":");
+
+  return hours > 0 ? `${hours}:${padded}` : padded;
+}
+
+function twoDigits(part: number): string {
+  return String(part).padStart(CLOCK_DIGITS, "0");
+}
+
+function describeEntry([key, { ta }]: [string, { ta: string }]): string {
+  const line = `${key} = ${ta}`;
+
+  return line;
+}
+
+function describeAll(table: Readonly<Record<string, { ta: string }>>): string {
+  const entries = Object.entries(table);
+  const lines = entries.map(describeEntry);
+
+  return lines.join("\n");
+}
+
+function numberedHeading(heading: string, index: number): string {
+  const position = index + 1;
+  const line = `${position}. ${heading}`;
+
+  return line;
+}
+
+/** Mốc đầu tiên luôn là 0:00 vì YouTube đòi vậy. */
+function chapterLine({ doan, chu }: EpisodeCopy["moc"][number], index: number, startOf: ReadonlyMap<number, number>): string {
+  const start = index === 0 ? 0 : startOf.get(doan) ?? 0;
+  const time = clock(start);
+  const line = `${time} ${chu}`;
+
+  return line;
+}
+
+/**
+ * Dựng mô tả YouTube: giới thiệu, câu hỏi, mốc thời gian, lời lưu ý và ghi công nhạc.
+ * @param copy - bộ chữ đã đạt
+ * @param marks - mốc các đoạn
+ * @returns mô tả hoàn chỉnh
+ */
+export function describeEpisode({ gioiThieu, cauHoi, moc }: EpisodeCopy, marks: readonly SectionMark[]): string {
+  const startOf = startsBySection(marks);
+  const chapterLines = moc.map((mark, index) => chapterLine(mark, index, startOf));
+  const intro = gioiThieu.trim();
+  const question = cauHoi.trim();
+  const chapterList = chapterLines.join("\n");
+  const blocks = [intro, question, chapterList, REAL_CASE_NOTE, MUSIC_CREDIT, HASHTAGS];
+
+  return blocks.join("\n\n");
+}
+
+/**
+ * Nhờ AI viết tiêu đề, mô tả, thẻ và chữ ảnh bìa, sửa tới khi đúng luật.
+ * @param request - AI, kịch bản, đoạn và dàn vai
+ * @returns bộ chữ đã đạt
+ * @throws Error khi hết lượt sửa mà còn lỗi
+ */
+export async function writeCopy({ ai, script, headings, marks, cast }: CopyRequest): Promise<EpisodeCopy> {
+  const numbered = headings.map(numberedHeading);
+  const sections = numbered.join("\n");
+  const people = describeAll(cast);
+  const rooms = describeAll(vocabulary.nen);
+  const emotions = vocabulary.camXuc.join(", ");
+  const kit = `Nền:\n${rooms}\nCảm xúc: ${emotions}`;
+
+  const copy = await askUntilValid({
+    label: "Tiêu đề và mô tả",
+    ask: (feedback) => {
+      const system = promptText(DetectivePromptKey.System);
+      const prompt = promptText(DetectivePromptKey.Copy, { sections, cast: people, vocabulary: kit, script, feedback });
+
+      return ai.generateJson({ job: "seo", sensitivePrompt: true, maxOutputTokens: COPY_TOKENS, schema: copySchema, system, prompt });
+    },
+    check: (copy) => copyProblems(copy, { marks, cast }),
+  });
+
+  return copy;
+}

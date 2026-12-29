@@ -145,13 +145,13 @@ export async function setApprovedAction(chapterId: number, approved: boolean): P
     const blocked = approved && row ? (await import("@/lib/story/history")).approvalBlockedReason(row) : null;
     if (blocked) throw new Error(blocked);
 
-    if (approved) {
-      await queueVideo(chapterId, { ownerApproval: true });
-    } else {
-      await unapproveChapter(chapterId);
+    // Chương đã đổi trạng thái trước khi gọi máy dựng, nên gọi hỏng thì trang vẫn phải làm mới.
+    try {
+      await (approved ? queueVideo(chapterId, { ownerApproval: true }) : unapproveChapter(chapterId));
+    } finally {
+      updateTag(SERIES_TAG);
+      revalidatePath("/", "layout");
     }
-    updateTag(SERIES_TAG);
-    revalidatePath("/", "layout");
 
     return chapterApprovalMessage({ approved, ...row });
   });
