@@ -45,12 +45,24 @@ function draw({ headline, left, right }) {
   const widest = 1740 / textUnits;
   const fitted = Math.floor(widest);
   const title = Math.min(256, fitted);
+  // Mũ thường che nét mặt ở cỡ điện thoại; mũ cảnh sát, tóc giả quan tòa thì giữ để nhận ra nghề.
+  const SHADING_HATS = new Set(["phot", "qua_dua", "luoi_trai"]);
+  const TEARS = [[162, 805], [-60, 815]];
+  const tear = (x, y, offset) => {
+    const dropX = x + offset;
+
+    return `<path d="M${dropX},${y} q-51,81 0,114 q51,-33 0,-114Z" fill="#6fc3ee" stroke="#112233" stroke-width="7"/>`;
+  };
   const person = ({ who, emo }, x, facing) => {
     const pose = poses[emo] || "xuoi";
     const look = [facing * 2, 0];
-    const figure = ch({ who, x, y: 1645, s: 3.1, t: 1, fx: facing, emo, pose, k: 1, look, im: 1 });
+    const isShaded = SHADING_HATS.has(VAI[who]?.mu);
+    const hat = isShaded ? { mu: "" } : {};
+    const figure = ch({ who, x, y: 1645, s: 3.1, t: 1, fx: facing, emo, pose, k: 1, look, im: 1, ...hat });
+    const drops = TEARS.map(([offset, top]) => tear(x, top, offset * facing));
+    const tearMarkup = emo === "buon" ? drops.join("") : "";
 
-    return `<g class="v">${figure}</g>`;
+    return `<g class="v">${figure}</g>${tearMarkup}`;
   };
   const label = (text, start, color) => {
     const size = 92;
