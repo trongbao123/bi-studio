@@ -5,7 +5,7 @@
 //
 // GHIM bình luận: YouTube Data API KHÔNG có chức năng ghim (không endpoint, không trường nào trong
 // commentThreads). Ghim chỉ làm tay được trong Studio / web. Ở đây chỉ tự ĐĂNG bình luận.
-import { and, eq, isNotNull, lte, notInArray } from "drizzle-orm";
+import { and, eq, isNotNull, lte, ne } from "drizzle-orm";
 import { db } from "@/db";
 import { chapters, series, videos } from "@/db/schema";
 import { escapeHtml, notify } from "@/lib/notify";
@@ -24,8 +24,21 @@ export const COMMENT_MAX = 10_000;
 export const SHORT_DELAY_MS = 2 * 3600_000;
 
 export type CtaCommentInput = {
-  seriesTitle: string; episodeNo?: number; playlistUrl: string | null; channelUrl: string; publishHour: string; short?: boolean; cadence?: string; history?: boolean;
+  seriesTitle: string; episodeNo?: number; playlistUrl: string | null; channelUrl: string; publishHour: string; short?: boolean; cadence?: string; history?: boolean; detective?: boolean;
 };
+
+function detectiveComment({ short, playlistUrl: playlist, channelUrl }: CtaCommentInput): string {
+  const playlistLines = playlist ? [`📂 Nghe thêm các vụ án khác: ${playlist}`] : [];
+  const subscribeLine = `🔔 ĐĂNG KÝ kênh để không lỡ vụ án tiếp theo: ${channelUrl}?sub_confirmation=1`;
+  const invitation = short
+    ? ["Bạn đoán ra sự thật của vụ án này chưa? THÍCH · CHIA SẺ giúp kênh nhé 🙏"]
+    : [
+        "Nghe xong vụ án này, bạn nghĩ sự thật là gì? Viết phán đoán của bạn dưới bình luận nhé 🔍",
+        "Thấy cuốn thì để lại một lượt THÍCH và CHIA SẺ cho người mê phá án cùng nghe 🙏",
+      ];
+
+  return [...invitation, ...playlistLines, subscribeLine].join("\n");
+}
 
 /**
  * Nội dung bình luận: lời kêu gọi + link trọn bộ + link đăng ký. Thiếu playlist thì bỏ hẳn dòng đó.
@@ -33,8 +46,13 @@ export type CtaCommentInput = {
  * `cadence`: có = kênh truyện độc lập (chuyện đời/lịch sử) — nhịp đăng lấy từ hồ sơ kênh.
  * `history`: true = kênh lịch sử — câu chữ "phim tài liệu" (hỏi sự kiện/nhân vật muốn xem tiếp), KHÔNG dùng
  * câu "câu chuyện"/"chạm lòng" của kênh chuyện đời (phim tài liệu không phải chuyện kể đời tư).
+ * `detective`: true = kênh trinh thám — mời đoán vụ án, không hứa nhịp đăng.
  */
 export function ctaComment(o: CtaCommentInput): string {
+  if (o.detective) {
+    return noAngle(detectiveComment(o)).slice(0, COMMENT_MAX);
+  }
+
   if (o.history) {
     const lines = o.short
       ? [`Thấy hay thì THÍCH · CHIA SẺ giúp kênh nhé 🙏`, ...(o.playlistUrl ? [`📜 Xem thêm video lịch sử khác: ${o.playlistUrl}`] : []), `🔔 ĐĂNG KÝ — ${o.cadence}: ${o.channelUrl}?sub_confirmation=1`]
@@ -117,7 +135,7 @@ export async function commentOnPublished(now = new Date()): Promise<void> {
     .from(videos)
     .innerJoin(chapters, eq(chapters.id, videos.chapterId))
     .innerJoin(series, eq(series.id, chapters.seriesId))
-    .where(and(isNotNull(videos.publishAt), lte(videos.publishAt, now), notInArray(series.channel, [FOOTBALL_CHANNEL_KEY, DETECTIVE_CHANNEL_KEY])));
+    .where(and(isNotNull(videos.publishAt), lte(videos.publishAt, now), ne(series.channel, FOOTBALL_CHANNEL_KEY)));
   const todo = rows
     .map((r) => ({ row: r, targets: commentTargets({ youtubeVideoId: r.ytId, youtubeShortId: r.shortId, publishAt: r.publishAt, meta: r.meta }, now) }))
     .filter((x) => x.targets.length);
@@ -138,15 +156,17 @@ export async function commentOnPublished(now = new Date()): Promise<void> {
     const token = acc.token;
     const pl = await seriesPlaylist(r.seriesId).catch(() => null);
     for (const t of targets) {
-      const text = ctaComment({
+      const callToAction: CtaCommentInput = {
         seriesTitle: r.seriesTitle,
         episodeNo: r.meta!.compilation?.episodeNo,
         playlistUrl: pl ? playlistUrl(pl) : null,
         channelUrl: acc.url,
         publishHour: publishHourLabel(r.channel),
         ...(r.channel !== "main" ? { cadence: channelProfile(r.channel).cadence, history: r.channel === "lich-su" } : {}),
+        detective: r.channel === DETECTIVE_CHANNEL_KEY,
         short: t.kind === "short",
-      });
+      };
+      const text = ctaComment(callToAction);
       const err = await postComment(token, t.youtubeId, text);
       if (err) {
         console.warn(`  ⚠ Không bình luận được ${t.kind} của #${r.id} (youtu.be/${t.youtubeId}): ${err}`);
