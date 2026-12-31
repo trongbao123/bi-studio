@@ -124,7 +124,7 @@ export function chapterApprovalMessage({ approved, openingGate, genre, channel }
   }
 
   if (isDetectiveStory({ genre, channel })) {
-    return "Đã duyệt — video trinh thám dựng bằng bộ vẽ 2D, xong sẽ hiện ở trang Video.";
+    return "Đã duyệt — máy dựng video trinh thám, xong thì chờ bạn duyệt ở trang Video; video đang dựng hoặc đã dựng xong thì giữ nguyên.";
   }
 
   const openingStatus = openingGate?.status ?? "";

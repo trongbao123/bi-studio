@@ -1,0 +1,39 @@
+name: setup-ai-cli
+description: >
+  Cài CLI AI theo gói đăng nhập (Claude Code, Codex, Gemini CLI, Antigravity), cùng bản và cùng khoá cache với render.yml.
+  Cài lỗi thì không chặn job: bộ định tuyến AI tự chuyển sang nhà cung cấp còn dùng được.
+inputs:
+  agy-oauth-token:
+    description: File token của Antigravity; trống thì bỏ qua.
+    required: false
+runs:
+  using: composite
+  steps:
+    - id: cli-cache
+      uses: actions/cache@v4
+      with:
+        path: ~/.cli
+        key: cli-${{ runner.arch }}-claude2.1.311-codex0.166.0-gemini0.65.0
+    - if: steps.cli-cache.outputs.cache-hit != 'true'
+      shell: bash
+      continue-on-error: true
+      run: npm i -g --prefix ~/.cli @anthropic-ai/claude-code@2.1.311 @openai/codex@0.166.0 @google/gemini-cli@0.65.0
+    - shell: bash
+      run: echo "$HOME/.cli/bin" >> "$GITHUB_PATH"
+    - id: agy-cache
+      uses: actions/cache@v4
+      with:
+        path: ~/.local/bin/agy
+        key: agy-${{ runner.os }}-${{ runner.arch }}-v1
+    - shell: bash
+      continue-on-error: true
+      env:
+        AGY_OAUTH_TOKEN: ${{ inputs.agy-oauth-token }}
+        AGY_CACHED: ${{ steps.agy-cache.outputs.cache-hit }}
+      run: |
+        [ -n "$AGY_OAUTH_TOKEN" ] || { echo "Chưa có token Antigravity, bỏ qua"; exit 0; }
+        { [ "$AGY_CACHED" = "true" ] && [ -x ~/.local/bin/agy ]; } || curl -fsSL https://antigravity.google/cli/install.sh | bash
+        mkdir -p ~/.gemini/antigravity-cli
+        printf '%s' "$AGY_OAUTH_TOKEN" > ~/.gemini/antigravity-cli/antigravity-oauth-token
+        chmod 600 ~/.gemini/antigravity-cli/antigravity-oauth-token
+        echo "MATON_AGY_BIN=$HOME/.local/bin/agy" >> "$GITHUB_ENV"

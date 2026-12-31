@@ -1,0 +1,19 @@
+/** Tên biến `{{...}}` trong prompt của kênh trinh thám. */
+export enum DetectivePromptVar {
+  /** Toàn văn kịch bản. */
+  Script = "script",
+  /** Các từ chưa có cách đọc. */
+  Words = "words",
+  /** Danh sách nhân vật được dùng. */
+  Cast = "cast",
+  /** Nền, đồ vật, cảm xúc, dáng trong kho. */
+  Vocabulary = "vocabulary",
+  /** Các dòng lời đứng trước, chỉ để hiểu. */
+  Context = "context",
+  /** Các dòng lời phải chia. */
+  Lines = "lines",
+  /** Tiêu đề các đoạn kèm số thứ tự. */
+  Sections = "sections",
+  /** Bản trước và lỗi phải sửa; rỗng ở lượt đầu. */
+  Feedback = "feedback",
+}
