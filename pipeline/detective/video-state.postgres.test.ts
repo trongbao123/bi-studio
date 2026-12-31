@@ -5,7 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import * as schema from "@/db/schema";
 import { queueVideo } from "@/lib/story/videos";
 import { episodeKey } from "./episode-files";
-import { claimVideo, failUnclaimedVideo, failVideo, finishVideo, reportStage, type FinishedEpisode } from "./video-state";
+import { claimVideo, failUnclaimedVideo, failVideo, finishVideo, releaseVideo, reportStage, type FinishedEpisode } from "./video-state";
 
 const TEST_DATABASE_URL = process.env.FOOTBALL_TEST_DATABASE_URL;
 const ADMIN_URL = TEST_DATABASE_URL ?? "postgres://127.0.0.1/khong-dung";
@@ -145,6 +145,51 @@ describe.skipIf(!TEST_DATABASE_URL)("trạng thái video trinh thám trên Postg
     await failVideo({ videoId, runUrl: FIRST_RUN, step: "Thu giọng", reason: "muộn" });
 
     expect(await readVideo()).toMatchObject({ status: "queued", error: null });
+  });
+
+  it("AC-8: trả về chờ cho lượt hai nhận, lượt hai chết sớm vẫn báo hỏng được", async () => {
+    await claim();
+
+    expect(await releaseVideo({ videoId, runUrl: FIRST_RUN })).toBe(true);
+    expect(await readVideo()).toMatchObject({ status: "queued" });
+
+    await failUnclaimedVideo({ videoId, step: "Chuẩn bị máy", reason: "không cài được gói" });
+    expect(await readVideo()).toMatchObject({ status: "failed" });
+  });
+
+  it("lượt một đã tự báo hỏng vẫn trả về chờ, giữ lý do tới khi lượt hai nhận", async () => {
+    await claim();
+    await failVideo({ videoId, runUrl: FIRST_RUN, step: "Chia cảnh", reason: "AI lỗi" });
+
+    expect(await releaseVideo({ videoId, runUrl: FIRST_RUN })).toBe(true);
+    expect((await readVideo()).error).toContain("AI lỗi");
+
+    await claim(SECOND_RUN);
+    expect(await readVideo()).toMatchObject({ status: "rendering", run_url: SECOND_RUN, error: null });
+  });
+
+  it("lượt một chết trước lúc nhận vẫn được gọi lại", async () => {
+    expect(await releaseVideo({ videoId, runUrl: FIRST_RUN })).toBe(true);
+  });
+
+  it.each(["failed", "awaiting_approval", "published"])("không trả về chờ khi video đang %s", async (status) => {
+    await client`update videos set status = ${status} where id = ${videoId}`;
+
+    expect(await releaseVideo({ videoId, runUrl: FIRST_RUN })).toBe(false);
+    expect(await readVideo()).toMatchObject({ status });
+  });
+
+  it("không trả về chờ video kênh khác", async () => {
+    await createVideo({ channel: "chuyen-doi" });
+
+    expect(await releaseVideo({ videoId, runUrl: FIRST_RUN })).toBe(false);
+  });
+
+  it("không giành lại video của lượt khác", async () => {
+    await claim(SECOND_RUN);
+
+    expect(await releaseVideo({ videoId, runUrl: FIRST_RUN })).toBe(false);
+    expect(await readVideo()).toMatchObject({ status: "rendering", run_url: SECOND_RUN });
   });
 
   it("hỏng lúc chuẩn bị máy không đụng video đang tải lên hoặc đã lên YouTube", async () => {

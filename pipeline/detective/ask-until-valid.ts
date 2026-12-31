@@ -9,6 +9,8 @@ export interface AskPlan<Answer> {
   ask: (feedback: string) => Promise<Answer>;
   /** Chấm câu trả lời; rỗng là đạt. */
   check: (answer: Answer) => string[];
+  /** Tự sửa bản cuối khi AI hết lượt mà còn lỗi; bản sửa vẫn phải qua `check`. */
+  repair?: (answer: Answer) => Answer;
 }
 
 function feedbackOf(answer: unknown, problems: readonly string[]): string {
@@ -25,7 +27,7 @@ function feedbackOf(answer: unknown, problems: readonly string[]): string {
  * @returns câu trả lời đã đạt
  * @throws Error kèm các lỗi còn lại khi hết lượt sửa
  */
-export async function askUntilValid<Answer>({ label, ask, check }: AskPlan<Answer>): Promise<Answer> {
+export async function askUntilValid<Answer>({ label, ask, check, repair }: AskPlan<Answer>): Promise<Answer> {
   let feedback = "";
   let problems: string[] = [];
   for (let round = 1; round <= MAX_ROUNDS; round += 1) {
@@ -37,6 +39,13 @@ export async function askUntilValid<Answer>({ label, ask, check }: AskPlan<Answe
     }
 
     feedback = feedbackOf(answer, problems);
+    if (repair && round === MAX_ROUNDS) {
+      const repaired = repair(answer);
+      problems = check(repaired);
+      if (problems.length === 0) {
+        return repaired;
+      }
+    }
   }
 
   throw new Error(`${label}: AI sửa ${MAX_ROUNDS} lượt vẫn còn lỗi: ${problems.join("; ")}`);

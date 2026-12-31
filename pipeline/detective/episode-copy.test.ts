@@ -1,0 +1,64 @@
+import { describe, expect, it, vi } from "vitest";
+import { askUntilValid } from "./ask-until-valid";
+import { copyProblems, copySchema, describeEpisode, shortenCover, type EpisodeCopy } from "./episode-copy";
+
+const marks = [1, 2, 3, 4, 5].map((section) => ({ section, start: (section - 1) * 60 }));
+const cast = { an: { ta: "An", ve: {} }, binh: { ta: "Bình", ve: {} } } as unknown as Parameters<typeof copyProblems>[1]["cast"];
+const copyWith = (patch: Partial<EpisodeCopy> = {}): EpisodeCopy => ({
+  loai: "tieu_thuyet", nguon: "Tên Truyện của Nhà Văn (1907)",
+  tieuDe: "Căn phòng khóa trái, hung thủ ra bằng đường nào?", gioiThieu: "a".repeat(200), cauHoi: "Bạn nghi ai?",
+  moc: marks.map(({ section }) => ({ doan: section, chu: `Đoạn ${section}` })), the: ["a", "b", "c", "d", "e"],
+  bia: { chu: "HUNG THỦ BỐC HƠI", trai: { nen: "phong_ngu", ai: "an", cam: "so", nhan: "HOẢNG SỢ" }, phai: { nen: "toa_an", ai: "binh", cam: "nghi", nhan: "BÌNH THẢN" } },
+  ...patch,
+});
+const withHeadline = (chu: string) => copyWith({ bia: { ...copyWith().bia, chu } });
+
+describe("bộ chữ trinh thám", () => {
+  it("chữ bìa dài hơn mức gợi ý một chút vẫn đạt", () => {
+    expect(copyProblems(withHeadline("AI ĐÃ KHÓA CỬA PHÒNG?"), { marks, cast })).toEqual([]);
+  });
+
+  it("chữ bìa quá dài thì báo kèm số ký tự đang có", () => {
+    const headline = "HUNG THỦ BỐC HƠI KHỎI CĂN PHÒNG";
+
+    expect(copyProblems(withHeadline(headline), { marks, cast })).toEqual([expect.stringContaining(`đang ${headline.length}`)]);
+  });
+
+  it("rút chữ bìa ở ranh giới từ nên không còn lỗi", () => {
+    const shortened = shortenCover(withHeadline("HUNG THỦ BỐC HƠI KHỎI CĂN PHÒNG"));
+
+    expect(shortened.bia.chu).toBe("HUNG THỦ BỐC HƠI KHỎI");
+    expect(copyProblems(shortened, { marks, cast })).toEqual([]);
+  });
+
+  it("tiểu thuyết không bị ghi là án có thật", () => {
+    const description = describeEpisode(copyWith(), marks);
+
+    expect(description).not.toMatch(/có thật|vuancothat/);
+    expect(description).toContain("Tên Truyện của Nhà Văn (1907)");
+    expect(description).toContain("Kevin MacLeod");
+  });
+
+  it("án có thật giữ lời lưu ý", () => {
+    expect(describeEpisode(copyWith({ loai: "an_co_that" }), marks)).toContain("Đây là án có thật");
+  });
+
+  it("thiếu loại truyện thì không nhận", () => {
+    expect(copySchema.safeParse({ ...copyWith(), loai: undefined }).success).toBe(false);
+  });
+});
+
+describe("askUntilValid", () => {
+  const check = (answer: string) => (answer.length > 3 ? ["quá dài"] : []);
+
+  it("hết lượt sửa thì dùng bản đã rút gọn", async () => {
+    const ask = vi.fn(async () => "abcdef");
+
+    expect(await askUntilValid({ label: "Chữ", ask, check, repair: (answer) => answer.slice(0, 3) })).toBe("abc");
+    expect(ask).toHaveBeenCalledTimes(3);
+  });
+
+  it("rút gọn vẫn lỗi thì báo hỏng", async () => {
+    await expect(askUntilValid({ label: "Chữ", ask: async () => "abcdef", check, repair: (answer) => answer })).rejects.toThrow("quá dài");
+  });
+});

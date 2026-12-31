@@ -7,6 +7,9 @@ on:
       video_id:
         description: "Mã video trinh thám, hoặc thu-<tên> để chạy thử từ kich-ban.txt trên release nháp cùng tên"
         required: true
+      lan:
+        description: "Lượt thứ mấy; máy tự gọi lượt 2 khi lượt 1 hỏng"
+        default: "1"
 permissions:
   contents: write
 concurrency:
@@ -15,6 +18,7 @@ concurrency:
 env:
   GH_TOKEN: ${{ github.token }}
   GH_REPO: ${{ github.repository }}
+  LAN: ${{ inputs.lan }}
   RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
   CHROME: /usr/bin/google-chrome
   PW: /tmp/pw/node_modules/playwright-core
@@ -174,16 +178,31 @@ jobs:
       - run: bash chay.sh xong "Vẽ ảnh bìa" node bia.js chu.json
       - run: pnpm exec tsx pipeline/detective/step.ts dua-len
         working-directory: .
-  bao-hong:
+  # cancelled() chỉ thấy việc huỷ cả lượt khi đặt ở cấp job.
+  nguoi-huy:
     needs: [ke-hoach, giong, canh, hinh, tieng, xong]
+    if: cancelled()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      huy: "1"
+    steps:
+      - run: echo "Lượt bị người huỷ, không tự chạy lại"
+        working-directory: .
+  bao-hong:
+    needs: [ke-hoach, giong, canh, hinh, tieng, xong, nguoi-huy]
     if: always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: write
     env:
       VIDEO_ID: ${{ inputs.video_id }}
       EPISODE_KEY: ${{ needs.ke-hoach.outputs.khoa }}
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
       NEEDS: ${{ toJSON(needs) }}
+      HUY: ${{ needs.nguoi-huy.outputs.huy }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4

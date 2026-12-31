@@ -20,7 +20,7 @@ function contextFromEnvironment(): StageContext {
 
   const desk = isTrial ? trialDesk(tag) : databaseDesk({ videoId: Number(VIDEO_ID), runUrl: RUN_URL });
 
-  return { desk, tag, key: EPISODE_KEY, runId: GITHUB_RUN_ID };
+  return { desk, videoId: VIDEO_ID, tag, key: EPISODE_KEY, runId: GITHUB_RUN_ID };
 }
 
 /** Để lại lý do trên release cho job cuối đọc, phòng khi DB không ghi được ngay. */

@@ -5,7 +5,7 @@ import { promisify } from "node:util";
 const run = promisify(execFile);
 
 /** Tăng số này khi bộ dựng đổi tới mức file trung gian cũ không dùng lại được. */
-const BUILDER_VERSION = 1;
+const BUILDER_VERSION = 2;
 const KEY_LENGTH = 10;
 const VIDEO_ID = /^[1-9]\d*$/;
 const TRIAL_ID = /^thu-[a-z0-9]+(?:-[a-z0-9]+)*$/;

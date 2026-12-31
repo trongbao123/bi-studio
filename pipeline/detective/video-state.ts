@@ -85,6 +85,8 @@ export interface EpisodeDesk {
   fail: (failure: FailureReport) => Promise<void>;
   /** Báo hỏng khi chưa nhận được việc. */
   failUnclaimed: (failure: FailureReport) => Promise<void>;
+  /** Trả video về hàng chờ cho lượt hai; false là video không còn thuộc lượt này. */
+  release: () => Promise<boolean>;
   /** Ném lỗi nếu chữ đã đổi, chương bị rút duyệt hoặc lượt khác đã nhận. */
   confirm: (key: string) => Promise<void>;
   /** Đưa tập lên chờ duyệt. */
@@ -180,7 +182,23 @@ export async function failUnclaimedVideo({ videoId, ...failure }: Pick<RunIdenti
   await db().update(videos).set({ status: ChapterVideoStatus.Failed, error, updatedAt: new Date() }).where(isWaiting);
 }
 
-type EpisodeCheck = RunIdentity & Pick<FinishedEpisode, "key">;
+/**
+ * Trả video của lượt vừa hỏng về hàng chờ để lượt hai nhận. Giữ lý do hỏng trên web tới khi lượt hai nhận việc.
+ * @param run - video và lượt chạy vừa hỏng
+ * @returns false khi video thuộc lượt khác, đã xong hoặc đã lên YouTube
+ */
+export async function releaseVideo({ videoId, runUrl }: RunIdentity): Promise<boolean> {
+  const isMine = and(eq(videos.runUrl, runUrl), inArray(videos.status, [ChapterVideoStatus.Rendering, ChapterVideoStatus.Failed]));
+  const isReleasable = or(eq(videos.status, ChapterVideoStatus.Queued), isMine);
+  const released = await db().update(videos)
+    .set({ status: ChapterVideoStatus.Queued, updatedAt: new Date() })
+    .where(and(eq(videos.id, videoId), isReleasable, notOnYoutube(), detectiveChapter()))
+    .returning({ id: videos.id });
+
+  return released.length > 0;
+}
+
+type EpisodeCheck =RunIdentity & Pick<FinishedEpisode, "key">;
 
 /** Khoá hàng rồi kiểm lượt chạy, chữ và trạng thái duyệt; trả nội dung chương để ghi tiếp. */
 async function requireCurrent({ videoId, runUrl, key }: EpisodeCheck, connection: ReturnType<typeof db>) {
@@ -233,6 +251,7 @@ export function databaseDesk(run: RunIdentity): EpisodeDesk {
     report: (report) => reportStage({ ...run, ...report }),
     fail: (failure) => failVideo({ ...run, ...failure }),
     failUnclaimed: (failure) => failUnclaimedVideo({ videoId: run.videoId, ...failure }),
+    release: () => releaseVideo(run),
     confirm: async (key) => {
       await withReservedTransaction((connection) => requireCurrent({ ...run, key }, connection));
     },
@@ -290,6 +309,7 @@ export function trialDesk(tag: string): EpisodeDesk {
     report: async ({ stage, state }) => console.log(`Bước ${stage}: ${state}`),
     fail,
     failUnclaimed: fail,
+    release: async () => true,
     confirm: async (key) => {
       const content = await readScript();
       if (episodeKey(content) !== key) {

@@ -12,17 +12,21 @@ const CLOCK_DIGITS = 2;
 const COPY_TOKENS = 8000;
 const LIMITS = {
   titleMin: 40, titleMax: 100, marksMin: 5, marksMax: 24, markChars: 60, markGapSeconds: 10,
-  tagsMin: 5, tagsMax: 15, headlineChars: 16, labelChars: 14, introMin: 150, introMax: 1500,
+  tagsMin: 5, tagsMax: 15, headlineChars: 22, labelChars: 14, introMin: 150, introMax: 1500,
 } as const;
 
+const STORY_KIND = { realCase: "an_co_that", novel: "tieu_thuyet" } as const;
 const REAL_CASE_NOTE = "Đây là án có thật, kể lại theo tư liệu đã xuất bản. Các giả thuyết trong video là của những người nghiên cứu, không phải lời kết tội. Lời thoại được dịch và rút gọn. Giọng đọc và hình minh họa có sử dụng AI.";
 const MUSIC_CREDIT = 'Nhạc nền: "Long Note Four", "Heart of Nowhere", "Long Note Two", "Darkest Child" của Kevin MacLeod (incompetech.com), giấy phép CC BY 4.0: https://creativecommons.org/licenses/by/4.0/';
-const HASHTAGS = "#vuancothat #trinhtham #kyan";
+const AI_NOTE = "Giọng đọc và hình minh họa có sử dụng AI.";
+const REAL_CASE_HASHTAGS = "#vuancothat #trinhtham #kyan";
+const NOVEL_HASHTAGS = "#truyentrinhtham #trinhtham #truyenaudio";
 
 const coverSideSchema = z.object({ nen: z.string(), ai: z.string(), cam: z.string(), nhan: z.string() });
 
 /** Bộ chữ đăng kèm video do AI viết. */
 export const copySchema = z.object({
+  loai: z.enum([STORY_KIND.realCase, STORY_KIND.novel]), nguon: z.string(),
   tieuDe: z.string(), gioiThieu: z.string(), cauHoi: z.string(),
   moc: z.array(z.object({ doan: z.number().int(), chu: z.string() })), the: z.array(z.string()),
   bia: z.object({ chu: z.string(), trai: coverSideSchema, phai: coverSideSchema }),
@@ -73,7 +77,7 @@ function coverProblems({ chu: headline, trai, phai }: EpisodeCover, cast: Cast):
   const moods = sides.filter(({ cam }) => !vocabulary.camXuc.includes(cam)).map(({ cam }) => cam);
   const longLabels = sides.filter(({ nhan }) => outside(nhan.length, 1, LIMITS.labelChars)).map(({ nhan }) => nhan);
   const rules: [boolean, string][] = [
-    [outside(headline.length, 1, LIMITS.headlineChars), `chữ lớn ảnh bìa phải từ 1 tới ${LIMITS.headlineChars} ký tự`],
+    [outside(headline.length, 1, LIMITS.headlineChars), `chữ lớn ảnh bìa phải từ 1 tới ${LIMITS.headlineChars} ký tự, đang ${headline.length}`],
     [strangers.length > 0, `ảnh bìa không có nhân vật ${strangers.join(", ")}`],
     [trai.ai === phai.ai, "hai nửa ảnh bìa phải là hai người khác nhau"],
     [rooms.length > 0, `ảnh bìa không có nền ${rooms.join(", ")}`],
@@ -90,13 +94,14 @@ function coverProblems({ chu: headline, trai, phai }: EpisodeCover, cast: Cast):
  * @param context - mốc đoạn và dàn vai của tập
  * @returns các lỗi để AI sửa, rỗng khi đạt
  */
-export function copyProblems({ tieuDe, gioiThieu, cauHoi, moc, the, bia }: EpisodeCopy, { marks, cast }: CopyContext): string[] {
+export function copyProblems({ loai, nguon, tieuDe, gioiThieu, cauHoi, moc, the, bia }: EpisodeCopy, { marks, cast }: CopyContext): string[] {
   const startOf = startsBySection(marks);
   const starts = moc.map(({ doan }) => startOf.get(doan) ?? Number.NaN);
   const disordered = starts.some((start, index) => index > 0 && !(start - starts[index - 1] >= LIMITS.markGapSeconds));
   const rules: [boolean, string][] = [
     [outside(tieuDe.length, LIMITS.titleMin, LIMITS.titleMax), `tiêu đề phải từ ${LIMITS.titleMin} tới ${LIMITS.titleMax} ký tự, đang ${tieuDe.length}`],
     [outside(gioiThieu.length, LIMITS.introMin, LIMITS.introMax), `giới thiệu phải từ ${LIMITS.introMin} tới ${LIMITS.introMax} ký tự`],
+    [loai === STORY_KIND.novel && nguon.trim() === "", "tiểu thuyết thì nguon phải có tên tác phẩm và tác giả"],
     [cauHoi.trim() === "", "thiếu câu hỏi cho khán giả"],
     [outside(moc.length, LIMITS.marksMin, LIMITS.marksMax), `phải có ${LIMITS.marksMin} tới ${LIMITS.marksMax} mốc`],
     [moc[0]?.doan !== 1, "mốc đầu phải là đoạn 1"],
@@ -107,6 +112,31 @@ export function copyProblems({ tieuDe, gioiThieu, cauHoi, moc, the, bia }: Episo
   const textProblems = rules.flatMap(([failed, message]) => (failed ? [message] : []));
 
   return [...textProblems, ...coverProblems(bia, cast)];
+}
+
+function shortened(text: string, limit: number): string {
+  const words = text.trim().split(/\s+/);
+  while (words.length > 1 && words.join(" ").length > limit) {
+    words.pop();
+  }
+
+  return words.join(" ");
+}
+
+/**
+ * Rút chữ ảnh bìa về đúng mức, chỉ cắt ở ranh giới từ.
+ * @param copy - bộ chữ AI viết
+ * @returns bộ chữ với chữ bìa đã rút
+ */
+export function shortenCover(copy: EpisodeCopy): EpisodeCopy {
+  const { chu, trai, phai } = copy.bia;
+  const bia = {
+    chu: shortened(chu, LIMITS.headlineChars),
+    trai: { ...trai, nhan: shortened(trai.nhan, LIMITS.labelChars) },
+    phai: { ...phai, nhan: shortened(phai.nhan, LIMITS.labelChars) },
+  };
+
+  return { ...copy, bia };
 }
 
 function clock(seconds: number): string {
@@ -159,13 +189,16 @@ function chapterLine({ doan, chu }: EpisodeCopy["moc"][number], index: number, s
  * @param marks - mốc các đoạn
  * @returns mô tả hoàn chỉnh
  */
-export function describeEpisode({ gioiThieu, cauHoi, moc }: EpisodeCopy, marks: readonly SectionMark[]): string {
+export function describeEpisode({ loai, nguon, gioiThieu, cauHoi, moc }: EpisodeCopy, marks: readonly SectionMark[]): string {
   const startOf = startsBySection(marks);
   const chapterLines = moc.map((mark, index) => chapterLine(mark, index, startOf));
   const intro = gioiThieu.trim();
   const question = cauHoi.trim();
   const chapterList = chapterLines.join("\n");
-  const blocks = [intro, question, chapterList, REAL_CASE_NOTE, MUSIC_CREDIT, HASHTAGS];
+  const isNovel = loai === STORY_KIND.novel;
+  const note = isNovel ? `Truyện kể lại từ ${nguon.trim()}. ${AI_NOTE}` : REAL_CASE_NOTE;
+  const hashtags = isNovel ? NOVEL_HASHTAGS : REAL_CASE_HASHTAGS;
+  const blocks = [intro, question, chapterList, note, MUSIC_CREDIT, hashtags];
 
   return blocks.join("\n\n");
 }
@@ -193,6 +226,7 @@ export async function writeCopy({ ai, script, headings, marks, cast }: CopyReque
       return ai.generateJson({ job: "seo", sensitivePrompt: true, maxOutputTokens: COPY_TOKENS, schema: copySchema, system, prompt });
     },
     check: (copy) => copyProblems(copy, { marks, cast }),
+    repair: shortenCover,
   });
 
   return copy;

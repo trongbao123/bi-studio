@@ -10,6 +10,7 @@ import { designCast, directScenes, pronounceNames, type SceneParts } from "./dir
 import { downloadFiles, ensureDraftRelease, listFiles, removeFiles, uploadFiles } from "./episode-files";
 import { machineProblems, voiceProblems } from "./machine-check";
 import { measureVideo, measureVoice } from "./measure";
+import { canRetry, FINAL_STEP, startSecondAttempt } from "./retry";
 import { buildVoicePlan, isSpeechClip, type VoicePlan } from "./script-plan";
 import type { EpisodeDesk, FailureReport } from "./video-state";
 
@@ -28,6 +29,8 @@ const JOB_RESULT = { failure: "failure", cancelled: "cancelled" } as const;
 export interface StageContext {
   /** Nơi nhận việc và ghi kết quả. */
   desk: EpisodeDesk;
+  /** Mã nhận từ workflow: số, hoặc `thu-<tên>`. */
+  videoId: string;
   /** Release giữ file của tập. */
   tag: string;
   /** Khoá nội dung; rỗng ở bước nhận việc. */
@@ -351,8 +354,27 @@ function failureOfJobs(jobs: JobResults): FailureReport {
   return { step: JOB_NAMES[name] ?? "Dựng video", reason };
 }
 
+async function restarted({ desk, videoId }: StageContext, failure: FailureReport): Promise<boolean> {
+  const { LAN: attempt, HUY } = process.env;
+  const { step } = failure;
+  if (!canRetry({ attempt, step, isCancelled: Boolean(HUY) }) || !(await desk.release())) {
+    return false;
+  }
+
+  try {
+    await startSecondAttempt(videoId);
+    console.log(`Lượt đầu hỏng ở bước ${step}, đã gọi lượt hai.`);
+  } catch (error) {
+    console.error("Không gọi được lượt hai:", error);
+    await desk.failUnclaimed(failure);
+  }
+
+  return true;
+}
+
 /**
- * Báo hỏng lên web khi bất kỳ máy nào hỏng, kể cả bị huỷ hoặc chết trước lúc nhận việc.
+ * Lượt đầu hỏng thì gọi lượt hai; không gọi được hoặc đã là lượt hai thì báo hỏng lên web.
+ * Gồm cả máy bị huỷ hoặc chết trước lúc nhận việc.
  * @param context - nơi ghi kết quả
  */
 export async function failureStage(context: StageContext): Promise<void> {
@@ -365,6 +387,10 @@ export async function failureStage(context: StageContext): Promise<void> {
     return null;
   });
   const failure = reported ?? failureOfJobs(jobs);
+  if (await restarted(context, failure)) {
+    return;
+  }
+
   // Hai câu này loại trừ nhau theo trạng thái video: đang dựng, hoặc còn chờ vì máy chết trước lúc nhận.
   await desk.fail(failure);
   if (jobs[PLAN_JOB]?.result !== "success") {
@@ -380,10 +406,10 @@ interface Stage {
 /** Các bước gọi được từ workflow, kèm tên hiện cho chủ kênh. */
 export const STAGES: Readonly<Record<string, Stage>> = {
   "nhan-viec": { label: "Lập kế hoạch", run: claimStage },
-  "kiem-giong": { label: "Kiểm giọng", run: voiceCheckStage },
+  "kiem-giong": { label: FINAL_STEP.voiceCheck, run: voiceCheckStage },
   "chia-canh": { label: "Chia cảnh", run: scenesStage },
   "bat-dau-ve": { label: "Chia cảnh", run: drawStage },
   "viet-chu": { label: "Viết tiêu đề và mô tả", run: copyStage },
   "dua-len": { label: "Tự kiểm video", run: reviewStage },
-  "bao-hong": { label: "Báo hỏng", run: failureStage },
+  "bao-hong": { label: FINAL_STEP.failure, run: failureStage },
 };
