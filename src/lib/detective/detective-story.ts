@@ -16,8 +16,8 @@ export const DETECTIVE_OWNER_ONLY_MESSAGE = "Video trinh thám chỉ đăng khi 
 /** Câu báo khi chương đã duyệt mà máy dựng chưa nhận việc. */
 export const DETECTIVE_DISPATCH_MESSAGE = "Đã duyệt nhưng chưa gọi được máy dựng. Bấm Bỏ duyệt rồi Duyệt lại để gọi lần nữa.";
 
-/** Video đang dựng mà im quá số phút này thì coi như máy đã chết; mọi bước máy đều có trần ngắn hơn. */
-export const DETECTIVE_STALE_MINUTES = 90;
+/** Video đang dựng mà im quá số phút này thì coi như máy đã chết; dài hơn khoảng im lâu nhất là vẽ hình 45 phút rồi ghép 80 phút. */
+export const DETECTIVE_STALE_MINUTES = 150;
 
 const MINUTE_MS = 60_000;
 const WAITING_STATUSES: readonly Video["status"][] = ["failed", "queued"];

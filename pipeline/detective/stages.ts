@@ -354,7 +354,7 @@ function failureOfJobs(jobs: JobResults): FailureReport {
   return { step: JOB_NAMES[name] ?? "Dựng video", reason };
 }
 
-async function restarted({ desk, videoId }: StageContext, failure: FailureReport): Promise<boolean> {
+async function tryRetry({ desk, videoId }: StageContext, failure: FailureReport): Promise<boolean> {
   const { LAN: attempt, HUY } = process.env;
   const { step } = failure;
   if (!canRetry({ attempt, step, isCancelled: Boolean(HUY) }) || !(await desk.release())) {
@@ -387,7 +387,7 @@ export async function failureStage(context: StageContext): Promise<void> {
     return null;
   });
   const failure = reported ?? failureOfJobs(jobs);
-  if (await restarted(context, failure)) {
+  if (await tryRetry(context, failure)) {
     return;
   }
 
