@@ -4,7 +4,7 @@ import {
 } from "./lib.mjs";
 import { STUDIO_ERROR_PREFIX, planRetry, shouldAutoStart, startRetryPatch } from "./retry-lib.mjs";
 import {
-  KEEPALIVE_PORT, MAX_CONSECUTIVE_FAILURES, StopLoop, TICK_ALARM, WATCH_ALARM, WATCH_PERIOD_MINUTES, clearActive, ensureChatTab, keepAwakeSleep,
+  KEEPALIVE_PORT, MAX_CONSECUTIVE_FAILURES, StopLoop, TICK_ALARM, WATCH_ALARM, WATCH_PERIOD_MINUTES, clearActive, ensureChatTab, hasNewVersionOnDisk, keepAwakeSleep,
   openFreshChat, patchState, readActive, readSettings, readState, studioCall, writeActive,
 } from "./core.js";
 import { resumeWrite, writeStory } from "./write-flow.js";
@@ -423,7 +423,8 @@ async function stopAfterError(error) {
   }
 
   const isRetryable = Boolean(error?.isRetryable);
-  const retry = planRetry({ isRetryable, retryCount: state.retryCount, now: Date.now() });
+  const isSteady = Boolean(error?.isSteady);
+  const retry = planRetry({ isRetryable, isSteady, retryCount: state.retryCount, now: Date.now() });
   await stopWith("error", message, retry);
   const isRepeatedRetry = retry.retryCount > 1;
   if (!isRepeatedRetry) {
@@ -515,8 +516,22 @@ chrome.runtime.onConnect.addListener((port) => {
   port.onMessage.addListener(() => {});
 });
 
+/** Chỉ nạp lại khi không có việc dở: nạp lại làm mất kết nối với tab đang vẽ hoặc viết. */
+async function shouldReload() {
+  const active = await readActive();
+  const isBusy = isLooping || Boolean(active);
+
+  return !isBusy && hasNewVersionOnDisk();
+}
+
 async function autoStart() {
   await chrome.alarms.create(WATCH_ALARM, { periodInMinutes: WATCH_PERIOD_MINUTES });
+  if (await shouldReload()) {
+    chrome.runtime.reload();
+
+    return;
+  }
+
   const state = await readState();
   if (!shouldAutoStart({ state, isLooping, now: Date.now() })) {
     return;

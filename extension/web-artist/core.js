@@ -3,6 +3,7 @@
  * cửa sổ web AI gọn và chờ không để worker bị tắt. background.js (vòng lặp, vẽ ảnh) và write-flow.js (viết truyện) cùng dùng.
  */
 import { NETWORK_ERROR_STATUS, SETTINGS_DEFAULTS, badgeLabelFor, chatWindowBounds } from "./lib.mjs";
+import { LOGIN_REQUIRED_MESSAGE } from "./retry-lib.mjs";
 
 export const STATE_KEY = "webArtistState";
 
@@ -31,15 +32,16 @@ export const IDLE_STATE = {
   status: "stopped", done: 0, total: 0, lastError: "", failures: 0, writePausedUntil: 0, windowId: null, tabId: null, work: null, write: null, storiesDone: 0,
 };
 
-/** Dừng vòng lặp với thông điệp cho chủ kênh; `isRetryable` là lỗi tạm (máy chủ/mạng) nên alarm canh được tự chạy lại. */
+/** Dừng vòng lặp với thông điệp cho chủ kênh; `isRetryable` là lỗi tạm (máy chủ/mạng) nên alarm canh được tự chạy lại, `isSteady` là thử lại đều đặn không giãn. */
 export class StopLoop extends Error {
   /**
    * @param message - thông điệp cho chủ kênh
-   * @param options - { isRetryable }, mặc định cần người xử lý
+   * @param options - { isRetryable, isSteady }, mặc định cần người xử lý
    */
-  constructor(message, { isRetryable = false } = {}) {
+  constructor(message, { isRetryable = false, isSteady = false } = {}) {
     super(message);
     this.isRetryable = isRetryable;
+    this.isSteady = isSteady;
   }
 }
 
@@ -125,12 +127,24 @@ export async function studioCall(path, init) {
   }
 
   if (studioReply.status === 401) {
-    throw new StopLoop("Đăng nhập Studio trước");
+    throw new StopLoop(LOGIN_REQUIRED_MESSAGE, { isRetryable: true, isSteady: true });
   }
 
   const data = await studioReply.json().catch(() => null);
 
   return { status: studioReply.status, data };
+}
+
+/**
+ * Trên đĩa có bản extension khác bản đang chạy không. Chrome không tự nạp code mới của extension tải thủ công.
+ * @returns false khi cùng phiên bản hoặc không đọc được tệp
+ */
+export async function hasNewVersionOnDisk() {
+  const manifestUrl = chrome.runtime.getURL("manifest.json");
+  const manifest = await fetch(manifestUrl, { cache: "no-store" }).then((reply) => reply.json()).catch(() => null);
+  const running = chrome.runtime.getManifest().version;
+
+  return Boolean(manifest?.version) && manifest.version !== running;
 }
 
 /**

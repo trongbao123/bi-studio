@@ -27,16 +27,17 @@ Extension viết truyện riêng đã bị bỏ, gộp vào đây. Mở `chrome:
 - Tắt Memory Saver cho `chatgpt.com` và `gemini.google.com`: Chrome > Settings > Performance > Memory Saver > "Always keep these sites active" > Add. (Extension đã đặt tab không bị discard nhưng nên thêm ngoại lệ cho chắc.)
 - Trên Mac, nếu máy hay ngủ thì tắt App Nap/ngủ màn hình trong lúc chạy (System Settings > Battery hoặc Lock Screen), hoặc chạy `caffeinate -d` trong Terminal.
 - Viết một chương dài mất vài chục phút (nhiều hồi). Gemini hỏng (không thấy ô nhập, hết lượt, quá 30 phút) thì viết lại từ hồi đầu trên ChatGPT; cả hai hỏng thì bỏ chương (Studio giao lại sau 40 phút) và extension chạy tiếp việc vẽ.
-- Extension tự dừng khi hết việc, hết hạn mức (ChatGPT vẽ, hoặc cả Gemini lẫn ChatGPT viết), hoặc 3 lỗi liên tiếp. Còn ảnh đang được giữ chỗ thì extension chờ rồi hỏi lại, không báo "Hết việc". Mỗi 3 phút extension tự hỏi Studio lại khi đang "Hết việc". Đăng xuất Studio thì popup báo "Đăng nhập Studio trước".
+- Extension tự dừng khi hết việc, hết hạn mức (ChatGPT vẽ, hoặc cả Gemini lẫn ChatGPT viết), hoặc 3 lỗi liên tiếp. Còn ảnh đang được giữ chỗ thì extension chờ rồi hỏi lại, không báo "Hết việc". Mỗi 3 phút extension tự hỏi Studio lại khi đang "Hết việc". Hết phiên đăng nhập Studio (30 ngày) thì popup báo "Đăng nhập Studio trước"; đăng nhập lại trên cùng Chrome là trong 3 phút extension tự chạy tiếp, không cần bấm Bắt đầu.
 
 ## Tự chạy lại sau lỗi
 - Lỗi tạm (Studio trả HTTP 5xx, hoặc mất mạng) thì extension tự chạy lại, giãn dần 3 → 6 → 12 → 24 rồi tối đa 30 phút. Popup ghi giờ sẽ thử lại (có thể lệch vài phút theo nhịp kiểm 3 phút), không cần bấm gì. Studio trả lời được hết việc, hoặc xong một ảnh/truyện/việc chữ, thì đếm lại từ đầu. Chỉ báo thông báo ở lần lỗi đầu.
-- Lỗi cần người thì đứng yên tới khi bạn bấm Bắt đầu: chưa đăng nhập Studio (401), Studio từ chối (4xx) hoặc trả trang không đọc được, hết hạn mức ChatGPT, 3 lỗi liên tiếp khi vẽ/viết không phải do máy chủ (giao diện đổi, tab hỏng), không thấy content script.
+- Chưa đăng nhập Studio (401) thì cứ 3 phút thử lại một lần, không giãn.
+- Lỗi cần người thì đứng yên tới khi bạn bấm Bắt đầu: Studio từ chối (4xx khác 401) hoặc trả trang không đọc được, hết hạn mức ChatGPT, 3 lỗi liên tiếp khi vẽ/viết không phải do máy chủ (giao diện đổi, tab hỏng), không thấy content script.
 - Đẩy ảnh lỗi máy chủ chỉ được tự thử lại một chu kỳ, vì mỗi ảnh tốn một lượt ChatGPT: sau 6 ảnh đẩy lỗi thì chờ bạn. Đếm này chỉ về 0 khi đẩy được một ảnh hoặc bạn bấm Bắt đầu.
 - Đã bấm Dừng thì không tự chạy, kể cả sau khi mở lại Chrome hay Reload extension. Reload lúc đang chờ người cũng vẫn đứng yên.
 
 ## Cập nhật sau khi `git pull`
-Mở `chrome://extensions`, tìm "BI Studio Web" (bản cũ tên "BI Studio Web Artist", cùng thư mục nên chỉ cần Reload), bấm biểu tượng Reload (mũi tên tròn) trên thẻ extension. Chrome không tự nạp lại code của extension tải thủ công. Nạp lại extension làm tab đang mở mất kết nối với script cũ: việc dở bị bỏ, tính 1 lần lỗi rồi extension mở chat mới làm lại mục đó. Nên bấm Dừng và đợi việc đang chạy xong trước khi nạp lại.
+Mở `chrome://extensions`, tìm "BI Studio Web" (bản cũ tên "BI Studio Web Artist", cùng thư mục nên chỉ cần Reload), bấm biểu tượng Reload (mũi tên tròn) trên thẻ extension. Từ bản 0.3.2, khi số `version` trong `manifest.json` trên đĩa khác bản đang chạy và không có việc dở, extension tự nạp lại trong 3 phút; vì vậy mỗi lần sửa code phải tăng `version`. Bản cũ hơn 0.3.2 phải bấm Reload một lần. Nạp lại extension làm tab đang mở mất kết nối với script cũ: việc dở bị bỏ, tính 1 lần lỗi rồi extension mở chat mới làm lại mục đó. Nên bấm Dừng và đợi việc đang chạy xong trước khi nạp lại.
 
 ## Selector Gemini chưa kiểm trên trang thật
 Mọi selector DOM của Gemini nằm trong `gemini.js` (hằng `GEMINI`, `MODEL_MENU`, `MODEL_OPTION`); của ChatGPT nằm trong `chatgpt.js` (hằng `SELECTORS`). Kết quả viết không dựa vào khung câu trả lời: extension lấy JSON truyện từ phần chữ MỚI hiện ra sau khi gửi. Gemini đổi giao diện thì chỉ cần sửa `GEMINI`.
