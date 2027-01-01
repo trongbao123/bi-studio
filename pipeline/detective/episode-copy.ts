@@ -5,6 +5,7 @@ import { promptText } from "@/lib/prompts/store";
 import vocabulary from "../../ve2d/kho/tu-vung.json";
 import type { Cast } from "./cast";
 import { askUntilValid } from "./ask-until-valid";
+import { reviewCover } from "./cover-review";
 
 const SECONDS_PER_MINUTE = 60;
 const SECONDS_PER_HOUR = 3600;
@@ -115,6 +116,10 @@ export function copyProblems({ loai, nguon, tieuDe, gioiThieu, cauHoi, moc, the,
 }
 
 function shortened(text: string, limit: number): string {
+  if (text.length <= limit) {
+    return text;
+  }
+
   const words = text.trim().split(/\s+/);
   while (words.length > 1 && words.join(" ").length > limit) {
     words.pop();
@@ -225,7 +230,14 @@ export async function writeCopy({ ai, script, headings, marks, cast }: CopyReque
 
       return ai.generateJson({ job: "seo", sensitivePrompt: true, maxOutputTokens: COPY_TOKENS, schema: copySchema, system, prompt });
     },
-    check: (copy) => copyProblems(copy, { marks, cast }),
+    check: async (copy) => {
+      const problems = copyProblems(copy, { marks, cast });
+      if (problems.length > 0) {
+        return problems;
+      }
+
+      return reviewCover({ ai, script, sections, cast, copy });
+    },
     repair: shortenCover,
   });
 

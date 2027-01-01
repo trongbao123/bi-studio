@@ -10,4 +10,6 @@ export enum DetectivePromptKey {
   Scenes = "detective.scenes",
   /** Tiêu đề, mô tả, thẻ và chữ ảnh bìa. */
   Copy = "detective.copy",
+  /** Đối chiếu tiêu đề và ảnh bìa với nhau và với kịch bản. */
+  CoverReview = "detective.cover_review",
 }
