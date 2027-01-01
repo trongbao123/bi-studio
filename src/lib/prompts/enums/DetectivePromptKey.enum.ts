@@ -12,4 +12,12 @@ export enum DetectivePromptKey {
   Copy = "detective.copy",
   /** Đối chiếu tiêu đề và ảnh bìa với nhau và với kịch bản. */
   CoverReview = "detective.cover_review",
+  /** Lập dàn ý một tập từ nguyên bản. */
+  Plan = "detective.plan",
+  /** Viết một lô đoạn theo dàn ý. */
+  Write = "detective.write",
+  /** Đối chiếu một lô đoạn với nguyên bản. */
+  ScriptReview = "detective.script_review",
+  /** Soát mạch cả tập. */
+  FinalReview = "detective.final_review",
 }
