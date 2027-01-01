@@ -108,9 +108,9 @@ describe.skipIf(!TEST_DATABASE_URL)("bàn viết trên Postgres thật", () => {
     await addVideo("queued", { age: "1 minute" });
     await addVideo("queued", { channel: "chuyen-doi" });
     await addVideo("awaiting_approval");
-    const claimed = await addVideo("queued");
-    await client`update videos set run_url = 'https://github.com/x/y/actions/runs/1' where id = ${claimed}`;
+    const released = await addVideo("queued");
+    await client`update videos set run_url = 'https://github.com/x/y/actions/runs/1' where id = ${released}`;
 
-    expect(await strandedVideos()).toEqual([stranded]);
+    expect(await strandedVideos()).toEqual([stranded, released]);
   });
 });

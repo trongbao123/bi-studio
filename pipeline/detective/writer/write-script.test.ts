@@ -97,6 +97,16 @@ describe("viết một tập", () => {
     expect(calls).not.toContain("detective.plan");
     expect(calls.filter((prompt) => prompt === "detective.write")).toHaveLength(6);
   });
+
+  it("bản đã soát xong thì lượt sau dùng luôn, không gọi AI nữa", async () => {
+    await write({ sections: [] });
+    const finished = saved.at(-1);
+    expect(finished?.isPolished).toBe(true);
+
+    calls.length = 0;
+    await write(finished ?? { sections: [] });
+    expect(calls).toEqual([]);
+  });
 });
 
 describe("dàn ý", () => {
@@ -108,6 +118,7 @@ describe("dàn ý", () => {
     ["trỏ ngoài sách", (draft) => { draft.doan[3].nguon = [{ tu: 480, den: 900 }]; }, "ngoài"],
     ["khoảng ngược", (draft) => { draft.doan[3].nguon = [{ tu: 30, den: 20 }]; }, "ngoài"],
     ["bỏ phần cuối sách", (draft) => { draft.doan = draft.doan.map((section) => ({ ...section, nguon: [{ tu: 1, den: 9 }] })); }, "phần cuối"],
+    ["dồn hết vào cuối sách", (draft) => { draft.doan = draft.doan.map((section) => ({ ...section, nguon: [{ tu: 451, den: 500 }] })); }, "phần nhỏ"],
     ["thiếu đoạn", (draft) => { draft.doan = draft.doan.slice(0, 12); }, "đoạn"],
     ["tiêu đề quá dài", (draft) => { draft.tieuDe = "a".repeat(101); }, "tiêu đề"],
   ])("%s thì phải sửa", (_, spoil, expected) => {

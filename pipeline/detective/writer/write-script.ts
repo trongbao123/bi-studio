@@ -4,7 +4,7 @@ import { DetectivePromptKey } from "@/lib/prompts/enums/DetectivePromptKey.enum"
 import { promptText } from "@/lib/prompts/store";
 import { askUntilValid } from "../ask-until-valid";
 import type { Book, DraftRecord } from "./book-shelf";
-import { joinSections, scriptProblems, SECTION_COUNT, sectionProblems, type ScriptSection } from "./script-rules";
+import { joinSections, partialProblems, SCRIPT_CHARS, scriptProblems, SECTION_COUNT, sectionProblems, type ScriptSection } from "./script-rules";
 import { excerpt, numberedSource, type ParagraphRange, type SourceText } from "./source-text";
 
 const PLAN_JOB = "story-architect";
@@ -14,13 +14,16 @@ const PLAN_TOKENS = 24_000;
 const WRITE_TOKENS = 16_000;
 const REVIEW_TOKENS = 8000;
 const BATCH_SIZE = 5;
-/** Trung bình mỗi đoạn của một lô, để cả tập vừa đủ một tiếng. */
-const MIN_AVERAGE_CHARS = 1310;
+/** Chừa cho dấu xuống dòng giữa các lô và số đoạn hai chữ số khi ghép cả tập. */
+const JOIN_ALLOWANCE = 3;
 /** Hai đoạn vừa viết, đưa lại để nối giọng. */
 const RECENT_SECTIONS = 2;
 const MAX_TITLE_CHARS = 100;
 /** Dàn ý phải dùng tới phần này của sách, nếu không là bỏ mất lời giải. */
 const MIN_COVERED_SHARE = 0.85;
+/** Chia sách làm 10 phần, dàn ý phải lấy từ ít nhất 7 phần, không dồn vào một chương. */
+const BOOK_PARTS = 10;
+const MIN_USED_PARTS = 7;
 const SERIOUS = "nang";
 
 const rangeSchema = z.object({ tu: z.number().int(), den: z.number().int() });
@@ -46,6 +49,8 @@ export interface WriterDraft {
   plan?: EpisodePlan;
   /** Các đoạn đã viết và soát xong, theo thứ tự. */
   sections: ScriptSection[];
+  /** Cả tập đã soát mạch và đạt mọi luật. */
+  isPolished?: boolean;
 }
 
 /** Bản viết dở kèm sổ theo dõi, đúng thứ nằm trong DB. */
@@ -108,6 +113,9 @@ export function planProblems(plan: EpisodePlan, paragraphCount: number): string[
   const problems = doan.flatMap(({ nguon }, index) => nguon.some(isOutside) ? [`Đoạn ${index + 1} trỏ ra ngoài sách, sách có ${paragraphCount} đoạn văn.`] : []);
   const ends = doan.flatMap(({ nguon }) => nguon.map(({ den }) => den));
   const covered = Math.max(0, ...ends) / paragraphCount;
+  const partSize = paragraphCount / BOOK_PARTS;
+  const parts = ends.map((end) => Math.ceil(end / partSize));
+  const usedParts = new Set(parts);
 
   if (doan.length < SECTION_COUNT.min || doan.length > SECTION_COUNT.max) {
     problems.push(`Có ${doan.length} đoạn, cần ${SECTION_COUNT.min} tới ${SECTION_COUNT.max} đoạn.`);
@@ -115,6 +123,10 @@ export function planProblems(plan: EpisodePlan, paragraphCount: number): string[
 
   if (covered < MIN_COVERED_SHARE) {
     problems.push("Dàn ý bỏ mất phần cuối sách, nơi có lời giải.");
+  }
+
+  if (usedParts.size < MIN_USED_PARTS) {
+    problems.push("Các đoạn dồn vào một phần nhỏ của sách, phải trải theo cả truyện.");
   }
 
   if (tieuDe.length > MAX_TITLE_CHARS) {
@@ -167,16 +179,25 @@ async function reviewBatch(batch: Batch, sections: readonly ScriptSection[]): Pr
 }
 
 async function batchProblems(batch: Batch, sections: readonly ScriptSection[]): Promise<string[]> {
-  const { first, size } = batch;
+  const { first, size, plan, before } = batch;
   if (sections.length !== size) {
     return [`Lô này cần đúng ${size} đoạn, bản trước có ${sections.length}.`];
   }
 
-  const length = sections.reduce((total, { loi }) => total + loi.length, 0);
-  const shortest = size * MIN_AVERAGE_CHARS;
+  const total = plan.doan.length;
+  const { length } = joinSections(sections);
+  const shortest = size * Math.ceil(SCRIPT_CHARS.min / total);
+  const longest = size * (Math.floor(SCRIPT_CHARS.max / total) - JOIN_ALLOWANCE);
+  const written = [...before, ...sections];
+  const isComplete = written.length === total;
   const problems = sections.flatMap((section, index) => sectionProblems(section, first + index));
+  problems.push(...partialProblems(written, isComplete));
   if (length < shortest) {
     problems.push(`Cả ${size} đoạn mới ${length} ký tự, cần ít nhất ${shortest}. Kể kỹ hơn bằng chi tiết có trong nguyên bản.`);
+  }
+
+  if (length > longest) {
+    problems.push(`Cả ${size} đoạn dài ${length} ký tự, tối đa ${longest}. Bỏ bớt chi tiết phụ.`);
   }
 
   return problems.length > 0 ? problems : reviewBatch(batch, sections);
@@ -256,7 +277,7 @@ export async function writeEpisode(request: WriteRequest): Promise<WrittenEpisod
   const { draft, save } = request;
   const plan = draft.plan ?? await makePlan(request);
   let sections = [...draft.sections];
-  await save({ plan, sections });
+  await save({ ...draft, plan, sections });
   while (sections.length < plan.doan.length) {
     const size = Math.min(BATCH_SIZE, plan.doan.length - sections.length);
     const written = await writeBatch({ ...request, plan, before: sections, first: sections.length + 1, size });
@@ -264,15 +285,14 @@ export async function writeEpisode(request: WriteRequest): Promise<WrittenEpisod
     await save({ plan, sections });
   }
 
-  const polished = await polish(request, plan, sections);
+  const polished = draft.isPolished ? sections : await polish(request, plan, sections);
   const problems = scriptProblems(polished);
   if (problems.length > 0) {
-    // Bỏ các đoạn đã cất để lượt sau viết lại từ dàn ý, không kẹt mãi ở cùng một lỗi.
-    await save({ plan, sections: [] });
+    // Từng lô đã qua luật cả tập nên chỉ tới đây khi viết lại làm lệch; bản trước khi viết lại vẫn còn trong DB.
     throw new Error(`Kịch bản chưa đạt: ${problems.join(" ")}`);
   }
 
-  await save({ plan, sections: polished });
+  await save({ plan, sections: polished, isPolished: true });
 
   return { title: plan.tieuDe, content: joinSections(polished) };
 }

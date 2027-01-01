@@ -5,16 +5,18 @@ import { exitWhenUsageSettled } from "@/lib/ai/job-usage";
 import { studioAiPaused } from "@/lib/ai/studio-pause";
 import type { RoutedJsonRequest, RoutedTextProvider, RoutedTextRequest } from "@/lib/ai/types";
 import { notify } from "@/lib/notify";
-import { loadPromptPack } from "@/lib/prompts/store";
+import { DetectivePromptKey } from "@/lib/prompts/enums/DetectivePromptKey.enum";
+import { absentPromptKeys, loadPromptPack, rejectedPromptKeys } from "@/lib/prompts/store";
 import { loadSecrets } from "@/lib/secrets";
 import { bookAfter, pickBook, type Book } from "./book-shelf";
 import { fetchSource } from "./source-text";
 import { writeEpisode, type StoredDraft, type WriterDraft, type WrittenEpisode } from "./write-script";
-import { loadDrafts, saveDraft, storeEpisode, strandedVideos, writerBlock } from "./writer-desk";
+import { isChannelOn, loadDrafts, saveDraft, storeEpisode, strandedVideos, writerBlock } from "./writer-desk";
 
 const run = promisify(execFile);
 const BUILDER_WORKFLOW = "detective.yml";
 const DEFAULT_BRANCH = "main";
+const WRITER_PROMPTS = [DetectivePromptKey.System, DetectivePromptKey.Plan, DetectivePromptKey.Write, DetectivePromptKey.ScriptReview, DetectivePromptKey.FinalReview];
 
 async function startBuild(videoId: number): Promise<void> {
   const branch = process.env.GITHUB_REF_NAME ?? DEFAULT_BRANCH;
@@ -22,10 +24,10 @@ async function startBuild(videoId: number): Promise<void> {
   console.log(`Đã gọi máy dựng cho video ${videoId}`);
 }
 
-/** Ghi lại việc AI ngừng trả lời, để không đổ lỗi cho cuốn sách. */
+/** Ghi lại AI có trả lời lời gọi gần nhất không, để không đổ lỗi cho cuốn sách khi AI hoặc mạng hỏng. */
 class WatchedProvider implements RoutedTextProvider {
-  /** AI chưa trả lời lời gọi gần nhất. */
-  isDown = false;
+  /** Lời gọi gần nhất đã có câu trả lời. */
+  hasAnswered = false;
 
   constructor(private readonly provider: RoutedTextProvider) {}
 
@@ -38,33 +40,45 @@ class WatchedProvider implements RoutedTextProvider {
   }
 
   async generateJson<T>(request: RoutedJsonRequest<T>): Promise<T> {
-    this.isDown = true;
+    this.hasAnswered = false;
     const answer = await this.provider.generateJson(request);
 
-    this.isDown = false;
+    this.hasAnswered = true;
 
     return answer;
   }
 }
 
+/** Số phần đã xong, để biết một lượt có tiến thêm không. */
+function progressOf({ plan, sections, isPolished }: WriterDraft): number {
+  const planned = plan ? 1 : 0;
+  const polished = isPolished ? 1 : 0;
+
+  return planned + sections.length + polished;
+}
+
 async function write(book: Book, drafts: Record<string, StoredDraft>): Promise<WrittenEpisode> {
-  const { failures = 0, plan, sections = [] } = drafts[book.key] ?? {};
+  const { failures = 0, stalls = 0, plan, sections = [], isPolished } = drafts[book.key] ?? {};
   const provider = textProvider();
   const ai = new WatchedProvider(provider);
-  let latest: WriterDraft = { plan, sections };
-  const save = async (draft: WriterDraft) => {
-    latest = draft;
-    await saveDraft(book.key, { failures, ...draft });
-  };
-  const source = await fetchSource(book.gutenbergId);
+  const draft: WriterDraft = { plan, sections, isPolished };
   const nextBook = bookAfter(book, drafts);
+  let latest = draft;
+  const save = async (written: WriterDraft) => {
+    latest = written;
+    await saveDraft(book.key, { failures, stalls, ...written });
+  };
   try {
-    return await writeEpisode({ ai, book, nextBook, source, draft: latest, save });
-  } catch (error) {
-    if (!ai.isDown) {
-      await saveDraft(book.key, { ...latest, failures: failures + 1 });
-    }
+    const source = await fetchSource(book.gutenbergId);
 
+    return await writeEpisode({ ai, book, nextBook, source, draft, save });
+  } catch (error) {
+    const lastError = error instanceof Error ? error.message : String(error);
+    const hasProgress = progressOf(latest) > progressOf(draft);
+    const stuck = ai.hasAnswered ? { failures: failures + 1, stalls } : { failures, stalls: stalls + 1 };
+    // Viết thêm được thì chưa bỏ sách; số phần có hạn nên không lặp mãi.
+    const counters = hasProgress ? { failures, stalls: 0 } : stuck;
+    await saveDraft(book.key, { ...latest, ...counters, lastError });
     throw error;
   }
 }
@@ -72,7 +86,17 @@ async function write(book: Book, drafts: Record<string, StoredDraft>): Promise<W
 async function restartStranded(): Promise<void> {
   const stranded = await strandedVideos();
   for (const videoId of stranded) {
-    await startBuild(videoId);
+    await startBuild(videoId).catch(() => console.error(`Chưa gọi được máy dựng cho video ${videoId}, lượt sau gọi lại.`));
+  }
+}
+
+/** Thiếu lời nhắc là lỗi cài đặt: dừng trước khi đụng tới cuốn nào. */
+async function loadPrompts(): Promise<void> {
+  await loadPromptPack();
+  const faulty = [...absentPromptKeys(WRITER_PROMPTS), ...rejectedPromptKeys(WRITER_PROMPTS)];
+  if (faulty.length > 0) {
+    const names = faulty.join(", ");
+    throw new Error(`Kho lời nhắc thiếu hoặc sai: ${names}`);
   }
 }
 
@@ -86,7 +110,7 @@ async function produceEpisode(): Promise<void> {
   }
 
   await loadSecrets(true);
-  await loadPromptPack();
+  await loadPrompts();
   const episode = await write(book, drafts);
   // Viết mất cả tiếng: chủ kênh có thể vừa bấm tạm dừng, khi đó giữ bản viết cho lượt sau.
   const lateBlock = await writerBlock();
@@ -106,8 +130,9 @@ async function produceEpisode(): Promise<void> {
  */
 export async function runWriter(): Promise<void> {
   const isPaused = await studioAiPaused();
-  if (isPaused) {
-    console.log("Nghỉ: AI của Studio đang tạm ngưng.");
+  const isOn = await isChannelOn();
+  if (isPaused || !isOn) {
+    console.log("Nghỉ: kênh hoặc AI của Studio đang tạm dừng.");
 
     return;
   }

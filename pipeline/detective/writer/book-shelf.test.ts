@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BOOKS, bookAfter, MAX_BOOK_FAILURES, pickBook } from "./book-shelf";
+import { BOOKS, bookAfter, MAX_BOOK_FAILURES, MAX_BOOK_STALLS, pickBook } from "./book-shelf";
 
 const [first, second] = BOOKS;
 const allDone = Object.fromEntries(BOOKS.map(({ key }, index) => [key, { failures: 0, chapterId: index + 1 }]));
@@ -18,6 +18,8 @@ describe("chọn sách", () => {
 
   it("AC-4: hỏng đủ số lượt thì bỏ cuốn đó", () => {
     expect(pickBook({ [first.key]: { failures: MAX_BOOK_FAILURES } })?.key).toBe(second.key);
+    expect(pickBook({ [first.key]: { failures: 0, stalls: MAX_BOOK_STALLS - 1 } })?.key).toBe(first.key);
+    expect(pickBook({ [first.key]: { failures: 0, stalls: MAX_BOOK_STALLS } })?.key).toBe(second.key);
   });
 
   it("hết sách thì trả null", () => {

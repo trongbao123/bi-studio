@@ -1,6 +1,9 @@
 /** Hỏng đủ số lượt này thì bỏ cuốn đó, sang cuốn sau. */
 export const MAX_BOOK_FAILURES = 3;
 
+/** AI hoặc mạng hỏng thì kiên nhẫn hơn: 8 lượt liền, khoảng 4 ngày, không tiến thêm mới bỏ. */
+export const MAX_BOOK_STALLS = 8;
+
 /** Một cuốn trinh thám đã hết bản quyền. */
 export interface Book {
   /** Mã cố định, dùng làm khoá cất bản viết dở. */
@@ -21,6 +24,10 @@ export interface Book {
 export interface DraftRecord {
   /** Số lượt viết không đạt luật. */
   failures: number;
+  /** Số lượt liền không tiến thêm vì AI hoặc mạng hỏng. */
+  stalls?: number;
+  /** Lý do hỏng của lượt gần nhất, chỉ nằm trong DB. */
+  lastError?: string;
   /** Chương đã tạo từ cuốn này; có giá trị là đã xong. */
   chapterId?: number;
 }
@@ -42,9 +49,10 @@ export const BOOKS: readonly Book[] = [
 ];
 
 function isOpen({ key }: Book, records: DraftRecords): boolean {
-  const record = records[key];
+  const { failures = 0, stalls = 0, chapterId } = records[key] ?? {};
+  const isGivenUp = failures >= MAX_BOOK_FAILURES || stalls >= MAX_BOOK_STALLS;
 
-  return !record || (record.chapterId === undefined && record.failures < MAX_BOOK_FAILURES);
+  return chapterId === undefined && !isGivenUp;
 }
 
 /**

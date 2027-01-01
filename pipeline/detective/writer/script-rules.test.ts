@@ -53,6 +53,17 @@ describe("luật kịch bản", () => {
     expect(sectionProblems(section, 3).join(" ")).toContain(expected);
   });
 
+  it.each<[string, boolean]>([
+    ["Đây là câu chuyện hoàn toàn có thật.", true],
+    ["Đêm nay là một án có thật.", true],
+    ["Đây không phải chuyện có thật, chỉ là tiểu thuyết.", false],
+    ["Ông tin lời nguyền ấy là chuyện có thật sao?", false],
+  ])("AC-3: nhận là chuyện thật: %s", (sentence, isClaim) => {
+    const problems = sectionProblems({ tieuDe: "ĐOẠN", loi: bodyOf(3, sentence) }, 3);
+
+    expect(problems.length > 0).toBe(isClaim);
+  });
+
   it("AC-3: thiếu lời chào, lời mời hoặc thiếu đoạn", () => {
     expect(scriptProblems(withSection(0, { loi: bodyOf(1) })).join(" ")).toContain("lời chào");
     expect(scriptProblems(withSection(SECTION_COUNT - 1, { loi: bodyOf(SECTION_COUNT) })).join(" ")).toContain("đăng ký");

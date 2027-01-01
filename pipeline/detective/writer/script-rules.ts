@@ -4,7 +4,7 @@ import { unreadableWords } from "../script-plan";
 export const SECTION_COUNT = { min: 48, max: 52 } as const;
 
 /** 64.500 ký tự là mức các tập đã dựng vừa qua một tiếng; máy kiểm giọng đòi đủ 3.600 giây. */
-const SCRIPT_CHARS = { min: 64_500, max: 80_000 } as const;
+export const SCRIPT_CHARS = { min: 64_500, max: 80_000 } as const;
 const SECTION_CHARS = { min: 850, max: 1900 } as const;
 const MAX_SENTENCE_CHARS = 200;
 const MAX_HEADING_CHARS = 60;
@@ -20,7 +20,8 @@ const PAUSE_LINE = /^\[DỪNG [23] GIÂY\]$/;
 const ANY_PAUSE = /\[[^\]]*\]/g;
 const FORBIDDEN_SIGNS = /["“”'‘’«»#*_()[\]{}<>;/\\–—]/u;
 const SENTENCE_END = /(?<=[.!?…])\s+/;
-const TRUE_STORY_CLAIM = /(?:chuyện|án)(?: này)?(?: là)? có thật/iu;
+/** Lời người dẫn nhận truyện là thật; câu phủ định và lời nhân vật hỏi nhau thì không tính. */
+const TRUE_STORY_CLAIM = /(?:đây là|dựa trên|dựa theo)(?:\s+(?!không)\p{L}+){1,7}\s+có thật|câu chuyện(?: này)?(?: là)? có thật|(?<!không phải |không phải là )án có thật/iu;
 const GREETING = "Đây là Trinh Thám Nửa Đêm";
 const INVITATIONS = ["bình luận", "đăng ký"] as const;
 
@@ -109,31 +110,46 @@ function repeatedSentences(sections: readonly ScriptSection[]): string[] {
 }
 
 /**
- * Chấm trọn kịch bản: từng đoạn, độ dài, lời chào, lời mời và câu lặp.
- * @param sections - các đoạn theo thứ tự
+ * Chấm các luật của cả tập trên phần đã viết, để AI sửa ngay ở lô gây lỗi thay vì chờ tới cuối.
+ * @param sections - các đoạn từ đầu tập tới đoạn mới nhất
+ * @param isComplete - đã có đoạn cuối chưa
  * @returns các lỗi, rỗng là đạt
  */
-export function scriptProblems(sections: readonly ScriptSection[]): string[] {
+export function partialProblems(sections: readonly ScriptSection[], isComplete: boolean): string[] {
   const script = joinSections(sections);
   const opening = sections.at(0)?.loi ?? "";
   const ending = sections.at(-1)?.loi.toLowerCase() ?? "";
   const pauses = (script.match(ANY_PAUSE) ?? []).length;
   const repeated = repeatedSentences(sections);
-  const isCountBad = sections.length < SECTION_COUNT.min || sections.length > SECTION_COUNT.max;
   const isInvitationMissing = INVITATIONS.some((word) => !ending.includes(word));
-  const overall = failed([
-    [isCountBad, `Có ${sections.length} đoạn, cần ${SECTION_COUNT.min} tới ${SECTION_COUNT.max} đoạn`],
-    [script.length < SCRIPT_CHARS.min, `Cả tập ${script.length} ký tự, cần ít nhất ${SCRIPT_CHARS.min} mới đủ một tiếng`],
-    [script.length > SCRIPT_CHARS.max, `Cả tập ${script.length} ký tự, tối đa ${SCRIPT_CHARS.max}`],
+
+  const checks: readonly Check[] = [
     [!opening.includes(GREETING), `Đoạn 1 thiếu lời chào "${GREETING}"`],
-    [isInvitationMissing, "Đoạn cuối phải mời bình luận và đăng ký"],
-    [pauses > MAX_PAUSES, `Có ${pauses} chỗ nghỉ, tối đa ${MAX_PAUSES}`],
-    [repeated.length > 0, `Câu lặp quá ${MAX_REPEATS} lần: ${repeated.join(" | ")}`],
+    [isComplete && isInvitationMissing, "Đoạn cuối phải mời bình luận và đăng ký"],
+    [pauses > MAX_PAUSES, `Tính từ đầu tập có ${pauses} chỗ nghỉ, tối đa ${MAX_PAUSES}`],
+    [repeated.length > 0, `Câu lặp quá ${MAX_REPEATS} lần trong tập: ${repeated.join(" | ")}`],
+  ];
+
+  return failed(checks);
+}
+
+/**
+ * Chấm trọn kịch bản: từng đoạn, số đoạn, độ dài và các luật của cả tập.
+ * @param sections - các đoạn theo thứ tự
+ * @returns các lỗi, rỗng là đạt
+ */
+export function scriptProblems(sections: readonly ScriptSection[]): string[] {
+  const { length } = joinSections(sections);
+  const isCountBad = sections.length < SECTION_COUNT.min || sections.length > SECTION_COUNT.max;
+  const sizes = failed([
+    [isCountBad, `Có ${sections.length} đoạn, cần ${SECTION_COUNT.min} tới ${SECTION_COUNT.max} đoạn`],
+    [length < SCRIPT_CHARS.min, `Cả tập ${length} ký tự, cần ít nhất ${SCRIPT_CHARS.min} mới đủ một tiếng`],
+    [length > SCRIPT_CHARS.max, `Cả tập ${length} ký tự, tối đa ${SCRIPT_CHARS.max}`],
   ]);
-
   const bySection = sections.flatMap((section, index) => sectionProblems(section, index + 1));
+  const overall = partialProblems(sections, true);
 
-  return [...bySection, ...overall];
+  return [...bySection, ...sizes, ...overall];
 }
 
 function blockOf({ tieuDe, loi }: ScriptSection, index: number): string {

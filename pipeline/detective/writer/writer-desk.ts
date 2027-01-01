@@ -1,4 +1,4 @@
-import { and, asc, count, eq, isNull, like, lt, notInArray, sql } from "drizzle-orm";
+import { and, asc, count, eq, like, lt, notInArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { appSettings, chapters, series, videos } from "@/db/schema";
 import { withReservedTransaction } from "@/db/transaction";
@@ -34,6 +34,16 @@ async function detectiveSeries(connection: Connection = db()) {
   }
 
   return owner;
+}
+
+/**
+ * Đọc nút "Tạm dừng kênh" của bộ trinh thám.
+ * @returns true khi kênh đang bật
+ */
+export async function isChannelOn(): Promise<boolean> {
+  const owner = await detectiveSeries();
+
+  return owner.autopilot;
 }
 
 /**
@@ -103,14 +113,14 @@ export async function storeEpisode({ book, title, content }: StoreRequest): Prom
 }
 
 /**
- * Tìm video trinh thám chờ đã lâu mà chưa máy dựng nào nhận.
+ * Tìm video trinh thám chờ đã lâu mà không máy dựng nào nhận, kể cả video lượt 1 trả về mà lượt 2 không gọi được.
  * @returns mã các video cần gọi lại
  */
 export async function strandedVideos(): Promise<number[]> {
   const owner = await detectiveSeries();
   const isOld = lt(videos.updatedAt, sql`now() - make_interval(mins => ${STRANDED_MINUTES}::integer)`);
   const rows = await db().select({ id: videos.id }).from(videos).innerJoin(chapters, eq(chapters.id, videos.chapterId))
-    .where(and(eq(chapters.seriesId, owner.id), eq(chapters.status, ChapterStatus.Approved), eq(videos.status, ChapterVideoStatus.Queued), isNull(videos.runUrl), isOld))
+    .where(and(eq(chapters.seriesId, owner.id), eq(chapters.status, ChapterStatus.Approved), eq(videos.status, ChapterVideoStatus.Queued), isOld))
     .orderBy(asc(videos.id));
 
   return rows.map(({ id }) => id);
