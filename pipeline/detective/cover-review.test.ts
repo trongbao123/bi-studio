@@ -1,0 +1,63 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { writeCopy, type CopyRequest, type EpisodeCopy } from "./episode-copy";
+
+vi.mock("@/lib/prompts/store", () => ({ promptText: (key: string, vars: object = {}) => `${key} ${JSON.stringify(vars)}` }));
+
+const marks = [1, 2, 3, 4, 5].map((section) => ({ section, start: (section - 1) * 60 }));
+const cast = { an: { ta: "Cô An", ve: {} }, binh: { ta: "Ông Bình", ve: {} } } as unknown as CopyRequest["cast"];
+const copyWith = (chu: string): EpisodeCopy => ({
+  loai: "tieu_thuyet", nguon: "Tên Truyện của Nhà Văn", tieuDe: "Căn phòng khóa trái, hung thủ ra bằng đường nào?",
+  gioiThieu: "a".repeat(200), cauHoi: "Bạn nghi ai?",
+  moc: marks.map(({ section }) => ({ doan: section, chu: `Đoạn ${section}` })), the: ["a", "b", "c", "d", "e"],
+  bia: { chu, trai: { nen: "phong_ngu", ai: "an", cam: "so", nhan: "BỊ TẤN CÔNG" }, phai: { nen: "toa_an", ai: "binh", cam: "nghi", nhan: "THÁM TỬ" } },
+});
+const wrong = copyWith("AI GIẾT CÔ AN?");
+const right = copyWith("HUNG THỦ ĐÂU?");
+const survived = { loi: [{ cho: "chữ bìa", sai: "cô An không chết", bangChung: "cô An tỉnh lại" }] };
+const clean = { loi: [] };
+
+const generateJson = vi.fn();
+const request = (): CopyRequest => ({ ai: { generateJson } as unknown as CopyRequest["ai"], script: "Cô An tỉnh lại.", headings: ["Mở cửa"], marks, cast });
+const promptOf = (call: number): string => generateJson.mock.calls[call][0].prompt;
+
+describe("đối chiếu ảnh bìa với tiêu đề và kịch bản", () => {
+  beforeEach(() => {
+    generateJson.mockReset();
+  });
+
+  it("bìa nói sai truyện thì bị trả lại kèm lý do, bản sửa mới được dùng", async () => {
+    generateJson.mockResolvedValueOnce(wrong).mockResolvedValueOnce(survived).mockResolvedValueOnce(right).mockResolvedValueOnce(clean);
+
+    expect((await writeCopy(request())).bia.chu).toBe("HUNG THỦ ĐÂU?");
+    expect(promptOf(2)).toContain("cô An không chết");
+  });
+
+  it("bìa khớp truyện thì nhận ngay, không bắt viết lại", async () => {
+    generateJson.mockResolvedValueOnce(right).mockResolvedValueOnce(clean);
+
+    expect(await writeCopy(request())).toEqual(right);
+    expect(generateJson).toHaveBeenCalledTimes(2);
+  });
+
+  it("lượt đối chiếu thấy đủ tiêu đề, chữ bìa, nhãn, tên nhân vật và kịch bản", async () => {
+    generateJson.mockResolvedValueOnce(right).mockResolvedValueOnce(clean);
+    await writeCopy(request());
+
+    for (const piece of [right.tieuDe, "HUNG THỦ ĐÂU?", "Cô An", "BỊ TẤN CÔNG", "Ông Bình", "THÁM TỬ", "Cô An tỉnh lại."]) {
+      expect(promptOf(1)).toContain(piece);
+    }
+  });
+
+  it("sai khuôn thì sửa khuôn trước, chưa tốn lượt đối chiếu", async () => {
+    generateJson.mockResolvedValueOnce({ ...right, cauHoi: "" }).mockResolvedValueOnce(right).mockResolvedValueOnce(clean);
+    await writeCopy(request());
+
+    expect(generateJson).toHaveBeenCalledTimes(3);
+  });
+
+  it("sửa hết lượt vẫn sai thì báo hỏng, không đưa bìa sai ra", async () => {
+    generateJson.mockImplementation(async ({ prompt }: { prompt: string }) => (prompt.startsWith("detective.cover_review") ? survived : wrong));
+
+    await expect(writeCopy(request())).rejects.toThrow("cô An không chết");
+  });
+});
