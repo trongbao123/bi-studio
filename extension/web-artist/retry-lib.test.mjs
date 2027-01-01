@@ -16,7 +16,8 @@ test("EXT-AUTORETRY startRetryPatch: người bấm thì đếm lại, tự ch�
 test("EXT-AUTORETRY retryNoticeOf: popup nói đang đợi tới mấy giờ, hay cần người làm gì", () => {
   const retryAt = new Date(2026, 11, 27, 14, 5).getTime();
   assert.match(retryNoticeOf({ status: "error", retryAt, retryCount: 2, lastError: "x" }), /14:05.*lần 2/);
-  assert.match(retryNoticeOf({ status: "error", retryAt: 0, lastError: "Đăng nhập Studio trước" }), /bấm Bắt đầu/);
+  assert.match(retryNoticeOf({ status: "error", retryAt: 0, lastError: "Hết hạn mức ChatGPT: x" }), /bấm Bắt đầu/);
+  assert.match(retryNoticeOf({ status: "error", retryAt, lastError: "Đăng nhập Studio trước" }), /đăng nhập.*tự chạy tiếp/);
   assert.match(retryNoticeOf({ status: "error", lastError: "Studio lỗi, đã thử 3 lần: x" }), /tự thử lại/);
   assert.equal(retryNoticeOf({ status: "running", retryAt: 0 }), "");
   assert.equal(retryNoticeOf({ status: "error", retryAt, stoppedByUser: true }), "");

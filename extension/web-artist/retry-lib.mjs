@@ -1,6 +1,9 @@
 /** Đầu câu báo dừng vì Studio lỗi; bản cũ chỉ lưu câu này nên dùng nó để nhận ra trạng thái kẹt cần tự hồi phục. */
 export const STUDIO_ERROR_PREFIX = "Studio lỗi, đã thử";
 
+/** Câu báo hết phiên Studio; bản cũ chỉ lưu câu này nên cũng dùng nó để nhận ra trạng thái kẹt. */
+export const LOGIN_REQUIRED_MESSAGE = "Đăng nhập Studio trước";
+
 const RETRY_BASE_MS = 3 * 60_000;
 
 const RETRY_MAX_MS = 30 * 60_000;
@@ -9,15 +12,19 @@ const ALARM_PHASE_SLACK_MS = 60_000;
 
 /**
  * Lịch tự thử lại khi vòng lặp dừng: lỗi tạm thì giãn gấp đôi tới trần, lỗi cần người thì không hẹn.
- * @param input - { isRetryable, retryCount, now }: lỗi có tự qua được không, số lần đã hẹn liên tiếp, Date.now()
+ * @param input - { isRetryable, isSteady, retryCount, now }: lỗi có tự qua được không, có giữ nhịp đều không, số lần đã hẹn liên tiếp, Date.now()
  * @returns { retryAt, retryCount } — retryAt 0 là không tự chạy lại
  */
-export function planRetry({ isRetryable, retryCount, now }) {
+export function planRetry({ isRetryable, isSteady = false, retryCount, now }) {
   if (!isRetryable) {
     return { retryAt: 0, retryCount: 0 };
   }
 
   const attempts = Number(retryCount ?? 0);
+  if (isSteady) {
+    return { retryAt: now + RETRY_BASE_MS, retryCount: attempts };
+  }
+
   const doubledMs = RETRY_BASE_MS * 2 ** attempts;
   const delayMs = Math.min(RETRY_MAX_MS, doubledMs);
 
@@ -35,11 +42,14 @@ export function startRetryPatch({ isManual }) {
   return isManual ? { ...base, retryCount: 0, uploadFailures: 0 } : base;
 }
 
+/** Trạng thái kẹt do bản cũ ghi: lỗi Studio không có `retryAt`, lỗi đăng nhập thì bản 0.3.1 ghi `retryAt: 0`. */
 function isLegacyStudioError(state) {
-  const hasNoSchedule = state.retryAt === undefined;
-  const isStudioError = String(state.lastError ?? "").startsWith(STUDIO_ERROR_PREFIX);
+  const message = String(state.lastError ?? "");
+  if (message === LOGIN_REQUIRED_MESSAGE) {
+    return !state.retryAt;
+  }
 
-  return hasNoSchedule && isStudioError;
+  return state.retryAt === undefined && message.startsWith(STUDIO_ERROR_PREFIX);
 }
 
 function isRetryDue({ state, now }) {
@@ -82,6 +92,10 @@ export function retryNoticeOf(state) {
   const isStoppedByError = state.status === "error" && !state.stoppedByUser;
   if (!isStoppedByError) {
     return "";
+  }
+
+  if (state.lastError === LOGIN_REQUIRED_MESSAGE) {
+    return "Mở Studio trên Chrome này rồi đăng nhập, trong 3 phút sẽ tự chạy tiếp.";
   }
 
   if (Number(state.retryAt) > 0) {
