@@ -3,7 +3,7 @@ import { askUntilValid } from "./ask-until-valid";
 import { copyProblems, copySchema, describeEpisode, shortenCover, type EpisodeCopy, type EpisodeCover } from "./episode-copy";
 
 const marks = [1, 2, 3, 4, 5].map((section) => ({ section, start: (section - 1) * 60 }));
-const cast = { an: { ta: "An", ve: {} }, binh: { ta: "Bình", ve: {} } } as unknown as Parameters<typeof copyProblems>[1]["cast"];
+const cast = { nguoi_dan: { ta: "Người dẫn", ve: {} }, an: { ta: "An", ve: {} }, binh: { ta: "Bình", ve: {} } } as unknown as Parameters<typeof copyProblems>[1]["cast"];
 const copyWith = (patch: Partial<EpisodeCopy> = {}): EpisodeCopy => ({
   loai: "tieu_thuyet", nguon: "Tên Truyện của Nhà Văn (1907)",
   tieuDe: "Căn phòng khóa trái, hung thủ ra bằng đường nào?", gioiThieu: "a".repeat(200), cauHoi: "Bạn nghi ai?",
@@ -44,6 +44,12 @@ describe("bộ chữ trinh thám", () => {
     ["chuVang", { chuVang: "HUNG THỦ" }],
     ["chuVang", { chuVang: "ỐC HƠI" }],
     ["chuVang", { chuVang: " " }],
+    ["chuVang", { chuVang: "HUNG THỦ BỐC HƠI" }],
+    ["nhãn", { nhan: "   " }],
+    ["cảm xúc", { nguoi: { ai: "an", cam: "cuoi" } }],
+    ["người dẫn chuyện", { nguoi: { ai: "nguoi_dan", cam: "so" } }],
+    ["không có mã", { deDoa: { kieu: "do_vat", ma: "danh_thiep" } }],
+    ["không có mã", { deDoa: { kieu: "do_vat", ma: "buu_thiep" } }],
     ["nhãn", { nhan: "SHERLOCK HOLMES VÀ WATSON" }],
     ["nền", { nen: "cung_trang" }],
     ["nhân vật", { nguoi: { ai: "la", cam: "so" } }],

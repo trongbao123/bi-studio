@@ -69,7 +69,17 @@ function draw({ lead, accent, label, hero, threat }) {
   const thing = (art) => {
     const picture = DV[art]();
 
-    return `<g class="d"><g transform="translate(1400 680) scale(1.9)">${picture}</g></g>`;
+    return `<g class="d"><g id="v">${picture}</g></g>`;
+  };
+  /** Đồ vật trong kho to nhỏ khác nhau: thu phóng cho vừa vầng trăng, không tràn mép, không chạm người. */
+  const fitThing = () => {
+    const BOX = { x: 1400, y: 680, width: 800, height: 620 };
+    const art = document.getElementById("v");
+    const { x, y, width, height } = art.getBBox();
+    const scale = Math.min(BOX.width / width, BOX.height / height);
+    const left = BOX.x - (x + width / 2) * scale;
+    const top = BOX.y - (y + height / 2) * scale;
+    art.setAttribute("transform", `translate(${left} ${top}) scale(${scale})`);
   };
   const menace = threat.art ? thing(threat.art) : shadow(threat.who);
   const headline = `${lead}${accent}`;
@@ -84,6 +94,9 @@ function draw({ lead, accent, label, hero, threat }) {
     + `<text x="${labelMiddle}" y="1033" font-family="AN" font-size="${LABEL_SIZE}" fill="#fff" text-anchor="middle">${label}</text>`;
   const figures = menace + titleShade + person(hero);
   document.getElementById("s").innerHTML = scene + figures + banner + tag;
+  if (threat.art) {
+    fitThing();
+  }
 }
 
 (async () => {

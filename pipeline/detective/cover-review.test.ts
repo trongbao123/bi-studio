@@ -74,6 +74,14 @@ describe("đối chiếu ảnh bìa với tiêu đề và kịch bản", () => {
     }
   });
 
+  it("AI chỉ được mời chọn đồ vật không in sẵn chữ", async () => {
+    generateJson.mockResolvedValueOnce(right).mockResolvedValueOnce(clean);
+    await writeCopy(request());
+
+    expect(promptOf(0)).toContain("chia_khoa");
+    expect(promptOf(0)).not.toMatch(/danh_thiep|mau_bao|dau_ban_an|buu_thiep/);
+  });
+
   it("đe doạ là đồ vật thì lượt đối chiếu thấy tên đồ vật", async () => {
     const withObject = { ...right, bia: { ...right.bia, deDoa: { kieu: "do_vat", ma: "chia_khoa" } } };
     generateJson.mockResolvedValueOnce(withObject).mockResolvedValueOnce(clean);

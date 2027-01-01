@@ -26,6 +26,13 @@ const NOVEL_HASHTAGS = "#truyentrinhtham #trinhtham #truyenaudio";
 /** Mối đe doạ trên bìa: bóng đen không rõ mặt của một vai, hoặc một đồ vật. */
 const THREAT = { shadow: "bong", object: "do_vat" } as const;
 
+/** Cười hoặc ngủ làm bìa mất vẻ đe doạ. */
+const CALM_MOODS: readonly string[] = ["cuoi", "ngu"];
+const COVER_MOODS = vocabulary.camXuc.filter((mood) => !CALM_MOODS.includes(mood));
+/** Đồ vật có "mau" tự in chữ mẫu của truyện khác khi không được đưa chữ, nên không lên bìa. */
+const COVER_OBJECTS = Object.entries(vocabulary.doVat).flatMap(([key, art]) => ("mau" in art ? [] : [key]));
+const NARRATOR = "nguoi_dan";
+
 const coverSchema = z.object({
   chu: z.string(), chuVang: z.string(), nhan: z.string(), nen: z.string(),
   nguoi: z.object({ ai: z.string(), cam: z.string() }),
@@ -78,26 +85,29 @@ function startsBySection(marks: readonly SectionMark[]): Map<number, number> {
   return new Map(entries);
 }
 
-/** Phần chữ vàng phải là các từ cuối của chữ lớn. */
-function endsWithWords(headline: string, accent: string): boolean {
+/** Chữ vàng là các từ cuối của chữ lớn và chừa lại ít nhất một từ trắng, trừ khi chữ lớn chỉ có một từ. */
+function isAccentOf(headline: string, accent: string): boolean {
   const words = headline.trim().split(/\s+/);
   const accentWords = accent.trim().split(/\s+/);
   const lastWords = words.slice(-accentWords.length);
+  const isSameWords = lastWords.join(" ") === accentWords.join(" ");
+  const isTwoTone = words.length === 1 || accentWords.length < words.length;
 
-  return accent.trim() !== "" && lastWords.join(" ") === accentWords.join(" ");
+  return accent.trim() !== "" && isSameWords && isTwoTone;
 }
 
 function coverProblems({ chu: headline, chuVang: accent, nhan: label, nen, nguoi, deDoa }: EpisodeCover, cast: Cast): string[] {
   const isShadow = deDoa.kieu === THREAT.shadow;
-  const threats = isShadow ? cast : vocabulary.doVat;
+  const threats = isShadow ? Object.keys(cast) : COVER_OBJECTS;
   const rules: [boolean, string][] = [
     [outside(headline.length, 1, LIMITS.headlineChars), `chữ lớn ảnh bìa phải từ 1 tới ${LIMITS.headlineChars} ký tự, đang ${headline.length}`],
-    [!endsWithWords(headline, accent), `chuVang "${accent}" phải là một hoặc vài từ cuối của chữ lớn "${headline}"`],
-    [outside(label.length, 1, LIMITS.labelChars), `nhãn ảnh bìa phải từ 1 tới ${LIMITS.labelChars} ký tự: ${label}`],
+    [!isAccentOf(headline, accent), `chuVang "${accent}" phải là một hoặc vài từ cuối, không phải toàn bộ, của chữ lớn "${headline}"`],
+    [outside(label.trim().length, 1, LIMITS.labelChars), `nhãn ảnh bìa phải từ 1 tới ${LIMITS.labelChars} ký tự: ${label}`],
     [!Object.hasOwn(vocabulary.nen, nen), `ảnh bìa không có nền ${nen}`],
     [!Object.hasOwn(cast, nguoi.ai), `ảnh bìa không có nhân vật ${nguoi.ai}`],
-    [!vocabulary.camXuc.includes(nguoi.cam), `ảnh bìa không có cảm xúc ${nguoi.cam}`],
-    [!Object.hasOwn(threats, deDoa.ma), `mối đe doạ kiểu ${deDoa.kieu} không có mã ${deDoa.ma}`],
+    [nguoi.ai === NARRATOR, "ảnh bìa không dùng người dẫn chuyện, chọn nhân vật trong truyện"],
+    [!COVER_MOODS.includes(nguoi.cam), `ảnh bìa không có cảm xúc ${nguoi.cam}`],
+    [!threats.includes(deDoa.ma), `mối đe doạ kiểu ${deDoa.kieu} không có mã ${deDoa.ma}`],
     [isShadow && deDoa.ma === nguoi.ai, "bóng đen phải là người khác với người trên bìa"],
   ];
 
@@ -152,7 +162,7 @@ export function shortenCover(copy: EpisodeCopy): EpisodeCopy {
   const chu = shortened(copy.bia.chu, LIMITS.headlineChars);
   const nhan = shortened(copy.bia.nhan, LIMITS.labelChars);
   const lastWord = chu.trim().split(/\s+/).slice(-1).join("");
-  const chuVang = endsWithWords(chu, copy.bia.chuVang) ? copy.bia.chuVang : lastWord;
+  const chuVang = isAccentOf(chu, copy.bia.chuVang) ? copy.bia.chuVang : lastWord;
 
   return { ...copy, bia: { ...copy.bia, chu, chuVang, nhan } };
 }
@@ -232,8 +242,8 @@ export async function writeCopy({ ai, script, headings, marks, cast }: CopyReque
   const sections = numbered.join("\n");
   const people = describeAll(cast);
   const rooms = describeAll(vocabulary.nen);
-  const emotions = vocabulary.camXuc.join(", ");
-  const objects = Object.keys(vocabulary.doVat).join(", ");
+  const emotions = COVER_MOODS.join(", ");
+  const objects = COVER_OBJECTS.join(", ");
   const kit = `Nền:\n${rooms}\nCảm xúc: ${emotions}\nĐồ vật: ${objects}`;
 
   const copy = await askUntilValid({

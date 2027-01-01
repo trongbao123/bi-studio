@@ -40,6 +40,13 @@ describe("chọn sách", () => {
     expect(new Set(sources).size).toBe(BOOKS.length);
   });
 
+  it("AC-1: 9 cuốn đầu giữ nguyên mã và thứ tự để bản viết dở không mất", () => {
+    expect(BOOKS.slice(0, 9).map(({ key }) => key)).toEqual([
+      "cho-san-baskerville", "lupin-dau-holmes", "dau-bo-tu", "bi-an-pho-bow", "chiec-nhan-tinh-co",
+      "cay-kim-rong", "thung-lung-khung-khiep", "dau-tay-do", "nha-so-31",
+    ]);
+  });
+
   it("AC-1: đủ sách cho một tháng mỗi ngày một tập", () => {
     expect(BOOKS.length).toBeGreaterThanOrEqual(30);
   });
