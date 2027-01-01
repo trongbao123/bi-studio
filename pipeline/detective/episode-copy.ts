@@ -105,7 +105,7 @@ function coverProblems({ chu: headline, chuVang: accent, nhan: label, nen, nguoi
     [outside(label.trim().length, 1, LIMITS.labelChars), `nhãn ảnh bìa phải từ 1 tới ${LIMITS.labelChars} ký tự: ${label}`],
     [!Object.hasOwn(vocabulary.nen, nen), `ảnh bìa không có nền ${nen}`],
     [!Object.hasOwn(cast, nguoi.ai), `ảnh bìa không có nhân vật ${nguoi.ai}`],
-    [nguoi.ai === NARRATOR, "ảnh bìa không dùng người dẫn chuyện, chọn nhân vật trong truyện"],
+    [[nguoi.ai, deDoa.ma].includes(NARRATOR), "ảnh bìa không dùng người dẫn chuyện, chọn nhân vật trong truyện"],
     [!COVER_MOODS.includes(nguoi.cam), `ảnh bìa không có cảm xúc ${nguoi.cam}`],
     [!threats.includes(deDoa.ma), `mối đe doạ kiểu ${deDoa.kieu} không có mã ${deDoa.ma}`],
     [isShadow && deDoa.ma === nguoi.ai, "bóng đen phải là người khác với người trên bìa"],

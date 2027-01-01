@@ -48,6 +48,7 @@ describe("bộ chữ trinh thám", () => {
     ["nhãn", { nhan: "   " }],
     ["cảm xúc", { nguoi: { ai: "an", cam: "cuoi" } }],
     ["người dẫn chuyện", { nguoi: { ai: "nguoi_dan", cam: "so" } }],
+    ["người dẫn chuyện", { deDoa: { kieu: "bong", ma: "nguoi_dan" } }],
     ["không có mã", { deDoa: { kieu: "do_vat", ma: "danh_thiep" } }],
     ["không có mã", { deDoa: { kieu: "do_vat", ma: "buu_thiep" } }],
     ["nhãn", { nhan: "SHERLOCK HOLMES VÀ WATSON" }],
