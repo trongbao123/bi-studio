@@ -7,11 +7,11 @@ import type { EpisodeCopy } from "./episode-copy";
 
 const REVIEW_JOB = "seo";
 const REVIEW_TOKENS = 4000;
-const PLACE_NAMES = { tieuDe: "tiêu đề", chuBia: "chữ lớn trên bìa", nhanTrai: "nhãn nửa trái", nhanPhai: "nhãn nửa phải" } as const;
+const PLACE_NAMES = { tieuDe: "tiêu đề", chuBia: "chữ lớn trên bìa", nhan: "nhãn đỏ", hinh: "hình trên bìa" } as const;
 
 /** AI phải ghi điều người xem tin và điều kịch bản nói trước khi kết luận; hỏi thẳng "có lỗi không" thì nó bỏ lọt. */
 const findingSchema = z.object({ nguoiXemTin: z.string().min(1), kichBanNoi: z.string().min(1), khop: z.boolean(), loLoiGiai: z.boolean(), sua: z.string() });
-const reviewSchema = z.object({ tieuDe: findingSchema, chuBia: findingSchema, nhanTrai: findingSchema, nhanPhai: findingSchema });
+const reviewSchema = z.object({ tieuDe: findingSchema, chuBia: findingSchema, nhan: findingSchema, hinh: findingSchema });
 
 /** Thứ cần để đối chiếu ảnh bìa và tiêu đề với truyện. */
 export interface CoverReviewRequest {
@@ -27,13 +27,15 @@ export interface CoverReviewRequest {
   copy: EpisodeCopy;
 }
 
-type CoverSide = EpisodeCopy["bia"]["trai"];
 type Finding = z.infer<typeof findingSchema>;
 
-function describeSide({ ai, nhan }: CoverSide, cast: Cast): string {
-  const person = cast[ai]?.ta ?? ai;
+/** Bóng đen thì người xem không nhận ra là ai, nên phải nói rõ để lượt soát không báo lộ nhầm. */
+function describePicture({ nguoi, deDoa }: EpisodeCopy["bia"], cast: Cast): string {
+  const nameOf = (key: string) => cast[key]?.ta ?? key;
+  const hero = `${nameOf(nguoi.ai)}, vẻ mặt "${nguoi.cam}"`;
+  const threat = deDoa.kieu === "bong" ? `một bóng đen mắt đỏ không rõ mặt (vẽ theo dáng của: ${nameOf(deDoa.ma)})` : `đồ vật "${deDoa.ma}"`;
 
-  return `${person}, nhãn "${nhan}"`;
+  return `${hero}, đối mặt ${threat}`;
 }
 
 function problemLine(place: string, { nguoiXemTin, kichBanNoi, loLoiGiai, sua }: Finding): string {
@@ -49,9 +51,8 @@ function problemLine(place: string, { nguoiXemTin, kichBanNoi, loLoiGiai, sua }:
  */
 export async function reviewCover({ ai, script, sections, cast, copy }: CoverReviewRequest): Promise<string[]> {
   const { tieuDe, bia } = copy;
-  const left = describeSide(bia.trai, cast);
-  const right = describeSide(bia.phai, cast);
-  const answer = `Tiêu đề: ${tieuDe}\nChữ lớn trên bìa: ${bia.chu}\nNửa trái: ${left}\nNửa phải: ${right}`;
+  const picture = describePicture(bia, cast);
+  const answer = `Tiêu đề: ${tieuDe}\nChữ lớn trên bìa: ${bia.chu}\nNhãn đỏ: ${bia.nhan}\nHình: ${picture}`;
   const system = promptText(DetectivePromptKey.System);
   const prompt = promptText(DetectivePromptKey.CoverReview, { answer, sections, script });
   const review = await ai.generateJson({ job: REVIEW_JOB, sensitivePrompt: true, maxOutputTokens: REVIEW_TOKENS, schema: reviewSchema, system, prompt });
