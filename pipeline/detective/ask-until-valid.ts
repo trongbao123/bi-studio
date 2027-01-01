@@ -8,7 +8,7 @@ export interface AskPlan<Answer> {
   /** Hỏi AI; `feedback` rỗng ở lượt đầu, về sau là bản trước và các lỗi. */
   ask: (feedback: string) => Promise<Answer>;
   /** Chấm câu trả lời; rỗng là đạt. */
-  check: (answer: Answer) => string[];
+  check: (answer: Answer) => string[] | Promise<string[]>;
   /** Tự sửa bản cuối khi AI hết lượt mà còn lỗi; bản sửa vẫn phải qua `check`. */
   repair?: (answer: Answer) => Answer;
 }
@@ -32,7 +32,7 @@ export async function askUntilValid<Answer>({ label, ask, check, repair }: AskPl
   let problems: string[] = [];
   for (let round = 1; round <= MAX_ROUNDS; round += 1) {
     const answer = await ask(feedback);
-    problems = check(answer);
+    problems = await check(answer);
     console.log(`${label}: lượt ${round}, ${problems.length} lỗi`);
     if (problems.length === 0) {
       return answer;
@@ -41,7 +41,7 @@ export async function askUntilValid<Answer>({ label, ask, check, repair }: AskPl
     feedback = feedbackOf(answer, problems);
     if (repair && round === MAX_ROUNDS) {
       const repaired = repair(answer);
-      problems = check(repaired);
+      problems = await check(repaired);
       if (problems.length === 0) {
         return repaired;
       }

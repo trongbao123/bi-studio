@@ -14,6 +14,8 @@ export enum DetectivePromptVar {
   Lines = "lines",
   /** Tiêu đề các đoạn kèm số thứ tự. */
   Sections = "sections",
+  /** Tiêu đề và chữ ảnh bìa cần đối chiếu. */
+  Answer = "answer",
   /** Bản trước và lỗi phải sửa; rỗng ở lượt đầu. */
   Feedback = "feedback",
 }
