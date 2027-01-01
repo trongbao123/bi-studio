@@ -116,6 +116,10 @@ export function copyProblems({ loai, nguon, tieuDe, gioiThieu, cauHoi, moc, the,
 }
 
 function shortened(text: string, limit: number): string {
+  if (text.length <= limit) {
+    return text;
+  }
+
   const words = text.trim().split(/\s+/);
   while (words.length > 1 && words.join(" ").length > limit) {
     words.pop();

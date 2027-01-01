@@ -41,6 +41,23 @@ describe("đối chiếu ảnh bìa với tiêu đề và kịch bản", () => {
     expect(promptOf(2)).toContain("nhãn nửa phải: lộ lời giải");
   });
 
+  it("vừa sai truyện vừa lộ lời giải thì lượt viết sau vẫn biết kịch bản nói gì", async () => {
+    const both = { ...spoiled, nhanPhai: { ...spoiled.nhanPhai, khop: false, kichBanNoi: "ông Bình vô can" } };
+    generateJson.mockResolvedValueOnce(wrong).mockResolvedValueOnce(both).mockResolvedValueOnce(right).mockResolvedValueOnce(clean);
+    await writeCopy(request());
+
+    expect(promptOf(2)).toContain("ông Bình vô can");
+  });
+
+  it("chữ bìa thừa khoảng trắng đã bị bác thì không được chấm lại lần tư", async () => {
+    const answers = [copyWith("AI GIẾT CÔ AN? "), survived, copyWith("AI GIẾT CÔ AN? "), survived, copyWith("AI GIẾT CÔ AN? "), survived, clean];
+    for (const answer of answers) {
+      generateJson.mockResolvedValueOnce(answer);
+    }
+
+    await expect(writeCopy(request())).rejects.toThrow("cô An không chết");
+  });
+
   it("bìa khớp truyện thì nhận ngay, không bắt viết lại", async () => {
     generateJson.mockResolvedValueOnce(right).mockResolvedValueOnce(clean);
 

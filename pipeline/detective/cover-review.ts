@@ -37,11 +37,9 @@ function describeSide({ ai, nhan }: CoverSide, cast: Cast): string {
 }
 
 function problemLine(place: string, { nguoiXemTin, kichBanNoi, loLoiGiai, sua }: Finding): string {
-  if (loLoiGiai) {
-    return `${place}: lộ lời giải, người xem biết ngay "${nguoiXemTin}". ${sua}`;
-  }
+  const spoiler = loLoiGiai ? "lộ lời giải, " : "";
 
-  return `${place}: người xem sẽ tin "${nguoiXemTin}", nhưng kịch bản: ${kichBanNoi}. ${sua}`;
+  return `${place}: ${spoiler}người xem sẽ tin "${nguoiXemTin}"; kịch bản nói: ${kichBanNoi}.${sua}`;
 }
 
 /**
