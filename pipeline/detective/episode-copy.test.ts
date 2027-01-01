@@ -58,6 +58,22 @@ describe("askUntilValid", () => {
     expect(ask).toHaveBeenCalledTimes(3);
   });
 
+  it("bản rút gọn không khác gì bản đã bị bác thì không chấm lại để cầu may", async () => {
+    const moody = vi.fn().mockResolvedValueOnce(["sai"]).mockResolvedValueOnce(["sai"]).mockResolvedValueOnce(["sai"]).mockResolvedValue([]);
+
+    await expect(askUntilValid({ label: "Chữ", ask: async () => ({ chu: "abc" }), check: moody, repair: (answer) => ({ ...answer }) })).rejects.toThrow("sai");
+    expect(moody).toHaveBeenCalledTimes(3);
+  });
+
+  it("lượt sau vẫn thấy lỗi của các lượt trước, không chỉ lượt vừa rồi", async () => {
+    const ask = vi.fn(async (feedback: string) => feedback);
+    const problems = vi.fn().mockResolvedValueOnce(["sai truyện"]).mockResolvedValueOnce(["quá dài"]).mockResolvedValue([]);
+    await askUntilValid({ label: "Chữ", ask, check: problems });
+
+    expect(ask.mock.calls[2][0]).toContain("quá dài");
+    expect(ask.mock.calls[2][0]).toContain("Lỗi đã gặp ở các bản trước nữa, đừng lặp lại:\n- sai truyện");
+  });
+
   it("rút gọn vẫn lỗi thì báo hỏng", async () => {
     await expect(askUntilValid({ label: "Chữ", ask: async () => "abcdef", check, repair: (answer) => answer })).rejects.toThrow("quá dài");
   });

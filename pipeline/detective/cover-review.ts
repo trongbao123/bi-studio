@@ -7,10 +7,11 @@ import type { EpisodeCopy } from "./episode-copy";
 
 const REVIEW_JOB = "seo";
 const REVIEW_TOKENS = 4000;
+const PLACE_NAMES = { tieuDe: "tiêu đề", chuBia: "chữ lớn trên bìa", nhanTrai: "nhãn nửa trái", nhanPhai: "nhãn nửa phải" } as const;
 
-const reviewSchema = z.object({
-  loi: z.array(z.object({ cho: z.string(), sai: z.string(), bangChung: z.string() })),
-});
+/** AI phải ghi điều người xem tin và điều kịch bản nói trước khi kết luận; hỏi thẳng "có lỗi không" thì nó bỏ lọt. */
+const findingSchema = z.object({ nguoiXemTin: z.string().min(1), kichBanNoi: z.string().min(1), khop: z.boolean(), loLoiGiai: z.boolean(), sua: z.string() });
+const reviewSchema = z.object({ tieuDe: findingSchema, chuBia: findingSchema, nhanTrai: findingSchema, nhanPhai: findingSchema });
 
 /** Thứ cần để đối chiếu ảnh bìa và tiêu đề với truyện. */
 export interface CoverReviewRequest {
@@ -27,6 +28,7 @@ export interface CoverReviewRequest {
 }
 
 type CoverSide = EpisodeCopy["bia"]["trai"];
+type Finding = z.infer<typeof findingSchema>;
 
 function describeSide({ ai, nhan }: CoverSide, cast: Cast): string {
   const person = cast[ai]?.ta ?? ai;
@@ -34,8 +36,12 @@ function describeSide({ ai, nhan }: CoverSide, cast: Cast): string {
   return `${person}, nhãn "${nhan}"`;
 }
 
-function problemLine({ cho, sai, bangChung }: z.infer<typeof reviewSchema>["loi"][number]): string {
-  return `${cho}: ${sai} (kịch bản: ${bangChung})`;
+function problemLine(place: string, { nguoiXemTin, kichBanNoi, loLoiGiai, sua }: Finding): string {
+  if (loLoiGiai) {
+    return `${place}: lộ lời giải, người xem biết ngay "${nguoiXemTin}". ${sua}`;
+  }
+
+  return `${place}: người xem sẽ tin "${nguoiXemTin}", nhưng kịch bản: ${kichBanNoi}. ${sua}`;
 }
 
 /**
@@ -50,7 +56,9 @@ export async function reviewCover({ ai, script, sections, cast, copy }: CoverRev
   const answer = `Tiêu đề: ${tieuDe}\nChữ lớn trên bìa: ${bia.chu}\nNửa trái: ${left}\nNửa phải: ${right}`;
   const system = promptText(DetectivePromptKey.System);
   const prompt = promptText(DetectivePromptKey.CoverReview, { answer, sections, script });
-  const { loi } = await ai.generateJson({ job: REVIEW_JOB,sensitivePrompt: true, maxOutputTokens: REVIEW_TOKENS, schema: reviewSchema, system, prompt });
+  const review = await ai.generateJson({ job: REVIEW_JOB, sensitivePrompt: true, maxOutputTokens: REVIEW_TOKENS, schema: reviewSchema, system, prompt });
+  const places = Object.keys(PLACE_NAMES) as (keyof typeof PLACE_NAMES)[];
+  const wrongPlaces = places.filter((place) => !review[place].khop || review[place].loLoiGiai);
 
-  return loi.map(problemLine);
+  return wrongPlaces.map((place) => problemLine(PLACE_NAMES[place], review[place]));
 }

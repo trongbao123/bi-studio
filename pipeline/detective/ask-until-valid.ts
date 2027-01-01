@@ -13,12 +13,20 @@ export interface AskPlan<Answer> {
   repair?: (answer: Answer) => Answer;
 }
 
-function feedbackOf(answer: unknown, problems: readonly string[]): string {
+function feedbackOf(answer: unknown, problems: readonly string[], earlier: readonly string[]): string {
   const listed = problems.slice(0, MAX_LISTED_PROBLEMS).join("\n- ");
   const previous = JSON.stringify(answer);
+  const current = `Bản trước:\n${previous}\n\nBản trước có lỗi. Sửa đúng các chỗ này và trả lại TOÀN BỘ:\n- ${listed}`;
+  if (earlier.length === 0) {
+    return current;
+  }
 
-  return `Bản trước:\n${previous}\n\nBản trước có lỗi. Sửa đúng các chỗ này và trả lại TOÀN BỘ:\n- ${listed}`;
+  const older = earlier.slice(0, MAX_LISTED_PROBLEMS).join("\n- ");
+
+  return `${current}\n\nLỗi đã gặp ở các bản trước nữa, đừng lặp lại:\n- ${older}`;
 }
+
+const isSameAnswer = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
 
 /**
  * Hỏi AI, chấm, đưa lỗi lại cho AI sửa.
@@ -30,6 +38,7 @@ function feedbackOf(answer: unknown, problems: readonly string[]): string {
 export async function askUntilValid<Answer>({ label, ask, check, repair }: AskPlan<Answer>): Promise<Answer> {
   let feedback = "";
   let problems: string[] = [];
+  const earlier: string[] = [];
   for (let round = 1; round <= MAX_ROUNDS; round += 1) {
     const answer = await ask(feedback);
     problems = await check(answer);
@@ -38,9 +47,14 @@ export async function askUntilValid<Answer>({ label, ask, check, repair }: AskPl
       return answer;
     }
 
-    feedback = feedbackOf(answer, problems);
+    feedback = feedbackOf(answer, problems, earlier);
+    earlier.push(...problems);
     if (repair && round === MAX_ROUNDS) {
       const repaired = repair(answer);
+      if (isSameAnswer(repaired, answer)) {
+        break;
+      }
+
       problems = await check(repaired);
       if (problems.length === 0) {
         return repaired;

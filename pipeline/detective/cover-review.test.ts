@@ -13,8 +13,10 @@ const copyWith = (chu: string): EpisodeCopy => ({
 });
 const wrong = copyWith("AI GIẾT CÔ AN?");
 const right = copyWith("HUNG THỦ ĐÂU?");
-const survived = { loi: [{ cho: "chữ bìa", sai: "cô An không chết", bangChung: "cô An tỉnh lại" }] };
-const clean = { loi: [] };
+const matching = { nguoiXemTin: "có kẻ tấn công cô An", kichBanNoi: "đúng vậy", khop: true, loLoiGiai: false, sua: "" };
+const clean = { tieuDe: matching, chuBia: matching, nhanTrai: matching, nhanPhai: matching };
+const survived = { ...clean, chuBia: { ...matching, nguoiXemTin: "cô An đã chết", kichBanNoi: "cô An không chết", khop: false } };
+const spoiled = { ...clean, nhanPhai: { ...matching, nguoiXemTin: "ông Bình là hung thủ", loLoiGiai: true, sua: "Bỏ nhãn." } };
 
 const generateJson = vi.fn();
 const request = (): CopyRequest => ({ ai: { generateJson } as unknown as CopyRequest["ai"], script: "Cô An tỉnh lại.", headings: ["Mở cửa"], marks, cast });
@@ -30,6 +32,13 @@ describe("đối chiếu ảnh bìa với tiêu đề và kịch bản", () => {
 
     expect((await writeCopy(request())).bia.chu).toBe("HUNG THỦ ĐÂU?");
     expect(promptOf(2)).toContain("cô An không chết");
+  });
+
+  it("nhãn đúng sự thật nhưng lộ hung thủ vẫn bị trả lại, nêu đúng chỗ", async () => {
+    generateJson.mockResolvedValueOnce(wrong).mockResolvedValueOnce(spoiled).mockResolvedValueOnce(right).mockResolvedValueOnce(clean);
+
+    expect((await writeCopy(request())).bia.chu).toBe("HUNG THỦ ĐÂU?");
+    expect(promptOf(2)).toContain("nhãn nửa phải: lộ lời giải");
   });
 
   it("bìa khớp truyện thì nhận ngay, không bắt viết lại", async () => {
