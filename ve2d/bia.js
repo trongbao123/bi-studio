@@ -69,8 +69,8 @@ function draw({ headline, left, right }) {
     const width = text.length * CHAR * size + 77;
     const middle = start + width / 2;
     const base = 1010;
-    const top = base - size * 0.98;
-    const height = size * 1.36;
+    const top = base - size * 1.16;
+    const height = size * 1.54;
     const baseline = base + size * 0.07;
     const markup = `<rect x="${start}" y="${top}" width="${width}" height="${height}" fill="${color}" stroke="#fff" stroke-width="7"/>`
       + `<text x="${middle}" y="${baseline}" font-family="AN" font-size="${size}" fill="#fff" text-anchor="middle">${text}</text>`;

@@ -70,6 +70,8 @@ const errorText = (error: unknown) => {
   return stderr || message;
 };
 
+const isNotFound = (error: unknown) => /not found|no assets match/i.test(errorText(error));
+
 /** Gọi gh, thử lại khi mạng chập chờn; "not found" thì báo ngay vì thử lại cũng vậy. */
 async function gh(args: readonly string[]): Promise<string> {
   for (let attempt = 1; ; attempt += 1) {
@@ -78,8 +80,7 @@ async function gh(args: readonly string[]): Promise<string> {
 
       return stdout;
     } catch (error) {
-      const isMissing = /not found|no assets match/i.test(errorText(error));
-      if (isMissing || attempt === GH_ATTEMPTS) {
+      if (isNotFound(error) ||attempt === GH_ATTEMPTS) {
         throw error;
       }
 
@@ -134,13 +135,17 @@ export async function uploadFiles({ tag, files }: FileRequest): Promise<void> {
 }
 
 /**
- * Xoá các file theo điều kiện tên.
+ * Xoá các file theo điều kiện tên; file đã mất từ trước coi như xoá xong.
  * @param tag - release
  * @param shouldRemove - trả true cho tên cần xoá
  */
 export async function removeFiles(tag: string, shouldRemove: (name: string) => boolean): Promise<void> {
   const files = await listFiles(tag);
   for (const { id } of files.filter(({ name }) => shouldRemove(name))) {
-    await gh(["api", "--method", "DELETE", `repos/{owner}/{repo}/releases/assets/${id}`]);
+    await gh(["api", "--method", "DELETE", `repos/{owner}/{repo}/releases/assets/${id}`]).catch((error: unknown) => {
+      if (!isNotFound(error)) {
+        throw error;
+      }
+    });
   }
 }
