@@ -319,7 +319,9 @@ export async function reviewStage(context: StageContext): Promise<void> {
   const warnings = episode.nghe.map(({ id, a, loi }) => `Khúc ${id} ở ${clockOf(a)} nên nghe lại (${loi})`);
   const { tieuDe: title, the: tags } = copy;
   await desk.finish({ key, durationSec: Math.round(measure.videoSeconds), assets, warnings, copy: { title, description, tags } });
-  await removeFiles(tag, (name) => MEDIA_PARTS.some((part) => name.startsWith(`${part}-${key}`)));
+  // Video đã vào chờ duyệt; dọn file tạm hỏng thì lượt vẫn là xong.
+  await removeFiles(tag, (name) => MEDIA_PARTS.some((part) => name.startsWith(`${part}-${key}`)))
+    .catch(() => console.warn("Chưa dọn hết file tạm trên release."));
 }
 
 type JobResults = Readonly<Record<string, { result: string }>>;
