@@ -9,14 +9,14 @@ const copyWith = (chu: string): EpisodeCopy => ({
   loai: "tieu_thuyet", nguon: "Tên Truyện của Nhà Văn", tieuDe: "Căn phòng khóa trái, hung thủ ra bằng đường nào?",
   gioiThieu: "a".repeat(200), cauHoi: "Bạn nghi ai?",
   moc: marks.map(({ section }) => ({ doan: section, chu: `Đoạn ${section}` })), the: ["a", "b", "c", "d", "e"],
-  bia: { chu, trai: { nen: "phong_ngu", ai: "an", cam: "so", nhan: "BỊ TẤN CÔNG" }, phai: { nen: "toa_an", ai: "binh", cam: "nghi", nhan: "THÁM TỬ" } },
+  bia: { chu, chuVang: chu.trim().split(" ").slice(-1).join(""), nhan: "PHÒNG KHÓA KÍN", nen: "phong_ngu", nguoi: { ai: "an", cam: "so" }, deDoa: { kieu: "bong", ma: "binh" } },
 });
 const wrong = copyWith("AI GIẾT CÔ AN?");
 const right = copyWith("HUNG THỦ ĐÂU?");
 const matching = { nguoiXemTin: "có kẻ tấn công cô An", kichBanNoi: "đúng vậy", khop: true, loLoiGiai: false, sua: "" };
-const clean = { tieuDe: matching, chuBia: matching, nhanTrai: matching, nhanPhai: matching };
+const clean = { tieuDe: matching, chuBia: matching, nhan: matching, hinh: matching };
 const survived = { ...clean, chuBia: { ...matching, nguoiXemTin: "cô An đã chết", kichBanNoi: "cô An không chết", khop: false } };
-const spoiled = { ...clean, nhanPhai: { ...matching, nguoiXemTin: "ông Bình là hung thủ", loLoiGiai: true, sua: "Bỏ nhãn." } };
+const spoiled = { ...clean, hinh: { ...matching, nguoiXemTin: "ông Bình là hung thủ", loLoiGiai: true, sua: "Đổi hình." } };
 
 const generateJson = vi.fn();
 const request = (): CopyRequest => ({ ai: { generateJson } as unknown as CopyRequest["ai"], script: "Cô An tỉnh lại.", headings: ["Mở cửa"], marks, cast });
@@ -34,15 +34,15 @@ describe("đối chiếu ảnh bìa với tiêu đề và kịch bản", () => {
     expect(promptOf(2)).toContain("cô An không chết");
   });
 
-  it("nhãn đúng sự thật nhưng lộ hung thủ vẫn bị trả lại, nêu đúng chỗ", async () => {
+  it("hình đúng sự thật nhưng lộ hung thủ vẫn bị trả lại, nêu đúng chỗ", async () => {
     generateJson.mockResolvedValueOnce(wrong).mockResolvedValueOnce(spoiled).mockResolvedValueOnce(right).mockResolvedValueOnce(clean);
 
     expect((await writeCopy(request())).bia.chu).toBe("HUNG THỦ ĐÂU?");
-    expect(promptOf(2)).toContain("nhãn nửa phải: lộ lời giải");
+    expect(promptOf(2)).toContain("hình trên bìa: lộ lời giải");
   });
 
   it("vừa sai truyện vừa lộ lời giải thì lượt viết sau vẫn biết kịch bản nói gì", async () => {
-    const both = { ...spoiled, nhanPhai: { ...spoiled.nhanPhai, khop: false, kichBanNoi: "ông Bình vô can" } };
+    const both = { ...spoiled, hinh: { ...spoiled.hinh, khop: false, kichBanNoi: "ông Bình vô can" } };
     generateJson.mockResolvedValueOnce(wrong).mockResolvedValueOnce(both).mockResolvedValueOnce(right).mockResolvedValueOnce(clean);
     await writeCopy(request());
 
@@ -69,9 +69,18 @@ describe("đối chiếu ảnh bìa với tiêu đề và kịch bản", () => {
     generateJson.mockResolvedValueOnce(right).mockResolvedValueOnce(clean);
     await writeCopy(request());
 
-    for (const piece of [right.tieuDe, "HUNG THỦ ĐÂU?", "Cô An", "BỊ TẤN CÔNG", "Ông Bình", "THÁM TỬ", "Cô An tỉnh lại."]) {
+    for (const piece of [right.tieuDe, "HUNG THỦ ĐÂU?", "Cô An", "PHÒNG KHÓA KÍN", "Ông Bình", "không rõ mặt", "Cô An tỉnh lại."]) {
       expect(promptOf(1)).toContain(piece);
     }
+  });
+
+  it("đe doạ là đồ vật thì lượt đối chiếu thấy tên đồ vật", async () => {
+    const withObject = { ...right, bia: { ...right.bia, deDoa: { kieu: "do_vat", ma: "chia_khoa" } } };
+    generateJson.mockResolvedValueOnce(withObject).mockResolvedValueOnce(clean);
+    await writeCopy(request());
+
+    expect(promptOf(1)).toContain("chia_khoa");
+    expect(promptOf(1)).not.toContain("không rõ mặt");
   });
 
   it("sai khuôn thì sửa khuôn trước, chưa tốn lượt đối chiếu", async () => {

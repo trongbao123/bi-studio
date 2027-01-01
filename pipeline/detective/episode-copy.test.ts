@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { askUntilValid } from "./ask-until-valid";
-import { copyProblems, copySchema, describeEpisode, shortenCover, type EpisodeCopy } from "./episode-copy";
+import { copyProblems, copySchema, describeEpisode, shortenCover, type EpisodeCopy, type EpisodeCover } from "./episode-copy";
 
 const marks = [1, 2, 3, 4, 5].map((section) => ({ section, start: (section - 1) * 60 }));
 const cast = { an: { ta: "An", ve: {} }, binh: { ta: "Bình", ve: {} } } as unknown as Parameters<typeof copyProblems>[1]["cast"];
@@ -8,10 +8,11 @@ const copyWith = (patch: Partial<EpisodeCopy> = {}): EpisodeCopy => ({
   loai: "tieu_thuyet", nguon: "Tên Truyện của Nhà Văn (1907)",
   tieuDe: "Căn phòng khóa trái, hung thủ ra bằng đường nào?", gioiThieu: "a".repeat(200), cauHoi: "Bạn nghi ai?",
   moc: marks.map(({ section }) => ({ doan: section, chu: `Đoạn ${section}` })), the: ["a", "b", "c", "d", "e"],
-  bia: { chu: "HUNG THỦ BỐC HƠI", trai: { nen: "phong_ngu", ai: "an", cam: "so", nhan: "HOẢNG SỢ" }, phai: { nen: "toa_an", ai: "binh", cam: "nghi", nhan: "BÌNH THẢN" } },
+  bia: { chu: "HUNG THỦ BỐC HƠI", chuVang: "BỐC HƠI", nhan: "SHERLOCK HOLMES", nen: "phong_ngu", nguoi: { ai: "an", cam: "so" }, deDoa: { kieu: "bong", ma: "binh" } },
   ...patch,
 });
-const withHeadline = (chu: string) => copyWith({ bia: { ...copyWith().bia, chu } });
+const withCover = (patch: Partial<EpisodeCover>) => copyWith({ bia: { ...copyWith().bia, ...patch } });
+const withHeadline = (chu: string) => withCover({ chu, chuVang: chu.split(" ").slice(-1).join("") });
 
 describe("bộ chữ trinh thám", () => {
   it("chữ bìa dài hơn mức gợi ý một chút vẫn đạt", () => {
@@ -27,8 +28,31 @@ describe("bộ chữ trinh thám", () => {
   it("rút chữ bìa ở ranh giới từ nên không còn lỗi", () => {
     const shortened = shortenCover(withHeadline("HUNG THỦ BỐC HƠI KHỎI CĂN PHÒNG"));
 
-    expect(shortened.bia.chu).toBe("HUNG THỦ BỐC HƠI KHỎI");
+    expect(shortened.bia).toMatchObject({ chu: "HUNG THỦ BỐC HƠI KHỎI", chuVang: "KHỎI" });
     expect(copyProblems(shortened, { marks, cast })).toEqual([]);
+  });
+
+  it("chữ lớn không phải rút thì phần chữ vàng giữ nguyên", () => {
+    expect(shortenCover(copyWith()).bia.chuVang).toBe("BỐC HƠI");
+  });
+
+  it("đe doạ là đồ vật có trong kho thì đạt", () => {
+    expect(copyProblems(withCover({ deDoa: { kieu: "do_vat", ma: "chia_khoa" } }), { marks, cast })).toEqual([]);
+  });
+
+  it.each<[string, Partial<EpisodeCover>]>([
+    ["chuVang", { chuVang: "HUNG THỦ" }],
+    ["chuVang", { chuVang: "ỐC HƠI" }],
+    ["chuVang", { chuVang: " " }],
+    ["nhãn", { nhan: "SHERLOCK HOLMES VÀ WATSON" }],
+    ["nền", { nen: "cung_trang" }],
+    ["nhân vật", { nguoi: { ai: "la", cam: "so" } }],
+    ["cảm xúc", { nguoi: { ai: "an", cam: "yeu" } }],
+    ["không có mã", { deDoa: { kieu: "bong", ma: "chia_khoa" } }],
+    ["không có mã", { deDoa: { kieu: "do_vat", ma: "binh" } }],
+    ["người khác", { deDoa: { kieu: "bong", ma: "an" } }],
+  ])("AC-3: bìa sai thì báo đúng chỗ: %s %j", (problem, patch) => {
+    expect(copyProblems(withCover(patch), { marks, cast })).toEqual([expect.stringContaining(problem)]);
   });
 
   it("tiểu thuyết không bị ghi là án có thật", () => {

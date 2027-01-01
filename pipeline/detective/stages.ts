@@ -253,7 +253,8 @@ export async function copyStage(context: StageContext): Promise<void> {
   const marksFile = workFile(DESK_FILE.marks);
   const episode = await readJson<EpisodeMarks>(marksFile);
   const marks = sectionMarks(episode);
-  const copy = await reused<EpisodeCopy>(context, "chu", () => {
+  // Bản cất tên "chu" ở các tập cũ theo khuôn bìa hai người, không dùng lại được.
+  const copy = await reused<EpisodeCopy>(context, "chu-ap-phich", () => {
     const ai = textProvider();
     const script = narrationOf(plan);
     const { headings } = plan;

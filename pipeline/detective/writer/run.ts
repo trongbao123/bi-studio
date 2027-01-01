@@ -69,7 +69,7 @@ async function write(book: Book, drafts: Record<string, StoredDraft>): Promise<W
     await saveDraft(book.key, { failures, stalls, ...written });
   };
   try {
-    const source = await fetchSource(book.gutenbergId);
+    const source = await fetchSource(book);
 
     return await writeEpisode({ ai, book, nextBook, source, draft, save });
   } catch (error) {

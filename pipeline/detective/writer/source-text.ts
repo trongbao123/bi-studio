@@ -1,6 +1,10 @@
+import type { Book, StoryRange } from "./book-shelf";
+
 const FETCH_TIMEOUT_MS = 60_000;
-/** Sách ngắn nhất trên hàng có gần 800 đoạn văn; ít hơn nhiều là trang lỗi hoặc tải cụt. */
+/** Sách ngắn nhất trên hàng có 362 đoạn văn; ít hơn nhiều là trang lỗi hoặc tải cụt. */
 const MIN_PARAGRAPHS = 300;
+/** Vụ ít đoạn văn nhất trên hàng có 166 đoạn; ít hơn nhiều là cắt nhầm. */
+const MIN_STORY_PARAGRAPHS = 120;
 const BOOK_START = /\*\*\* START OF TH[^\n]*\n/;
 const BOOK_END = /\*\*\* END OF TH/;
 
@@ -82,13 +86,32 @@ async function download(url: string): Promise<SourceText> {
 }
 
 /**
- * Tải nguyên bản, hỏng thì sang nguồn dự phòng.
- * @param gutenbergId - mã sách
- * @returns các đoạn văn
- * @throws Error khi mọi nguồn đều hỏng
+ * Cắt đúng một vụ khỏi tuyển tập. Mục lục có thể nhắc cùng tên nên lấy dòng tên vụ xuất hiện sau cùng.
+ * @param collection - các đoạn văn của cả tuyển tập
+ * @param story - dòng tên của vụ và của vụ kế
+ * @returns các đoạn văn của vụ
+ * @throws Error khi không thấy tên vụ hoặc vụ quá ngắn
  */
-export async function fetchSource(gutenbergId: number): Promise<SourceText> {
-  const [main, mirror] = sourceUrls(gutenbergId);
+export function storyFrom(collection: SourceText, { from, until }: StoryRange): SourceText {
+  const start = collection.lastIndexOf(from);
+  const end = until === undefined ? collection.length : collection.lastIndexOf(until);
+  const story = start < 0 || end < 0 ? [] : collection.slice(start, end);
+  if (story.length < MIN_STORY_PARAGRAPHS) {
+    throw new Error(`Không cắt được vụ "${from}" khỏi tuyển tập.`);
+  }
 
-  return download(main).catch(() => download(mirror));
+  return story;
+}
+
+/**
+ * Tải nguyên bản, hỏng thì sang nguồn dự phòng.
+ * @param book - mã sách, kèm tên vụ khi chỉ kể một vụ của tuyển tập
+ * @returns các đoạn văn
+ * @throws Error khi mọi nguồn đều hỏng hoặc không thấy vụ cần kể
+ */
+export async function fetchSource({ gutenbergId, story }: Pick<Book, "gutenbergId" | "story">): Promise<SourceText> {
+  const [main, mirror] = sourceUrls(gutenbergId);
+  const wholeBook = await download(main).catch(() => download(mirror));
+
+  return story ? storyFrom(wholeBook, story) : wholeBook;
 }

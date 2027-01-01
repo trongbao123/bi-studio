@@ -32,11 +32,19 @@ describe("chọn sách", () => {
     expect(bookAfter(first, allDone)).toBeNull();
   });
 
-  it("mỗi cuốn một mã riêng", () => {
+  it("AC-1: mỗi cuốn một mã riêng, một nguồn riêng; cùng tuyển tập thì phải khác vụ", () => {
     const keys = BOOKS.map(({ key }) => key);
-    const sourceIds = BOOKS.map(({ gutenbergId }) => gutenbergId);
+    const sources = BOOKS.map(({ gutenbergId, story }) => `${gutenbergId} ${story?.from ?? ""}`);
 
     expect(new Set(keys).size).toBe(BOOKS.length);
-    expect(new Set(sourceIds).size).toBe(BOOKS.length);
+    expect(new Set(sources).size).toBe(BOOKS.length);
+  });
+
+  it("AC-1: đủ sách cho một tháng mỗi ngày một tập", () => {
+    expect(BOOKS.length).toBeGreaterThanOrEqual(30);
+  });
+
+  it("vụ Dải Băng Lốm Đốm đã làm ở tập 1 nên không kể lại", () => {
+    expect(BOOKS.some(({ originalTitle }) => /speckled band/i.test(originalTitle))).toBe(false);
   });
 });

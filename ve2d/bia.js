@@ -1,4 +1,4 @@
-// node bia.js <chu.json>: vẽ thumbnail.jpg 1280x720 — hai người đối mặt, một dòng chữ lớn, mỗi bên một nhãn.
+// node bia.js <chu.json>: vẽ thumbnail.jpg 1280x720 — tên truyện thật to, một người đối mặt mối đe doạ dưới trăng, một nhãn đỏ.
 const { chromium } = require(process.env.PW || "C:/Users/admin/ma-ton-studio/node_modules/playwright-core");
 const fs = require("fs");
 const vocabulary = require("./kho/tu-vung.json");
@@ -13,79 +13,77 @@ const base64 = (file) => {
 const plain = (text) => {
   const spelled = text.replace(/&/g, "và");
   const stripped = spelled.replace(/[<>"'`\\]/g, "");
-  const trimmed = stripped.trim();
+  const trimmed = stripped.replace(/\s+/g, " ").trim();
   const upper = trimmed.toUpperCase();
 
   return upper;
 };
-const backdrop = ({ nen }) => {
-  const image = base64(`bg-${vocabulary.nen[nen].ma}.png`);
-
-  return `data:image/png;base64,${image}`;
-};
-const side = ({ ai, cam, nhan }) => {
-  const label = plain(nhan);
-
-  return { who: ai, emo: cam, label };
-};
 const font = base64("Anton-Regular.ttf");
-const leftBackdrop = backdrop(cover.trai);
-const rightBackdrop = backdrop(cover.phai);
+const backdrop = base64(`bg-${vocabulary.nen[cover.nen].ma}.png`);
 const page = `<style>@font-face{font-family:AN;src:url(data:font/ttf;base64,${font})}
-body{margin:0;overflow:hidden}img,svg{position:absolute;left:0;top:0;width:1920px;height:1080px}
-.v{filter:drop-shadow(8px 0 0 #fff) drop-shadow(-8px 0 0 #fff) drop-shadow(0 -8px 0 #fff)}</style>
-<img src="${leftBackdrop}" style="filter:blur(4px) brightness(.8) saturate(1.3);clip-path:polygon(0 0,1010px 0,910px 1080px,0 1080px)">
-<img src="${rightBackdrop}" style="filter:blur(4px) brightness(.85) saturate(1.2);clip-path:polygon(1010px 0,1920px 0,1920px 1080px,910px 1080px)">
+body{margin:0;overflow:hidden;background:#0b1a30}img,svg{position:absolute;left:0;top:0;width:1920px;height:1080px}
+.v{filter:drop-shadow(8px 0 0 #fff) drop-shadow(-8px 0 0 #fff) drop-shadow(0 -8px 0 #fff)}
+.b{filter:brightness(0) drop-shadow(0 0 5px #9fd6e0)}
+.d{filter:drop-shadow(8px 0 0 #fff) drop-shadow(-8px 0 0 #fff) drop-shadow(0 8px 0 #fff) drop-shadow(0 -8px 0 #fff)}</style>
+<img src="data:image/png;base64,${backdrop}" style="filter:blur(5px) brightness(.5) saturate(.8)">
 <svg id="s" viewBox="0 0 1920 1080"></svg><span style="font-family:AN;opacity:0">Ế</span>`;
 
-/** Chạy trong trang: các hàm vẽ nhân vật đã nạp sẵn. */
-function draw({ headline, left, right }) {
-  const CHAR = 0.46, poses = { buon: "om", nghi: "cam" };
-  const textUnits = headline.length * CHAR;
-  const widest = 1740 / textUnits;
-  const fitted = Math.floor(widest);
-  const title = Math.min(256, fitted);
+/** Chạy trong trang: các hàm vẽ nhân vật và đồ vật đã nạp sẵn. */
+function draw({ lead, accent, label, hero, threat }) {
+  const CHAR = 0.46, TITLE_WIDTH = 1780, TITLE_MAX = 246, LABEL_SIZE = 82;
+  const poses = { so: "om", buon: "om", nghi: "cam" };
   // Mũ thường che nét mặt ở cỡ điện thoại; mũ cảnh sát, tóc giả quan tòa thì giữ để nhận ra nghề.
   const SHADING_HATS = new Set(["phot", "qua_dua", "luoi_trai"]);
   const TEARS = [[162, 805], [-60, 815]];
-  const tear = (x, y, offset) => {
-    const dropX = x + offset;
+  const EYES = [[1318, 1], [1482, -1]];
+  const scene = `<defs><radialGradient id="m"><stop offset=".55" stop-color="#eaf6dc"/><stop offset=".6" stop-color="#cfeed0" stop-opacity=".5"/><stop offset="1" stop-color="#cfeed0" stop-opacity="0"/></radialGradient>
+    <radialGradient id="x"><stop stop-color="#ff3b1f" stop-opacity=".9"/><stop offset="1" stop-color="#ff3b1f" stop-opacity="0"/></radialGradient>
+    <linearGradient id="t" x2="0" y2="1"><stop stop-color="#040a14" stop-opacity=".95"/><stop offset=".3" stop-color="#040a14" stop-opacity=".5"/><stop offset=".42" stop-color="#040a14" stop-opacity="0"/></linearGradient></defs>
+    <rect width="1920" height="1080" fill="#12355c" opacity=".55"/><circle cx="1400" cy="640" r="640" fill="url(#m)"/>`;
+  const tear = ([offset, y]) => {
+    const x = 475 + offset;
 
-    return `<path d="M${dropX},${y} q-51,81 0,114 q51,-33 0,-114Z" fill="#6fc3ee" stroke="#112233" stroke-width="7"/>`;
+    return `<path d="M${x},${y} q-51,81 0,114 q51,-33 0,-114Z" fill="#6fc3ee" stroke="#112233" stroke-width="7"/>`;
   };
-  const person = ({ who, emo }, x, facing) => {
-    const pose = poses[emo] || "xuoi";
-    const look = [facing * 2, 0];
-    const isShaded = SHADING_HATS.has(VAI[who]?.mu);
+  const person = ({ ai, cam }) => {
+    const pose = poses[cam] || "xuoi";
+    const isShaded = SHADING_HATS.has(VAI[ai]?.mu);
     const hat = isShaded ? { mu: "" } : {};
-    const figure = ch({ who, x, y: 1645, s: 3.1, t: 1, fx: facing, emo, pose, k: 1, look, im: 1, ...hat });
-    const drops = TEARS.map(([offset, top]) => tear(x, top, offset * facing));
-    const tearMarkup = emo === "buon" ? drops.join("") : "";
+    const figure = ch({ who: ai, x: 475, y: 1545, s: 2.85, t: 1, fx: 1, emo: cam, pose, k: 1, look: [3, 0], im: 1, ...hat });
+    const tears = cam === "buon" ? TEARS.map(tear).join("") : "";
 
-    return `<g class="v">${figure}</g>${tearMarkup}`;
+    return `<g class="v">${figure}</g>${tears}`;
   };
-  const label = (text, start, color) => {
-    const size = 92;
-    const width = text.length * CHAR * size + 77;
-    const middle = start + width / 2;
-    const base = 1010;
-    const top = base - size * 1.16;
-    const height = size * 1.54;
-    const baseline = base + size * 0.07;
-    const markup = `<rect x="${start}" y="${top}" width="${width}" height="${height}" fill="${color}" stroke="#fff" stroke-width="7"/>`
-      + `<text x="${middle}" y="${baseline}" font-family="AN" font-size="${size}" fill="#fff" text-anchor="middle">${text}</text>`;
+  const eye = ([x, side]) => {
+    const glow = `<circle cx="${x}" cy="690" r="110" fill="url(#x)"/>`;
+    const slit = `<path d="M${x - 46 * side},664 L${x + 44 * side},700 Q${x + 8 * side},728 ${x - 32 * side},708Z" fill="#ffe9a8"/>`;
 
-    return markup;
+    return glow + slit;
   };
-  const shade = '<defs><linearGradient id="g" x2="0" y2="1"><stop stop-color="#0b0710" stop-opacity=".9"/><stop offset=".42" stop-color="#0b0710" stop-opacity=".12"/><stop offset="1" stop-color="#0b0710" stop-opacity=".5"/></linearGradient></defs><rect width="1920" height="1080" fill="url(#g)"/>';
-  const leftPerson = person(left, 455, 1);
-  const rightPerson = person(right, 1440, -1);
-  const divider = '<path d="M1010,300 L910,1080" stroke="#fff" stroke-width="14"/>';
-  const titleY = 116 + title * 0.71;
-  const banner = `<text x="960" y="${titleY}" font-family="AN" font-size="${title}" fill="#ffe21a" stroke="#120a0e" stroke-width="40" stroke-linejoin="round" paint-order="stroke" text-anchor="middle">${headline}</text>`;
-  const leftLabel = label(left.label, 50, "#26232b");
-  const rightLabel = label(right.label, 1035, "#d0181b");
-  document.getElementById("s").innerHTML = shade + leftPerson + rightPerson + divider + banner + leftLabel + rightLabel;
+  const shadow = (who) => {
+    const figure = ch({ who, x: 1400, y: 1545, s: 2.85, t: 1, fx: -1, emo: "thuong", pose: "xuoi", k: 1, look: [0, 0], im: 1 });
+    const eyes = EYES.map(eye).join("");
+
+    return `<g class="b">${figure}</g>${eyes}`;
+  };
+  const thing = (art) => {
+    const picture = DV[art]();
+
+    return `<g class="d"><g transform="translate(1400 680) scale(1.9)">${picture}</g></g>`;
+  };
+  const menace = threat.art ? thing(threat.art) : shadow(threat.who);
+  const headline = `${lead}${accent}`;
+  const fitted = TITLE_WIDTH / (headline.length * CHAR);
+  const size = Math.min(TITLE_MAX, fitted);
+  const titleY = 116 + size * 0.71;
+  const titleShade = '<rect width="1920" height="1080" fill="url(#t)"/>';
+  const banner = `<text x="960" y="${titleY}" font-family="AN" font-size="${size}" stroke="#05070b" stroke-width="40" stroke-linejoin="round" paint-order="stroke" text-anchor="middle" xml:space="preserve"><tspan fill="#fff">${lead}</tspan><tspan fill="#ffe21a">${accent}</tspan></text>`;
+  const labelWidth = label.length * CHAR * LABEL_SIZE + 70;
+  const labelMiddle = 56 + labelWidth / 2;
+  const tag = `<rect x="56" y="932" width="${labelWidth}" height="126" fill="#d0181b" stroke="#fff" stroke-width="8"/>`
+    + `<text x="${labelMiddle}" y="1033" font-family="AN" font-size="${LABEL_SIZE}" fill="#fff" text-anchor="middle">${label}</text>`;
+  const figures = menace + titleShade + person(hero);
+  document.getElementById("s").innerHTML = scene + figures + banner + tag;
 }
 
 (async () => {
@@ -105,9 +103,12 @@ function draw({ headline, left, right }) {
   }
   await tab.evaluate(() => document.fonts.ready);
   const headline = plain(cover.chu);
-  const left = side(cover.trai);
-  const right = side(cover.phai);
-  await tab.evaluate(draw, { headline, left, right });
+  const accent = plain(cover.chuVang);
+  const lead = headline.slice(0, headline.length - accent.length);
+  const label = plain(cover.nhan);
+  const { kieu, ma } = cover.deDoa;
+  const threat = kieu === "do_vat" ? { art: vocabulary.doVat[ma].ma } : { who: ma };
+  await tab.evaluate(draw, { lead, accent, label, hero: cover.nguoi, threat });
   await tab.screenshot({ path: "thumbnail.jpg", type: "jpeg", quality: 92 });
   await browser.close();
   const exitCode = errors ? 1 : 0;
