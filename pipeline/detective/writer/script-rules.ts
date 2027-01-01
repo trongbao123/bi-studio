@@ -21,7 +21,7 @@ const ANY_PAUSE = /\[[^\]]*\]/g;
 const FORBIDDEN_SIGNS = /["“”'‘’«»#*_()[\]{}<>;/\\–—]/u;
 const SENTENCE_END = /(?<=[.!?…])\s+/;
 /** Lời người dẫn nhận truyện là thật; câu phủ định và lời nhân vật hỏi nhau thì không tính. */
-const TRUE_STORY_CLAIM = /(?:đây là|dựa trên|dựa theo)(?:\s+(?!không)\p{L}+){1,7}\s+có thật|câu chuyện(?: này)?(?: là)? có thật|(?<!không phải |không phải là )án có thật/iu;
+const TRUE_STORY_CLAIM = /(?:đây là|dựa trên|dựa theo)(?:\s+(?!không)\p{L}+){1,7}\s+có thật|câu chuyện có thật|(?:chuyện|án) này(?: là)? có thật|(?<!không phải(?: là)?(?: một)?(?: vụ)? )án có thật/iu;
 const GREETING = "Đây là Trinh Thám Nửa Đêm";
 const INVITATIONS = ["bình luận", "đăng ký"] as const;
 

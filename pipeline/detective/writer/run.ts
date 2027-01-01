@@ -79,6 +79,11 @@ async function write(book: Book, drafts: Record<string, StoredDraft>): Promise<W
     // Viết thêm được thì chưa bỏ sách; số phần có hạn nên không lặp mãi.
     const counters = hasProgress ? { failures, stalls: 0 } : stuck;
     await saveDraft(book.key, { ...latest, ...counters, lastError });
+    const nextPick = pickBook({ ...drafts, [book.key]: counters });
+    if (nextPick?.key !== book.key) {
+      await notify(`Kênh Trinh Thám Nửa Đêm: hỏng nhiều lượt liền nên máy bỏ qua cuốn "${book.title}".`);
+    }
+
     throw error;
   }
 }

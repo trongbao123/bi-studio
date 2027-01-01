@@ -56,6 +56,9 @@ describe("luật kịch bản", () => {
   it.each<[string, boolean]>([
     ["Đây là câu chuyện hoàn toàn có thật.", true],
     ["Đêm nay là một án có thật.", true],
+    ["Vụ án này có thật.", true],
+    ["Chuyện này có thật, xảy ra ở Luân Đôn.", true],
+    ["Câu chuyện hư cấu, không phải vụ án có thật.", false],
     ["Đây không phải chuyện có thật, chỉ là tiểu thuyết.", false],
     ["Ông tin lời nguyền ấy là chuyện có thật sao?", false],
   ])("AC-3: nhận là chuyện thật: %s", (sentence, isClaim) => {

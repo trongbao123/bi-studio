@@ -116,6 +116,14 @@ describe("một lượt của lịch", () => {
     expect(lastDraft()).toMatchObject({ failures: 2, stalls: 2, sections: [SECTION] });
   });
 
+  it.each([[6, 0], [7, 1]])("AC-4: đã kẹt %i lượt, kẹt thêm một lượt thì báo bỏ sách %i lần", async (stalls, notices) => {
+    mocks.loadDrafts.mockResolvedValue({ [book.key]: { failures: 0, stalls } });
+    mocks.fetchSource.mockRejectedValue(new Error("404"));
+    await expect(runWriter()).rejects.toThrow("404");
+
+    expect(mocks.notify).toHaveBeenCalledTimes(notices);
+  });
+
   it("AC-4: lượt có viết thêm được thì xoá số lượt kẹt và giữ phần mới", async () => {
     mocks.loadDrafts.mockResolvedValue({ [book.key]: { failures: 1, stalls: 5, sections: [SECTION] } });
     mocks.writeEpisode.mockImplementationOnce(async ({ ai, save }: WriteRequest) => {
