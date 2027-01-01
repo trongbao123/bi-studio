@@ -4,9 +4,10 @@ import {
 } from "./lib.mjs";
 import { STUDIO_ERROR_PREFIX, planRetry, shouldAutoStart, startRetryPatch } from "./retry-lib.mjs";
 import {
-  KEEPALIVE_PORT, MAX_CONSECUTIVE_FAILURES, StopLoop, TICK_ALARM, WATCH_ALARM, WATCH_PERIOD_MINUTES, clearActive, ensureChatTab, hasNewVersionOnDisk, keepAwakeSleep,
+  KEEPALIVE_PORT, MAX_CONSECUTIVE_FAILURES, StopLoop, TICK_ALARM, WATCH_ALARM, WATCH_PERIOD_MINUTES, clearActive, ensureChatTab, keepAwakeSleep,
   openFreshChat, patchState, readActive, readSettings, readState, studioCall, writeActive,
 } from "./core.js";
+import { shouldReload } from "./self-update.js";
 import { resumeWrite, writeStory } from "./write-flow.js";
 import { resumeText, runTextJob } from "./text-flow.js";
 import { planAfterTextOutcome, shouldAskText } from "./text-lib.mjs";
@@ -145,7 +146,7 @@ async function uploadImage(job, base64) {
 
 async function stopWith(status, message, retry = planRetry({ isRetryable: false })) {
   const lastError = message ?? "";
-  await patchState({ status, lastError, work: null, write: null, text: null, ...retry });
+  await patchState({ status, lastError, work: null, write: null, text: null, isWaitingLogin: false, ...retry });
   await chrome.alarms.clear(TICK_ALARM);
 }
 
@@ -425,9 +426,9 @@ async function stopAfterError(error) {
   const isRetryable = Boolean(error?.isRetryable);
   const isSteady = Boolean(error?.isSteady);
   const retry = planRetry({ isRetryable, isSteady, retryCount: state.retryCount, now: Date.now() });
-  await stopWith("error", message, retry);
-  const isRepeatedRetry = retry.retryCount > 1;
-  if (!isRepeatedRetry) {
+  await stopWith("error", message, { ...retry, isWaitingLogin: isSteady });
+  const isAlreadyNoticed = isSteady ? Boolean(state.isWaitingLogin) : retry.retryCount > 1;
+  if (!isAlreadyNoticed) {
     notify(message);
   }
 }
@@ -516,17 +517,9 @@ chrome.runtime.onConnect.addListener((port) => {
   port.onMessage.addListener(() => {});
 });
 
-/** Chỉ nạp lại khi không có việc dở: nạp lại làm mất kết nối với tab đang vẽ hoặc viết. */
-async function shouldReload() {
-  const active = await readActive();
-  const isBusy = isLooping || Boolean(active);
-
-  return !isBusy && hasNewVersionOnDisk();
-}
-
 async function autoStart() {
   await chrome.alarms.create(WATCH_ALARM, { periodInMinutes: WATCH_PERIOD_MINUTES });
-  if (await shouldReload()) {
+  if (await shouldReload(() => isLooping)) {
     chrome.runtime.reload();
 
     return;

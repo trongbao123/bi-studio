@@ -37,7 +37,7 @@ Extension viết truyện riêng đã bị bỏ, gộp vào đây. Mở `chrome:
 - Đã bấm Dừng thì không tự chạy, kể cả sau khi mở lại Chrome hay Reload extension. Reload lúc đang chờ người cũng vẫn đứng yên.
 
 ## Cập nhật sau khi `git pull`
-Mở `chrome://extensions`, tìm "BI Studio Web" (bản cũ tên "BI Studio Web Artist", cùng thư mục nên chỉ cần Reload), bấm biểu tượng Reload (mũi tên tròn) trên thẻ extension. Từ bản 0.3.2, khi số `version` trong `manifest.json` trên đĩa khác bản đang chạy và không có việc dở, extension tự nạp lại trong 3 phút; vì vậy mỗi lần sửa code phải tăng `version`. Bản cũ hơn 0.3.2 phải bấm Reload một lần. Nạp lại extension làm tab đang mở mất kết nối với script cũ: việc dở bị bỏ, tính 1 lần lỗi rồi extension mở chat mới làm lại mục đó. Nên bấm Dừng và đợi việc đang chạy xong trước khi nạp lại.
+Mở `chrome://extensions`, tìm "BI Studio Web" (bản cũ tên "BI Studio Web Artist", cùng thư mục nên chỉ cần Reload), bấm biểu tượng Reload (mũi tên tròn) trên thẻ extension. Từ bản 0.3.2, khi số `version` trong `manifest.json` trên đĩa mới hơn bản đang chạy và không có việc dở, extension tự nạp lại trong 3 phút; vì vậy mỗi lần sửa code phải tăng `version`. Bản cũ hơn 0.3.2 phải bấm Reload một lần. Nạp lại extension làm tab đang mở mất kết nối với script cũ: việc dở bị bỏ, tính 1 lần lỗi rồi extension mở chat mới làm lại mục đó. Nên bấm Dừng và đợi việc đang chạy xong trước khi nạp lại.
 
 ## Selector Gemini chưa kiểm trên trang thật
 Mọi selector DOM của Gemini nằm trong `gemini.js` (hằng `GEMINI`, `MODEL_MENU`, `MODEL_OPTION`); của ChatGPT nằm trong `chatgpt.js` (hằng `SELECTORS`). Kết quả viết không dựa vào khung câu trả lời: extension lấy JSON truyện từ phần chữ MỚI hiện ra sau khi gửi. Gemini đổi giao diện thì chỉ cần sửa `GEMINI`.

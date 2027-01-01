@@ -136,18 +136,6 @@ export async function studioCall(path, init) {
 }
 
 /**
- * Trên đĩa có bản extension khác bản đang chạy không. Chrome không tự nạp code mới của extension tải thủ công.
- * @returns false khi cùng phiên bản hoặc không đọc được tệp
- */
-export async function hasNewVersionOnDisk() {
-  const manifestUrl = chrome.runtime.getURL("manifest.json");
-  const manifest = await fetch(manifestUrl, { cache: "no-store" }).then((reply) => reply.json()).catch(() => null);
-  const running = chrome.runtime.getManifest().version;
-
-  return Boolean(manifest?.version) && manifest.version !== running;
-}
-
-/**
  * Cửa sổ gọn kiểu ứng dụng (không thanh địa chỉ/tab), đặt góc phải cửa sổ Chrome đang dùng, không giành focus;
  * tái dùng nếu còn, tạo lại nếu bị đóng. Dùng chung cho ChatGPT (vẽ, viết) và Gemini (viết).
  * Không thu nhỏ cửa sổ: Chrome bóp timer trang ẩn tới ~1 lần/phút; tab đặt autoDiscardable=false để Memory Saver không bỏ.

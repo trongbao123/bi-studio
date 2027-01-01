@@ -21,8 +21,12 @@ export function planRetry({ isRetryable, isSteady = false, retryCount, now }) {
   }
 
   const attempts = Number(retryCount ?? 0);
+  if (isSteady) {
+    return { retryAt: now + RETRY_BASE_MS, retryCount: attempts };
+  }
+
   const doubledMs = RETRY_BASE_MS * 2 ** attempts;
-  const delayMs = isSteady ? RETRY_BASE_MS : Math.min(RETRY_MAX_MS, doubledMs);
+  const delayMs = Math.min(RETRY_MAX_MS, doubledMs);
 
   return { retryAt: now + delayMs, retryCount: attempts + 1 };
 }
@@ -38,12 +42,14 @@ export function startRetryPatch({ isManual }) {
   return isManual ? { ...base, retryCount: 0, uploadFailures: 0 } : base;
 }
 
+/** Trạng thái kẹt do bản cũ ghi: lỗi Studio không có `retryAt`, lỗi đăng nhập thì bản 0.3.1 ghi `retryAt: 0`. */
 function isLegacyStudioError(state) {
-  const hasNoSchedule = state.retryAt === undefined;
   const message = String(state.lastError ?? "");
-  const isSelfHealing = message.startsWith(STUDIO_ERROR_PREFIX) || message === LOGIN_REQUIRED_MESSAGE;
+  if (message === LOGIN_REQUIRED_MESSAGE) {
+    return !state.retryAt;
+  }
 
-  return hasNoSchedule && isSelfHealing;
+  return state.retryAt === undefined && message.startsWith(STUDIO_ERROR_PREFIX);
 }
 
 function isRetryDue({ state, now }) {

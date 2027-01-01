@@ -83,7 +83,7 @@ const drawingTab = (message) => (message.type === "status" ? { state: "done", ou
 const refusingTab = (message) => (message.type === "draw" ? { ok: false } : { ok: true });
 
 /** Dựng service worker mới với chrome/Studio giả; `studio.answer` đổi được giữa chừng. */
-async function boot({ state, answer = idleStudio, tabReply = drawingTab, storage = fakeStorage(state ? { [STATE]: state } : {}), now = 1_000_000, diskVersion = RUNNING_VERSION }) {
+async function boot({ state, answer = idleStudio, tabReply = drawingTab, storage = fakeStorage(state ? { [STATE]: state } : {}), now = 1_000_000, diskVersion = RUNNING_VERSION, onManifestRead = () => undefined }) {
   const clock = installClock(now);
   const chrome = installChrome(storage, tabReply);
   const studio = { answer, calls: [] };
@@ -92,6 +92,11 @@ async function boot({ state, answer = idleStudio, tabReply = drawingTab, storage
     if (path === "/manifest.json") {
       if (!diskVersion) {
         throw new TypeError("Failed to fetch");
+      }
+
+      onManifestRead();
+      for (let tick = 0; tick < WARMUP_TICKS; tick += 1) {
+        await new Promise((resolve) => setImmediate(resolve));
       }
 
       return { json: async () => ({ version: diskVersion }) };
@@ -205,9 +210,49 @@ test("Studio HTTP 401: cứ 3 phút thử lại, đăng nhập xong là tự ch�
   assert.equal(worker.readState().status, "idle");
 });
 
-test("kẹt ở lỗi chưa đăng nhập từ bản cũ thì tự hồi phục", async () => {
-  const worker = await boot({ state: { status: "error", stoppedByUser: false, lastError: "Đăng nhập Studio trước" } });
+for (const schedule of [{}, { retryAt: 0, retryCount: 0 }]) {
+  test(`kẹt ở lỗi chưa đăng nhập từ bản cũ ${JSON.stringify(schedule)} thì tự hồi phục`, async () => {
+    const worker = await boot({ state: { status: "error", stoppedByUser: false, lastError: "Đăng nhập Studio trước", ...schedule } });
+    await worker.watch();
+    assert.equal(worker.readState().status, "idle");
+  });
+}
+
+test("lỗi máy chủ rồi hết phiên vẫn nhắc đăng nhập; chờ đăng nhập lâu không làm lỗi máy chủ sau đó phải đợi 30 phút", async () => {
+  const worker = await boot({ answer: failingStudio(500) });
   await worker.watch();
+  worker.studio.answer = failingStudio(401);
+  await worker.watch(3 * MINUTE_MS);
+  assert.equal(worker.notices.at(-1), "Đăng nhập Studio trước");
+  for (let round = 0; round < 10; round += 1) {
+    await worker.watch(3 * MINUTE_MS);
+  }
+
+  assert.equal(worker.notices.length, 2);
+  worker.studio.answer = failingStudio(500);
+  await worker.watch(3 * MINUTE_MS);
+  assert.ok(retryIn(worker) <= 6 * MINUTE_MS);
+});
+
+test("bản trên đĩa cũ hơn thì không lùi lại", async () => {
+  const worker = await boot({ state: { status: "idle" }, diskVersion: "0.9.10" });
+  await worker.watch();
+  assert.equal(worker.reloads.length, 0);
+});
+
+test("bấm Bắt đầu đúng lúc đang đọc bản trên đĩa thì không nạp lại cắt ngang việc", async () => {
+  const pressed = { worker: null };
+  const storage = fakeStorage({ [STATE]: { status: "idle" } });
+  const longWork = { asked: 0 };
+  const answer = () => {
+    longWork.asked += 1;
+
+    return longWork.asked < 200 ? ok({ job: null, waiting: 1 }) : idleStudio();
+  };
+  const worker = await boot({ storage, answer, diskVersion: "9.9.9", onManifestRead: () => pressed.worker.press("start") });
+  pressed.worker = worker;
+  await worker.watch();
+  assert.equal(worker.reloads.length, 0);
   assert.equal(worker.readState().status, "idle");
 });
 
