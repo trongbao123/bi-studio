@@ -3,6 +3,8 @@ import { AI_NOTE } from "@/lib/seo-optimize";
 import { FICTION_CLAIM, SOURCE_HEADING } from "./constants/true-life.constant";
 import { DESCRIPTION_BYTE_LIMIT } from "./constants/visual-format.constant";
 
+export { TRUE_LIFE_OWNER_ONLY_MESSAGE } from "./constants/true-life.constant";
+
 /** Mô tả cần ghép nguồn. */
 export type TrueLifeDescriptionRequest = {
   /** Mô tả khâu dựng đã viết. */

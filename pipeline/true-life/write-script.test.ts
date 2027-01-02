@@ -35,7 +35,7 @@ function answerFor(job: string, prompt: string) {
 const ai = {
   name: "gia",
   generateText: vi.fn(),
-  generateJson: vi.fn(async (job: string, options: { prompt: string }) => answerFor(job, options.prompt)),
+  generateJson: vi.fn(async ({ job, prompt }: { job: string; prompt: string }) => answerFor(job, prompt)),
 };
 
 const run = (draft: Draft, save = vi.fn(async (_draft: Draft) => {})) =>
@@ -65,7 +65,7 @@ describe("viết tập chuyện thật", () => {
 
     await run({ sections: [] });
 
-    const planCalls = ai.generateJson.mock.calls.filter(([job]) => job === "story-architect");
+    const planCalls = ai.generateJson.mock.calls.filter(([request]) => request.job === "story-architect");
     expect(planCalls).toHaveLength(2);
   });
 
@@ -83,8 +83,8 @@ describe("viết tập chuyện thật", () => {
 
     const { episode } = await run({ plan, sections });
 
-    expect(ai.generateJson.mock.calls.filter(([job]) => job === "story-architect")).toHaveLength(0);
-    expect(ai.generateJson.mock.calls.filter(([job]) => job === "script-doctor")).toHaveLength(1);
+    expect(ai.generateJson.mock.calls.filter(([request]) => request.job === "story-architect")).toHaveLength(0);
+    expect(ai.generateJson.mock.calls.filter(([request]) => request.job === "script-doctor")).toHaveLength(1);
     expect(episode.content).toContain(section(31));
   });
 });

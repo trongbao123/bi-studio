@@ -21,3 +21,66 @@ export const ARTICLE_TIMEOUT_MS = 20_000;
 
 /** Số lần chuyển hướng được đi theo. */
 export const MAX_ARTICLE_REDIRECTS = 5;
+
+/** Số phần của một tập đọc khoảng một tiếng. */
+export const SECTION_COUNT = { min: 30, max: 36 } as const;
+
+/** Số ký tự của cả kịch bản. */
+export const SCRIPT_CHARS = { min: 38_000, max: 55_000 } as const;
+
+/** Số ký tự của một phần. */
+export const SECTION_CHARS = { min: 850, max: 1_900 } as const;
+
+/** Số ký tự tối đa của một câu để giọng đọc không hụt hơi. */
+export const MAX_SENTENCE_CHARS = 220;
+
+/** Câu ngắn hơn ngưỡng này được phép lặp. */
+export const MIN_REPEAT_CHARS = 40;
+
+/** Số lần tối đa một câu dài được lặp trong cả tập. */
+export const MAX_REPEATS = 3;
+
+/** Lời mời phải có ở phần cuối. */
+export const INVITATIONS = ["bình luận", "đăng ký"] as const;
+
+/** Lời kịch bản tự nhận chuyện thật ngay trong lời đọc. */
+export const TRUTH_CLAIM = /(đây là|dựa trên)[^.!?]{0,30}có thật|chuyện có thật/i;
+
+/** Dòng tiêu đề hoặc chỉ dẫn giọng không được có trong lời đọc. */
+export const MARKUP = /^\s*#|\[[^\]]*\]/m;
+
+/** Lời chào không được mở đầu tập. */
+export const GREETING = /xin chào|kính chào|chào quý vị/i;
+
+/** Chỗ ngắt giữa hai câu. */
+export const SENTENCE_END = /(?<=[.!?…])\s+/;
+
+/** Loại việc lập dàn ý. */
+export const PLAN_JOB = "story-architect";
+
+/** Loại việc viết lời đọc. */
+export const WRITE_JOB = "script-doctor";
+
+/** Loại việc soát. */
+export const REVIEW_JOB = "fact-check";
+
+/** Trần token của dàn ý. */
+export const PLAN_TOKENS = 24_000;
+
+/** Trần token của một lô viết. */
+export const WRITE_TOKENS = 16_000;
+
+/** Trần token của một lượt soát. */
+export const REVIEW_TOKENS = 8_000;
+
+/** Số phần viết trong một lượt. */
+export const BATCH_SIZE = 5;
+
+/** Số ký tự chừa cho chỗ nối giữa hai phần. */
+export const JOIN_ALLOWANCE = 3;
+
+/** Số phần trước đó đưa vào làm ngữ cảnh. */
+export const RECENT_SECTIONS = 2;
+
+/** Số ký tự tối đa của tiêu đề. */
+export const MAX_TITLE_CHARS = 100;
