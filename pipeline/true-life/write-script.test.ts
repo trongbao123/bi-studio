@@ -4,15 +4,16 @@ import { writeEpisode, type Draft } from "./write-script";
 
 vi.mock("@/lib/prompts/store", () => ({ promptText: (key: string, vars?: unknown) => `${key} ${JSON.stringify(vars ?? {})}` }));
 
-const story: TrueStory = { key: "a", title: "Người mẹ", summary: "Tóm tắt", sources: [] };
-const source = Array.from({ length: 64 }, (_, index) => `Đoạn nguồn số ${index + 1}.`);
+const TOTAL = 36;
+const story: TrueStory = { key: "a", title: "Người mẹ", summary: "Tóm tắt", cautions: "Không nêu tên người bị án.", sources: [] };
+const source = Array.from({ length: TOTAL * 2 }, (_, index) => `Đoạn nguồn số ${index + 1}.`);
 const section = (part: number) =>
-  Array.from({ length: 14 }, (_, index) => `Chi tiết thứ ${index + 1} của phần ${part} được người trong cuộc kể lại rất rõ ràng cho phóng viên nghe.`).join(" ");
+  Array.from({ length: 17 },(_, index) => `Chi tiết thứ ${index + 1} của phần ${part} được người trong cuộc kể lại rất rõ ràng cho phóng viên nghe.`).join(" ");
 const closing = " Mời bạn bình luận và đăng ký kênh.";
 const plan = {
   tieuDe: "Người mẹ bán vé số",
   nhanVat: [{ ten: "Bà Tư", ta: "người mẹ" }],
-  doan: Array.from({ length: 32 }, (_, index) => ({ y: `Ý ${index + 1}`, nguon: [{ tu: index * 2 + 1, den: index * 2 + 2 }] })),
+  doan: Array.from({ length: TOTAL },(_, index) => ({ y: `Ý ${index + 1}`, nguon: [{ tu: index * 2 + 1, den: index * 2 + 2 }] })),
 };
 
 let written = 0;
@@ -26,10 +27,10 @@ function answerFor(job: string, prompt: string) {
 
   const [, from, to] = /phần (\d+) đến (\d+)/.exec(prompt) ?? [];
   const start = from ? Number(from) : written + 1;
-  const end = to ? Number(to) : Math.min(start + 4, 32);
+  const end = to ? Number(to) : Math.min(start + 4, TOTAL);
   written = end;
 
-  return { doan: Array.from({ length: end - start + 1 }, (_, index) => ({ loi: section(start + index) + (start + index === 32 ? closing : "") })) };
+  return { doan: Array.from({ length: end - start + 1 }, (_, index) => ({ loi: section(start + index) + (start + index === TOTAL ? closing : "") })) };
 }
 
 const ai = {
@@ -54,9 +55,29 @@ describe("viết tập chuyện thật", () => {
 
     expect(episode.title).toBe(plan.tieuDe);
     expect(episode.content.startsWith(section(1))).toBe(true);
-    expect(episode.content).toContain(section(32));
-    expect(prompts["story-architect"][0]).toContain("Đoạn nguồn số 64.");
+    expect(episode.content).toContain(section(TOTAL));
+    expect(prompts["story-architect"][0]).toContain(`Đoạn nguồn số ${TOTAL * 2}.`);
     expect(save.mock.calls.length).toBeGreaterThan(7);
+  });
+
+  it("AC-3: lưu ý riêng của chuyện tới tay người lập dàn ý, người viết và cả hai lượt soát", async () => {
+    await run({ sections: [] });
+
+    const everyPrompt = [...prompts["story-architect"], ...prompts["script-doctor"], ...prompts["fact-check"]];
+    expect(everyPrompt.filter((prompt) => !prompt.includes(story.cautions))).toEqual([]);
+  });
+
+  it("AC-3: lượt sửa phần mở đầu không được đọc lại câu của phần nằm sau lô", async () => {
+    const retold = "Chi tiết thứ 1 của phần 20 được người trong cuộc kể lại rất rõ ràng cho phóng viên nghe.";
+    const sections = Array.from({ length: TOTAL }, (_, index) => section(index + 1) + (index + 1 === TOTAL ? closing : ""));
+    const opening = [`${retold} ${section(1)}`, ...sections.slice(1, 5)].map((loi) => ({ loi }));
+    reviews = [{ doan: [{ so: 1, muc: "nang", loi: "Mở đầu nhạt." }] }];
+    ai.generateJson.mockImplementationOnce(async ({ job, prompt }) => answerFor(job, prompt));
+    ai.generateJson.mockImplementationOnce(async () => ({ doan: opening }));
+
+    const { episode } = await run({ plan, sections });
+
+    expect(episode.content.startsWith(retold)).toBe(false);
   });
 
   it("AC-3: đề cương trỏ ra ngoài nguồn bị trả lại", async () => {
@@ -78,13 +99,13 @@ describe("viết tập chuyện thật", () => {
   });
 
   it("AC-7: chạy lại thì viết tiếp từ phần đã cất, không lập đề cương lại", async () => {
-    written = 30;
-    const sections = Array.from({ length: 30 }, (_, index) => section(index + 1));
+    written = 31;
+    const sections = Array.from({ length: 31 },(_, index) => section(index + 1));
 
     const { episode } = await run({ plan, sections });
 
     expect(ai.generateJson.mock.calls.filter(([request]) => request.job === "story-architect")).toHaveLength(0);
     expect(ai.generateJson.mock.calls.filter(([request]) => request.job === "script-doctor")).toHaveLength(1);
-    expect(episode.content).toContain(section(31));
+    expect(episode.content).toContain(section(32));
   });
 });

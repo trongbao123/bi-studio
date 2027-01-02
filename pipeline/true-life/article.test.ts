@@ -27,6 +27,21 @@ describe("rút chữ bài báo", () => {
     expect(paragraphs[0]).toBe(sentence("bài một", 1));
     expect(paragraphs.join(" ")).not.toMatch(/Trang chủ|Quảng cáo|Bài liên quan|Bản quyền/);
   });
+
+  it("AC-2: trang bọc cả bài trong form vẫn đọc được chữ", () => {
+    const wrapped = page("bài hai").replace("<article>", '<form id="aspnetForm"><article>').replace("</article>", "</article></form>");
+
+    expect(articleParagraphs(wrapped)).toHaveLength(20);
+  });
+
+  it("AC-2: class chỉ chứa chữ comment như documentary thì không bị coi là khối bình luận", () => {
+    const kept = page("bài ba").replace("<article>", '<div class="documentary commentary-body">').replace("</article>", "</div>");
+
+    const paragraphs = articleParagraphs(kept);
+
+    expect(paragraphs).toHaveLength(20);
+    expect(paragraphs.join(" ")).not.toMatch(/Bài liên quan/);
+  });
 });
 
 describe("tải bài báo", () => {
@@ -65,6 +80,13 @@ describe("tải bài báo", () => {
 
   it("AC-2: bỏ trang quá lớn", async () => {
     const net = network(() => ok("a".repeat(6_000_000)));
+
+    await expect(readArticle({ url: "https://bao-mot.vn/a", network: net })).rejects.toThrow();
+  });
+
+  it("AC-2: trang không phải UTF-8 thì coi là không đọc được", async () => {
+    const latin = Uint8Array.from([0x3c, 0x70, 0x3e, 0xe9, 0x20, 0xf4, 0x3c, 0x2f, 0x70, 0x3e]);
+    const net = network(() => new Response(latin, { status: 200 }));
 
     await expect(readArticle({ url: "https://bao-mot.vn/a", network: net })).rejects.toThrow();
   });

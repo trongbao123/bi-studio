@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { joinSections, partialProblems, scriptProblems, sectionProblems } from "./script-rules";
 
 const section = (part: number) =>
-  Array.from({ length: 14 }, (_, index) => `Chi tiết thứ ${index + 1} của phần ${part} được người trong cuộc kể lại rất rõ ràng cho phóng viên nghe.`).join(" ");
-const script = (count = 32) => {
+  Array.from({ length: 17 }, (_, index) => `Chi tiết thứ ${index + 1} của phần ${part} được người trong cuộc kể lại rất rõ ràng cho phóng viên nghe.`).join(" ");
+const script = (count = 36) => {
   const sections = Array.from({ length: count }, (_, index) => section(index + 1));
   sections[count - 1] += " Mời bạn bình luận và đăng ký kênh.";
 
@@ -42,7 +42,7 @@ describe("luật kịch bản chuyện thật", () => {
 
   it("AC-4: kết phải mời bình luận và đăng ký", () => {
     const sections = script();
-    sections[sections.length - 1] = section(32);
+    sections[sections.length - 1] = section(36);
 
     expect(scriptProblems(sections)).not.toEqual([]);
   });
@@ -50,5 +50,14 @@ describe("luật kịch bản chuyện thật", () => {
   it("AC-4: quá ngắn hoặc quá dài đều bị trả lại", () => {
     expect(scriptProblems(script(20))).not.toEqual([]);
     expect(scriptProblems(script(45))).not.toEqual([]);
+  });
+
+  it("AC-4: đủ số phần nhưng đọc chưa tới một tiếng thì bị trả lại", () => {
+    const charsPerSecond = 13.7;
+    const short = script().map((text) => text.slice(0, 1_250));
+    short[short.length - 1] = `${short[short.length - 1]} Mời bạn bình luận và đăng ký kênh.`;
+
+    expect(joinSections(short).length / charsPerSecond).toBeLessThan(3_600);
+    expect(scriptProblems(short).join(" ")).toContain("Cả tập dài");
   });
 });
