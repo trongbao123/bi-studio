@@ -28,10 +28,22 @@ describe("bộ chữ trinh thám", () => {
     ["không có tên nào", "Một xác chết tự lên giường, căn phòng khóa kín", "ARSÈNE LUPIN"],
     ["chỉ có tên tác giả", "Maurice Leblanc: xác chết tự lên giường trong đêm", "MAURICE LEBLANC"],
     ["chỉ có nhãn chung", "Truyện kinh điển: xác chết tự lên giường trong đêm", "TRUYỆN KINH ĐIỂN"],
+    ["chỉ lặp nhãn tả vụ án", "Một xác chết tự lên giường, căn phòng khóa kín", "PHÒNG KHÓA KÍN"],
   ])("tiêu đề tiểu thuyết %s thì bị trả lại", (_, tieuDe, nhan) => {
     const copy = { ...withCover({ nhan }), nguon: "Arsène Lupin Đối Đầu Herlock Sholmes của Maurice Leblanc", tieuDe };
 
     expect(copyProblems(copy, { marks, cast })).toEqual([expect.stringContaining("Arsène Lupin Đối Đầu Herlock Sholmes")]);
+  });
+
+  it.each([
+    "Dấu Bộ Tứ (The Sign of the Four) của Arthur Conan Doyle",
+    "Dấu Bộ Tứ (1890) của Arthur Conan Doyle",
+    "“Dấu Bộ Tứ” của Arthur Conan Doyle",
+    "Dấu Bộ Tứ, Arthur Conan Doyle",
+  ])("nhận ra tên truyện trong nguồn ghi kiểu: %s", (nguon) => {
+    const copy = { ...withCover({ nhan: "TRUYỆN KINH ĐIỂN" }), nguon, tieuDe: "Dấu Bộ Tứ: bốn chữ ký bên xác chết trong phòng khóa" };
+
+    expect(copyProblems(copy, { marks, cast })).toEqual([]);
   });
 
   it("án có thật không cần tên truyện trong tiêu đề", () => {
