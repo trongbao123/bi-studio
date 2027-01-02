@@ -20,6 +20,7 @@ import { isLifeStory } from "@/lib/story/life";
 import { METADATA_HOLD_REASON } from "@/lib/story/metadata-hold";
 import { keepOrNextSlot } from "./schedule";
 import { DETECTIVE_OWNER_ONLY_MESSAGE, isDetectiveStory } from "@/lib/detective/detective-story";
+import { TRUE_LIFE_OWNER_ONLY_MESSAGE } from "@/lib/story/constants/true-life.constant";
 import { hasOwnRenderer, isFootballStory, type StoryOwner } from "@/lib/football/football-story";
 import { FOOTBALL_OWNER_ONLY_MESSAGE, FOOTBALL_PUBLISH_EXPIRED_MESSAGE } from "@/lib/football/constants/publication.constant";
 import { footballTags } from "@/lib/football/youtube-meta";
@@ -132,7 +133,7 @@ export async function autoPublishEligible(videoId: number, currentQc?: typeof vi
     .innerJoin(chapters, eq(chapters.id, videos.chapterId))
     .innerJoin(series, eq(series.id, chapters.seriesId))
     .where(eq(videos.id, videoId));
-  const requiresOwnerPublication = row?.manualPublication || row?.meta?.elderRewriteState || row?.meta?.slimRewriting || row?.meta?.metadataIssues?.length;
+  const requiresOwnerPublication = row?.manualPublication || row?.meta?.elderRewriteState || row?.meta?.slimRewriting || row?.meta?.metadataIssues?.length || row?.meta?.trueLife;
   if (requiresOwnerPublication || isAwaitingUploadReconcile(row?.uploadError)) {
     return false;
   }
@@ -266,6 +267,10 @@ async function assertContentPublishable({ video, ownerPublication }: ReservedUpl
 
   if (!ownerPublication && isDetectiveStory(owner)) {
     throw new Error(DETECTIVE_OWNER_ONLY_MESSAGE);
+  }
+
+  if (!ownerPublication && video.meta?.trueLife) {
+    throw new Error(TRUE_LIFE_OWNER_ONLY_MESSAGE);
   }
 }
 
