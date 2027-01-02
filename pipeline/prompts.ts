@@ -1,7 +1,7 @@
 import { QuotaExhaustedError } from "@/lib/ai/gemini";
 import type { LifeElderReviewCopy } from "@/lib/story/life-elder-review-copy";
 import { loadLifeMetaPlaybookSettings, nearestLifeMetaExamples, type LifeMetaPlaybook } from "@/lib/story/life-meta-playbook";
-import { assembleLifePublication, composeLifePublication, lifeDescriptionShapeProblems, lifeTimestampLines, lifePublicTitleProblem, lifePublicationProblems, storedLifeTimestamps, type LifeMetadataChannel, type LifeTimestamp } from "@/lib/story/life-publication-meta";
+import { assembleLifePublication, composeLifePublication, lifeDescriptionShapeProblems, lifeTimestampLines, lifePublicTitleProblem, lifePublicationProblems, STORY_TAG_SHORTAGE, storedLifeTimestamps, type LifeMetadataChannel, type LifeTimestamp } from "@/lib/story/life-publication-meta";
 import { carryTrueLifeMeta } from "@/lib/story/true-life";
 import { LIFE_THUMB_SENTENCE_FIELD, LIFE_CAPTION_FIELDS, LIFE_PUBLIC_META_BASE_SYSTEM, LIFE_PUBLIC_META_SYSTEM, LIFE_PUBLIC_TITLE_ALTERNATIVES } from "@/lib/story/constants/life-publication.constant";
 import { loadLifeMetadataChannel } from "@/lib/youtube";
@@ -266,7 +266,9 @@ function heldLifeMeta(attempts: readonly LifeMetaAttempt[], publication: Omit<Pa
   const composed = assembleLifePublication({ ...publication, draft: best.draft });
   const hasRejectedCaption = best.passedCaptionFields.length < LIFE_CAPTION_FIELDS.length;
   const captionNote = hasRejectedCaption ? ["Ảnh bìa: câu trượt được thay bằng chữ lấy từ tiêu đề."] : [];
-  const metadataIssues = ownerFacingIssues([...best.issues, ...captionNote]);
+  const blockingIssues = best.issues.filter(issue => issue !== STORY_TAG_SHORTAGE);
+  const ownerIssues = ownerFacingIssues([...blockingIssues, ...captionNote]);
+  const metadataIssues = ownerIssues.length > 0 ? ownerIssues : undefined;
   const held = { ...best.draft, ...composed, metadataIssues, passedCaptionFields: best.passedCaptionFields, lifePublicationAudit: undefined };
 
   return held;
