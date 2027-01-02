@@ -9,7 +9,7 @@ import { autoPublishEligible, publishToYoutube } from "./youtube";
 
 const mocks = vi.hoisted(() => ({
   genre: "Bóng đá", channel: "bong-da", uploadError: null as string | null, uploadFails: false,
-  patches: [] as Record<string, unknown>[], trueLife: false, reject: vi.fn(), flush: vi.fn(), uploads: vi.fn(),
+  patches: [] as Record<string, unknown>[], trueLife: false, isMissing: false, reject: vi.fn(), flush: vi.fn(), uploads: vi.fn(),
 }));
 const qc = { decision: "publish", sourceAssetId: 17, issues: [], score: 96, editorialFloor: 96, machinePass: true, aiCoverage: 1, machineProblems: [] };
 const video = () => ({
@@ -27,7 +27,7 @@ function chain(rows: unknown[]): unknown {
 vi.mock("@/db", () => ({
   db: () => ({
     select: () => ({ from: (table: unknown) => {
-      if (table === videos) return chain([video()]);
+      if (table === videos) return chain(mocks.isMissing ? [] : [video()]);
       if (table === series) return chain([{ genre: mocks.genre, channel: mocks.channel }]);
 
       return chain([{ seriesId: 1 }]);
@@ -184,7 +184,18 @@ describe("chuyện có thật chỉ chủ kênh đăng", () => {
 
   afterEach(() => {
     mocks.trueLife = false;
+    mocks.isMissing = false;
     vi.unstubAllEnvs();
+  });
+
+  it("AC-6: video thường đủ điều kiện thì tự đăng, video không còn trong kho thì không", async () => {
+    mocks.trueLife = false;
+    const present = await autoPublishEligible(1);
+    mocks.isMissing = true;
+    const missing = await autoPublishEligible(1);
+
+    expect(present).toBe(true);
+    expect(missing).toBe(false);
   });
 
   it("AC-6: video mang dấu trueLife không được tự đăng", async () => {
