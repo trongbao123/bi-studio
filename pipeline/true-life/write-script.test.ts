@@ -108,4 +108,33 @@ describe("viết tập chuyện thật", () => {
     expect(ai.generateJson.mock.calls.filter(([request]) => request.job === "script-doctor")).toHaveLength(1);
     expect(episode.content).toContain(section(32));
   });
+
+  it("AC-7: nháp đã soát cả tập thì không gọi AI nữa", async () => {
+    const sections = Array.from({ length: TOTAL }, (_, index) => section(index + 1) + (index + 1 === TOTAL ? closing : ""));
+
+    await run({ plan, sections, isPolished: true });
+
+    expect(ai.generateJson).not.toHaveBeenCalled();
+  });
+
+  it("AC-3: lô viết sai số đoạn bị trả lại", async () => {
+    written = 31;
+    const sections = Array.from({ length: 31 }, (_, index) => section(index + 1));
+    ai.generateJson.mockImplementationOnce(async () => ({ doan: [32, 33, 34, 35].map((part) => ({ loi: section(part) })) }));
+
+    await run({ plan, sections });
+
+    expect(prompts["script-doctor"][0]).toContain("Lô này cần đúng 5 đoạn, bản trước có 4.");
+  });
+
+  it("AC-3: lô ngoài khoảng ký tự bị trả lại", async () => {
+    written = 31;
+    const sections = Array.from({ length: 31 }, (_, index) => section(index + 1));
+    const short = [32, 33, 34, 35, 36].map((part) => ({ loi: `Phần ${part} ngắn.` }));
+    ai.generateJson.mockImplementationOnce(async () => ({ doan: short }));
+
+    await run({ plan, sections });
+
+    expect(prompts["script-doctor"][0]).toMatch(/Lô này dài \d+ ký tự, cần \d+-\d+\./);
+  });
 });
