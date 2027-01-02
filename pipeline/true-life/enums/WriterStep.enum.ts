@@ -4,8 +4,6 @@ export enum WriterStep {
   Check = "kiểm tra trước khi viết",
   /** Đọc sổ nháp và chọn chuyện. */
   Pick = "chọn chuyện",
-  /** Đọc bài báo nguồn. */
-  Read = "đọc bài nguồn",
   /** Nạp lời nhắc. */
   Prompts = "nạp lời nhắc",
   /** Viết và soát lời kể. */

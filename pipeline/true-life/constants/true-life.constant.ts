@@ -10,17 +10,8 @@ export const MAX_FAILURES = 3;
 /** Số lượt liền không tiến được vì hạ tầng thì bỏ qua chuyện. */
 export const MAX_STALLS = 8;
 
-/** Số chữ ít nhất của một bài mới tính là đọc được. */
-export const MIN_ARTICLE_CHARS = 1_000;
-
-/** Số byte lớn nhất của một trang bài báo. */
-export const MAX_ARTICLE_BYTES = 5_000_000;
-
-/** Thời gian chờ mỗi lượt tải bài. */
-export const ARTICLE_TIMEOUT_MS = 20_000;
-
-/** Số lần chuyển hướng được đi theo. */
-export const MAX_ARTICLE_REDIRECTS = 5;
+/** Tổng số chữ ít nhất của các bài nguồn đã lọc sẵn trước khi viết. */
+export const MIN_SOURCE_CHARS = 20_000;
 
 /** Số phần của một tập đọc khoảng một tiếng. */
 export const SECTION_COUNT = { min: 34, max: 40 } as const;
@@ -47,7 +38,7 @@ export const INVITATIONS = ["bình luận", "đăng ký"] as const;
 export const TRUTH_CLAIM = /(đây là|dựa trên)[^.!?]{0,30}có thật|chuyện có thật/i;
 
 /** Dòng tiêu đề hoặc chỉ dẫn giọng không được có trong lời đọc. */
-export const MARKUP = /^\s*#|\[[^\]]*\]/m;
+export const MARKUP = /(?:^\s*#)|(?:\[[^\]]*\])/m;
 
 /** Lời chào không được mở đầu tập. */
 export const GREETING = /xin chào|kính chào|chào quý vị/i;

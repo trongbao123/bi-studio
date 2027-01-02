@@ -17,16 +17,19 @@ export interface TrueStory {
 }
 
 /** Phần sổ theo dõi mà việc chọn chuyện cần đọc. */
-export type ShelfRecord = {
+export interface ShelfRecord {
   /** Số lần hỏng nội dung. */
   failures?: number;
   /** Số lượt liền không tiến được vì hạ tầng. */
   stalls?: number;
   /** Mã chương đã cất. */
   chapterId?: number;
-  /** Bài nguồn trên kệ lúc ghi sổ. */
-  shelfSources?: readonly string[];
-};
+}
+
+interface ShelfState {
+  stories: readonly TrueStory[];
+  records: Record<string, ShelfRecord>;
+}
 
 /** Kệ chuyện có thật, viết theo thứ tự. */
 export const TRUE_STORIES: readonly TrueStory[] = trueStories;
@@ -80,35 +83,16 @@ export function isAbandoned(record: ShelfRecord = {}): boolean {
 }
 
 /**
- * Bài nguồn trên kệ đã đổi so với lúc ghi sổ.
- * @param story - chuyện trên kệ
- * @param record - sổ theo dõi của chuyện
- * @returns true khi đã đổi; sổ chưa ghi bài nguồn thì coi như không đổi
- */
-export function isShelfChanged({ sources }: TrueStory, { shelfSources }: ShelfRecord = {}): boolean {
-  if (shelfSources === undefined) {
-    return false;
-  }
-
-  const isSameCount = shelfSources.length === sources.length;
-  const isSameOrder = shelfSources.every((source, index) => source === sources[index]);
-
-  return !isSameCount || !isSameOrder;
-}
-
-/**
- * Chọn chuyện kế chưa viết và chưa bị bỏ qua; chuyện bị bỏ được mở lại khi đổi bài nguồn.
- * @param stories - kệ chuyện theo thứ tự
- * @param records - sổ theo dõi theo mã chuyện
+ * Chọn chuyện kế chưa viết và chưa bị bỏ qua.
+ * @param shelf - kệ chuyện theo thứ tự và sổ theo dõi theo mã chuyện
  * @returns chuyện kế, hoặc null khi hết
  */
-export function pickStory(stories: readonly TrueStory[], records: Record<string, ShelfRecord>): TrueStory | null {
-  const isOpen = (story: TrueStory) => {
-    const record = records[story.key];
+export function pickStory({ stories, records }: ShelfState): TrueStory | null {
+  const isOpen = ({ key }: TrueStory) => {
+    const record: ShelfRecord | undefined = records[key];
     const isStored = record?.chapterId !== undefined;
-    const isGivenUp = isAbandoned(record) && !isShelfChanged(story, record);
 
-    return !isStored && !isGivenUp;
+    return !isStored && !isAbandoned(record);
   };
 
   return stories.find(isOpen) ?? null;

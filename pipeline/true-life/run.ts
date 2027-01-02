@@ -8,11 +8,11 @@ import { TrueLifePromptKey } from "@/lib/prompts/enums/TrueLifePromptKey.enum";
 import { absentPromptKeys, loadPromptPack, rejectedPromptKeys } from "@/lib/prompts/store";
 import { loadSecrets } from "@/lib/secrets";
 import { WatchedProvider } from "../detective/writer/watched-provider";
-import { readSources, SourceShortageError, type ArticleSources } from "./article-fetch";
 import { BLOCK_NOTICE_KEY, BUILD_WORKFLOW, DEFAULT_BRANCH, SHELF_NOTICE_KEY } from "./constants/true-life.constant";
 import { ShelfNotice } from "./enums/ShelfNotice.enum";
 import { WriterStep } from "./enums/WriterStep.enum";
-import { isAbandoned, isShelfChanged, pickStory, TRUE_STORIES, type TrueStory } from "./story-shelf";
+import { isAbandoned, pickStory, TRUE_STORIES, type TrueStory } from "./story-shelf";
+import { readingProblems, type ArticleSources } from "./story-sources";
 import { isWriterSwitchedOn } from "./switch";
 import { writeEpisode, type Draft } from "./write-script";
 import {
@@ -31,26 +31,24 @@ import {
 
 const run = promisify(execFile);
 
-/** Bước đang chạy, để báo khi lượt viết hỏng. */
 const current = { step: WriterStep.Check };
 
-/** Lượt viết một chuyện. */
-type WriteRequest = {
-  /** Chuyện trên kệ. */
+interface WriteRequest {
   story: TrueStory;
-  /** Sổ nháp hiện có. */
   record: StoryRecord;
-  /** Bài nguồn của chuyện. */
   reading: ArticleSources;
-};
+}
 
-/** Kết quả tìm chuyện đọc được đủ bài. */
-type Selection = {
-  /** Chuyện sẽ viết; null khi không chuyện nào đọc được. */
+interface Selection {
   chosen: WriteRequest | null;
-  /** Chuyện đã thử mà thiếu bài. */
-  shortages: TrueStory[];
-};
+  missingKeys: string[];
+}
+
+interface NoticeRequest {
+  key: string;
+  mark: string;
+  message: string;
+}
 
 async function startBuild(videoId: number): Promise<void> {
   const branch = process.env.GITHUB_REF_NAME ?? DEFAULT_BRANCH;
@@ -83,65 +81,30 @@ function progressOf({ plan, sections = [], isPolished }: Partial<Draft>): number
   return planSteps + sections.length + polishSteps;
 }
 
-async function readArticles({ key, sources }: TrueStory): Promise<ArticleSources | null> {
-  try {
-    return await readSources({ urls: sources });
-  } catch (error) {
-    if (!(error instanceof SourceShortageError)) {
-      throw error;
+function surveyShelf(drafts: Record<string, StoryRecord>): Selection {
+  const openStories = TRUE_STORIES.filter((story) => pickStory({ stories: [story], records: drafts }));
+  const ready: WriteRequest[] = [];
+  const missingKeys: string[] = [];
+  for (const story of openStories) {
+    const saved: StoryRecord | undefined = drafts[story.key];
+    const record: StoryRecord = saved ?? { sections: [] };
+    const { reading } = record;
+    const problems = readingProblems({ reading, sources: story.sources });
+    const isReady = reading !== undefined && problems.length === 0;
+    if (isReady) {
+      ready.push({ story, record, reading });
+    } else {
+      missingKeys.push(story.key);
+      console.log(`Chuyện ${story.key}: ${problems.join(" ")}`);
     }
-
-    console.log(`Chuyện ${key}: chưa đủ bài đọc được, để lượt sau.`);
-
-    return null;
-  }
-}
-
-/** Sổ nháp của chuyện; đổi bài nguồn trên kệ thì bỏ nháp cũ và đếm lại từ đầu. */
-function draftFor(story: TrueStory, drafts: Record<string, StoryRecord>): StoryRecord {
-  const saved = drafts[story.key] ?? { sections: [] };
-  const kept = isShelfChanged(story, saved) ? { sections: [] } : saved;
-
-  return { ...kept, shelfSources: story.sources };
-}
-
-async function findReadable(drafts: Record<string, StoryRecord>): Promise<Selection> {
-  const shortages: TrueStory[] = [];
-  let untried: readonly TrueStory[] = TRUE_STORIES;
-  for (let story = pickStory(untried, drafts); story; story = pickStory(untried, drafts)) {
-    const { key } = story;
-    untried = untried.filter((candidate) => candidate.key !== key);
-    const record = draftFor(story, drafts);
-
-    current.step = WriterStep.Read;
-    const reading = record.reading ?? (await readArticles(story));
-    if (reading) {
-      const chosen = { story, record, reading };
-
-      return { chosen, shortages };
-    }
-
-    shortages.push(story);
   }
 
-  return { chosen: null, shortages };
+  const chosen = ready.at(0) ?? null;
+
+  return { chosen, missingKeys };
 }
 
-async function chargeShortage(story: TrueStory, record: StoryRecord): Promise<void> {
-  const { stalls = 0 } = record;
-  const charged = { ...record, stalls: stalls + 1 };
-  await saveDraft(story.key, charged);
-  if (isAbandoned(charged)) {
-    await notify(`Chuyện thật "${story.key}" thiếu bài đọc quá số lần, máy đã bỏ qua.`);
-  }
-}
-
-function resumeDraft({ reading, plan, sections = [], isPolished }: StoryRecord): Draft {
-  const isGrounded = reading !== undefined;
-  if (!isGrounded) {
-    return { sections: [] };
-  }
-
+function resumeDraft({ plan, sections = [], isPolished }: Partial<Draft>): Draft {
   return { plan, sections, isPolished };
 }
 
@@ -154,12 +117,8 @@ async function write({ story, record, reading }: WriteRequest) {
     latest = written;
     const hasProgress = progressOf(written) > progressOf(draft);
     const counters = hasProgress ? { failures: 0, stalls: 0 } : { failures, stalls };
-    await saveDraft(story.key, { ...counters, ...written, reading, shelfSources: story.sources });
+    await saveDraft({ storyKey: story.key, draft: { ...counters, ...written, reading } });
   };
-
-  if (!record.reading) {
-    await save(draft);
-  }
 
   current.step = WriterStep.Write;
   try {
@@ -169,7 +128,7 @@ async function write({ story, record, reading }: WriteRequest) {
     const hasProgress = progressOf(latest) > progressOf(draft);
     const blamed = ai.hasAnswered ? { failures: failures + 1, stalls } : { failures, stalls: stalls + 1 };
     const counters = hasProgress ? { failures: 0, stalls: 0 } : blamed;
-    await saveDraft(story.key, { ...latest, ...counters, reading, lastError, shelfSources: story.sources });
+    await saveDraft({ storyKey: story.key, draft: { ...latest, ...counters, reading, lastError } });
     if (isAbandoned(counters)) {
       await notify(`Chuyện thật "${story.key}" hỏng quá số lần, máy đã bỏ qua.`);
     }
@@ -178,16 +137,6 @@ async function write({ story, record, reading }: WriteRequest) {
   }
 }
 
-/** Tin nhắn chủ kênh một lần cho mỗi tình trạng. */
-type NoticeRequest = {
-  /** Khoá lưu dấu. */
-  key: string;
-  /** Dấu nhận ra tình trạng đã nhắn. */
-  mark: string;
-  /** Lời nhắn. */
-  message: string;
-};
-
 async function notifyOnce({ key, mark, message }: NoticeRequest): Promise<void> {
   const reported = await loadNotice(key);
   if (mark === reported) {
@@ -195,29 +144,35 @@ async function notifyOnce({ key, mark, message }: NoticeRequest): Promise<void> 
   }
 
   await notify(message);
-  await saveNotice(key, mark);
+  await saveNotice({ key, mark });
 }
 
-/** Không chuyện nào viết được: báo chủ kênh vì hết chuyện hay vì không đọc được bài. */
-async function reportEmptyShelf(shortages: readonly TrueStory[]): Promise<void> {
-  const isShelfExhausted = shortages.length === 0;
-  const notice = isShelfExhausted ? ShelfNotice.Exhausted : ShelfNotice.Unreadable;
-  await notifyOnce({ key: SHELF_NOTICE_KEY, mark: notice, message: notice });
+/** Chuyện thiếu nguồn được nhắn trước; dấu chỉ xoá khi không còn chuyện nào thiếu. */
+async function reportShelf({ chosen, missingKeys }: Selection): Promise<void> {
+  if (missingKeys.length > 0) {
+    const mark = missingKeys.join(", ");
+    await notifyOnce({ key: SHELF_NOTICE_KEY, mark, message: `${ShelfNotice.MissingSources} ${mark}.` });
+
+    return;
+  }
+
+  if (chosen) {
+    await dropNotice(SHELF_NOTICE_KEY);
+
+    return;
+  }
+
+  await notifyOnce({ key: SHELF_NOTICE_KEY, mark: ShelfNotice.Exhausted, message: ShelfNotice.Exhausted });
 }
 
 async function produceEpisode(): Promise<void> {
   current.step = WriterStep.Pick;
   const drafts = await loadDrafts();
-  const { chosen, shortages } = await findReadable(drafts);
+  const selection = surveyShelf(drafts);
+  await reportShelf(selection);
+  const { chosen } = selection;
   if (!chosen) {
-    await reportEmptyShelf(shortages);
-
     return;
-  }
-
-  await dropNotice(SHELF_NOTICE_KEY);
-  for (const story of shortages) {
-    await chargeShortage(story, draftFor(story, drafts));
   }
 
   current.step = WriterStep.Prompts;
