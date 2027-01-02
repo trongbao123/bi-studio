@@ -2,6 +2,7 @@ import { QuotaExhaustedError } from "@/lib/ai/gemini";
 import type { LifeElderReviewCopy } from "@/lib/story/life-elder-review-copy";
 import { loadLifeMetaPlaybookSettings, nearestLifeMetaExamples, type LifeMetaPlaybook } from "@/lib/story/life-meta-playbook";
 import { assembleLifePublication, composeLifePublication, lifeDescriptionShapeProblems, lifeTimestampLines, lifePublicTitleProblem, lifePublicationProblems, storedLifeTimestamps, type LifeMetadataChannel, type LifeTimestamp } from "@/lib/story/life-publication-meta";
+import { withTrueLifeMeta } from "@/lib/story/true-life";
 import { LIFE_THUMB_SENTENCE_FIELD, LIFE_CAPTION_FIELDS, LIFE_PUBLIC_META_BASE_SYSTEM, LIFE_PUBLIC_META_SYSTEM, LIFE_PUBLIC_TITLE_ALTERNATIVES } from "@/lib/story/constants/life-publication.constant";
 import { loadLifeMetadataChannel } from "@/lib/youtube";
 import { LIFE_GENRE_TAGS } from "@/lib/story/constants/life-seo.constant";
@@ -514,10 +515,12 @@ export async function refreshLifeMetadata({ series, chapter, existing }: Refresh
   const description = [generated.description, credit].filter(Boolean).join("\n\n");
   const seo = existing.seo ? { keywords: existing.seo.keywords } : undefined;
 
-  return {
+  const refreshed = {
     ...existing, lifePublicationAudit: generated.lifePublicationAudit, lifeMetadataVersion: context.playbook.version, title: generated.title, description, tags: generated.tags, seo,
     shortTitle: generated.shortTitle, shortDescription: generated.shortDescription, metadataIssues: undefined,
   };
+
+  return withTrueLifeMeta(refreshed, existing);
 }
 
 /** Số ký tự đầu của mỗi đoạn truyện đưa vào danh sách cảnh. */
