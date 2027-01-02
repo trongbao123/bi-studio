@@ -12,7 +12,7 @@ vi.mock("@/db", () => ({
   }),
 }));
 
-import { packPlanCache, savePlanCache, stagingAssetName, uploadAsset } from "./release";
+import { canonicalThumbnailAssetName, packPlanCache, savePlanCache, stagingAssetName, uploadAsset } from "./release";
 
 const RELEASE_ID = 900;
 const VIDEO_ID = 7;
@@ -150,4 +150,14 @@ describe("uploadAsset — không mất asset cũ khi upload lỗi", () => {
   });
 
   it("tên tạm giữ đuôi file", () => expect(stagingAssetName("edit-export-3.mp4", 5)).toBe("edit-export-3.new-5.mp4"));
+});
+
+describe("tên file bìa đang được chọn", () => {
+  it("bìa trinh thám vẽ lại giữ đúng tên file để lúc đăng tải được", () => {
+    const assets = { "thumbnail.jpg": 200, "detective-thumbnail-0a1b2c.jpg": 200 };
+
+    const name = canonicalThumbnailAssetName(assets);
+
+    expect(name).toBe("detective-thumbnail-0a1b2c.jpg");
+  });
 });
