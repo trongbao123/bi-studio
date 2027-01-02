@@ -6,6 +6,7 @@ import vocabulary from "../../ve2d/kho/tu-vung.json";
 import type { Cast } from "./cast";
 import { askUntilValid } from "./ask-until-valid";
 import { reviewCover } from "./cover-review";
+import { BOOKS } from "./writer/book-shelf";
 
 const SECONDS_PER_MINUTE = 60;
 const SECONDS_PER_HOUR = 3600;
@@ -32,8 +33,8 @@ const COVER_MOODS = vocabulary.camXuc.filter((mood) => !CALM_MOODS.includes(mood
 /** Đồ vật có "mau" tự in chữ mẫu của truyện khác khi không được đưa chữ, nên không lên bìa. */
 const COVER_OBJECTS = Object.entries(vocabulary.doVat).flatMap(([key, art]) => ("mau" in art ? [] : [key]));
 const NARRATOR = "nguoi_dan";
-/** Nhãn bìa dùng khi truyện không có nhân vật nổi tiếng, không phải một cái tên. */
-const GENERIC_LABEL = "truyện kinh điển";
+/** Danh sách đóng: nhãn bìa là chữ tự do nên không dùng làm bằng chứng tiêu đề có tên nhân vật. */
+const FAMOUS_CHARACTERS: readonly string[] = ["sherlock holmes", "arsène lupin"];
 /** Chữ thường để không cắt nhầm tên truyện có chữ "Của". */
 const AUTHOR_SEPARATOR = " của ";
 
@@ -89,7 +90,6 @@ function startsBySection(marks: readonly SectionMark[]): Map<number, number> {
   return new Map(entries);
 }
 
-/** Chữ vàng là các từ cuối của chữ lớn và chừa lại ít nhất một từ trắng, trừ khi chữ lớn chỉ có một từ. */
 function isAccentOf(headline: string, accent: string): boolean {
   const words = headline.trim().split(/\s+/);
   const accentWords = accent.trim().split(/\s+/);
@@ -121,21 +121,19 @@ function coverProblems({ chu: headline, chuVang: accent, nhan: label, nen, nguoi
 const comparable = (text: string) => text.normalize("NFC").trim().toLowerCase();
 
 function workNameOf(source: string): string {
+  const book = BOOKS.find(({ title }) => comparable(source).includes(comparable(title)));
   const authorStart = source.lastIndexOf(AUTHOR_SEPARATOR);
-  const workName = authorStart === -1 ? source : source.slice(0, authorStart);
+  const beforeAuthor = authorStart === -1 ? source : source.slice(0, authorStart);
 
-  return workName.trim();
+  return book?.title ?? beforeAuthor.trim();
 }
 
-/** Người xem tìm bằng tên truyện hoặc tên nhân vật; nhãn là tên tác giả hay nhãn chung thì không tính. */
-function isTitleRecognizable({ nguon, tieuDe, bia }: EpisodeCopy): boolean {
+function isTitleRecognizable({ nguon, tieuDe }: EpisodeCopy): boolean {
   const title = comparable(tieuDe);
   const workName = comparable(workNameOf(nguon));
-  const label = comparable(bia.nhan);
-  const author = comparable(nguon).slice(workName.length);
-  const isCharacterLabel = label !== "" && label !== GENERIC_LABEL && !author.includes(label);
+  const acceptedNames = [workName, ...FAMOUS_CHARACTERS];
 
-  return title.includes(workName) || (isCharacterLabel && title.includes(label));
+  return acceptedNames.some((name) => title.includes(name));
 }
 
 /**
@@ -153,7 +151,7 @@ export function copyProblems(copy: EpisodeCopy, { marks, cast }: CopyContext): s
     [outside(tieuDe.length, LIMITS.titleMin, LIMITS.titleMax), `tiêu đề phải từ ${LIMITS.titleMin} tới ${LIMITS.titleMax} ký tự, đang ${tieuDe.length}`],
     [outside(gioiThieu.length, LIMITS.introMin, LIMITS.introMax), `giới thiệu phải từ ${LIMITS.introMin} tới ${LIMITS.introMax} ký tự`],
     [loai === STORY_KIND.novel && nguon.trim() === "", "tiểu thuyết thì nguon phải có tên tác phẩm và tác giả"],
-    [loai === STORY_KIND.novel && !isTitleRecognizable(copy), `tiêu đề tiểu thuyết phải có nguyên văn tên truyện "${workNameOf(nguon)}" hoặc tên nhân vật nổi tiếng ghi ở nhãn bìa, rồi mới tới chi tiết gây tò mò`],
+    [loai === STORY_KIND.novel && !isTitleRecognizable(copy), `tiêu đề tiểu thuyết phải có nguyên văn tên truyện "${workNameOf(nguon)}" hoặc "Sherlock Holmes", "Arsène Lupin" nếu truyện có nhân vật đó, rồi mới tới chi tiết gây tò mò`],
     [cauHoi.trim() === "", "thiếu câu hỏi cho khán giả"],
     [outside(moc.length, LIMITS.marksMin, LIMITS.marksMax), `phải có ${LIMITS.marksMin} tới ${LIMITS.marksMax} mốc`],
     [moc[0]?.doan !== 1, "mốc đầu phải là đoạn 1"],
@@ -228,8 +226,8 @@ function numberedHeading(heading: string, index: number): string {
   return line;
 }
 
-/** Mốc đầu tiên luôn là 0:00 vì YouTube đòi vậy. */
 function chapterLine({ doan, chu }: EpisodeCopy["moc"][number], index: number, startOf: ReadonlyMap<number, number>): string {
+  // YouTube bắt buộc mốc đầu tiên là 0:00.
   const start = index === 0 ? 0 : startOf.get(doan) ?? 0;
   const time = clock(start);
   const line = `${time} ${chu}`;
