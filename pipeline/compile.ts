@@ -214,6 +214,11 @@ export async function compileSeries(seriesId: number) { // clean-scan-allow: hà
     if (Date.now() - r.updatedAt.getTime() >= STALE_HOURS * 3600_000) await db().update(videos).set({ status: "failed", error: "Job dừng giữa chừng", updatedAt: new Date() }).where(eq(videos.id, r.id));
   }
   const batch = state.batch.map((c) => state.rows.find((r) => r.id === c.videoId)!);
+  const hasTrueLife = batch.some((r) => r.meta?.trueLife);
+  if (hasTrueLife) {
+    console.log(`✗ Series ${seriesId}: lô có tập chuyện có thật — không ghép tuyển tập`);
+    return;
+  }
   const from = batch[0].number;
   const to = batch[batch.length - 1].number;
   const label = compileLabel(from, to);
