@@ -148,6 +148,8 @@ export const chapterFeedback = pgTable("chapter_feedback", {
 ]);
 
 export type VideoMeta = {
+  /** Dấu chuyện có thật: mã chuyện trên kệ và bài báo đã dùng; có thì không bao giờ tự đăng. */
+  trueLife?: { key: string; sources: string[] };
   /** Lý do chủ kênh bỏ bản tin bóng đá này; có thì không dựng lại, không đăng. */
   footballDropped?: string;
   /** Phiên bản của hợp đồng metadata truyện đời đã kiểm, vắng trên video cũ. */

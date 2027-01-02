@@ -3,13 +3,13 @@ import { promisify } from "node:util";
 import { textProvider } from "@/lib/ai";
 import { exitWhenUsageSettled } from "@/lib/ai/job-usage";
 import { studioAiPaused } from "@/lib/ai/studio-pause";
-import type { RoutedJsonRequest, RoutedTextProvider, RoutedTextRequest } from "@/lib/ai/types";
 import { notify } from "@/lib/notify";
 import { DetectivePromptKey } from "@/lib/prompts/enums/DetectivePromptKey.enum";
 import { absentPromptKeys, loadPromptPack, rejectedPromptKeys } from "@/lib/prompts/store";
 import { loadSecrets } from "@/lib/secrets";
 import { bookAfter, pickBook, type Book } from "./book-shelf";
 import { fetchSource } from "./source-text";
+import { WatchedProvider } from "./watched-provider";
 import { writeEpisode, type StoredDraft, type WriterDraft, type WrittenEpisode } from "./write-script";
 import { isChannelOn, loadDrafts, saveDraft, storeEpisode, strandedVideos, writerBlock } from "./writer-desk";
 
@@ -22,31 +22,6 @@ async function startBuild(videoId: number): Promise<void> {
   const branch = process.env.GITHUB_REF_NAME ?? DEFAULT_BRANCH;
   await run("gh", ["workflow", "run", BUILDER_WORKFLOW, "--ref", branch, "-f", `video_id=${videoId}`]);
   console.log(`Đã gọi máy dựng cho video ${videoId}`);
-}
-
-/** Ghi lại AI có trả lời lời gọi gần nhất không, để không đổ lỗi cho cuốn sách khi AI hoặc mạng hỏng. */
-class WatchedProvider implements RoutedTextProvider {
-  /** Lời gọi gần nhất đã có câu trả lời. */
-  hasAnswered = false;
-
-  constructor(private readonly provider: RoutedTextProvider) {}
-
-  get name() {
-    return this.provider.name;
-  }
-
-  generateText(request: RoutedTextRequest): Promise<string> {
-    return this.provider.generateText(request);
-  }
-
-  async generateJson<T>(request: RoutedJsonRequest<T>): Promise<T> {
-    this.hasAnswered = false;
-    const answer = await this.provider.generateJson(request);
-
-    this.hasAnswered = true;
-
-    return answer;
-  }
 }
 
 /** Số phần đã xong, để biết một lượt có tiến thêm không. */

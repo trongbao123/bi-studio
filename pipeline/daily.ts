@@ -47,6 +47,7 @@ import { LIFE_CLAIM_DEFERRED, renderVideo } from "./render";
 import { chapterWritesRemainFor, pickChapterWithinQuota, withChapterWriteSlot } from "@/lib/ai/chapter-write-quota";
 import { pool } from "./ffmpeg";
 import { warmMusicLibrary } from "./music-generate";
+import { isFictionHandedOver } from "./true-life/fiction-handover";
 import { warmSfxRelease } from "./sfx-release";
 
 async function automaticAiPaused(): Promise<boolean> {
@@ -72,19 +73,23 @@ export function writeOutcomeNote(o: WriteOutcomeInput): string {
 }
 
 async function writeNext(
-  seriesId: number,
-  targetWords: number,
+  project: Pick<Series, "id" | "targetWords" | "channel">,
 ): Promise<{ id: number; number: number; title: string; words: number; blocked: boolean; warning: string | null; openingGate: OpeningGateState | null } | null> {
+  if (await isFictionHandedOver(project.channel)) {
+    return null;
+  }
+
+  const { id: seriesId, targetWords } = project;
   const availableOutline = sql`not exists (select 1 from chapter_feedback f where f.chapter_id=${chapters.id} and f.used_at is not null)`;
   const list = await db().select().from(chapters).where(and(eq(chapters.seriesId, seriesId), availableOutline)).orderBy(asc(chapters.number));
   // Đề tài lịch sử "chờ sửa" (còn lỗi sự thật) không tính là còn dàn ý và không được viết lại tự động.
   if (list.filter((c) => c.status === "outline" && c.factIssues == null).length < 2) {
-    if (await automaticAiPaused()) return null;
-    if (!(await chapterWritesRemainFor(list))) return null;
+    if (await automaticAiPaused() || !(await chapterWritesRemainFor(list))) return null;
     console.log("  lên dàn ý 10 chương");
     // Không thêm được chương nào (lịch sử: AI đề xuất toàn đề tài bị loại) → dừng, không gọi AI lặp mãi tới hết quota.
     if (!(await planChapters(seriesId, 10))) throw new Error("Lên dàn ý không ra chương nào hợp lệ (đề tài nhạy cảm/thiếu Wikipedia) — xem lại prompt dàn ý.");
-    return writeNext(seriesId, targetWords);
+
+    return writeNext(project);
   }
   if (await automaticAiPaused()) return null;
   if (await webWritesSeries(seriesId)) return null;
@@ -409,7 +414,7 @@ async function writeSeries(list: Series[], failures: string[], quotaLeft: boolea
           console.log(`  dừng: đã có ${pending.length} chương chờ duyệt`);
           break;
         }
-        const ch = await writeNext(s.id, s.targetWords);
+        const ch = await writeNext(s);
         if (!ch) break;
         await settleWrittenChapter(s, ch);
       }
@@ -455,7 +460,7 @@ export async function writeFreshLifeStories(count: number): Promise<void> {
   const lifeSeries = await db().select().from(series).where(and(eq(series.autopilot, true), eq(series.genre, LIFE_GENRE)));
   for (const s of lifeSeries) {
     for (let i = 0; i < count; i++) {
-      const ch = await writeNext(s.id, s.targetWords);
+      const ch = await writeNext(s);
       if (!ch) break;
       await settleWrittenChapter(s, ch);
       console.log(`✍️ ${s.title} — chương ${ch.number}: ${ch.title} (${ch.words} từ) — cổng: ${ch.openingGate?.status ?? "qua"}${ch.warning ? ` — ${ch.warning}` : ""}`);

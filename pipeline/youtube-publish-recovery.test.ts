@@ -4,16 +4,17 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { series, videos } from "@/db/schema";
 import { notify } from "@/lib/notify";
+import { TRUE_LIFE_OWNER_ONLY_MESSAGE } from "@/lib/story/true-life";
 import { autoPublishEligible, publishToYoutube } from "./youtube";
 
 const mocks = vi.hoisted(() => ({
   genre: "Bóng đá", channel: "bong-da", uploadError: null as string | null, uploadFails: false,
-  patches: [] as Record<string, unknown>[], reject: vi.fn(), flush: vi.fn(), uploads: vi.fn(),
+  patches: [] as Record<string, unknown>[], trueLife: false, isMissing: false, reject: vi.fn(), flush: vi.fn(), uploads: vi.fn(),
 }));
 const qc = { decision: "publish", sourceAssetId: 17, issues: [], score: 96, editorialFloor: 96, machinePass: true, aiCoverage: 1, machineProblems: [] };
 const video = () => ({
   id: 1, chapterId: 5, status: "ready", uploadStatus: "uploading", uploadError: mocks.uploadError, publishAt: null, youtubeVideoId: null, qc,
-  assets: { "long.mp4": 17 }, meta: { title: "Bản tin", description: "Mô tả", tags: [] },
+  assets: { "long.mp4": 17 }, meta: { title: "Bản tin", description: "Mô tả", tags: [], ...(mocks.trueLife ? { trueLife: { key: "a", sources: [] } } : {}) },
   autoPublish: true, episodeChapters: 0, channel: mocks.channel, ytId: null, genre: mocks.genre, seriesId: 1,
 });
 
@@ -26,7 +27,7 @@ function chain(rows: unknown[]): unknown {
 vi.mock("@/db", () => ({
   db: () => ({
     select: () => ({ from: (table: unknown) => {
-      if (table === videos) return chain([video()]);
+      if (table === videos) return chain(mocks.isMissing ? [] : [video()]);
       if (table === series) return chain([{ genre: mocks.genre, channel: mocks.channel }]);
 
       return chain([{ seriesId: 1 }]);
@@ -170,5 +171,47 @@ describe.each([["Bóng đá", "bong-da"], ["Chuyện đời", "chuyen-doi"]])("�
     expect(mocks.uploads).not.toHaveBeenCalled();
     expect(mocks.patches).toEqual([]);
     await expect(autoPublishEligible(1)).resolves.toBe(false);
+  });
+});
+
+describe("chuyện có thật chỉ chủ kênh đăng", () => {
+  beforeEach(() => {
+    mocks.genre = "Chuyện đời";
+    mocks.channel = "chuyen-doi";
+    mocks.trueLife = true;
+    vi.stubEnv("GITHUB_ACTIONS", "true");
+  });
+
+  afterEach(() => {
+    mocks.trueLife = false;
+    mocks.isMissing = false;
+    vi.unstubAllEnvs();
+  });
+
+  it("AC-6: video thường đủ điều kiện thì tự đăng, video không còn trong kho thì không", async () => {
+    mocks.trueLife = false;
+    const present = await autoPublishEligible(1);
+    mocks.isMissing = true;
+    const missing = await autoPublishEligible(1);
+
+    expect(present).toBe(true);
+    expect(missing).toBe(false);
+  });
+
+  it("AC-6: video mang dấu trueLife không được tự đăng", async () => {
+    await expect(autoPublishEligible(1)).resolves.toBe(false);
+  });
+
+  it("AC-6: đường upload không phải chủ kênh bấm thì không tải lên YouTube", async () => {
+    await publishToYoutube(1, { long: file, longAssetId: 17 });
+
+    expect(mocks.uploads).not.toHaveBeenCalled();
+    expect(mocks.patches.map((patch) => patch.uploadError)).toContain(TRUE_LIFE_OWNER_ONLY_MESSAGE);
+  });
+
+  it("AC-6: chủ kênh bấm đăng thì vẫn đăng được", async () => {
+    await publish();
+
+    expect(mocks.uploads).toHaveBeenCalled();
   });
 });

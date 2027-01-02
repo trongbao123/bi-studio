@@ -18,8 +18,10 @@ import { CrewRecorder, runUrl } from "./crew";
 import { Tracker } from "./progress";
 import { isLifeStory } from "@/lib/story/life";
 import { METADATA_HOLD_REASON } from "@/lib/story/metadata-hold";
+import { RadioMediaFile } from "@/lib/radio-editor/enums/RadioMediaFile.enum";
 import { keepOrNextSlot } from "./schedule";
 import { DETECTIVE_OWNER_ONLY_MESSAGE, isDetectiveStory } from "@/lib/detective/detective-story";
+import { TRUE_LIFE_OWNER_ONLY_MESSAGE } from "@/lib/story/constants/true-life.constant";
 import { hasOwnRenderer, isFootballStory, type StoryOwner } from "@/lib/football/football-story";
 import { FOOTBALL_OWNER_ONLY_MESSAGE, FOOTBALL_PUBLISH_EXPIRED_MESSAGE } from "@/lib/football/constants/publication.constant";
 import { footballTags } from "@/lib/football/youtube-meta";
@@ -126,14 +128,21 @@ const slot = (d: Date) =>
 export async function autoPublishEligible(videoId: number, currentQc?: typeof videos.$inferSelect.qc) {
   if (!process.env.GITHUB_ACTIONS) return false;
 
-  const [row] = await db()
+  const rows = await db()
     .select({ ytId: videos.youtubeVideoId, manualPublication: elderManualPublication, autoPublish: series.autoPublish, episodeChapters: series.episodeChapters, meta: videos.meta, genre: series.genre, channel: series.channel, qc: videos.qc, assets: videos.assets, uploadError: videos.uploadError })
     .from(videos)
     .innerJoin(chapters, eq(chapters.id, videos.chapterId))
     .innerJoin(series, eq(series.id, chapters.seriesId))
     .where(eq(videos.id, videoId));
-  const requiresOwnerPublication = row?.manualPublication || row?.meta?.elderRewriteState || row?.meta?.slimRewriting || row?.meta?.metadataIssues?.length;
-  if (requiresOwnerPublication || isAwaitingUploadReconcile(row?.uploadError)) {
+  const row = rows.at(0);
+  if (!row) {
+    return false;
+  }
+
+  const { manualPublication, meta } = row;
+  const ownerMarks = [manualPublication, meta?.elderRewriteState, meta?.slimRewriting, meta?.metadataIssues?.length, meta?.trueLife];
+  const requiresOwnerPublication = ownerMarks.some(Boolean);
+  if (requiresOwnerPublication || isAwaitingUploadReconcile(row.uploadError)) {
     return false;
   }
 
@@ -142,11 +151,15 @@ export async function autoPublishEligible(videoId: number, currentQc?: typeof vi
   }
 
   // Chế độ tập: video chương chỉ là nguyên liệu, chỉ tập (meta.compilation.episode) mới đăng.
-  if (row && row.episodeChapters > 0 && !row.meta?.compilation?.episode) return false;
-  if (row && requiresEditorApproval(row)) return false;
-  const qc = currentQc === undefined ? row?.qc : currentQc;
-  if (!passesPublicationReview({ qc, assetId: row?.assets?.["long.mp4"], passScore: (await loadQcThresholds()).pass })) return false;
-  return Boolean(row?.autoPublish && !row.ytId && (await getYoutubeAuth(row.channel)));
+  if (row.episodeChapters > 0 && !meta?.compilation?.episode) return false;
+  if (requiresEditorApproval(row)) return false;
+
+  const qc = currentQc === undefined ? row.qc : currentQc;
+  const assetId = row.assets?.[RadioMediaFile.Long];
+  const { pass: passScore } = await loadQcThresholds();
+  if (!passesPublicationReview({ qc, assetId, passScore })) return false;
+
+  return Boolean(row.autoPublish && !row.ytId && (await getYoutubeAuth(row.channel)));
 }
 
 export { cleanTags };
@@ -266,6 +279,10 @@ async function assertContentPublishable({ video, ownerPublication }: ReservedUpl
 
   if (!ownerPublication && isDetectiveStory(owner)) {
     throw new Error(DETECTIVE_OWNER_ONLY_MESSAGE);
+  }
+
+  if (!ownerPublication && video.meta?.trueLife) {
+    throw new Error(TRUE_LIFE_OWNER_ONLY_MESSAGE);
   }
 }
 

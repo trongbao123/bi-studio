@@ -7,7 +7,7 @@ import { ChapterVideoStatus } from "./enums/ChapterVideoStatus.enum";
 import { and, eq, lte, sql } from "drizzle-orm";
 import { studioAiPaused } from "@/lib/ai/studio-pause";
 import { db } from "@/db";
-import { chapters, series, videos } from "@/db/schema";
+import { chapters, series, videos, type VideoMeta } from "@/db/schema";
 import { newVideoFormat } from "./visual-format";
 import { canResumeDetective, DETECTIVE_DISPATCH_MESSAGE, isDetectiveStory } from "@/lib/detective/detective-story";
 import { hasOwnRenderer } from "@/lib/football/football-story";
@@ -71,7 +71,9 @@ async function queueReleasedOrNewVideo({ chapterId, connection }: ApprovedChapte
  * trinh thám gọi bộ dựng 2D riêng, bóng đá chưa gọi gì.
  */
 async function insertQueuedVideo(chapterId: number, connection = db()): Promise<QueuedVideo> {
-  const [owner] = await connection.select({ channel: series.channel, genre: series.genre, elderHeld: sql<boolean>`exists (select 1 from videos held where held.chapter_id=${chapterId} and held.meta->>'slimRewriting'='true' and held.meta->>'elderRewriteState' in ('pending','generating','awaiting_approval','conflict','failed'))` })
+  const markedVideo = sql`select marked.meta->'trueLife' from videos marked where marked.chapter_id=${chapterId} and marked.meta ? 'trueLife' order by marked.id desc limit 1`;
+  const trueLifeMark = sql<VideoMeta["trueLife"] | null>`(${markedVideo})`;
+  const [owner] = await connection.select({ channel: series.channel, genre: series.genre, trueLife: trueLifeMark, elderHeld: sql<boolean>`exists (select 1 from videos held where held.chapter_id=${chapterId} and held.meta->>'slimRewriting'='true' and held.meta->>'elderRewriteState' in ('pending','generating','awaiting_approval','conflict','failed'))` })
     .from(chapters).innerJoin(series, eq(chapters.seriesId, series.id)).where(eq(chapters.id, chapterId));
   if (!owner) {
     throw new Error(`Không tìm thấy bộ truyện của chương ${chapterId}.`);
@@ -91,7 +93,9 @@ async function insertQueuedVideo(chapterId: number, connection = db()): Promise<
   }
 
   const visualFormat = newVideoFormat(owner);
-  const [v] = await connection.insert(videos).values({ chapterId, visualFormat }).returning({ id: videos.id });
+  const { trueLife } = owner;
+  const inherited = trueLife ? { meta: { trueLife } as VideoMeta } : {};
+  const [v] = await connection.insert(videos).values({ chapterId, visualFormat, ...inherited }).returning({ id: videos.id });
 
   return { videoId: v.id, dispatchRequired: isDetective || !ownRenderer, isDetective };
 }
@@ -266,6 +270,7 @@ async function queueOwnerApprovedChapter(chapterId: number): Promise<QueuedVideo
     const replacementMeta = {
       title, description: legacyDescription, ...reviewed, elderReviewCopy: reviewed ? evidence : undefined,
       tags: [], shortTitle: "", shortDescription: "",
+      trueLife: primary.meta?.trueLife,
       elderRewriteState: LifeElderRewriteState.Approved,
     };
     const replacementOwner = { channel: String(job.channel), genre: String(job.genre) };
