@@ -14,7 +14,7 @@ const desk = {
 };
 const context = { desk, videoId: "42", tag: "video-42", key: "k", runId: "1" } as unknown as StageContext;
 
-describe("báo chủ kênh khi dựng hỏng", () => {
+describe("AC-9 [YC-2] báo chủ kênh khi dựng hỏng", () => {
   beforeEach(() => {
     vi.stubEnv("HUY", "");
     vi.stubEnv("NEEDS", "{}");
@@ -49,13 +49,13 @@ describe("báo chủ kênh khi dựng hỏng", () => {
     expect(desk.announceFailure).toHaveBeenCalledTimes(1);
   });
 
-  it("không ghi được hàng nào thì không nhắn", async () => {
+  it("bước dựng đã ghi failed trước đó, lượt báo hỏng ghi trúng 0 hàng vẫn hỏi để nhắn đúng một lần", async () => {
     vi.stubEnv("LAN", "2");
     desk.fail.mockResolvedValue(false);
 
     await failureStage(context);
 
-    expect(desk.announceFailure).not.toHaveBeenCalled();
+    expect(desk.announceFailure).toHaveBeenCalledTimes(1);
   });
 
   it("không gọi được lượt hai mà báo hỏng ghi được thì nhắn", async () => {

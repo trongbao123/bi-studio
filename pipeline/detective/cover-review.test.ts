@@ -105,7 +105,7 @@ describe("đối chiếu ảnh bìa với tiêu đề và kịch bản", () => {
     await expect(writeCopy(request())).rejects.toThrow("cô An không chết");
   });
 
-  it("lượt soát bìa dùng job khác job viết bộ chữ", async () => {
+  it("AC-6 [YC-1] lượt soát bìa dùng job khác job viết bộ chữ", async () => {
     generateJson.mockResolvedValueOnce(right).mockResolvedValueOnce(clean);
 
     await writeCopy(request());
@@ -114,7 +114,7 @@ describe("đối chiếu ảnh bìa với tiêu đề và kịch bản", () => {
     expect(reviewed.job).not.toBe(written.job);
   });
 
-  it("bộ chữ khớp tiêu đề thì không có lỗi nào", async () => {
+  it("AC-1 [YC-1] bộ chữ khớp tiêu đề thì không có lỗi nào", async () => {
     generateJson.mockResolvedValueOnce(clean);
     const { ai, script, cast } = request();
 

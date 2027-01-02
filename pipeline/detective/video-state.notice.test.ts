@@ -27,7 +27,7 @@ const episode = {
   copy: { title: "Tập <một>", description: "Mô tả", tags: ["a"] },
 };
 
-describe("databaseDesk nhắn chủ kênh", () => {
+describe("AC-8 AC-9 AC-10 [YC-2] databaseDesk nhắn chủ kênh", () => {
   beforeEach(() => {
     notify.mockReset().mockResolvedValue(true);
     stored.rows = [{ chapterId: 7, content: "chữ", status: "approved", title: "Tập <một>", id: 42 }];
@@ -57,7 +57,20 @@ describe("databaseDesk nhắn chủ kênh", () => {
     expect(notify).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["hàng không failed", { status: "awaiting_approval", runUrl: run.runUrl }],
+    ["hàng failed của lượt chạy khác", { status: "failed", runUrl: "https://example.test/runs/0" }],
+  ])("%s thì không nhắn hỏng", async (_label, state) => {
+    stored.rows = [{ title: "Tập <một>", id: 42, ...state, meta: { runUrl: state.runUrl } }];
+
+    await databaseDesk(run).announceFailure();
+
+    expect(notify).not.toHaveBeenCalled();
+  });
+
   it("báo hỏng thì nhắn kèm link", async () => {
+    stored.rows = [{ title: "Tập <một>", id: 42, status: "failed", runUrl: run.runUrl, meta: { runUrl: run.runUrl } }];
+
     await databaseDesk(run).announceFailure();
 
     const [[text]] = notify.mock.calls;

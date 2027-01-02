@@ -75,6 +75,14 @@ describe("Studio duyệt đăng và trả lại", () => {
     expect(mocks.dispatchPublish).not.toHaveBeenCalled();
   });
 
+  it("AC-12 [YC-3] từ chối khi bìa đã bị đổi sau lúc chủ kênh xem", async () => {
+    mocks.selectRows.mockResolvedValue([{ assets: { "long.mp4": 21, "thumbnail.jpg": 200 }, meta: { title: "Mới", description: "Mới" } }]);
+
+    expect((await approveVideo(1, 21, 100)).error).toContain("Hãy mở lại");
+    expect(mocks.set).not.toHaveBeenCalled();
+    expect(mocks.dispatchPublish).not.toHaveBeenCalled();
+  });
+
   it("không dispatch video lịch sử còn đang hoàn tất dù đã có long.mp4", async () => {
     mocks.selectRows.mockResolvedValue([{
       genre: HISTORY_GENRE,
