@@ -99,7 +99,7 @@ export function withStaleAsFailed(rows: Row[], now = new Date()): Row[] {
   );
 }
 
-/** Trạng thái gộp của một bộ truyện: có đang làm / vừa lỗi không, và 5 chương kế tiếp sẵn sàng gộp (nếu có). */
+/** Trạng thái gộp của một bộ truyện: có đang làm / vừa lỗi không, và 5 chương kế tiếp sẵn sàng gộp (nếu có). Tập chuyện có thật không vào lô vì chỉ chủ kênh được đăng. */
 export async function compileState(s: Series, now = new Date()) {
   const seriesId = s.id;
   const episode = s.episodeChapters > 0;
@@ -117,7 +117,6 @@ export async function compileState(s: Series, now = new Date()) {
   const episodeNo = rows.filter((r) => r.meta?.compilation?.episode && r.status !== "failed").length + 1;
   const legacy = rows.filter((r) => !r.meta?.compilation && (r.status === "ready" || r.status === "published") && r.assets["long.mp4"] && !used.has(r.id));
   const unused = episode ? episodeBacklog(rows, now).ready.filter((chapter) => !used.has(chapter.id)) : legacy;
-  // Tập chuyện có thật chỉ chủ kênh được đăng; vào bản gộp thì mất dấu và có thể tự đăng.
   const mergeable = unused.filter((r) => !r.meta?.trueLife);
   const candidates: CompileCandidate[] = mergeable.map((r) => ({ chapterId: r.chapterId, number: r.number, title: r.title, videoId: r.id }));
   return { active, recentFailed, batch: pickBatch(candidates, episode ? s.episodeChapters : COMPILE_SIZE), rows, episodeNo };

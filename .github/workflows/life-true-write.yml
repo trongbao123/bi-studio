@@ -1,5 +1,5 @@
 name: life-true-write
-# Kênh Chuyện đời tự chọn chuyện có thật, đọc bài báo, viết kịch bản rồi gọi render.yml dựng. Dừng ở video chờ duyệt, không bao giờ đăng.
+# Kênh Chuyện đời tự chọn chuyện có thật đã có nguồn báo lọc sẵn, viết kịch bản rồi gọi render.yml dựng. Dừng ở video chờ duyệt, không bao giờ đăng.
 # Chỉ chạy khi bật công tắc true_life_writer; đủ 2 tập chưa đăng thì tự nghỉ.
 on:
   schedule:

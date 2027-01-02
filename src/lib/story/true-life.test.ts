@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { AI_NOTE } from "@/lib/seo-optimize";
 import { FICTION_NOTICE } from "./constants/life-publication.constant";
 import { DESCRIPTION_BYTE_LIMIT } from "./constants/visual-format.constant";
-import { isTrueLifeWriterOn, trueLifeDescription, withTrueLifeMeta } from "./true-life";
+import { isTrueLifeWriterOn, trueLifeDescription, carryTrueLifeMeta } from "./true-life";
 
 const sources = ["https://bao-mot.vn/a", "https://bao-hai.com.vn/c"];
 const fiction = `Người mẹ bán vé số nuôi con.\n\n${AI_NOTE}\n\n${FICTION_NOTICE}\nĐây là tác phẩm hư cấu.\nPhỏng theo một chuyện cũ.`;
@@ -47,7 +47,7 @@ describe("dấu chuyện có thật qua lượt dựng", () => {
   const trueLife = { key: "a", sources };
 
   it("AC-6: meta dựng lại vẫn còn dấu trueLife và mô tả đã sửa", () => {
-    const rebuilt = withTrueLifeMeta({ meta: meta(fiction), priorMeta: { ...meta(""), trueLife } });
+    const rebuilt = carryTrueLifeMeta({ meta: meta(fiction), priorMeta: { ...meta(""), trueLife } });
 
     expect(rebuilt.trueLife).toEqual(trueLife);
     expect(rebuilt.description).toContain(sources[0]);
@@ -57,8 +57,8 @@ describe("dấu chuyện có thật qua lượt dựng", () => {
   it("AC-9: video không có dấu thì meta giữ nguyên", () => {
     const untouched = meta(fiction);
 
-    expect(withTrueLifeMeta({ meta: untouched, priorMeta: meta("") })).toEqual(untouched);
-    expect(withTrueLifeMeta({ meta: untouched, priorMeta: null })).toEqual(untouched);
+    expect(carryTrueLifeMeta({ meta: untouched, priorMeta: meta("") })).toEqual(untouched);
+    expect(carryTrueLifeMeta({ meta: untouched, priorMeta: null })).toEqual(untouched);
   });
 });
 

@@ -2,7 +2,7 @@ import { QuotaExhaustedError } from "@/lib/ai/gemini";
 import type { LifeElderReviewCopy } from "@/lib/story/life-elder-review-copy";
 import { loadLifeMetaPlaybookSettings, nearestLifeMetaExamples, type LifeMetaPlaybook } from "@/lib/story/life-meta-playbook";
 import { assembleLifePublication, composeLifePublication, lifeDescriptionShapeProblems, lifeTimestampLines, lifePublicTitleProblem, lifePublicationProblems, storedLifeTimestamps, type LifeMetadataChannel, type LifeTimestamp } from "@/lib/story/life-publication-meta";
-import { withTrueLifeMeta } from "@/lib/story/true-life";
+import { carryTrueLifeMeta } from "@/lib/story/true-life";
 import { LIFE_THUMB_SENTENCE_FIELD, LIFE_CAPTION_FIELDS, LIFE_PUBLIC_META_BASE_SYSTEM, LIFE_PUBLIC_META_SYSTEM, LIFE_PUBLIC_TITLE_ALTERNATIVES } from "@/lib/story/constants/life-publication.constant";
 import { loadLifeMetadataChannel } from "@/lib/youtube";
 import { LIFE_GENRE_TAGS } from "@/lib/story/constants/life-seo.constant";
@@ -520,7 +520,7 @@ export async function refreshLifeMetadata({ series, chapter, existing }: Refresh
     shortTitle: generated.shortTitle, shortDescription: generated.shortDescription, metadataIssues: undefined,
   };
 
-  return withTrueLifeMeta({ meta: refreshed, priorMeta: existing });
+  return carryTrueLifeMeta({ meta: refreshed, priorMeta: existing });
 }
 
 /** Số ký tự đầu của mỗi đoạn truyện đưa vào danh sách cảnh. */

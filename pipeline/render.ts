@@ -14,7 +14,7 @@ import { warnFemaleFirstPersonNarration } from "./narrator-mismatch-warning";
 import { lifeElderNarrator } from "@/lib/story/life-elder";
 import { LIFE_NARRATION_TEMPO, LIFE_NARRATOR, LIFE_NARRATOR_VOICE } from "@/lib/story/constants/visual-format.constant";
 import { usesRadioFormat } from "@/lib/story/visual-format";
-import { withTrueLifeMeta } from "@/lib/story/true-life";
+import { carryTrueLifeMeta } from "@/lib/story/true-life";
 import { prepareRadioAssets } from "./radio-assets";
 import { renderRadioVideo } from "./radio-compositor";
 import { dropSectionPreviews, SectionPreviews } from "./section-preview";
@@ -1996,7 +1996,7 @@ async function renderInternalChapter(o: { videoId: number; s: Series; c: Chapter
     description: `Nguyên liệu của tập — không đăng lẻ.${credit}`,
     tags: [], shortTitle: "", shortDescription: "",
   };
-  await db().update(videos).set({ meta: withTrueLifeMeta({ meta, priorMeta: o.priorMeta }) }).where(eq(videos.id, videoId));
+  await db().update(videos).set({ meta: carryTrueLifeMeta({ meta, priorMeta: o.priorMeta }) }).where(eq(videos.id, videoId));
 
   // Không đọc "Tên truyện. Chương N: …" ở đầu: người xem từ đề xuất thoát ngay ở câu đọc máy đó. Tập tự mở bằng đoạn cao trào + câu chuyển.
   const { voice, tempo, text: longText } = await internalChapterSpeech({ chapter: c, series: s });
@@ -2580,7 +2580,7 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
     const publishedMeta = keepsPublishedCopy ? v.meta : null;
     if (publishedMeta) track.log("video", "Metadata mới chưa đạt — giữ tiêu đề/mô tả/thẻ đang đăng trên YouTube");
     const keepsMeta = publishedMeta ? keepPublishedCopy(meta, publishedMeta) : meta;
-    const storedMeta = withTrueLifeMeta({ meta: keepsMeta, priorMeta: v.meta });
+    const storedMeta = carryTrueLifeMeta({ meta: keepsMeta, priorMeta: v.meta });
     await db().update(videos).set({ meta: storedMeta }).where(eq(videos.id, videoId));
     const approvedThumbs = await restoreApprovedThumbs({ approved: approvedCopy, assets: v.assets, releaseId, dir });
     throwIfApprovedCaptionsUnprintable({ approved: approvedCopy, approvedThumbs, copy: m, elderAudience: Boolean(elderNarrator) });
@@ -2894,7 +2894,7 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
       }
     }
     const finalMeta = publishedMeta ? withBuildCredits(keepPublishedCopy(meta, publishedMeta), meta) : meta;
-    meta = withTrueLifeMeta({ meta: finalMeta, priorMeta: v.meta });
+    meta = carryTrueLifeMeta({ meta: finalMeta, priorMeta: v.meta });
     const metaFile = path.join(dir, "youtube.txt");
     await writeFile(metaFile, `${meta.title}\n\n${meta.description}\n\nTags: ${meta.tags.join(", ")}\n\n--- SHORT ---\n${meta.shortTitle}\n\n${meta.shortDescription}\n`);
 

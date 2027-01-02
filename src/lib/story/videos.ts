@@ -71,7 +71,6 @@ async function queueReleasedOrNewVideo({ chapterId, connection }: ApprovedChapte
  * trinh thám gọi bộ dựng 2D riêng, bóng đá chưa gọi gì.
  */
 async function insertQueuedVideo(chapterId: number, connection = db()): Promise<QueuedVideo> {
-  // Bỏ duyệt không xoá video cũ; video thay thế phải mang lại dấu chuyện có thật để không tự đăng và còn danh sách nguồn.
   const markedVideo = sql`select marked.meta->'trueLife' from videos marked where marked.chapter_id=${chapterId} and marked.meta ? 'trueLife' order by marked.id desc limit 1`;
   const trueLifeMark = sql<VideoMeta["trueLife"] | null>`(${markedVideo})`;
   const [owner] = await connection.select({ channel: series.channel, genre: series.genre, trueLife: trueLifeMark, elderHeld: sql<boolean>`exists (select 1 from videos held where held.chapter_id=${chapterId} and held.meta->>'slimRewriting'='true' and held.meta->>'elderRewriteState' in ('pending','generating','awaiting_approval','conflict','failed'))` })

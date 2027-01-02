@@ -128,12 +128,13 @@ const slot = (d: Date) =>
 export async function autoPublishEligible(videoId: number, currentQc?: typeof videos.$inferSelect.qc) {
   if (!process.env.GITHUB_ACTIONS) return false;
 
-  const [row] = await db()
+  const rows = await db()
     .select({ ytId: videos.youtubeVideoId, manualPublication: elderManualPublication, autoPublish: series.autoPublish, episodeChapters: series.episodeChapters, meta: videos.meta, genre: series.genre, channel: series.channel, qc: videos.qc, assets: videos.assets, uploadError: videos.uploadError })
     .from(videos)
     .innerJoin(chapters, eq(chapters.id, videos.chapterId))
     .innerJoin(series, eq(series.id, chapters.seriesId))
     .where(eq(videos.id, videoId));
+  const row = rows.at(0);
   if (!row) {
     return false;
   }

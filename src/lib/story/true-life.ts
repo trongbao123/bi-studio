@@ -75,7 +75,7 @@ export function trueLifeDescription({ description, sources }: TrueLifeDescriptio
  * @param request - meta mới của lượt dựng và meta đang lưu trước lượt dựng
  * @returns meta mang dấu; giữ nguyên khi video không phải chuyện có thật
  */
-export function withTrueLifeMeta<T extends VideoMeta>({
+export function carryTrueLifeMeta<T extends VideoMeta>({
   meta,
   priorMeta,
 }: {

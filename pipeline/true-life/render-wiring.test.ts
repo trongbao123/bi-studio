@@ -8,8 +8,8 @@ describe("dấu chuyện có thật ở các chỗ ghi lại meta (AC-5)", () =>
   it("khâu dựng mang dấu sang bản lưu kho, youtube.txt và nguyên liệu chương", async () => {
     const source = await readPipelineSource("render.ts");
 
-    expect(source).toContain("withTrueLifeMeta({ meta: keepsMeta, priorMeta: v.meta })");
-    expect(source).toContain("withTrueLifeMeta({ meta: finalMeta, priorMeta: v.meta })");
-    expect(source).toContain("withTrueLifeMeta({ meta, priorMeta: o.priorMeta })");
+    expect(source).toContain("carryTrueLifeMeta({ meta: keepsMeta, priorMeta: v.meta })");
+    expect(source).toContain("carryTrueLifeMeta({ meta: finalMeta, priorMeta: v.meta })");
+    expect(source).toContain("carryTrueLifeMeta({ meta, priorMeta: o.priorMeta })");
   });
 });

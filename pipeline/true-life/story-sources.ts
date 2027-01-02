@@ -3,7 +3,7 @@ import { MIN_ARTICLES, MIN_SITES, MIN_SOURCE_CHARS } from "./constants/true-life
 
 /** Bài nguồn đã lọc sẵn của một chuyện. */
 export interface ArticleSources {
-  /** Chữ của từng bài. */
+  /** Từng đoạn văn của mọi bài, nối theo thứ tự bài; dàn ý và khâu soát trỏ về số thứ tự đoạn. */
   source: string[];
   /** Địa chỉ của từng bài. */
   urls: string[];

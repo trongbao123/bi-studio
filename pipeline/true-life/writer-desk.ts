@@ -54,7 +54,6 @@ interface DraftWrite {
 
 const isTrueLifeVideo = sql`${videos}.meta ? 'trueLife'`;
 
-// Chương duyệt lại có nhiều video; đã đăng một bản thì các bản cũ không còn chiếm chỗ.
 const isUnpublishedChapter = sql`not exists (select 1 from videos released where released.chapter_id=${chapters.id} and released.status=${ChapterVideoStatus.Published})`;
 
 function draftKey(storyKey: string): string {
