@@ -47,7 +47,7 @@ it("AC-6 chặn khi chưa đăng nhập trước mọi truy vấn", async () => 
 
 it("AC-6 duyệt bản đang chờ (awaiting_approval/held) đúng asset đang xem", async () => {
   await expect(reviewRadioExport({ videoId: 9, assetId: 5, kind: EditorPublishKind.Approve })).resolves.toEqual({ ok: "Đã duyệt" });
-  expect(approveVideo).toHaveBeenCalledWith(9, 5);
+  expect(approveVideo).toHaveBeenCalledWith({ videoId: 9, reviewedAssetId: 5, reviewedThumbnailId: null });
   expect(publishReviewedVideoAction).not.toHaveBeenCalled();
 });
 
@@ -129,7 +129,18 @@ it("AC-12 [YC-3] bìa đang xem còn đúng thì duyệt và gửi kèm id bìa"
 
   await reviewRadioExport({ videoId: 9, assetId: 5, thumbnailAssetId: 200, kind: EditorPublishKind.Approve });
 
-  expect(approveVideo).toHaveBeenCalledWith(9, 5, 200);
+  expect(approveVideo).toHaveBeenCalledWith({ videoId: 9, reviewedAssetId: 5, reviewedThumbnailId: 200 });
+});
+
+it("AC-12 [YC-3] bấm đăng mà bìa đang xem đã cũ hoặc thiếu id bìa thì không đăng", async () => {
+  vi.mocked(readEditorDesk).mockResolvedValue({ ...readyDesk, assets: { "long.mp4": 5, "thumbnail.jpg": 200 } } as never);
+
+  const changed = await reviewRadioExport({ videoId: 9, assetId: 5, thumbnailAssetId: 100, kind: EditorPublishKind.Publish });
+  const missing = await reviewRadioExport({ videoId: 9, assetId: 5, kind: EditorPublishKind.Publish });
+
+  expect(changed).toEqual({ error: "Bìa vừa đổi, tải lại trang rồi duyệt" });
+  expect(missing).toEqual({ error: "Bìa vừa đổi, tải lại trang rồi duyệt" });
+  expect(publishReviewedVideoAction).not.toHaveBeenCalled();
 });
 
 it("AC-2 id, asset hoặc kind rác bị chặn ở biên", async () => {

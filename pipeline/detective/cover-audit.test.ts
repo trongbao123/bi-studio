@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { auditCover, AuditResult } from "./cover-audit";
+import { CoverAuditOutcome } from "@/lib/detective/CoverAuditOutcome.enum";
+import { auditCover } from "./cover-audit";
 import { CoverRenderError } from "./cover-audit-policy";
 import type { CopyRequest, EpisodeCopy } from "./episode-copy";
-import { NoticeKind } from "./owner-notice";
+import { NoticeKind } from "./NoticeKind.enum";
 
 const desk = vi.hoisted(() => ({ saveAuditMark: vi.fn(), replaceCover: vi.fn() }));
 const files = vi.hoisted(() => ({ loadEpisode: vi.fn(), drawCover: vi.fn() }));
@@ -42,7 +43,7 @@ describe("soát và tự sửa bìa của tập chờ duyệt", () => {
     prompts.version = "bản 1";
     generateJson.mockReset();
     announceOwner.mockReset();
-    desk.saveAuditMark.mockReset().mockResolvedValue(undefined);
+    desk.saveAuditMark.mockReset().mockResolvedValue(true);
     desk.replaceCover.mockReset().mockResolvedValue(true);
     files.loadEpisode.mockReset().mockResolvedValue({ key: "k", headings: ["Mở cửa"], marks, narration: "Cô An tỉnh lại.", cast, copy: old });
     files.drawCover.mockReset().mockResolvedValue({ name: "detective-thumbnail-ab.jpg", id: 200 });
@@ -52,9 +53,9 @@ describe("soát và tự sửa bìa của tập chờ duyệt", () => {
   it("AC-1 [YC-1] bìa đạt thì để yên, ghi dấu; lượt sau không tốn AI", async () => {
     generateJson.mockResolvedValueOnce(clean);
 
-    await expect(audit()).resolves.toBe(AuditResult.Passed);
+    await expect(audit()).resolves.toBe(CoverAuditOutcome.Passed);
     const mark = savedMark();
-    await expect(audit(mark)).resolves.toBe(AuditResult.Skipped);
+    await expect(audit(mark)).resolves.toBe(CoverAuditOutcome.Skipped);
 
     expect(generateJson).toHaveBeenCalledTimes(1);
     expect(files.loadEpisode).toHaveBeenCalledTimes(1);
@@ -68,13 +69,13 @@ describe("soát và tự sửa bìa của tập chờ duyệt", () => {
     const mark = savedMark();
     prompts.version = "bản 2";
 
-    await expect(audit(mark)).resolves.toBe(AuditResult.Passed);
+    await expect(audit(mark)).resolves.toBe(CoverAuditOutcome.Passed);
   });
 
   it("AC-3 AC-10 [YC-1] [YC-2] bìa lệch tiêu đề thì chỉ vẽ lại bìa, giữ nguyên tiêu đề, rồi nhắn đã đổi bìa", async () => {
     generateJson.mockResolvedValueOnce(offTopic).mockResolvedValueOnce(fresh).mockResolvedValueOnce(clean);
 
-    await expect(audit()).resolves.toBe(AuditResult.Replaced);
+    await expect(audit()).resolves.toBe(CoverAuditOutcome.Replaced);
 
     expect(files.drawCover).toHaveBeenCalledWith(expect.objectContaining({ bia: fresh.bia }));
     const [[replacement]] = desk.replaceCover.mock.calls;
@@ -82,7 +83,7 @@ describe("soát và tự sửa bìa của tập chờ duyệt", () => {
     expect(replacement).not.toHaveProperty("newTitle");
     expect(replacement.mark.cover).toEqual(fresh.bia);
     expect(announceOwner).toHaveBeenCalledWith(expect.objectContaining({ videoId: 42, title }));
-    await expect(audit(replacement.mark, 200)).resolves.toBe(AuditResult.Skipped);
+    await expect(audit(replacement.mark, 200)).resolves.toBe(CoverAuditOutcome.Skipped);
   });
 
   it("AC-6 [YC-1] lượt soát dùng job khác lượt viết lại", async () => {
@@ -98,7 +99,7 @@ describe("soát và tự sửa bìa của tập chờ duyệt", () => {
     generateJson.mockResolvedValueOnce(offTopic).mockResolvedValueOnce(fresh).mockResolvedValueOnce(clean);
     desk.replaceCover.mockResolvedValue(false);
 
-    await expect(audit()).resolves.toBe(AuditResult.Dropped);
+    await expect(audit()).resolves.toBe(CoverAuditOutcome.Dropped);
 
     expect(announceOwner).not.toHaveBeenCalled();
   });
@@ -107,12 +108,12 @@ describe("soát và tự sửa bìa của tập chờ duyệt", () => {
     files.loadEpisode.mockRejectedValue(new Error("release 502"));
 
     for (let run = 0; run < 4; run += 1) {
-      await expect(audit(savedMark())).resolves.toBe(AuditResult.Failed);
+      await expect(audit(savedMark())).resolves.toBe(CoverAuditOutcome.Failed);
     }
     files.loadEpisode.mockResolvedValue({ key: "k", headings: ["Mở cửa"], marks, narration: "Cô An tỉnh lại.", cast, copy: old });
     generateJson.mockResolvedValueOnce(clean);
 
-    await expect(audit(savedMark())).resolves.toBe(AuditResult.Passed);
+    await expect(audit(savedMark())).resolves.toBe(CoverAuditOutcome.Passed);
     expect(announceOwner).not.toHaveBeenCalled();
   });
 
@@ -124,11 +125,11 @@ describe("soát và tự sửa bìa của tập chờ duyệt", () => {
     });
     files.drawCover.mockRejectedValue(new CoverRenderError());
 
-    await expect(audit()).resolves.toBe(AuditResult.Failed);
-    await expect(audit(savedMark())).resolves.toBe(AuditResult.Failed);
-    await expect(audit(savedMark())).resolves.toBe(AuditResult.NeedsOwner);
+    await expect(audit()).resolves.toBe(CoverAuditOutcome.Failed);
+    await expect(audit(savedMark())).resolves.toBe(CoverAuditOutcome.Failed);
+    await expect(audit(savedMark())).resolves.toBe(CoverAuditOutcome.NeedsOwner);
     expect(savedMark().attempts).toBe(3);
-    await expect(audit(savedMark())).resolves.toBe(AuditResult.Skipped);
+    await expect(audit(savedMark())).resolves.toBe(CoverAuditOutcome.Skipped);
 
     expect(desk.replaceCover).not.toHaveBeenCalled();
     expect(announceOwner).toHaveBeenCalledTimes(1);
@@ -138,9 +139,9 @@ describe("soát và tự sửa bìa của tập chờ duyệt", () => {
   it("AC-5 [YC-1] viết lại ba lần vẫn lệch thì nhắn một tin, không soát lại nữa", async () => {
     generateJson.mockImplementation(async ({ job }) => (job === "seo" ? fresh : offTopic));
 
-    await expect(audit()).resolves.toBe(AuditResult.NeedsOwner);
+    await expect(audit()).resolves.toBe(CoverAuditOutcome.NeedsOwner);
     const calls = generateJson.mock.calls.length;
-    await expect(audit(savedMark())).resolves.toBe(AuditResult.Skipped);
+    await expect(audit(savedMark())).resolves.toBe(CoverAuditOutcome.Skipped);
 
     expect(generateJson).toHaveBeenCalledTimes(calls);
     expect(desk.replaceCover).not.toHaveBeenCalled();
@@ -151,8 +152,8 @@ describe("soát và tự sửa bìa của tập chờ duyệt", () => {
   it("AC-3 [YC-1] lượt soát chê chính tiêu đề thì nhắn một lần, không tự sửa", async () => {
     generateJson.mockResolvedValue({ ...clean, tieuDe: offTopic.chuBia });
 
-    await expect(audit()).resolves.toBe(AuditResult.NeedsOwner);
-    await expect(audit(savedMark())).resolves.toBe(AuditResult.Skipped);
+    await expect(audit()).resolves.toBe(CoverAuditOutcome.NeedsOwner);
+    await expect(audit(savedMark())).resolves.toBe(CoverAuditOutcome.Skipped);
 
     expect(desk.replaceCover).not.toHaveBeenCalled();
     expect(files.drawCover).not.toHaveBeenCalled();
@@ -164,7 +165,7 @@ describe("soát và tự sửa bìa của tập chờ duyệt", () => {
     const titleOnly = { ...clean, tieuDe: offTopic.chuBia };
     generateJson.mockResolvedValueOnce({ ...offTopic, tieuDe: offTopic.chuBia }).mockResolvedValueOnce(fresh).mockResolvedValueOnce(titleOnly);
 
-    await expect(audit()).resolves.toBe(AuditResult.Replaced);
+    await expect(audit()).resolves.toBe(CoverAuditOutcome.Replaced);
 
     const kinds = announceOwner.mock.calls.map(([notice]) => notice.kind);
     expect(kinds).toEqual([NoticeKind.CoverChanged, NoticeKind.TitleNeedsOwner]);
@@ -173,8 +174,8 @@ describe("soát và tự sửa bìa của tập chờ duyệt", () => {
   it("AC-11 [YC-1] tập không có bộ chữ bìa đã cất thì ghi không đủ dữ liệu, không gọi AI, không nhắn", async () => {
     files.loadEpisode.mockResolvedValue(undefined);
 
-    await expect(audit()).resolves.toBe(AuditResult.InsufficientData);
-    await expect(audit(savedMark())).resolves.toBe(AuditResult.Skipped);
+    await expect(audit()).resolves.toBe(CoverAuditOutcome.InsufficientData);
+    await expect(audit(savedMark())).resolves.toBe(CoverAuditOutcome.Skipped);
 
     expect(savedMark().attempts).toBe(0);
     expect(generateJson).not.toHaveBeenCalled();
@@ -194,15 +195,39 @@ describe("soát và tự sửa bìa của tập chờ duyệt", () => {
   });
 
   it("AC-2 AC-5 [YC-1] đã thay bìa rồi thì soát bộ chữ trong dấu, và lượt hỏng không làm mất nó", async () => {
-    const mark = { fingerprint: "cũ", outcome: AuditResult.Replaced, attempts: 0, thumbnailId: 200, cover: fresh.bia };
+    const mark = { fingerprint: "cũ", outcome: CoverAuditOutcome.Replaced, attempts: 0, thumbnailId: 200, cover: fresh.bia };
     generateJson.mockResolvedValueOnce(offTopic).mockResolvedValueOnce(fresh).mockResolvedValueOnce(clean);
     files.drawCover.mockRejectedValue(new CoverRenderError());
 
-    await expect(audit(mark, 200)).resolves.toBe(AuditResult.Failed);
+    await expect(audit(mark, 200)).resolves.toBe(CoverAuditOutcome.Failed);
 
     const request = JSON.stringify(generateJson.mock.calls[0][0]);
     expect(request).toContain(fresh.bia.chu);
     expect(request).not.toContain(old.bia.chu);
     expect(savedMark().cover).toEqual(fresh.bia);
+  });
+
+  it("AC-2 [YC-1] ảnh trên hàng đã khác ảnh trong dấu thì bỏ bộ chữ trong dấu", async () => {
+    const mark = { fingerprint: "cũ", outcome: CoverAuditOutcome.Replaced, attempts: 0, thumbnailId: 200, cover: fresh.bia };
+    generateJson.mockResolvedValueOnce(clean);
+
+    await expect(audit(mark)).resolves.toBe(CoverAuditOutcome.Passed);
+
+    const request = JSON.stringify(generateJson.mock.calls[0][0]);
+    expect(request).toContain(old.bia.chu);
+    expect(request).not.toContain(fresh.bia.chu);
+    expect(savedMark().cover).toBeUndefined();
+  });
+
+  it.each([
+    ["tiêu đề bị chê", async () => ({ ...clean, tieuDe: offTopic.chuBia })],
+    ["viết lại vẫn lệch", async ({ job }: { job: string }) => (job === "seo" ? fresh : offTopic)],
+  ])("AC-4 [YC-1] %s nhưng hàng không còn chờ duyệt thì bỏ kết quả, không nhắn", async (_name, answer) => {
+    generateJson.mockImplementation(answer);
+    desk.saveAuditMark.mockResolvedValue(false);
+
+    await expect(audit()).resolves.toBe(CoverAuditOutcome.Dropped);
+
+    expect(announceOwner).not.toHaveBeenCalled();
   });
 });

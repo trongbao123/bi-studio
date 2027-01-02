@@ -34,7 +34,7 @@ const QC_DECISION_PREFIX: Record<"held" | "reject", string> = {
 };
 
 /** Video đang ở hàng Chờ duyệt — đủ để hiện 1 dòng + nút Duyệt/Trả về. */
-export type VideoWithQc = { id: number; assetId: number | null; title: string; channel: string; error: string; score: number | null };
+export type VideoWithQc = { id: number; assetId: number | null; thumbnailId: number | null; title: string; channel: string; error: string; score: number | null };
 
 /** Video giữ lại không tự đăng, tách riêng `held` (chưa quyết, có thể còn vòng sửa) và `reject` (QC từ chối hẳn) — spec §8.3/§8.4. */
 export type HeldCounts = { held: number; reject: number };
@@ -113,6 +113,17 @@ async function queuedVideoCount(): Promise<number> {
   return row?.n ?? 0;
 }
 
+type AwaitingRow = Pick<typeof videos.$inferSelect, "id" | "qc" | "assets" | "error"> & { title: string; channel: string };
+
+function toAwaitingVideo({ qc, error, assets, ...video }: AwaitingRow): VideoWithQc {
+  const failure = error ?? "";
+  const assetId = assets["long.mp4"] ?? null;
+  const thumbnailId = assets["thumbnail.jpg"] ?? null;
+  const score = qc ? qc.score : parseQcScoreFromError(failure);
+
+  return { ...video, assetId, thumbnailId, error: failure, score };
+}
+
 async function awaitingApprovalVideos(): Promise<VideoWithQc[]> {
   const rows = await db()
     .select({
@@ -128,12 +139,10 @@ async function awaitingApprovalVideos(): Promise<VideoWithQc[]> {
     .innerJoin(series, eq(series.id, chapters.seriesId))
     .where(or(eq(videos.status, "awaiting_approval"), and(eq(videos.status, "failed"), like(videos.error, "QC: approval%"))));
 
-  return sortAwaitingApproval(rows.map(({ qc, error, assets, ...video }) => ({
-    ...video,
-    assetId: assets["long.mp4"] ?? null,
-    error: error ?? "",
-    score: qc ? qc.score : parseQcScoreFromError(error ?? ""),
-  }))).slice(0, AWAITING_APPROVAL_LIMIT);
+  const waiting = rows.map(toAwaitingVideo);
+  const sorted = sortAwaitingApproval(waiting);
+
+  return sorted.slice(0, AWAITING_APPROVAL_LIMIT);
 }
 
 /** Đếm `held` (giữ lại, có thể còn xem xét) và `reject` (QC từ chối hẳn) riêng — 1 câu SQL, không kéo hàng về rồi đếm trong JS. */

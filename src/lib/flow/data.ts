@@ -136,6 +136,7 @@ export async function loadFlowPage(
       youtubeUrl: v.youtubeUrl,
       meta: normalizeMeta(v.meta),
       files: Object.fromEntries(Object.entries(v.assets).map(([f, assetId]) => [f, assetUrl(v.id, f, assetId)])),
+      thumbnailId: v.assets["thumbnail.jpg"] ?? null,
       createdAt: v.createdAt.toISOString(),
       updatedAt: v.updatedAt.toISOString(),
       progress,

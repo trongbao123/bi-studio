@@ -332,6 +332,7 @@ type PanelActionProps = {
   videoId: number;
   canApprove: boolean;
   assetId: number | null;
+  thumbnailId?: number | null;
   canRerender: boolean;
   canRepublish: boolean;
   /** Video chờ duyệt/giữ lại và chưa đăng: chạy lại riêng bước chấm QC. */
@@ -347,7 +348,7 @@ type PanelActionProps = {
  * @param props - video, các việc được phép và lỗi metadata còn lại
  * @returns cụm nút, null khi không có việc
  */
-export function PanelActions({ videoId, canApprove, assetId, canRerender, canRepublish, canRequc = false, isRerenderMain = false, metadataIssues, discards = false }: PanelActionProps) {
+export function PanelActions({ videoId, canApprove, assetId, thumbnailId = null, canRerender, canRepublish, canRequc = false, isRerenderMain = false, metadataIssues, discards = false }: PanelActionProps) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [result, setResult] = useState<ActionState>({});
@@ -377,7 +378,7 @@ export function PanelActions({ videoId, canApprove, assetId, canRerender, canRep
     <div className={ACTIONS_BAR}>
       <div className="vh-actionrow flex gap-2 lg:flex-wrap">
         {canApprove && (
-          <button type="button" data-hotkey="approve" disabled={pending || !assetId} onClick={() => publish(() => approveVideo(videoId, assetId))}
+          <button type="button" data-hotkey="approve" disabled={pending || !assetId} onClick={() => publish(() => approveVideo({ videoId, reviewedAssetId: assetId, reviewedThumbnailId: thumbnailId }))}
             title={assetId ? "Duyệt đăng (A)" : "Chưa có bản xuất long.mp4"} className={`btn-primary ${ACTION_BUTTON}`}>
             Duyệt đăng <kbd className="rounded bg-black/25 px-1 text-xs max-lg:hidden">A</kbd>
           </button>

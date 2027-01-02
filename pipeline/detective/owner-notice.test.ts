@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { announceOwner, NoticeKind } from "./owner-notice";
+import { NoticeKind } from "./NoticeKind.enum";
+import { announceOwner } from "./owner-notice";
 
 const notify = vi.hoisted(() => vi.fn());
 
@@ -9,7 +10,9 @@ const title = "Án <kín> & lạ";
 const link = "https://ma-ton-studio.vercel.app/videos/42";
 
 describe("AC-8 AC-10 [YC-2] tin nhắn cho chủ kênh", () => {
-  beforeEach(() => notify.mockReset().mockResolvedValue(true));
+  beforeEach(() => {
+    notify.mockReset().mockResolvedValue(true);
+  });
 
   it.each([
     [NoticeKind.Finished, "đã dựng xong, chờ bạn duyệt"],

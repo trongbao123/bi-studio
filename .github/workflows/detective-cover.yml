@@ -1,0 +1,69 @@
+name: detective-cover
+# Soát bìa các tập trinh thám đang chờ duyệt; lệch tiêu đề thì viết lại chữ và vẽ lại bìa. Không bao giờ đăng.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 */3 * * *"
+permissions:
+  contents: write
+concurrency:
+  group: detective-cover
+  cancel-in-progress: false
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  CHROME: /usr/bin/google-chrome
+  PW: /tmp/pw/node_modules/playwright-core
+jobs:
+  kiem:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      pending: ${{ steps.dem.outputs.pending }}
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - id: dem
+        run: pnpm exec tsx pipeline/detective/cover-audit-step.ts check
+  soat:
+    needs: kiem
+    if: needs.kiem.outputs.pending != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      SECRETS_KEY: ${{ secrets.SECRETS_KEY }}
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      CLAUDE_CODE_OAUTH_TOKEN_2: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_2 }}
+      CLAUDE_CODE_OAUTH_TOKEN_3: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_3 }}
+      CODEX_AUTH_JSON: ${{ secrets.CODEX_AUTH_JSON }}
+      CODEX_TEXT_AUTH_JSON: ${{ secrets.CODEX_TEXT_AUTH_JSON }}
+      GROK_AUTH_JSON: ${{ secrets.GROK_AUTH_JSON }}
+      GOOGLE_CLOUD_PROJECT: ${{ vars.GOOGLE_CLOUD_PROJECT }}
+      GEMINI_OAUTH_CREDS: ${{ secrets.GEMINI_OAUTH_CREDS }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
+      VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+      VAPID_SUBJECT: ${{ secrets.VAPID_SUBJECT }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - uses: ./.github/actions/setup-ai-cli
+        with: { agy-oauth-token: "${{ secrets.AGY_OAUTH_TOKEN }}" }
+      - run: pnpm install --frozen-lockfile
+      - run: npm i --silent --no-audit --no-fund --prefix /tmp/pw playwright-core@1.65.1
+      - run: bash lay-kho.sh
+        working-directory: ve2d
+      - run: pnpm exec tsx pipeline/detective/cover-audit-step.ts

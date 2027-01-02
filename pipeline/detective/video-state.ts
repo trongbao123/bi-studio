@@ -13,6 +13,8 @@ import { ChapterVideoStatus } from "@/lib/story/enums/ChapterVideoStatus.enum";
 import { detectiveVideoRow, type DetectiveManifest } from "../detective-import";
 import { DETECTIVE_STAGE, STEP_STATE, TEXT_ENCODING } from "./detective.constant";
 import { downloadFiles, episodeKey, episodeTag, uploadFiles } from "./episode-files";
+import { NoticeKind } from "./NoticeKind.enum";
+import { announceOwner } from "./owner-notice";
 
 const RETRY_HINT = "Bấm Bỏ duyệt rồi Duyệt lại chương để chạy tiếp từ bước này.";
 const ERROR_LIMIT_CHARS = 900;
@@ -82,9 +84,11 @@ export interface EpisodeDesk {
   /** Ghi tiến độ. */
   report: (report: StageReport) => Promise<void>;
   /** Báo hỏng sau khi đã nhận việc. */
-  fail: (failure: FailureReport) => Promise<void>;
+  fail: (failure: FailureReport) => Promise<boolean>;
   /** Báo hỏng khi chưa nhận được việc. */
-  failUnclaimed: (failure: FailureReport) => Promise<void>;
+  failUnclaimed: (failure: FailureReport) => Promise<boolean>;
+  /** Nhắn chủ kênh khi video đang hỏng vì đúng lượt chạy này. */
+  announceFailure: () => Promise<void>;
   /** Trả video về hàng chờ cho lượt hai; false là video không còn thuộc lượt này. */
   release: () => Promise<boolean>;
   /** Ném lỗi nếu chữ đã đổi, chương bị rút duyệt hoặc lượt khác đã nhận. */
@@ -165,21 +169,47 @@ function failedProgress(reason: string): SQL {
 /**
  * Báo hỏng cho lượt đang giữ video.
  * @param report - lượt chạy, bước và lý do
+ * @returns false khi không ghi được hàng nào
  */
-export async function failVideo({ videoId, runUrl, ...failure }: RunIdentity & FailureReport): Promise<void> {
+export async function failVideo({ videoId, runUrl, ...failure }: RunIdentity & FailureReport): Promise<boolean> {
   const error = failureText(failure);
   const progress = failedProgress(error);
-  await db().update(videos).set({ status: ChapterVideoStatus.Failed, error, progress, updatedAt: new Date() }).where(ownedRun({ videoId, runUrl }));
+  const failed = await db().update(videos)
+    .set({ status: ChapterVideoStatus.Failed, error, progress, updatedAt: new Date() })
+    .where(ownedRun({ videoId, runUrl }))
+    .returning({ id: videos.id });
+
+  return failed.length > 0;
 }
 
 /**
  * Báo hỏng khi lượt chạy chết trước lúc nhận việc, vd không cài được gói.
  * @param report - video, bước và lý do
+ * @returns false khi video không còn chờ nhận
  */
-export async function failUnclaimedVideo({ videoId, ...failure }: Pick<RunIdentity, "videoId"> & FailureReport): Promise<void> {
+export async function failUnclaimedVideo({ videoId, ...failure }: Pick<RunIdentity, "videoId"> & FailureReport): Promise<boolean> {
   const isWaiting = and(eq(videos.id, videoId), eq(videos.status, ChapterVideoStatus.Queued), notOnYoutube(), detectiveChapter());
   const error = failureText(failure);
-  await db().update(videos).set({ status: ChapterVideoStatus.Failed, error, updatedAt: new Date() }).where(isWaiting);
+  const failed = await db().update(videos)
+    .set({ status: ChapterVideoStatus.Failed, error, updatedAt: new Date() })
+    .where(isWaiting)
+    .returning({ id: videos.id });
+
+  return failed.length > 0;
+}
+
+async function announceRunFailure({ videoId, runUrl }: RunIdentity): Promise<void> {
+  const found = await db().select({ status: videos.status, runUrl: videos.runUrl, title: chapters.title })
+    .from(videos)
+    .innerJoin(chapters, eq(chapters.id, videos.chapterId))
+    .where(eq(videos.id, videoId));
+  const video = found.at(0);
+  const failedStatus: string = ChapterVideoStatus.Failed;
+  const isThisRunFailed = video?.status === failedStatus && video.runUrl === runUrl;
+
+  if (video && isThisRunFailed) {
+    await announceOwner({ kind: NoticeKind.Failed, videoId, title: video.title });
+  }
 }
 
 /**
@@ -255,7 +285,11 @@ export function databaseDesk(run: RunIdentity): EpisodeDesk {
     confirm: async (key) => {
       await withReservedTransaction((connection) => requireCurrent({ ...run, key }, connection));
     },
-    finish: (episode) => finishVideo({ ...run, episode }),
+    finish: async (episode) => {
+      await finishVideo({ ...run, episode });
+      await announceOwner({ kind: NoticeKind.Finished, videoId: run.videoId, title: episode.copy.title });
+    },
+    announceFailure: () => announceRunFailure(run),
   };
 
   return desk;
@@ -295,10 +329,11 @@ export function trialDesk(tag: string): EpisodeDesk {
     await writeFile(file, body);
     await uploadFiles({ tag, files: [file] });
   };
-  const fail = (failure: FailureReport) => {
+  const fail = async (failure: FailureReport) => {
     const error = failureText(failure);
+    await uploadTrialResult({ status: ChapterVideoStatus.Failed, error });
 
-    return uploadTrialResult({ status: ChapterVideoStatus.Failed, error });
+    return true;
   };
   const desk: EpisodeDesk = {
     claim: async () => {
@@ -317,6 +352,7 @@ export function trialDesk(tag: string): EpisodeDesk {
       }
     },
     finish: (episode) => uploadTrialResult({ status: ChapterVideoStatus.AwaitingApproval, ...episode }),
+    announceFailure: () => Promise.resolve(),
   };
 
   return desk;

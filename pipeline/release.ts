@@ -130,12 +130,6 @@ export function canonicalLongAssetName(assets: Readonly<Record<string, number>>)
   return Object.keys(assets).find((name) => /^(?:edit-export-\d+(?:-[a-f0-9]{32})?|owner-revision-[0-9a-f-]+)\.mp4$/.test(name) && assets[name] === id) ?? "long.mp4";
 }
 
-/** Resolve the release filename for the asset ID selected by the history finisher. */
-export function canonicalThumbnailAssetName(assets: Readonly<Record<string, number>>): string {
-  const id = assets["thumbnail.jpg"];
-  return Object.keys(assets).find((name) => /^(?:history|football)-thumbnail-[0-9a-f-]+\.jpg$/.test(name) && assets[name] === id) ?? "thumbnail.jpg";
-}
-
 /** Stream the selected immutable release asset into a caller-owned staging file. */
 export async function downloadReleaseAsset(assetId: number, file: string): Promise<void> {
   const releaseCredentials = gh();

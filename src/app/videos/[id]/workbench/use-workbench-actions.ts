@@ -18,6 +18,8 @@ export interface WorkbenchActionsSource {
   videoId: number;
   /** Bản xuất đang duyệt, null khi chưa có. */
   assetId: number | null;
+  /** Id ảnh bìa đang xem, null khi video chưa có bìa hoặc màn không hiện bìa. */
+  thumbnailId: number | null;
   /** Dữ liệu biên tập Chuyện đời, null với kênh khác. */
   editor: WorkbenchEditorBundle | null;
   /** Lỗi metadata còn lại; có thì Duyệt/Đăng phải được xác nhận. */
@@ -47,9 +49,9 @@ const EXPORT_QUEUED_MESSAGE = "Đã xếp hàng xuất video.";
  * @param source - Video, bản xuất và dữ liệu biên tập.
  * @returns Việc cho từng loại nút chính, cờ bận và thông báo gần nhất.
  */
-export function useWorkbenchActions({ videoId, assetId, editor, metadataIssues }: WorkbenchActionsSource) {
+export function useWorkbenchActions({ videoId, assetId, thumbnailId, editor, metadataIssues }: WorkbenchActionsSource) {
   const router = useRouter();
-  const owner = useOwnerActions(videoId, assetId, metadataIssues);
+  const owner = useOwnerActions({ videoId, assetId, thumbnailId, metadataIssues });
   const [isPending, startTransition] = useTransition();
   const [notice, setNotice] = useState<ActionNotice>(NO_NOTICE);
 
@@ -73,7 +75,8 @@ export function useWorkbenchActions({ videoId, assetId, editor, metadataIssues }
     if (!confirmMetadataPublish(metadataIssues, (message) => window.confirm(message))) return;
 
     const reviewedAssetId = editor.desk.assetId;
-    runEditorAction(() => reviewRadioExport({ videoId, assetId: reviewedAssetId, kind }));
+    const thumbnailAssetId = editor.assets["thumbnail.jpg"];
+    runEditorAction(() => reviewRadioExport({ videoId, assetId: reviewedAssetId, thumbnailAssetId, kind }));
   };
   const handlers: PrimaryHandlers = { exportVideo, review, owner: owner.handlers };
   const error = firstMessage(notice.error, owner.result.error);

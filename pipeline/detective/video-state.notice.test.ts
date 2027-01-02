@@ -23,7 +23,7 @@ vi.mock("@/db/transaction", () => ({ withReservedTransaction: (work: (reserved: 
 
 const run = { videoId: 42, runUrl: "https://example.test/runs/1" };
 const episode = {
-  key: episodeKey("chữ"), durationSec: 3600, assets: {}, warnings: [],
+  key: episodeKey("chữ"), durationSec: 3600, assets: { "thumbnail.jpg": 1, "long.mp4": 2 }, warnings: [],
   copy: { title: "Tập <một>", description: "Mô tả", tags: ["a"] },
 };
 

@@ -3,7 +3,7 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as schema from "@/db/schema";
-import { AuditResult } from "./cover-audit";
+import { CoverAuditOutcome } from "@/lib/detective/CoverAuditOutcome.enum";
 import { pendingCovers, replaceCover, saveAuditMark } from "./cover-audit-desk";
 
 const TEST_DATABASE_URL = process.env.FOOTBALL_TEST_DATABASE_URL;
@@ -19,7 +19,7 @@ vi.mock("@/db", () => ({ db: () => fake.db }));
 const TITLE = "Xác chết tự lên giường";
 const META = { title: TITLE, description: "Mô tả", ownerCopyApprovedAt: "2027-01-01T00:00:00.000Z" };
 const ASSETS = { "long.mp4": 11, "thumbnail.jpg": 12 };
-const MARK = { fingerprint: "dau", outcome: AuditResult.Replaced, attempts: 0, thumbnailId: 200 };
+const MARK = { fingerprint: "dau", outcome: CoverAuditOutcome.Replaced, attempts: 0, thumbnailId: 200 };
 
 let client: ReturnType<typeof postgres>;
 let videoId = 0;
@@ -100,6 +100,7 @@ describe.skipIf(!TEST_DATABASE_URL)("đổi bìa tập trinh thám trên Postgre
     ["đang tải lên", () => client`update videos set upload_status = 'uploading' where id = ${videoId}`],
     ["đã lên lịch", () => client`update videos set upload_status = 'scheduled' where id = ${videoId}`],
     ["đổi tiêu đề", () => client`update videos set meta = meta || '{"title":"Khác"}'::jsonb where id = ${videoId}`],
+    ["đổi ảnh bìa", () => client`update videos set assets = assets || '{"thumbnail.jpg":999999}'::jsonb where id = ${videoId}`],
   ])("AC-4 [YC-1] video %s giữa chừng thì không ghi gì", async (_, change) => {
     await change();
     const before = await readVideo();

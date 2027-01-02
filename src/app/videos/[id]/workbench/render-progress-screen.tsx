@@ -116,7 +116,7 @@ export interface RenderProgressScreenProps extends ProgressResources {
 export function RenderProgressScreen(props: Readonly<RenderProgressScreenProps>) {
   const { videoId, title, subtitle, view, refreshMs, assetId, downloadHref, canRerender, editChapterHref, chapterHref, scriptWords, narrationUrl } = props;
   useLiveProgress(refreshMs);
-  const actions = useWorkbenchActions({ videoId, assetId, editor: null });
+  const actions = useWorkbenchActions({ videoId, assetId, thumbnailId: null, editor: null });
   const onRerender = canRerender ? actions.handlers.owner.rerender : null;
   const base = `/videos/${videoId}`;
   const menuLinks: WorkbenchMenuLink[] = [

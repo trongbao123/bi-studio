@@ -40,6 +40,8 @@ export interface WorkbenchDetailView {
   player: PlayerSource | null;
   /** Bản xuất đang duyệt, null khi chưa có. */
   assetId: number | null;
+  /** Id ảnh bìa đang hiện, null khi video chưa có bìa. */
+  thumbnailId: number | null;
   /** Lý do dựng lỗi, null khi không lỗi. */
   failureText: string | null;
 }
@@ -87,7 +89,7 @@ export function describeWorkbenchView(detail: VideoDetail): WorkbenchViewParts {
   const view: WorkbenchDetailView = {
     videoId: card.id, title: videoTitle(card), channel: channelName(card.channel), chapterTitle, chapterHref: chapterHref(panel.chapterId), chapterNo: card.chapterNo, phase, box,
     steps: stepStrip(detail.progress, card.status), runningLine: runningLine(detail.progress), runningFraction: runningFraction(detail.progress), refreshMs,
-    player: playerSourceOf(detail, poster), assetId: longAssetId, failureText,
+    player: playerSourceOf(detail, poster), assetId: longAssetId, thumbnailId: panel.thumbnailId, failureText,
   };
 
   return { view, rows, hold, poster, title };

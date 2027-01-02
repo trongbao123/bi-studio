@@ -68,7 +68,7 @@ export type TrendsView = {
 /** Dữ liệu màn flow — ngày giờ là chuỗi ISO để truyền được từ server sang client. */
 export type FlowData = {
   renderCrew?: Pick<CrewJob, "role" | "attempt" | "status" | "model" | "summary">[];
-  video: {
+  video: import("./viewed-cover").ViewedCover & {
     id: number;
     status: Video["status"];
     error: string | null;

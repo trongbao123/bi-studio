@@ -104,7 +104,7 @@ export async function VideoPanel({ id }: Readonly<{ id: number }>) {
     return <p className="vh-pin">Không tìm thấy video #{id}.</p>;
   }
 
-  const { card, life, slimRewriting, longAssetId, qcScore, qcAiUnavailable, cpuBudgetExhausted, qcIssues, uploadError, shorts } = panel;
+  const { card, life, slimRewriting, longAssetId, thumbnailId, qcScore, qcAiUnavailable, cpuBudgetExhausted, qcIssues, uploadError, shorts } = panel;
   const video = { ...card, publishTitle: panel.publishTitle, thumbText: panel.thumbText };
   const scores = (await reviewScores([video.id])).get(video.id);
   const stage = STATUS_LABELS[video.status];
@@ -206,6 +206,7 @@ export async function VideoPanel({ id }: Readonly<{ id: number }>) {
           <PanelActions
             videoId={video.id}
             assetId={longAssetId}
+            thumbnailId={thumbnailId}
             metadataIssues={panel.metadataIssues}
             canApprove={canApprove}
             canRerender={canRerender}

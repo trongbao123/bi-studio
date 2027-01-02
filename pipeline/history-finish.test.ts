@@ -3,7 +3,6 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import { type SQL } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildHistoryVideo } from "./history-script";
-import { canonicalThumbnailAssetName } from "./release";
 import { renderHistoryVideo } from "./history-render";
 import { autoPublishEligible, publishToYoutube } from "./youtube";
 
@@ -131,14 +130,5 @@ describe("history thumbnail fencing", () => {
     expect(publishToYoutube).toHaveBeenCalledWith(1, {
       longAssetId: 61, long: expect.stringMatching(/finish-[^/\\]+[\\/]long\.mp4$/), thumb: expect.any(String),
     });
-  });
-
-  it("resolves an alias to the winning upload and keeps older video filenames working", () => {
-    expect(canonicalThumbnailAssetName({
-      "thumbnail.jpg": 41,
-      "history-thumbnail-aaaa.jpg": 40,
-      "history-thumbnail-bbbb.jpg": 41,
-    })).toBe("history-thumbnail-bbbb.jpg");
-    expect(canonicalThumbnailAssetName({ "thumbnail.jpg": 7, "history-thumbnail-aaaa.jpg": 40 })).toBe("thumbnail.jpg");
   });
 });

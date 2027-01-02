@@ -174,7 +174,7 @@ describe("A2 Bỏ bản tin này", () => {
   });
 
   it("hàng duyệt: đổi chữ cho bong-da", () => {
-    const video = { id: 9, assetId: 5, title: "t", channel: "bong-da", error: "", score: null };
+    const video = { id: 9, assetId: 5, thumbnailId: 6, title: "t", channel: "bong-da", error: "", score: null };
     const html = renderToStaticMarkup(createElement(ApprovalRow, { video }));
 
     expect(html).toContain("Bỏ bản tin này");

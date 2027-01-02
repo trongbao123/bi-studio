@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   releaseByName: {} as Record<string, number>,
   sentThumbnail: [] as string[],
   status: "ready",
+  missingAssetId: 0,
 }));
 const video = () => ({
   id: 10116, chapterId: 5, status: mocks.status, uploadStatus: "uploading", youtubeVideoId: "old-1", youtubeShortId: null,
@@ -32,7 +33,13 @@ vi.mock("node:child_process", () => ({
 }));
 vi.mock("./release", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./release")>()),
-  downloadReleaseAsset: async (assetId: number, target: string) => writeFile(target, `asset-${assetId}`),
+  downloadReleaseAsset: async (assetId: number, target: string) => {
+    if (assetId === mocks.missingAssetId) {
+      throw new Error("404");
+    }
+
+    await writeFile(target, `asset-${assetId}`);
+  },
 }));
 vi.mock("./youtube", () => ({
   publishToYoutube: async (_videoId: number, files: { thumb?: string }) => {
@@ -52,6 +59,7 @@ beforeEach(() => {
   mocks.assets = { "long.mp4": 17, "thumbnail.jpg": 982919419 };
   mocks.releaseByName = { "thumbnail.jpg": 982828793, "thumbnail-moi.jpg": 982919419 };
   mocks.sentThumbnail = [];
+  mocks.missingAssetId = 0;
   vi.stubEnv("GITHUB_REPOSITORY", "o/r");
   vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 204 })));
   vi.spyOn(console, "log").mockImplementation(() => undefined);
@@ -72,5 +80,31 @@ describe("bìa gửi lên YouTube là bìa web đang hiện", () => {
     await send();
 
     expect(mocks.sentThumbnail).toEqual(["asset-982919419"]);
+  });
+
+  it("AC-7 [YC-3] video không có bìa vẫn đăng, không gửi bìa", async () => {
+    mocks.assets = { "long.mp4": 17 };
+    mocks.releaseByName = {};
+
+    await publishFromRelease(10116, true);
+
+    expect(mocks.sentThumbnail).toEqual([""]);
+  });
+
+  it("AC-7 [YC-3] id bìa không còn trên release thì ném lỗi trước khi tải lên", async () => {
+    mocks.missingAssetId = 982919419;
+
+    await expect(publishFromRelease(10116, true)).rejects.toThrow("404");
+    expect(mocks.sentThumbnail).toEqual([]);
+  });
+
+  it("AC-7 [YC-3] đăng lại mà id bìa không còn trên release thì ném lỗi, bản cũ trên YouTube còn nguyên", async () => {
+    mocks.status = "published";
+    mocks.missingAssetId = 982919419;
+
+    await expect(replaceOnYoutube(10116)).rejects.toThrow("404");
+
+    expect(mocks.sentThumbnail).toEqual([]);
+    expect(fetch).not.toHaveBeenCalled();
   });
 });
