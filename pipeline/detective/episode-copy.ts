@@ -32,6 +32,10 @@ const COVER_MOODS = vocabulary.camXuc.filter((mood) => !CALM_MOODS.includes(mood
 /** Đồ vật có "mau" tự in chữ mẫu của truyện khác khi không được đưa chữ, nên không lên bìa. */
 const COVER_OBJECTS = Object.entries(vocabulary.doVat).flatMap(([key, art]) => ("mau" in art ? [] : [key]));
 const NARRATOR = "nguoi_dan";
+/** Nhãn bìa dùng khi truyện không có nhân vật nổi tiếng, không phải một cái tên. */
+const GENERIC_LABEL = "truyện kinh điển";
+/** Chữ thường để không cắt nhầm tên truyện có chữ "Của". */
+const AUTHOR_SEPARATOR = " của ";
 
 const coverSchema = z.object({
   chu: z.string(), chuVang: z.string(), nhan: z.string(), nen: z.string(),
@@ -114,13 +118,34 @@ function coverProblems({ chu: headline, chuVang: accent, nhan: label, nen, nguoi
   return rules.flatMap(([failed, message]) => (failed ? [message] : []));
 }
 
+const comparable = (text: string) => text.normalize("NFC").trim().toLowerCase();
+
+function workNameOf(source: string): string {
+  const authorStart = source.lastIndexOf(AUTHOR_SEPARATOR);
+  const workName = authorStart === -1 ? source : source.slice(0, authorStart);
+
+  return workName.trim();
+}
+
+/** Người xem tìm bằng tên truyện hoặc tên nhân vật; nhãn là tên tác giả hay nhãn chung thì không tính. */
+function isTitleRecognizable({ nguon, tieuDe, bia }: EpisodeCopy): boolean {
+  const title = comparable(tieuDe);
+  const workName = comparable(workNameOf(nguon));
+  const label = comparable(bia.nhan);
+  const author = comparable(nguon).slice(workName.length);
+  const isCharacterLabel = label !== "" && label !== GENERIC_LABEL && !author.includes(label);
+
+  return title.includes(workName) || (isCharacterLabel && title.includes(label));
+}
+
 /**
  * Chấm bộ chữ trước khi dùng.
  * @param copy - bộ chữ AI viết
  * @param context - mốc đoạn và dàn vai của tập
  * @returns các lỗi để AI sửa, rỗng khi đạt
  */
-export function copyProblems({ loai, nguon, tieuDe, gioiThieu, cauHoi, moc, the, bia }: EpisodeCopy, { marks, cast }: CopyContext): string[] {
+export function copyProblems(copy: EpisodeCopy, { marks, cast }: CopyContext): string[] {
+  const { loai, nguon, tieuDe, gioiThieu, cauHoi, moc, the, bia } = copy;
   const startOf = startsBySection(marks);
   const starts = moc.map(({ doan }) => startOf.get(doan) ?? Number.NaN);
   const disordered = starts.some((start, index) => index > 0 && !(start - starts[index - 1] >= LIMITS.markGapSeconds));
@@ -128,6 +153,7 @@ export function copyProblems({ loai, nguon, tieuDe, gioiThieu, cauHoi, moc, the,
     [outside(tieuDe.length, LIMITS.titleMin, LIMITS.titleMax), `tiêu đề phải từ ${LIMITS.titleMin} tới ${LIMITS.titleMax} ký tự, đang ${tieuDe.length}`],
     [outside(gioiThieu.length, LIMITS.introMin, LIMITS.introMax), `giới thiệu phải từ ${LIMITS.introMin} tới ${LIMITS.introMax} ký tự`],
     [loai === STORY_KIND.novel && nguon.trim() === "", "tiểu thuyết thì nguon phải có tên tác phẩm và tác giả"],
+    [loai === STORY_KIND.novel && !isTitleRecognizable(copy), `tiêu đề tiểu thuyết phải có nguyên văn tên truyện "${workNameOf(nguon)}" hoặc tên nhân vật nổi tiếng ghi ở nhãn bìa, rồi mới tới chi tiết gây tò mò`],
     [cauHoi.trim() === "", "thiếu câu hỏi cho khán giả"],
     [outside(moc.length, LIMITS.marksMin, LIMITS.marksMax), `phải có ${LIMITS.marksMin} tới ${LIMITS.marksMax} mốc`],
     [moc[0]?.doan !== 1, "mốc đầu phải là đoạn 1"],
