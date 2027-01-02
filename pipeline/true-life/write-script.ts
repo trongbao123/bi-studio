@@ -105,8 +105,8 @@ async function ask<Reply>(ai: RoutedTextProvider, question: Question<Reply>): Pr
 }
 
 /** Tên và tóm tắt chuyện đưa vào lời nhắc. */
-function storyCard({ title, summary }: TrueStory): string {
-  return `${title}\n${summary}`;
+function storyCard({ title, summary, cautions }: TrueStory): string {
+  return `${title}\n${summary}\nLưu ý bắt buộc: ${cautions}`;
 }
 
 /** Lỗi của dàn ý so với nguồn. */
@@ -190,8 +190,9 @@ function batchAt({ source }: EpisodeRequest, plan: Plan, start: number): Batch {
 }
 
 /** Những chỗ nặng mà người soát thấy trong một lô. */
-async function reviewBatch({ ai }: EpisodeRequest, batch: Batch, written: readonly string[]): Promise<string[]> {
+async function reviewBatch({ ai, story }: EpisodeRequest, batch: Batch, written: readonly string[]): Promise<string[]> {
   const prompt = promptText(TrueLifePromptKey.ScriptReview, {
+    [TrueLifePromptVar.Story]: storyCard(story),
     [TrueLifePromptVar.Plan]: JSON.stringify(batch.plan),
     [TrueLifePromptVar.Source]: batch.batchSource,
     [TrueLifePromptVar.Script]: numberedScript(written, batch.first),
@@ -212,7 +213,10 @@ async function batchProblems(request: EpisodeRequest, batch: Batch, draft: Draft
   const shortest = batch.size * Math.ceil(SCRIPT_CHARS.min / total);
   const longest = batch.size * (Math.floor(SCRIPT_CHARS.max / total) - JOIN_ALLOWANCE);
   const { length } = written.join("");
-  const everything = [...draft.sections.slice(0, batch.first - 1), ...written];
+  const earlier = draft.sections.slice(0, batch.first - 1);
+  const writtenEnd = batch.first - 1 + written.length;
+  const later = draft.sections.slice(writtenEnd);
+  const everything = [...earlier, ...written, ...later];
   const isComplete = everything.length >= total;
   const perSection = written.flatMap((text, index) => sectionProblems(text, batch.first + index));
   const problems = [...perSection, ...partialProblems(everything, isComplete)];
@@ -264,8 +268,9 @@ async function writeBatch(request: EpisodeRequest, batch: Batch, draft: Draft, n
 }
 
 /** Chỗ nặng về mạch lạc khi đọc cả tập. */
-async function reviewWhole({ ai }: EpisodeRequest, plan: Plan, sections: readonly string[]): Promise<Finding[]> {
+async function reviewWhole({ ai, story }: EpisodeRequest, plan: Plan, sections: readonly string[]): Promise<Finding[]> {
   const prompt = promptText(TrueLifePromptKey.FinalReview, {
+    [TrueLifePromptVar.Story]: storyCard(story),
     [TrueLifePromptVar.Plan]: JSON.stringify(plan),
     [TrueLifePromptVar.Script]: numberedScript(sections, 1),
   });

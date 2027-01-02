@@ -1,7 +1,7 @@
 import { decodeEntities } from "@/lib/football/feed-text";
 
-const HIDDEN_BLOCKS = /<!--[\s\S]*?-->|<(script|style|nav|aside|header|footer|form|figure|noscript)\b[\s\S]*?<\/\1>/gi;
-const RELATED_BLOCK = /<(div|section|ul)\b[^>]*(?:class|id)="[^"]*(?:related|relate|lien-quan|advert|banner|menu|comment)[^"]*"[^>]*>[\s\S]*?<\/\1>/gi;
+const HIDDEN_BLOCKS = /<!--[\s\S]*?-->|<(script|style|nav|aside|header|footer|figure|noscript)\b[\s\S]*?<\/\1>/gi;
+const RELATED_BLOCK = /<(div|section|ul)\b[^>]*(?:class|id)="[^"]*(?<![a-z])(?:related|relate|lien-quan|advert(?:s|isement)?|banners?|menus?|comments?)(?![a-z])[^"]*"[^>]*>[\s\S]*?<\/\1>/gi;
 const PARAGRAPH = /<p\b[^>]*>([\s\S]*?)<\/p>/gi;
 const TAG = /<[^>]*>/g;
 const MIN_PARAGRAPH_CHARS = 40;

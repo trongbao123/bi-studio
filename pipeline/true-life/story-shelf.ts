@@ -1,5 +1,6 @@
 import { MAX_FAILURES, MAX_STALLS, MIN_ARTICLES, MIN_SITES } from "./constants/true-life.constant";
 import { siteOf } from "./article-site";
+import trueStories from "./true-stories.json";
 
 /** Một chuyện có thật chờ viết. */
 export interface TrueStory {
@@ -11,6 +12,8 @@ export interface TrueStory {
   summary: string;
   /** Địa chỉ https của các bài báo. */
   sources: readonly string[];
+  /** Lưu ý bắt buộc khi kể. */
+  cautions: string;
 }
 
 /** Phần sổ theo dõi mà việc chọn chuyện cần đọc. */
@@ -24,11 +27,11 @@ export type ShelfRecord = {
 };
 
 /** Kệ chuyện có thật, viết theo thứ tự. */
-export const TRUE_STORIES: readonly TrueStory[] = [];
+export const TRUE_STORIES: readonly TrueStory[] = trueStories;
 
 const HTTPS_PROTOCOL = "https:";
 
-function storyProblems({ key, sources }: TrueStory): string[] {
+function storyProblems({ key, sources, cautions }: TrueStory): string[] {
   const addresses = sources.map((source) => URL.parse(source));
   const isHttps = addresses.every((address) => address?.protocol === HTTPS_PROTOCOL);
   const hostSites = addresses.map((address) => siteOf(address?.hostname ?? ""));
@@ -42,6 +45,9 @@ function storyProblems({ key, sources }: TrueStory): string[] {
   }
   if (!isHttps) {
     problems.push(`${key}: chỉ nhận địa chỉ https.`);
+  }
+  if (!cautions.trim()) {
+    problems.push(`${key}: thiếu lưu ý khi kể.`);
   }
 
   return problems;

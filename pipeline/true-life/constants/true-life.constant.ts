@@ -23,10 +23,10 @@ export const ARTICLE_TIMEOUT_MS = 20_000;
 export const MAX_ARTICLE_REDIRECTS = 5;
 
 /** Số phần của một tập đọc khoảng một tiếng. */
-export const SECTION_COUNT = { min: 30, max: 36 } as const;
+export const SECTION_COUNT = { min: 34, max: 40 } as const;
 
-/** Số ký tự của cả kịch bản. */
-export const SCRIPT_CHARS = { min: 38_000, max: 55_000 } as const;
+/** Số ký tự của cả kịch bản; giọng máy của kênh đọc khoảng 13,7 ký tự mỗi giây nên mức dưới vừa đủ một tiếng. */
+export const SCRIPT_CHARS = { min: 49_500, max: 66_000 } as const;
 
 /** Số ký tự của một phần. */
 export const SECTION_CHARS = { min: 850, max: 1_900 } as const;
@@ -105,3 +105,9 @@ export const BUILD_WORKFLOW = "render.yml";
 
 /** Nhánh dùng khi chạy ngoài GitHub Actions. */
 export const DEFAULT_BRANCH = "main";
+
+/** Số chuyện tối đa thử đọc bài trong một lượt. */
+export const MAX_STORIES_PER_RUN = 3;
+
+/** Khoá lưu danh sách tập kẹt đã báo cho chủ kênh. */
+export const BLOCK_NOTICE_KEY = "trueLifeBlockNotice";

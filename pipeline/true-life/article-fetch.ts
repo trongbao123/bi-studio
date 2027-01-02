@@ -115,7 +115,11 @@ async function readCapped(reply: Response): Promise<string> {
   });
   const capped = reply.body?.pipeThrough(cap);
 
-  return new Response(capped).text();
+  const bytes = await new Response(capped).arrayBuffer();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  const html = decoder.decode(bytes);
+
+  return html;
 }
 
 async function followArticle(url: string, network: ArticleNetwork, hopsLeft: number): Promise<string> {
