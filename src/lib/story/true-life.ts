@@ -1,0 +1,83 @@
+import type { VideoMeta } from "@/db/schema";
+import { AI_NOTE } from "@/lib/seo-optimize";
+import { FICTION_CLAIM, SOURCE_HEADING } from "./constants/true-life.constant";
+import { DESCRIPTION_BYTE_LIMIT } from "./constants/visual-format.constant";
+
+/** Mô tả cần ghép nguồn. */
+export type TrueLifeDescriptionRequest = {
+  /** Mô tả khâu dựng đã viết. */
+  description: string;
+  /** Địa chỉ các bài báo đã dùng. */
+  sources: readonly string[];
+};
+
+const PARAGRAPH_BREAK = "\n\n";
+const TEXT_ENCODING = "utf8";
+
+/**
+ * Đọc công tắc máy tự viết chuyện có thật.
+ * @param value - giá trị lưu trong app_settings
+ * @returns true chỉ khi bật rõ ràng
+ */
+export function isTrueLifeWriterOn(value: unknown): boolean {
+  const record = value as { enabled?: unknown } | null | undefined;
+
+  return record?.enabled === true;
+}
+
+function capBytes(text: string, limit: number): string {
+  let size = 0;
+  let capped = "";
+  for (const symbol of text) {
+    size += Buffer.byteLength(symbol, TEXT_ENCODING);
+    if (size > limit) {
+      break;
+    }
+
+    capped += symbol;
+  }
+
+  return capped.trimEnd();
+}
+
+/**
+ * Bỏ câu nhận hư cấu, ghép ghi chú AI và danh sách nguồn, giữ trong giới hạn của YouTube. Áp nhiều lần vẫn ra một kết quả.
+ * @param request - mô tả và nguồn
+ * @returns mô tả của video chuyện có thật
+ */
+export function trueLifeDescription({ description, sources }: TrueLifeDescriptionRequest): string {
+  const ownLines = new Set([AI_NOTE, SOURCE_HEADING, ...sources]);
+  const isKept = (line: string) => !FICTION_CLAIM.test(line) && !ownLines.has(line.trim());
+  const kept = description.normalize("NFC").split("\n").filter(isKept).join("\n");
+  const body = kept.replace(/\n{3,}/g, PARAGRAPH_BREAK).trim();
+  const tail = [AI_NOTE, "", SOURCE_HEADING, ...sources].join("\n");
+  const tailSize = Buffer.byteLength(`${PARAGRAPH_BREAK}${tail}`, TEXT_ENCODING);
+  const cappedBody = capBytes(body, DESCRIPTION_BYTE_LIMIT - tailSize);
+  const parts = [cappedBody, tail].filter(Boolean);
+  const composed = parts.join(PARAGRAPH_BREAK);
+
+  return composed;
+}
+
+/**
+ * Mang dấu chuyện có thật sang meta vừa dựng lại và sửa mô tả theo dấu đó.
+ * @param meta - meta mới của lượt dựng
+ * @param priorMeta - meta đang lưu trước lượt dựng
+ * @returns meta mang dấu; giữ nguyên khi video không phải chuyện có thật
+ */
+export function withTrueLifeMeta<T extends VideoMeta>(meta: T, priorMeta: VideoMeta | null | undefined): T {
+  const trueLife = priorMeta?.trueLife;
+  if (!trueLife) {
+    return meta;
+  }
+
+  const { sources } = trueLife;
+  const priorDescription = meta.description ?? "";
+  const description = trueLifeDescription({ description: priorDescription, sources });
+  const marked = { ...meta, trueLife, description };
+  if (meta.shortDescription) {
+    marked.shortDescription = trueLifeDescription({ description: meta.shortDescription, sources });
+  }
+
+  return marked;
+}

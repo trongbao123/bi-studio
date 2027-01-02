@@ -1,0 +1,76 @@
+import { MAX_FAILURES, MIN_ARTICLES, MIN_SITES } from "./constants/true-life.constant";
+import { siteOf } from "./article-site";
+
+/** Một chuyện có thật chờ viết. */
+export interface TrueStory {
+  /** Mã chuyện, không trùng. */
+  key: string;
+  /** Tên chuyện. */
+  title: string;
+  /** Tóm tắt ngắn để người viết biết trọng tâm. */
+  summary: string;
+  /** Địa chỉ https của các bài báo. */
+  sources: readonly string[];
+}
+
+/** Phần sổ theo dõi mà việc chọn chuyện cần đọc. */
+export type ShelfRecord = {
+  /** Số lần hỏng nội dung. */
+  failures?: number;
+  /** Mã chương đã cất. */
+  chapterId?: number;
+};
+
+/** Kệ chuyện có thật, viết theo thứ tự. */
+export const TRUE_STORIES: readonly TrueStory[] = [];
+
+const HTTPS_PROTOCOL = "https:";
+
+function storyProblems({ key, sources }: TrueStory): string[] {
+  const addresses = sources.map((source) => URL.parse(source));
+  const isHttps = addresses.every((address) => address?.protocol === HTTPS_PROTOCOL);
+  const hostSites = addresses.map((address) => siteOf(address?.hostname ?? ""));
+  const sites = new Set(hostSites);
+  const problems: string[] = [];
+  if (sources.length < MIN_ARTICLES) {
+    problems.push(`${key}: cần ít nhất ${MIN_ARTICLES} bài.`);
+  }
+  if (sites.size < MIN_SITES) {
+    problems.push(`${key}: cần ít nhất ${MIN_SITES} trang khác nhau.`);
+  }
+  if (!isHttps) {
+    problems.push(`${key}: chỉ nhận địa chỉ https.`);
+  }
+
+  return problems;
+}
+
+/**
+ * Kiểm kệ chuyện trước khi dùng.
+ * @param stories - kệ chuyện
+ * @returns lỗi của kệ, rỗng khi dùng được
+ */
+export function shelfProblems(stories: readonly TrueStory[]): string[] {
+  const keys = stories.map(({ key }) => key);
+  const repeated = keys.filter((key, index) => keys.indexOf(key) !== index).map((key) => `${key}: mã trùng.`);
+
+  return [...stories.flatMap(storyProblems), ...repeated];
+}
+
+/**
+ * Chọn chuyện kế chưa viết và chưa bị bỏ qua.
+ * @param stories - kệ chuyện theo thứ tự
+ * @param records - sổ theo dõi theo mã chuyện
+ * @returns chuyện kế, hoặc null khi hết
+ */
+export function pickStory(stories: readonly TrueStory[], records: Record<string, ShelfRecord>): TrueStory | null {
+  const isOpen = ({ key }: TrueStory) => {
+    const record = records[key];
+    const isStored = record?.chapterId !== undefined;
+    const isGivenUp = (record?.failures ?? 0) >= MAX_FAILURES;
+
+    return !isStored && !isGivenUp;
+  };
+
+  return stories.find(isOpen) ?? null;
+}
