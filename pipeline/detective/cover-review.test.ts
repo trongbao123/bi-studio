@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { reviewCover } from "./cover-review";
 import { writeCopy, type CopyRequest, type EpisodeCopy } from "./episode-copy";
 
 vi.mock("@/lib/prompts/store", () => ({ promptText: (key: string, vars: object = {}) => `${key} ${JSON.stringify(vars)}` }));
@@ -102,5 +103,23 @@ describe("đối chiếu ảnh bìa với tiêu đề và kịch bản", () => {
     generateJson.mockImplementation(async ({ prompt }: { prompt: string }) => (prompt.startsWith("detective.cover_review") ? survived : wrong));
 
     await expect(writeCopy(request())).rejects.toThrow("cô An không chết");
+  });
+
+  it("AC-6 [YC-1] lượt soát bìa dùng job khác job viết bộ chữ", async () => {
+    generateJson.mockResolvedValueOnce(right).mockResolvedValueOnce(clean);
+
+    await writeCopy(request());
+
+    const [[written], [reviewed]] = generateJson.mock.calls;
+    expect(reviewed.job).not.toBe(written.job);
+  });
+
+  it("AC-1 [YC-1] bộ chữ khớp tiêu đề thì không có lỗi nào", async () => {
+    generateJson.mockResolvedValueOnce(clean);
+    const { ai, script, cast } = request();
+
+    const problems = await reviewCover({ ai, script, sections: "", cast, copy: right });
+
+    expect(problems).toEqual([]);
   });
 });

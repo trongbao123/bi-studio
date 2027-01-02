@@ -88,13 +88,43 @@ function emptyQc(): VideoQc {
   return { score: null, decision: "held", byCriterion, aiCoverage: 0, rounds: 0, issues: [] };
 }
 
+interface ApproveVideoRequest {
+  videoId: number;
+  reviewedAssetId: number | null;
+  reviewedThumbnailId: number | null;
+}
+
+interface ReviewedExportCheck {
+  assets: Record<string, number>;
+  request: ApproveVideoRequest;
+}
+
+const STALE_EXPORT_MESSAGE = "Bản xuất đã đổi. Hãy mở lại video trước khi duyệt.";
+const STALE_COVER_MESSAGE = "Bìa vừa đổi, tải lại trang rồi duyệt";
+
+function currentReviewedExport({ assets, request }: ReviewedExportCheck): number {
+  const { reviewedAssetId, reviewedThumbnailId } = request;
+  const isReviewedExportCurrent = Boolean(reviewedAssetId) && Number.isSafeInteger(reviewedAssetId) && assets["long.mp4"] === reviewedAssetId;
+  if (reviewedAssetId === null || !isReviewedExportCurrent) {
+    throw new Error(STALE_EXPORT_MESSAGE);
+  }
+
+  if ((assets["thumbnail.jpg"] ?? null) !== reviewedThumbnailId) {
+    throw new Error(STALE_COVER_MESSAGE);
+  }
+
+  return reviewedAssetId;
+}
+
 /**
  * Chủ kênh duyệt đăng một video đang `awaiting_approval`/`held` (§8.4): đổi quyết định QC thành `publish`,
  * đặt `ready` + giữ chỗ `uploading` (atomic, giống `retryPublishAction`), rồi chạy đường đăng hiện có
  * (`dispatchPublish` → workflow `publish.yml` → `pipeline/publish.ts` tải release lên YouTube).
  */
-export async function approveVideo(videoId: number, reviewedAssetId: number | null): Promise<ActionState> {
+export async function approveVideo(request: ApproveVideoRequest): Promise<ActionState> {
   if (!(await isStudioAuthorized())) return { error: "Cần đăng nhập." };
+
+  const { videoId, reviewedThumbnailId } = request;
 
   return attempt(async () => {
     if (!Number.isSafeInteger(videoId) || videoId < 1) throw new Error("ID video không hợp lệ.");
@@ -108,9 +138,7 @@ export async function approveVideo(videoId: number, reviewedAssetId: number | nu
 
     await assertPublishable(v);
 
-    if (!reviewedAssetId || !Number.isSafeInteger(reviewedAssetId) || v.assets["long.mp4"] !== reviewedAssetId) {
-      throw new Error("Bản xuất đã đổi. Hãy mở lại video trước khi duyệt.");
-    }
+    const reviewedAssetId = currentReviewedExport({ assets: v.assets, request });
     if (!v.meta?.title || !v.meta.description || !v.assets["long.mp4"]) {
       throw new Error("Video chưa có đủ tệp dựng hoặc tiêu đề/mô tả để đăng.");
     }
@@ -131,10 +159,12 @@ export async function approveVideo(videoId: number, reviewedAssetId: number | nu
     const approvedMeta = requiresEditorApproval(v)
       ? sql`(${videos.meta} - 'editorApprovalAssetId') || ${JSON.stringify({ ownerCopyApprovedAt, editorApprovedAssetId: reviewedAssetId })}::jsonb`
       : sql`${videos.meta} || ${JSON.stringify({ ownerCopyApprovedAt })}::jsonb`;
+    const viewedThumbnail = reviewedThumbnailId === null ? null : String(reviewedThumbnailId);
+    const isViewedCover = sql`${videos.assets}->>'thumbnail.jpg' is not distinct from ${viewedThumbnail}`;
     const claimed = await db()
       .update(videos)
       .set({ meta: approvedMeta, status: readyForUpload, qc, uploadStatus: YOUTUBE_UPLOAD_RESERVED_STATUS, uploadError: null, error: null, updatedAt: new Date() })
-      .where(and(eq(videos.id, videoId), eq(videos.qc, v.qc), sql`${videos.assets}->>'long.mp4' = ${String(reviewedAssetId)}`, reviewableVideo(), isNull(videos.youtubeVideoId), inArray(videos.uploadStatus, ["none", "failed"])))
+      .where(and(eq(videos.id, videoId), eq(videos.qc, v.qc), sql`${videos.assets}->>'long.mp4' = ${String(reviewedAssetId)}`, isViewedCover, reviewableVideo(), isNull(videos.youtubeVideoId), inArray(videos.uploadStatus, ["none", "failed"])))
       .returning({ id: videos.id });
     if (!claimed.length) throw new Error("Không duyệt được: video không ở hàng chờ duyệt/giữ lại, đang đăng, hoặc đã có trên YouTube.");
     const fail = (message: string) => db().update(videos)

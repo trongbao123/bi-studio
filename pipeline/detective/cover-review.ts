@@ -5,7 +5,7 @@ import { promptText } from "@/lib/prompts/store";
 import type { Cast } from "./cast";
 import type { EpisodeCopy } from "./episode-copy";
 
-const REVIEW_JOB = "seo";
+const REVIEW_JOB = "fact-check";
 const REVIEW_TOKENS = 4000;
 const PLACE_NAMES = { tieuDe: "tiêu đề", chuBia: "chữ lớn trên bìa", nhan: "nhãn đỏ", hinh: "hình trên bìa" } as const;
 

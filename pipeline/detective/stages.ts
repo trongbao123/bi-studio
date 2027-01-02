@@ -369,7 +369,9 @@ async function tryRetry({ desk, videoId }: StageContext, failure: FailureReport)
     console.log(`Lượt đầu hỏng ở bước ${step}, đã gọi lượt hai.`);
   } catch (error) {
     console.error("Không gọi được lượt hai:", error);
-    await desk.failUnclaimed(failure);
+    if (await desk.failUnclaimed(failure)) {
+      await desk.announceFailure();
+    }
   }
 
   return true;
@@ -399,6 +401,8 @@ export async function failureStage(context: StageContext): Promise<void> {
   if (jobs[PLAN_JOB]?.result !== "success") {
     await desk.failUnclaimed(failure);
   }
+
+  await desk.announceFailure();
 }
 
 interface Stage {

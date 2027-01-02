@@ -79,7 +79,7 @@ vi.mock("./progress", () => ({ Tracker: class {
 } }));
 vi.mock("./crew", () => ({ CrewRecorder: class { async start() { return { done: async () => undefined, fail: async () => undefined }; } }, runUrl: () => null }));
 vi.mock("./playlist", () => ({ addToSeriesPlaylist: async () => "pl", playlistUrl: () => "url" }));
-vi.mock("./release", () => ({ downloadReleaseAsset: async (...[, target]: [number, string]) => writeFile(target, "video"), canonicalLongAssetName: () => "long.mp4", canonicalThumbnailAssetName: () => "thumbnail.jpg" }));
+vi.mock("./release", () => ({ downloadReleaseAsset: async (...[, target]: [number, string]) => writeFile(target, "video"), canonicalLongAssetName: () => "long.mp4" }));
 vi.mock("@/lib/notify", () => ({ WEB_URL: "http://localhost", escapeHtml: String, notify: vi.fn() }));
 vi.mock("@/lib/yt-units", () => ({ recordYoutubeUnits: async () => undefined }));
 vi.mock("@/lib/story/life-elder-hold", () => ({ hasLifeElderRewriteHold: mocks.rewriteHold, hasLifeElderVideoPublicationHold: async () => false }));

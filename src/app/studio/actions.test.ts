@@ -61,16 +61,34 @@ describe("saveCrewOverrideAction", () => {
 });
 
 describe("Studio duyệt đăng và trả lại", () => {
+  const shown = (reviewedThumbnailId: number | null) => ({ videoId: 1, reviewedAssetId: 21, reviewedThumbnailId });
+
   it("chặn duyệt và trả lại trước khi đọc video nếu chưa đăng nhập", async () => {
     mocks.authorized.mockResolvedValue(false);
-    expect((await approveVideo(1, 21)).error).toContain("đăng nhập");
+    expect((await approveVideo(shown(null))).error).toContain("đăng nhập");
     expect((await returnVideo(1, "Sửa âm thanh", null)).error).toContain("đăng nhập");
     expect(mocks.selectRows).not.toHaveBeenCalled();
   });
 
   it("từ chối khi chủ kênh đã xem một bản xuất khác", async () => {
     mocks.selectRows.mockResolvedValue([{ assets: { "long.mp4": 22 }, meta: { title: "Mới", description: "Mới" } }]);
-    expect((await approveVideo(1, 21)).error).toContain("Bản xuất đã đổi");
+    expect((await approveVideo(shown(null))).error).toContain("Bản xuất đã đổi");
+    expect(mocks.set).not.toHaveBeenCalled();
+    expect(mocks.dispatchPublish).not.toHaveBeenCalled();
+  });
+
+  it("AC-12 [YC-3] từ chối khi bìa đã bị đổi sau lúc chủ kênh xem", async () => {
+    mocks.selectRows.mockResolvedValue([{ assets: { "long.mp4": 21, "thumbnail.jpg": 200 }, meta: { title: "Mới", description: "Mới" } }]);
+
+    expect((await approveVideo(shown(100))).error).toBe("Bìa vừa đổi, tải lại trang rồi duyệt");
+    expect(mocks.set).not.toHaveBeenCalled();
+    expect(mocks.dispatchPublish).not.toHaveBeenCalled();
+  });
+
+  it("AC-12 [YC-3] từ chối khi video có bìa mà lời duyệt không kèm id bìa", async () => {
+    mocks.selectRows.mockResolvedValue([{ assets: { "long.mp4": 21, "thumbnail.jpg": 200 }, meta: { title: "Mới", description: "Mới" } }]);
+
+    expect((await approveVideo(shown(null))).error).toBe("Bìa vừa đổi, tải lại trang rồi duyệt");
     expect(mocks.set).not.toHaveBeenCalled();
     expect(mocks.dispatchPublish).not.toHaveBeenCalled();
   });
@@ -83,7 +101,7 @@ describe("Studio duyệt đăng và trả lại", () => {
       meta: { title: "Đề tài", description: "Mô tả", historyFinishPending: true, historyCredits: { images: [], musicFiles: ["score.mp3"] } },
     }]);
 
-    expect((await approveVideo(1, 21)).error).toContain("chưa hoàn tất");
+    expect((await approveVideo(shown(22))).error).toContain("chưa hoàn tất");
     expect(mocks.set).not.toHaveBeenCalled();
     expect(mocks.dispatchPublish).not.toHaveBeenCalled();
   });
@@ -141,7 +159,7 @@ describe("Studio duyệt đăng và trả lại", () => {
     mocks.returning.mockResolvedValue([{ id: 1 }]);
     mocks.dispatchPublish.mockResolvedValue(true);
 
-    expect((await approveVideo(1, 21)).error).toBeUndefined();
+    expect((await approveVideo(shown(null))).error).toBeUndefined();
 
     const [{ meta }] = mocks.set.mock.calls[0];
     const patch = meta?.queryChunks.find((chunk: unknown) => typeof chunk === "string" && chunk.includes("ownerCopyApprovedAt")) ?? "{}";

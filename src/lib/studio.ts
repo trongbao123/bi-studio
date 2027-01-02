@@ -222,6 +222,7 @@ export async function videoPanel(id: number) {
     metadataIssues: pendingIssues,
     seriesId, chapterId, life: isLifeStory({ genre }), slimRewriting, qcScore, qcEngine, qcAiUnavailable, cpuBudgetExhausted, qcIssues: qcIssues ?? [], aiQcGap: cpuBudgetExhausted || qcAiUnavailable === "cpu" || qcAiUnavailable === "quota" || qcAiUnavailable === "kaggle" || qcAiUnavailable === "disabled", uploadError, updatedAt: updatedAt.toISOString(), shorts,
     longAssetId: card.assets["long.mp4"] ?? null,
+    thumbnailId: card.assets["thumbnail.jpg"] ?? null,
   };
 }
 

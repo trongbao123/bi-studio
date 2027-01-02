@@ -412,7 +412,7 @@ function Studio({ radioEditor, embedded = false, data: initial, layout, layoutH,
         <div className="border-b border-border bg-surface-1 px-4 py-2.5 lg:flex lg:items-center lg:gap-3">
           <span className="text-sm text-muted max-lg:hidden">Video đang chờ chủ kênh duyệt:</span>
           <MetadataHoldNotice issues={v.meta?.metadataIssues} />
-          <PanelActions key={v.id} videoId={v.id} assetId={longAssetId} metadataIssues={v.meta?.metadataIssues} canApprove={!data.series.approvalExpired} discards={football} canRerender={false} canRepublish={false} />
+          <PanelActions key={v.id} videoId={v.id} assetId={longAssetId} thumbnailId={v.thumbnailId ?? null} metadataIssues={v.meta?.metadataIssues} canApprove={!data.series.approvalExpired} discards={football} canRerender={false} canRepublish={false} />
         </div>
       )}
       <nav aria-label="Phát hành clip dọc" className="max-lg:hidden flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border bg-surface-1 px-4 py-2 text-sm">

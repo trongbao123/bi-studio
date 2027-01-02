@@ -25,7 +25,6 @@ import { buildFixturePack } from "../tests/fixtures/prompt-pack";
 import { footballAuto } from "./football-auto";
 import { footballDueSeries, pendingFootballVideo } from "./football-due";
 import { FootballQcError } from "./football-qc-error";
-import { canonicalThumbnailAssetName } from "./release";
 import { readFootballReviews } from "./football-review";
 import { autoPublishEligible, publishToYoutube } from "./youtube";
 import { markUploadInFlight } from "./youtube-upload-state";
@@ -246,8 +245,8 @@ describe.skipIf(!TEST_DATABASE_URL)("FOOTBALL-CHANNEL lát 6a: điều phối, d
 
     const video = await onlyVideo();
     expect(video).toMatchObject({ status: "awaiting_approval", upload_status: "none", youtube_video_id: null, duration_sec: 480 });
-    const thumbnailFile = canonicalThumbnailAssetName(video.assets);
-    expect(thumbnailFile).toMatch(/^football-thumbnail-[0-9a-f-]+\.jpg$/);
+    const [thumbnailFile] = Object.keys(video.assets).filter((name) => /^football-thumbnail-[0-9a-f-]+\.jpg$/.test(name));
+    expect(video.assets[thumbnailFile]).toBe(video.assets["thumbnail.jpg"]);
     expect(Object.keys(video.assets).toSorted()).toEqual([thumbnailFile, "long.mp4", "thumbnail.jpg"]);
     expect(video.qc).toMatchObject({ decision: "approval", sourceAssetId: video.assets["long.mp4"], machinePass: true });
     expect(video.meta.title).toBe("Bản tin sáng 23/12");
@@ -448,12 +447,19 @@ describe.skipIf(!TEST_DATABASE_URL)("FOOTBALL-CHANNEL lát 6a: điều phối, d
     return onlyVideo();
   };
 
+  const approveShown = (video: Awaited<ReturnType<typeof onlyVideo>>) =>
+    approveVideo({
+      videoId: video.id,
+      reviewedAssetId: video.assets["long.mp4"],
+      reviewedThumbnailId: video.assets["thumbnail.jpg"] ?? null,
+    });
+
   it("AC-12 duyệt trong hạn thì đăng công khai ngay, không lịch, không Short; duyệt lần hai bị từ chối", async () => {
     const video = await produceVideo();
 
-    await expect(approveVideo(video.id, video.assets["long.mp4"])).resolves.toMatchObject({ ok: expect.any(String) });
+    await expect(approveShown(video)).resolves.toMatchObject({ ok: expect.any(String) });
     expect(fake.dispatch).toHaveBeenCalledWith(video.id);
-    await expect(approveVideo(video.id, video.assets["long.mp4"])).resolves.toMatchObject({ error: expect.any(String) });
+    await expect(approveShown(video)).resolves.toMatchObject({ error: expect.any(String) });
     expect(fake.dispatch).toHaveBeenCalledOnce();
 
     await publishToYoutube(video.id, { long: import.meta.filename, longAssetId: video.assets["long.mp4"], ownerPublication: true });
@@ -475,7 +481,7 @@ describe.skipIf(!TEST_DATABASE_URL)("FOOTBALL-CHANNEL lát 6a: điều phối, d
     await client`update videos set status = ${status}, error = ${error} where id = ${video.id}`;
     await setClock(morning.publishBy);
 
-    await expect(approveVideo(video.id, video.assets["long.mp4"])).resolves.toMatchObject({ error: expect.stringContaining("quá hạn đăng") });
+    await expect(approveShown(video)).resolves.toMatchObject({ error: expect.stringContaining("quá hạn đăng") });
     expect(fake.dispatch).not.toHaveBeenCalled();
     expect(await onlyVideo()).toMatchObject({ upload_status: "none" });
   });
@@ -485,12 +491,12 @@ describe.skipIf(!TEST_DATABASE_URL)("FOOTBALL-CHANNEL lát 6a: điều phối, d
     await client`update videos set status = ${status} where id = ${video.id}`;
     await setClock(new Date(morning.publishBy.getTime() - MINUTE));
 
-    await expect(approveVideo(video.id, video.assets["long.mp4"])).resolves.toMatchObject({ ok: expect.any(String) });
+    await expect(approveShown(video)).resolves.toMatchObject({ ok: expect.any(String) });
   });
 
   it("AC-6 quá hạn đăng: đăng lại và publishToYoutube cũng từ chối", async () => {
     const video = await produceVideo();
-    await approveVideo(video.id, video.assets["long.mp4"]);
+    await approveShown(video);
     await setClock(morning.publishBy);
 
     await publishToYoutube(video.id, { long: import.meta.filename, longAssetId: video.assets["long.mp4"], ownerPublication: true });
@@ -533,7 +539,7 @@ describe.skipIf(!TEST_DATABASE_URL)("FOOTBALL-CHANNEL lát 6a: điều phối, d
     const dropped = await onlyVideo();
     expect(dropped).toMatchObject({ status: "failed", upload_status: "none" });
     expect(dropped.error).toContain("sai tên cầu thủ");
-    await expect(approveVideo(video.id, video.assets["long.mp4"])).resolves.toMatchObject({ error: expect.any(String) });
+    await expect(approveShown(video)).resolves.toMatchObject({ error: expect.any(String) });
     await expect(run()).resolves.toBe(FootballAutoOutcome.IDLE);
     expect(await onlyVideo()).toMatchObject({ status: "failed" });
   });
@@ -625,7 +631,7 @@ describe.skipIf(!TEST_DATABASE_URL)("FOOTBALL-CHANNEL lát 6a: điều phối, d
   it("M2 bấm duyệt trong hạn nhưng đăng sau hạn: publish từ chối và báo đúng một lần", async () => {
     const video = await produceVideo();
     await setClock(beforeDeadline(1));
-    await approveVideo(video.id, video.assets["long.mp4"]);
+    await approveShown(video);
     await setClock(new Date(morning.publishBy.getTime() + MINUTE));
 
     await publishToYoutube(video.id, { long: import.meta.filename, longAssetId: video.assets["long.mp4"], ownerPublication: true });
@@ -666,7 +672,7 @@ describe.skipIf(!TEST_DATABASE_URL)("FOOTBALL-CHANNEL lát 6a: điều phối, d
   const LEASE_PAST_MINUTES = 31;
   const approvedVideo = async () => {
     const video = await produceVideo();
-    await approveVideo(video.id, video.assets["long.mp4"]);
+    await approveShown(video);
 
     return video;
   };
@@ -753,7 +759,7 @@ describe.skipIf(!TEST_DATABASE_URL)("FOOTBALL-CHANNEL lát 6a: điều phối, d
 
   it("M2 video đã duyệt thì không nhắc", async () => {
     const video = await produceVideo();
-    await approveVideo(video.id, video.assets["long.mp4"]);
+    await approveShown(video);
     await setClock(beforeDeadline(50));
 
     await footballDueSeries();
@@ -860,12 +866,12 @@ describe.skipIf(!TEST_DATABASE_URL)("FOOTBALL-CHANNEL lát 6a: điều phối, d
 
     const video = await onlyVideo();
     expect(video.assets["long.mp4"]).toBe(video.qc.sourceAssetId);
-    await expect(approveVideo(video.id, video.assets["long.mp4"])).resolves.toMatchObject({ ok: expect.any(String) });
+    await expect(approveShown(video)).resolves.toMatchObject({ ok: expect.any(String) });
   });
 
   it("minor5 đăng lại chạy được khi pool chỉ có một kết nối", async () => {
     const video = await produceVideo();
-    await approveVideo(video.id, video.assets["long.mp4"]);
+    await approveShown(video);
     await client`update videos set upload_status = 'failed'`;
     const single = postgres(singleUrl, { max: 1, prepare: false, connection: { search_path: "testclock,public,pg_catalog" }, onnotice: () => undefined });
     fake.db = drizzle(single, { schema });

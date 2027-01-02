@@ -1,6 +1,8 @@
 import { LIFE_ELDER_REWRITE_CHAPTER_COLUMN } from "@/lib/story/constants/life-elder-rewrite.constant";
 import { LifeElderRewriteState } from "@/lib/story/enums/LifeElderRewriteState.enum";
 import type { LifeElderProfile } from "@/lib/story/life-elder";
+import type { CoverAuditOutcome } from "@/lib/detective/CoverAuditOutcome.enum";
+import type { EpisodeCover } from "../../pipeline/detective/episode-copy";
 import { RadioClipSource } from "@/lib/enums/RadioClipSource.enum";
 import type { RadioEditorChange } from "@/lib/radio-editor/storage-types";
 import { sql } from "drizzle-orm";
@@ -150,6 +152,8 @@ export const chapterFeedback = pgTable("chapter_feedback", {
 export type VideoMeta = {
   /** Dấu chuyện có thật: mã chuyện trên kệ và bài báo đã dùng; có thì không bao giờ tự đăng. */
   trueLife?: { key: string; sources: string[] };
+  /** Dấu soát bìa trinh thám: đã soát nội dung nào, kết quả gì, bộ chữ bìa đang dùng. */
+  coverAudit?: { fingerprint: string; outcome: CoverAuditOutcome; attempts: number; thumbnailId: number | null; cover?: EpisodeCover };
   /** Lý do chủ kênh bỏ bản tin bóng đá này; có thì không dựng lại, không đăng. */
   footballDropped?: string;
   /** Phiên bản của hợp đồng metadata truyện đời đã kiểm, vắng trên video cũ. */

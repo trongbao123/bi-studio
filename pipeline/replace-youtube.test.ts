@@ -31,7 +31,7 @@ vi.mock("@/lib/story/life-elder-hold", () => ({ hasLifeElderRewriteHold: async (
 vi.mock("@/lib/crew/publish-evidence", () => ({ passesPublicationReview: () => true, PUBLICATION_REVIEW_REQUIRED: "review" }));
 vi.mock("@/lib/crew/qc-score", () => ({ loadQcThresholds: async () => ({ pass: 90 }) }));
 vi.mock("@/lib/companion-schedule", () => ({ companionUploads: () => [] }));
-vi.mock("./release", () => ({ downloadReleaseAsset: async () => undefined, canonicalThumbnailAssetName: () => "thumbnail.jpg" }));
+vi.mock("./release", () => ({ downloadReleaseAsset: async () => undefined }));
 vi.mock("./youtube", () => ({ publishToYoutube: vi.fn() }));
 
 const logged = () => vi.mocked(console.log).mock.calls.flat().join("\n");

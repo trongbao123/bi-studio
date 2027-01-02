@@ -10,8 +10,8 @@ import { db } from "@/db";
 import { videos } from "@/db/schema";
 import { loadSecrets } from "@/lib/secrets";
 import { loadPromptPack } from "@/lib/prompts/store";
-import { canonicalLongAssetName, downloadReleaseAsset, canonicalThumbnailAssetName } from "./release";
-import { THUMB_IDS, thumbFile } from "./thumb-plan";
+import { canonicalLongAssetName, downloadReleaseAsset } from "./release";
+import { PRIMARY_THUMB_FILE, THUMB_IDS, thumbFile } from "./thumb-plan";
 import { publishToYoutube } from "./youtube";
 import { isAwaitingUploadReconcile, notAwaitingUploadReconcile, reconcileCommand } from "@/lib/youtube-reconcile";
 import { YOUTUBE_RECONCILE_UNKNOWN_ID, YOUTUBE_UPLOAD_FAILED_STATUS, YOUTUBE_UPLOAD_RESERVED_STATUS } from "@/lib/constants/youtube-upload.constant";
@@ -54,14 +54,17 @@ async function uploadReservedVideo(videoId: number, ownerPublication?: true) {
   try {
     const long = path.join(dir, "long.mp4");
     await downloadReleaseAsset(longAssetId, long);
-    const thumbnail = canonicalThumbnailAssetName(video.assets);
-    const thumbnailPatterns = Object.keys(video.assets).filter((name) => name === thumbnail || /^thumb-[abc]\.jpg$/.test(name));
+    const thumbnailId = video.assets[PRIMARY_THUMB_FILE];
+    if (thumbnailId) {
+      await downloadReleaseAsset(thumbnailId, path.join(dir, PRIMARY_THUMB_FILE));
+    }
+    const thumbnailPatterns = Object.keys(video.assets).filter((name) => /^thumb-[abc]\.jpg$/.test(name));
     if (thumbnailPatterns.length) {
       await run("gh", ["release", "download", `video-${videoId}`, "--repo", process.env.GITHUB_REPOSITORY!, "--dir", dir,
         ...thumbnailPatterns.flatMap((name) => ["--pattern", name])]);
     }
     const files = await readdir(dir);
-    const thumb = files.includes(thumbnail) ? path.join(dir, thumbnail) : undefined;
+    const thumb = files.includes(PRIMARY_THUMB_FILE) ? path.join(dir, PRIMARY_THUMB_FILE) : undefined;
     const exportFiles = {
       ownerPublication,
       long, longAssetId, short: Boolean(video.assets["short.mp4"]) && !canonicalLongAssetName(video.assets).startsWith("owner-revision-"),

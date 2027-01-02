@@ -25,6 +25,8 @@ export const EDITOR_DESK_MESSAGE = {
   staleExportTitle: "Bản xuất được chọn không còn là bản hiện tại",
   /** Mô tả khi ?v=/?asset= không phải bản hiện tại. */
   staleExportHint: "Mở lại bản xuất hiện tại trước khi chỉnh timeline.",
+  /** Bìa đã đổi sau lúc chủ kênh xem. */
+  staleCover: "Bìa vừa đổi, tải lại trang rồi duyệt",
   /** Tiêu đề khi chưa có đoạn nào để chỉnh. */
   noSourceTitle: "Chưa có nguồn dựng",
   /** Giải thích khi chưa có đoạn nào để chỉnh. */

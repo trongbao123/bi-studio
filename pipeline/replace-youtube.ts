@@ -4,11 +4,9 @@ import { passesPublicationReview, PUBLICATION_REVIEW_REQUIRED } from "@/lib/crew
 import { loadQcThresholds } from "@/lib/crew/qc-score";
 // Thay bản đã hẹn giờ trên YouTube bằng bản render mới (vd thêm nhạc) — CHỈ khi video CHƯA công chiếu (chưa có view).
 // Xoá video + Short cũ, giữ nguyên giờ hẹn, rồi đăng lại từ file trên release. CLI: render.ts "replace:<videoId>".
-import { execFile } from "node:child_process";
 import { mkdtemp, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { promisify } from "node:util";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { chapters, series, videos, type Series, type VideoMeta } from "@/db/schema";
@@ -16,12 +14,11 @@ import { isLifeStory } from "@/lib/story/life";
 import { loadSecrets } from "@/lib/secrets";
 import { accessToken, channelOfVideo, getYoutubeAuth } from "@/lib/youtube";
 import { approvedCopyOf } from "./owner-copy";
-import { downloadReleaseAsset, canonicalThumbnailAssetName } from "./release";
+import { downloadReleaseAsset } from "./release";
+import { PRIMARY_THUMB_FILE } from "./thumb-plan";
 import { publishToYoutube } from "./youtube";
 import { YOUTUBE_RECONCILE_UNKNOWN_ID } from "@/lib/constants/youtube-upload.constant";
 import { isAwaitingUploadReconcile, reconcileCommand } from "@/lib/youtube-reconcile";
-
-const run = promisify(execFile);
 
 function hasStaleTitle({ story, meta, chapterTitle }: { story: Series; meta: VideoMeta; chapterTitle: string }): boolean {
   const followsChapterTitle = isLifeStory(story) && !approvedCopyOf(meta);
@@ -55,9 +52,9 @@ export async function replaceOnYoutube(videoId: number) {
   const dir = await mkdtemp(path.join(tmpdir(), `replace-${videoId}-`));
   const long = path.join(dir, "long.mp4");
   await downloadReleaseAsset(longAssetId, long);
-  const thumbnail = canonicalThumbnailAssetName(v.assets);
-  if (v.assets["thumbnail.jpg"]) {
-    await run("gh", ["release", "download", `video-${videoId}`, "--repo", process.env.GITHUB_REPOSITORY!, "--dir", dir, "--pattern", thumbnail]);
+  const thumbnailId = v.assets[PRIMARY_THUMB_FILE];
+  if (thumbnailId) {
+    await downloadReleaseAsset(thumbnailId, path.join(dir, PRIMARY_THUMB_FILE));
   }
   const files = await readdir(dir);
   const auth = await getYoutubeAuth(await channelOfVideo(videoId));
@@ -71,7 +68,7 @@ export async function replaceOnYoutube(videoId: number) {
   }
   // Giữ publishAt → publishToYoutube (keepOrNextSlot) đăng lại đúng giờ hẹn cũ.
   await db().update(videos).set({ youtubeVideoId: null, youtubeUrl: null, youtubeShortId: null, uploadStatus: "uploading", uploadError: null }).where(eq(videos.id, videoId));
-  const thumb = files.includes(thumbnail) ? path.join(dir, thumbnail) : undefined;
+  const thumb = files.includes(PRIMARY_THUMB_FILE) ? path.join(dir, PRIMARY_THUMB_FILE) : undefined;
   await publishToYoutube(videoId, {
     ownerPublication: true, long, longAssetId,
     thumb,

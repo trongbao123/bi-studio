@@ -39,7 +39,7 @@ export function ApprovalRow({ video, context }: { video: VideoWithQc; context?: 
       <span className="flex shrink-0 flex-wrap gap-2">
         {context && video.assetId && <a href={`/api/videos/${video.id}/long.mp4?v=${video.assetId}`} className="btn-secondary !px-3 !py-1.5 text-xs">Xem bản xuất</a>}
         <button type="button" disabled={pending || !video.assetId} onClick={() => startTransition(async () => {
-          setResult(await approveVideo(video.id, video.assetId));
+          setResult(await approveVideo({ videoId: video.id, reviewedAssetId: video.assetId, reviewedThumbnailId: video.thumbnailId }));
         })} className="btn-primary !px-3 !py-1.5 text-xs">
           Duyệt đăng
         </button>

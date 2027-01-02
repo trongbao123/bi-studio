@@ -13,6 +13,7 @@ const SECONDS_PER_HOUR = 3600;
 const CLOCK_DIGITS = 2;
 const YOUTUBE_FIRST_MARK_SECONDS = 0;
 const COPY_TOKENS = 8000;
+const TITLE_PROBLEM_PREFIX = "tiêu đề: ";
 const LIMITS = {
   titleMin: 40, titleMax: 100, marksMin: 5, marksMax: 24, markChars: 60, markGapSeconds: 10,
   tagsMin: 5, tagsMax: 15, headlineChars: 22, labelChars: 18, introMin: 150, introMax: 1500,
@@ -255,29 +256,118 @@ export function describeEpisode({ loai, nguon, gioiThieu, cauHoi, moc }: Episode
   return blocks.join("\n\n");
 }
 
+function numberedSections(headings: CopyRequest["headings"]): string {
+  const numbered = headings.map(numberedHeading);
+
+  return numbered.join("\n");
+}
+
+interface AskCopyRequest {
+  request: CopyRequest;
+  feedback: string;
+}
+
+function askCopy({ request, feedback }: AskCopyRequest): Promise<EpisodeCopy> {
+  const { ai, script, headings, cast } = request;
+  const sections = numberedSections(headings);
+  const people = describeAll(cast);
+  const rooms = describeAll(vocabulary.nen);
+  const emotions = COVER_MOODS.join(", ");
+  const objects = COVER_OBJECTS.join(", ");
+  const kit = `Nền:\n${rooms}\nCảm xúc: ${emotions}\nĐồ vật: ${objects}`;
+  const system = promptText(DetectivePromptKey.System);
+  const prompt = promptText(DetectivePromptKey.Copy, { sections, cast: people, vocabulary: kit, script, feedback });
+
+  return ai.generateJson({ job: "seo", sensitivePrompt: true, maxOutputTokens: COPY_TOKENS, schema: copySchema, system, prompt });
+}
+
+/** Bộ chữ đang có của một tập cùng dữ liệu để soát hay viết lại bìa. */
+export interface RewriteRequest extends CopyRequest {
+  copy: EpisodeCopy;
+}
+
+/** Kết quả soát một bộ chữ: lỗi thuộc bìa và việc tiêu đề có bị chê không. */
+export interface AuditDecision {
+  coverProblems: string[];
+  isTitleCriticized: boolean;
+}
+
+/**
+ * Soát riêng phần bìa của một bộ chữ đã có; luật bìa chạy trước, đạt mới hỏi AI.
+ * @param request - AI, kịch bản, đoạn, dàn vai và bộ chữ
+ * @returns lỗi bìa và dấu tiêu đề bị chê
+ */
+export async function coverIssues({ ai, script, headings, cast, copy }: RewriteRequest): Promise<AuditDecision> {
+  const ruleProblems = coverProblems(copy.bia, cast);
+  if (ruleProblems.length > 0) {
+    return { coverProblems: ruleProblems, isTitleCriticized: false };
+  }
+
+  const sections = numberedSections(headings);
+  const problems = await reviewCover({ ai, script, sections, cast, copy });
+  const ofCover = problems.filter((problem) => !isTitleProblem(problem));
+
+  const isTitleCriticized = problems.some(isTitleProblem);
+
+  return { coverProblems: ofCover, isTitleCriticized };
+}
+
+function isTitleProblem(problem: string): boolean {
+  const hasTitlePrefix = problem.startsWith(TITLE_PROBLEM_PREFIX);
+
+  return hasTitlePrefix;
+}
+
+/**
+ * Nhờ AI viết lại phần bìa; tiêu đề, mô tả và thẻ giữ nguyên.
+ * @param request - AI, kịch bản, đoạn, dàn vai và bộ chữ đang bị chê
+ * @returns bộ chữ mang bìa mới, hoặc `undefined` khi hết lượt viết mà bìa vẫn lệch
+ * @throws Error khi lỗi gọi AI chứ không phải bìa lệch
+ */
+export async function rewriteCover(request: RewriteRequest): Promise<EpisodeCopy | undefined> {
+  const lastDraft = { isStillWrong: false };
+
+  try {
+    const rewritten = await askUntilValid({
+      label: "Chữ bìa",
+      ask: async (feedback) => {
+        lastDraft.isStillWrong = false;
+        const written = await askCopy({ request, feedback });
+
+        return { ...request.copy, bia: written.bia };
+      },
+      check: async (copy) => {
+        const { coverProblems: problems } = await coverIssues({ ...request, copy });
+        lastDraft.isStillWrong = problems.length > 0;
+
+        return problems;
+      },
+      repair: shortenCover,
+    });
+
+    return rewritten;
+  } catch (error) {
+    if (lastDraft.isStillWrong) {
+      return undefined;
+    }
+
+    throw error;
+  }
+}
+
 /**
  * Nhờ AI viết tiêu đề, mô tả, thẻ và chữ ảnh bìa, sửa tới khi đúng luật.
  * @param request - AI, kịch bản, đoạn và dàn vai
  * @returns bộ chữ đã đạt
  * @throws Error khi hết lượt sửa mà còn lỗi
  */
-export async function writeCopy({ ai, script, headings, marks, cast }: CopyRequest): Promise<EpisodeCopy> {
-  const numbered = headings.map(numberedHeading);
-  const sections = numbered.join("\n");
-  const people = describeAll(cast);
-  const rooms = describeAll(vocabulary.nen);
-  const emotions = COVER_MOODS.join(", ");
-  const objects = COVER_OBJECTS.join(", ");
-  const kit = `Nền:\n${rooms}\nCảm xúc: ${emotions}\nĐồ vật: ${objects}`;
+export async function writeCopy(request: CopyRequest): Promise<EpisodeCopy> {
+  const { ai, script, headings, marks, cast } = request;
+  const sections = numberedSections(headings);
 
   const copy = await askUntilValid({
     label: "Tiêu đề và mô tả",
-    ask: (feedback) => {
-      const system = promptText(DetectivePromptKey.System);
-      const prompt = promptText(DetectivePromptKey.Copy, { sections, cast: people, vocabulary: kit, script, feedback });
-
-      return ai.generateJson({ job: "seo", sensitivePrompt: true, maxOutputTokens: COPY_TOKENS, schema: copySchema, system, prompt });
-    },
+    ask: (feedback) => askCopy({ request, feedback }),
     check: async (copy) => {
       const problems = copyProblems(copy, { marks, cast });
       if (problems.length > 0) {

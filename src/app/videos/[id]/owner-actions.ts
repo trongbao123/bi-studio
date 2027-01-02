@@ -18,6 +18,8 @@ export interface OwnerHandlersSource {
   videoId: number;
   /** Bản xuất đang duyệt (long.mp4), null khi chưa có. */
   assetId: number | null;
+  /** Id ảnh bìa chủ kênh đang xem, null khi video chưa có bìa hoặc màn không hiện bìa. */
+  thumbnailId: number | null;
   /** Chạy một việc của chủ kênh. */
   run: RunOwnerAction;
   /** Hỏi xác nhận; mặc định của trình duyệt là `window.confirm`. */
@@ -32,12 +34,12 @@ export interface OwnerHandlersSource {
  * @param source - Video, bản xuất, hàm chạy việc và hộp xác nhận.
  * @returns Việc theo loại nút; Dựng lại chỉ chạy khi chủ kênh xác nhận, nút liên kết không chạy việc nào.
  */
-export function buildOwnerHandlers({ videoId, assetId, run, confirm, metadataIssues }: OwnerHandlersSource): Record<OwnerActionKind, () => void> {
+export function buildOwnerHandlers({ videoId, assetId, thumbnailId, run, confirm, metadataIssues }: OwnerHandlersSource): Record<OwnerActionKind, () => void> {
   const publish = (action: () => Promise<ActionState>) => {
     if (confirmMetadataPublish(metadataIssues, confirm)) run(action);
   };
   const handlers: Record<OwnerActionKind, () => void> = {
-    [OwnerActionKind.Approve]: () => publish(() => approveVideo(videoId, assetId)),
+    [OwnerActionKind.Approve]: () => publish(() => approveVideo({ videoId, reviewedAssetId: assetId, reviewedThumbnailId: thumbnailId })),
     [OwnerActionKind.Rerender]: () => {
       if (confirm(CONFIRM_RERENDER)) run(() => rerenderAction(videoId));
     },
@@ -49,15 +51,16 @@ export function buildOwnerHandlers({ videoId, assetId, run, confirm, metadataIss
   return handlers;
 }
 
+/** Video và bản đang xem mà các việc của chủ kênh tác động vào. */
+export type OwnerActionsSource = Pick<OwnerHandlersSource, "videoId" | "assetId" | "thumbnailId" | "metadataIssues">;
+
 /**
  * Việc của hộp Việc dùng chung cho hộp Việc và thanh trên của xưởng.
  *
- * @param videoId - Video.
- * @param assetId - Bản xuất đang duyệt, null khi chưa có.
- * @param metadataIssues - Lỗi metadata còn lại.
+ * @param source - Video, bản xuất, ảnh bìa đang xem và lỗi metadata còn lại.
  * @returns Hàm chạy việc, việc theo loại nút, cờ đang chạy và kết quả gần nhất; làm mới trang khi thành công.
  */
-export function useOwnerActions(videoId: number, assetId: number | null, metadataIssues?: readonly string[] | null) {
+export function useOwnerActions({ videoId, assetId, thumbnailId, metadataIssues }: OwnerActionsSource) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [result, setResult] = useState<ActionState>({});
@@ -67,7 +70,7 @@ export function useOwnerActions(videoId: number, assetId: number | null, metadat
     setResult(next);
     if (next.ok) router.refresh();
   }), [router]);
-  const handlers = useMemo(() => buildOwnerHandlers({ videoId, assetId, run, confirm: (message) => window.confirm(message), metadataIssues }), [videoId, assetId, run, metadataIssues]);
+  const handlers = useMemo(() => buildOwnerHandlers({ videoId, assetId, thumbnailId, run, confirm: (message) => window.confirm(message), metadataIssues }), [videoId, assetId, thumbnailId, run, metadataIssues]);
 
   return { run, handlers, isPending, result };
 }
