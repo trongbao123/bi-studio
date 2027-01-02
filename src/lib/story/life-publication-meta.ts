@@ -322,6 +322,9 @@ export function lifeDescriptionShapeProblems(publication: LifePublicationInput):
   return issues;
 }
 
+/** Lời nhắc AI bù thẻ; hết lượt sửa mà chỉ còn lỗi này thì video vẫn được đi tiếp. */
+export const STORY_TAG_SHORTAGE = `Tags cần ${MIN_STORY_TAGS}–${MAX_STORY_TAGS} cụm người xem hay gõ tìm (2–5 từ, không số, không vật dụng hay địa điểm riêng của truyện) như “mẹ chồng nàng dâu”, “mẹ già bị con đuổi”.`;
+
 /**
  * Trả lỗi biên tập cho một lượt sinh lại, dựa trên truyện gốc.
  * @param publication - Bản nháp, truyện, kênh và bộ thẻ thể loại.
@@ -341,7 +344,7 @@ export function lifePublicationProblems(publication: LifePublicationInput): stri
   const storyTagCount = storyTags.filter(tag => tags.includes(tag)).length;
   const incompleteTags = storyTagCount < MIN_STORY_TAGS || tags.length < MIN_PUBLIC_TAGS || !tags.includes(youtubeTagText(publication.channel.name));
   if (incompleteTags) {
-    issues.push(`Tags cần ${MIN_STORY_TAGS}–${MAX_STORY_TAGS} cụm người xem hay gõ tìm (2–5 từ, không số, không vật dụng hay địa điểm riêng của truyện) như “mẹ chồng nàng dâu”, “mẹ già bị con đuổi”.`);
+    issues.push(STORY_TAG_SHORTAGE);
   }
 
   return issues;
