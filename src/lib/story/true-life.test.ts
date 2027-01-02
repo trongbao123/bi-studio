@@ -47,7 +47,7 @@ describe("dấu chuyện có thật qua lượt dựng", () => {
   const trueLife = { key: "a", sources };
 
   it("AC-6: meta dựng lại vẫn còn dấu trueLife và mô tả đã sửa", () => {
-    const rebuilt = withTrueLifeMeta(meta(fiction), { ...meta(""), trueLife });
+    const rebuilt = withTrueLifeMeta({ meta: meta(fiction), priorMeta: { ...meta(""), trueLife } });
 
     expect(rebuilt.trueLife).toEqual(trueLife);
     expect(rebuilt.description).toContain(sources[0]);
@@ -57,8 +57,8 @@ describe("dấu chuyện có thật qua lượt dựng", () => {
   it("AC-9: video không có dấu thì meta giữ nguyên", () => {
     const untouched = meta(fiction);
 
-    expect(withTrueLifeMeta(untouched, meta(""))).toEqual(untouched);
-    expect(withTrueLifeMeta(untouched, null)).toEqual(untouched);
+    expect(withTrueLifeMeta({ meta: untouched, priorMeta: meta("") })).toEqual(untouched);
+    expect(withTrueLifeMeta({ meta: untouched, priorMeta: null })).toEqual(untouched);
   });
 });
 

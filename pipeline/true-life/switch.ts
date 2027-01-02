@@ -9,8 +9,8 @@ import { isTrueLifeWriterOn } from "@/lib/story/true-life";
  * @returns true khi chủ kênh đã bật
  */
 export async function isWriterSwitchedOn(): Promise<boolean> {
-  const [row] = await db().select({ value: appSettings.value }).from(appSettings)
+  const rows = await db().select({ value: appSettings.value }).from(appSettings)
     .where(eq(appSettings.key, TRUE_LIFE_SWITCH_KEY));
 
-  return isTrueLifeWriterOn(row?.value);
+  return isTrueLifeWriterOn(rows.at(0)?.value);
 }

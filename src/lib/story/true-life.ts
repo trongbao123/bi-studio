@@ -6,12 +6,12 @@ import { DESCRIPTION_BYTE_LIMIT } from "./constants/visual-format.constant";
 export { TRUE_LIFE_OWNER_ONLY_MESSAGE } from "./constants/true-life.constant";
 
 /** Mô tả cần ghép nguồn. */
-export type TrueLifeDescriptionRequest = {
+export interface TrueLifeDescriptionRequest {
   /** Mô tả khâu dựng đã viết. */
   description: string;
   /** Địa chỉ các bài báo đã dùng. */
   sources: readonly string[];
-};
+}
 
 const PARAGRAPH_BREAK = "\n\n";
 const TEXT_ENCODING = "utf8";
@@ -28,7 +28,7 @@ export function isTrueLifeWriterOn(value: unknown): boolean {
   return record?.enabled === true;
 }
 
-function capBytes(text: string, limit: number): string {
+function capBytes({ text, limit }: { text: string; limit: number }): string {
   let size = 0;
   let capped = "";
   for (const symbol of text) {
@@ -63,7 +63,7 @@ export function trueLifeDescription({ description, sources }: TrueLifeDescriptio
   const body = kept.replace(/\n{3,}/g, PARAGRAPH_BREAK).trim();
   const tail = [AI_NOTE, "", SOURCE_HEADING, ...sources].join("\n");
   const tailSize = Buffer.byteLength(`${PARAGRAPH_BREAK}${tail}`, TEXT_ENCODING);
-  const cappedBody = capBytes(body, DESCRIPTION_BYTE_LIMIT - tailSize);
+  const cappedBody = capBytes({ text: body, limit: DESCRIPTION_BYTE_LIMIT - tailSize });
   const parts = [cappedBody, tail].filter(Boolean);
   const composed = parts.join(PARAGRAPH_BREAK);
 
@@ -72,18 +72,24 @@ export function trueLifeDescription({ description, sources }: TrueLifeDescriptio
 
 /**
  * Mang dấu chuyện có thật sang meta vừa dựng lại và sửa mô tả theo dấu đó.
- * @param meta - meta mới của lượt dựng
- * @param priorMeta - meta đang lưu trước lượt dựng
+ * @param request - meta mới của lượt dựng và meta đang lưu trước lượt dựng
  * @returns meta mang dấu; giữ nguyên khi video không phải chuyện có thật
  */
-export function withTrueLifeMeta<T extends VideoMeta>(meta: T, priorMeta: VideoMeta | null | undefined): T {
+export function withTrueLifeMeta<T extends VideoMeta>({
+  meta,
+  priorMeta,
+}: {
+  meta: T;
+  priorMeta: VideoMeta | null | undefined;
+}): T {
   const trueLife = priorMeta?.trueLife;
   if (!trueLife) {
     return meta;
   }
 
   const { sources } = trueLife;
-  const priorDescription = meta.description ?? "";
+  const stored: Partial<VideoMeta> = meta;
+  const priorDescription = stored.description ?? "";
   const description = trueLifeDescription({ description: priorDescription, sources });
   const marked = { ...meta, trueLife, description };
   if (meta.shortDescription) {

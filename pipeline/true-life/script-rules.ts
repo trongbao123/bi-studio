@@ -13,17 +13,14 @@ import {
   TRUTH_CLAIM,
 } from "./constants/true-life.constant";
 
-/** Một luật: đã vi phạm hay chưa và lời báo lỗi. */
 type Check = readonly [isBroken: boolean, problem: string];
 
-/** Lời báo của các luật bị vi phạm. */
 function failed(checks: readonly Check[]): string[] {
   const broken = checks.filter(([isBroken]) => isBroken);
 
   return broken.map(([, problem]) => problem);
 }
 
-/** Tách đoạn văn thành từng câu. */
 function sentencesOf(text: string): string[] {
   const lines = text.split("\n").map((line) => line.trim());
   const filled = lines.filter((line) => line.length > 0);
@@ -31,7 +28,6 @@ function sentencesOf(text: string): string[] {
   return filled.flatMap((line) => line.split(SENTENCE_END));
 }
 
-/** Số câu dài bị lặp quá mức cho phép. */
 function repeatedSentences(sections: readonly string[]): number {
   const counts = new Map<string, number>();
   const sentences = sections.flatMap(sentencesOf);
@@ -48,7 +44,6 @@ function repeatedSentences(sections: readonly string[]): number {
   return repeated.length;
 }
 
-/** Có phần sau đọc lại câu của phần mở đầu hay không. */
 function isOpeningRetold(sections: readonly string[]): boolean {
   const [opening = "", ...rest] = sections;
   const openingSentences = sentencesOf(opening).filter((sentence) => sentence.length >= MIN_REPEAT_CHARS);
@@ -59,7 +54,7 @@ function isOpeningRetold(sections: readonly string[]): boolean {
 }
 
 /** Lỗi của một phần tại vị trí cho trước (đếm từ 1). */
-export function sectionProblems(section: string, position: number): string[] {
+export function sectionProblems({ section, position }: { section: string; position: number }): string[] {
   const sentences = sentencesOf(section);
   const isSizeBad = section.length < SECTION_CHARS.min || section.length > SECTION_CHARS.max;
   const hasLongSentence = sentences.some((sentence) => sentence.length > MAX_SENTENCE_CHARS);
@@ -77,7 +72,7 @@ export function sectionProblems(section: string, position: number): string[] {
 }
 
 /** Lỗi nhìn trên nhiều phần; lời mời cuối chỉ xét khi đã đủ tập. */
-export function partialProblems(sections: readonly string[], isComplete: boolean): string[] {
+export function partialProblems({ sections, isComplete }: { sections: readonly string[]; isComplete: boolean }): string[] {
   const last = (sections.at(-1) ?? "").toLowerCase();
   const isUninvited = isComplete && !INVITATIONS.every((invitation) => last.includes(invitation));
   const repeated = repeatedSentences(sections);
@@ -103,7 +98,7 @@ export function scriptProblems(sections: readonly string[]): string[] {
     [isCountBad, `Cả tập có ${sections.length} phần, cần ${SECTION_COUNT.min}-${SECTION_COUNT.max}.`],
     [isLengthBad, `Cả tập dài ${length} ký tự, cần ${SCRIPT_CHARS.min}-${SCRIPT_CHARS.max}.`],
   ]);
-  const perSection = sections.flatMap((section, index) => sectionProblems(section, index + 1));
+  const perSection = sections.flatMap((section, index) => sectionProblems({ section, position: index + 1 }));
 
-  return [...whole, ...perSection, ...partialProblems(sections, true)];
+  return [...whole, ...perSection, ...partialProblems({ sections, isComplete: true })];
 }

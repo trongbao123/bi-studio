@@ -84,8 +84,7 @@ async function writeNext(
   const list = await db().select().from(chapters).where(and(eq(chapters.seriesId, seriesId), availableOutline)).orderBy(asc(chapters.number));
   // Đề tài lịch sử "chờ sửa" (còn lỗi sự thật) không tính là còn dàn ý và không được viết lại tự động.
   if (list.filter((c) => c.status === "outline" && c.factIssues == null).length < 2) {
-    if (await automaticAiPaused()) return null;
-    if (!(await chapterWritesRemainFor(list))) return null;
+    if (await automaticAiPaused() || !(await chapterWritesRemainFor(list))) return null;
     console.log("  lên dàn ý 10 chương");
     // Không thêm được chương nào (lịch sử: AI đề xuất toàn đề tài bị loại) → dừng, không gọi AI lặp mãi tới hết quota.
     if (!(await planChapters(seriesId, 10))) throw new Error("Lên dàn ý không ra chương nào hợp lệ (đề tài nhạy cảm/thiếu Wikipedia) — xem lại prompt dàn ý.");

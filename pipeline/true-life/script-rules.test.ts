@@ -25,11 +25,11 @@ describe("luật kịch bản chuyện thật", () => {
     "# Phần một",
     "[DỪNG]",
   ])("AC-4: trả lại câu hoặc dấu bị cấm: %s", (line) => {
-    expect(sectionProblems(`${section(1)}\n${line}`, 2)).not.toEqual([]);
+    expect(sectionProblems({ section: `${section(1)}\n${line}`, position: 2 })).not.toEqual([]);
   });
 
   it("AC-4: mở đầu không được chào hỏi", () => {
-    expect(sectionProblems(`Xin chào quý vị và các bạn. ${section(1)}`, 1)).not.toEqual([]);
+    expect(sectionProblems({ section: `Xin chào quý vị và các bạn. ${section(1)}`, position: 1 })).not.toEqual([]);
   });
 
   it("AC-4: không kể lại đoạn mở đầu ở phần sau", () => {
@@ -37,7 +37,7 @@ describe("luật kịch bản chuyện thật", () => {
     const opening = sections[0].split(". ")[0];
     sections[10] += ` ${opening}.`;
 
-    expect(partialProblems(sections, true)).not.toEqual([]);
+    expect(partialProblems({ sections, isComplete: true })).not.toEqual([]);
   });
 
   it("AC-4: kết phải mời bình luận và đăng ký", () => {

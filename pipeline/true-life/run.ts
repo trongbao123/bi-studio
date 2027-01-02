@@ -81,13 +81,12 @@ function progressOf({ plan, sections = [], isPolished }: Partial<Draft>): number
   return planSteps + sections.length + polishSteps;
 }
 
-function surveyShelf(drafts: Record<string, StoryRecord>): Selection {
+function surveyShelf(drafts: Partial<Record<string, StoryRecord>>): Selection {
   const openStories = TRUE_STORIES.filter((story) => pickStory({ stories: [story], records: drafts }));
   const ready: WriteRequest[] = [];
   const missingKeys: string[] = [];
   for (const story of openStories) {
-    const saved: StoryRecord | undefined = drafts[story.key];
-    const record: StoryRecord = saved ?? { sections: [] };
+    const record: StoryRecord = drafts[story.key] ?? { sections: [] };
     const { reading } = record;
     const problems = readingProblems({ reading, sources: story.sources });
     const isReady = reading !== undefined && problems.length === 0;
@@ -147,7 +146,6 @@ async function notifyOnce({ key, mark, message }: NoticeRequest): Promise<void> 
   await saveNotice({ key, mark });
 }
 
-/** Chuyện thiếu nguồn được nhắn trước; dấu chỉ xoá khi không còn chuyện nào thiếu. */
 async function reportShelf({ chosen, missingKeys }: Selection): Promise<void> {
   if (missingKeys.length > 0) {
     const mark = missingKeys.join(", ");

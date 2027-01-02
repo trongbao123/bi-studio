@@ -520,7 +520,7 @@ export async function refreshLifeMetadata({ series, chapter, existing }: Refresh
     shortTitle: generated.shortTitle, shortDescription: generated.shortDescription, metadataIssues: undefined,
   };
 
-  return withTrueLifeMeta(refreshed, existing);
+  return withTrueLifeMeta({ meta: refreshed, priorMeta: existing });
 }
 
 /** Số ký tự đầu của mỗi đoạn truyện đưa vào danh sách cảnh. */

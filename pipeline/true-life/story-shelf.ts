@@ -28,7 +28,7 @@ export interface ShelfRecord {
 
 interface ShelfState {
   stories: readonly TrueStory[];
-  records: Record<string, ShelfRecord>;
+  records: Partial<Record<string, ShelfRecord>>;
 }
 
 /** Kệ chuyện có thật, viết theo thứ tự. */
@@ -89,7 +89,7 @@ export function isAbandoned(record: ShelfRecord = {}): boolean {
  */
 export function pickStory({ stories, records }: ShelfState): TrueStory | null {
   const isOpen = ({ key }: TrueStory) => {
-    const record: ShelfRecord | undefined = records[key];
+    const record = records[key];
     const isStored = record?.chapterId !== undefined;
 
     return !isStored && !isAbandoned(record);

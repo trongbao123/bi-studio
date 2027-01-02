@@ -7,8 +7,8 @@ vi.mock("@/lib/prompts/store", () => ({ promptText: (key: string, vars?: unknown
 const TOTAL = 36;
 const story: TrueStory = { key: "a", title: "Người mẹ", summary: "Tóm tắt", cautions: "Không nêu tên người bị án.", sources: [] };
 const source = Array.from({ length: TOTAL * 2 }, (_, index) => `Đoạn nguồn số ${index + 1}.`);
-const section = (part: number) =>
-  Array.from({ length: 17 },(_, index) => `Chi tiết thứ ${index + 1} của phần ${part} được người trong cuộc kể lại rất rõ ràng cho phóng viên nghe.`).join(" ");
+const section = (part: number, sentences = 17) =>
+  Array.from({ length: sentences },(_, index) =>`Chi tiết thứ ${index + 1} của phần ${part} được người trong cuộc kể lại rất rõ ràng cho phóng viên nghe.`).join(" ");
 const closing = " Mời bạn bình luận và đăng ký kênh.";
 const plan = {
   tieuDe: "Người mẹ bán vé số",
@@ -136,5 +136,18 @@ describe("viết tập chuyện thật", () => {
     await run({ plan, sections });
 
     expect(prompts["script-doctor"][0]).toMatch(/Lô này dài \d+ ký tự, cần \d+-\d+\./);
+  });
+
+  it("AC-3: lô vượt cận trên của lô bị trả lại dù từng đoạn vẫn đúng cỡ", async () => {
+    written = 31;
+    const sections = Array.from({ length: 31 }, (_, index) => section(index + 1));
+    const long = [32, 33, 34, 35].map((part) => ({ loi: section(part, 21) }));
+    const last = { loi: section(TOTAL, 20) + closing };
+    ai.generateJson.mockImplementationOnce(async () => ({ doan: [...long, last] }));
+
+    await run({ plan, sections });
+
+    expect(prompts["script-doctor"][0]).toMatch(/Lô này dài \d+ ký tự, cần \d+-\d+\./);
+    expect(prompts["script-doctor"][0]).not.toMatch(/Đoạn \d+:/);
   });
 });
