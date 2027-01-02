@@ -84,3 +84,24 @@ export const RECENT_SECTIONS = 2;
 
 /** Số ký tự tối đa của tiêu đề. */
 export const MAX_TITLE_CHARS = 100;
+
+/** Kênh nhận chuyện có thật. */
+export const LIFE_CHANNEL_KEY = "chuyen-doi";
+
+/** Số tập chưa đăng tối đa; đủ thì máy nghỉ viết chờ chủ kênh. */
+export const MAX_WAITING_EPISODES = 2;
+
+/** Tiền tố khoá sổ nháp trong app_settings. */
+export const DRAFT_KEY_PREFIX = "trueLifeDraft:";
+
+/** Video xếp hàng quá ngần này phút coi là chưa được gọi dựng. */
+export const STRANDED_MINUTES = 30;
+
+/** Khoá giao dịch của việc thêm tập chuyện có thật. */
+export const STORE_LOCK = 1_000_720;
+
+/** Luồng dựng video radio. */
+export const BUILD_WORKFLOW = "render.yml";
+
+/** Nhánh dùng khi chạy ngoài GitHub Actions. */
+export const DEFAULT_BRANCH = "main";

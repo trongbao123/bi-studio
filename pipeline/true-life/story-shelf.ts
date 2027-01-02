@@ -1,4 +1,4 @@
-import { MAX_FAILURES, MIN_ARTICLES, MIN_SITES } from "./constants/true-life.constant";
+import { MAX_FAILURES, MAX_STALLS, MIN_ARTICLES, MIN_SITES } from "./constants/true-life.constant";
 import { siteOf } from "./article-site";
 
 /** Một chuyện có thật chờ viết. */
@@ -17,6 +17,8 @@ export interface TrueStory {
 export type ShelfRecord = {
   /** Số lần hỏng nội dung. */
   failures?: number;
+  /** Số lượt liền không tiến được vì hạ tầng. */
+  stalls?: number;
   /** Mã chương đã cất. */
   chapterId?: number;
 };
@@ -58,6 +60,18 @@ export function shelfProblems(stories: readonly TrueStory[]): string[] {
 }
 
 /**
+ * Chuyện đã hỏng đủ số lượt để máy bỏ qua.
+ * @param record - sổ theo dõi của chuyện
+ * @returns true khi bỏ qua
+ */
+export function isAbandoned(record: ShelfRecord = {}): boolean {
+  const { failures = 0, stalls = 0 } = record;
+  const isGivenUp = failures >= MAX_FAILURES || stalls >= MAX_STALLS;
+
+  return isGivenUp;
+}
+
+/**
  * Chọn chuyện kế chưa viết và chưa bị bỏ qua.
  * @param stories - kệ chuyện theo thứ tự
  * @param records - sổ theo dõi theo mã chuyện
@@ -67,7 +81,7 @@ export function pickStory(stories: readonly TrueStory[], records: Record<string,
   const isOpen = ({ key }: TrueStory) => {
     const record = records[key];
     const isStored = record?.chapterId !== undefined;
-    const isGivenUp = (record?.failures ?? 0) >= MAX_FAILURES;
+    const isGivenUp = isAbandoned(record);
 
     return !isStored && !isGivenUp;
   };
