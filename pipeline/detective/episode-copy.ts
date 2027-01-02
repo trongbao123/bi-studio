@@ -11,6 +11,7 @@ import { BOOKS } from "./writer/book-shelf";
 const SECONDS_PER_MINUTE = 60;
 const SECONDS_PER_HOUR = 3600;
 const CLOCK_DIGITS = 2;
+const YOUTUBE_FIRST_MARK_SECONDS = 0;
 const COPY_TOKENS = 8000;
 const LIMITS = {
   titleMin: 40, titleMax: 100, marksMin: 5, marksMax: 24, markChars: 60, markGapSeconds: 10,
@@ -227,8 +228,7 @@ function numberedHeading(heading: string, index: number): string {
 }
 
 function chapterLine({ doan, chu }: EpisodeCopy["moc"][number], index: number, startOf: ReadonlyMap<number, number>): string {
-  // YouTube bắt buộc mốc đầu tiên là 0:00.
-  const start = index === 0 ? 0 : startOf.get(doan) ?? 0;
+  const start = index === 0 ? YOUTUBE_FIRST_MARK_SECONDS : startOf.get(doan) ?? 0;
   const time = clock(start);
   const line = `${time} ${chu}`;
 
