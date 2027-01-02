@@ -1,4 +1,4 @@
-import { and, asc, count, eq, inArray, like, lt, ne, sql } from "drizzle-orm";
+import { and, asc, countDistinct, eq, inArray, like, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { appSettings, chapters, series, videos, type VideoMeta } from "@/db/schema";
 import { withReservedTransaction } from "@/db/transaction";
@@ -54,6 +54,9 @@ interface DraftWrite {
 
 const isTrueLifeVideo = sql`${videos}.meta ? 'trueLife'`;
 
+// Chương duyệt lại có nhiều video; đã đăng một bản thì các bản cũ không còn chiếm chỗ.
+const isUnpublishedChapter = sql`not exists (select 1 from videos released where released.chapter_id=${chapters.id} and released.status=${ChapterVideoStatus.Published})`;
+
 function draftKey(storyKey: string): string {
   return `${DRAFT_KEY_PREFIX}${storyKey}`;
 }
@@ -83,8 +86,8 @@ export async function writerBlock(): Promise<string | null> {
     return "Kênh đang tạm dừng.";
   }
 
-  const isWaiting = and(eq(chapters.seriesId, seriesId), ne(videos.status, ChapterVideoStatus.Published), isTrueLifeVideo);
-  const [{ waiting }] = await db().select({ waiting: count() }).from(videos).innerJoin(chapters, eq(videos.chapterId, chapters.id)).where(isWaiting);
+  const isWaiting = and(eq(chapters.seriesId, seriesId), isUnpublishedChapter, isTrueLifeVideo);
+  const [{ waiting }] = await db().select({ waiting: countDistinct(videos.chapterId) }).from(videos).innerJoin(chapters, eq(videos.chapterId, chapters.id)).where(isWaiting);
   if (waiting >= MAX_WAITING_EPISODES) {
     return `Đang có ${waiting} tập chưa đăng.`;
   }
@@ -96,7 +99,7 @@ export async function writerBlock(): Promise<string | null> {
 export async function stuckEpisodes(): Promise<StuckEpisode[]> {
   const { id: seriesId } = await lifeSeries();
   const isBroken = inArray(videos.status, [ChapterVideoStatus.Failed, ChapterVideoStatus.Held]);
-  const isStuck = and(eq(chapters.seriesId, seriesId), isBroken, isTrueLifeVideo);
+  const isStuck = and(eq(chapters.seriesId, seriesId), isUnpublishedChapter, isBroken, isTrueLifeVideo);
   const rows = await db().select({ id: videos.id, status: videos.status, updatedAt: videos.updatedAt }).from(videos).innerJoin(chapters, eq(videos.chapterId, chapters.id)).where(isStuck).orderBy(asc(videos.id));
 
   return rows;

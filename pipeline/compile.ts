@@ -116,7 +116,10 @@ export async function compileState(s: Series, now = new Date()) {
   );
   const episodeNo = rows.filter((r) => r.meta?.compilation?.episode && r.status !== "failed").length + 1;
   const legacy = rows.filter((r) => !r.meta?.compilation && (r.status === "ready" || r.status === "published") && r.assets["long.mp4"] && !used.has(r.id));
-  const candidates: CompileCandidate[] = (episode ? episodeBacklog(rows, now).ready.filter((chapter) => !used.has(chapter.id)) : legacy).map((r) => ({ chapterId: r.chapterId, number: r.number, title: r.title, videoId: r.id }));
+  const unused = episode ? episodeBacklog(rows, now).ready.filter((chapter) => !used.has(chapter.id)) : legacy;
+  // Tập chuyện có thật chỉ chủ kênh được đăng; vào bản gộp thì mất dấu và có thể tự đăng.
+  const mergeable = unused.filter((r) => !r.meta?.trueLife);
+  const candidates: CompileCandidate[] = mergeable.map((r) => ({ chapterId: r.chapterId, number: r.number, title: r.title, videoId: r.id }));
   return { active, recentFailed, batch: pickBatch(candidates, episode ? s.episodeChapters : COMPILE_SIZE), rows, episodeNo };
 }
 
@@ -214,11 +217,6 @@ export async function compileSeries(seriesId: number) { // clean-scan-allow: hà
     if (Date.now() - r.updatedAt.getTime() >= STALE_HOURS * 3600_000) await db().update(videos).set({ status: "failed", error: "Job dừng giữa chừng", updatedAt: new Date() }).where(eq(videos.id, r.id));
   }
   const batch = state.batch.map((c) => state.rows.find((r) => r.id === c.videoId)!);
-  const hasTrueLife = batch.some((r) => r.meta?.trueLife);
-  if (hasTrueLife) {
-    console.log(`✗ Series ${seriesId}: lô có tập chuyện có thật — không ghép tuyển tập`);
-    return;
-  }
   const from = batch[0].number;
   const to = batch[batch.length - 1].number;
   const label = compileLabel(from, to);
