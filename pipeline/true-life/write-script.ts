@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { RoutedTextProvider } from "@/lib/ai/types";
+import type { RoutedJsonRequest, RoutedTextProvider } from "@/lib/ai/types";
 import { TrueLifePromptKey } from "@/lib/prompts/enums/TrueLifePromptKey.enum";
 import { TrueLifePromptVar } from "@/lib/prompts/enums/TrueLifePromptVar.enum";
 import { promptText } from "@/lib/prompts/store";
@@ -79,19 +79,19 @@ export interface EpisodeRequest {
 }
 
 /** Một câu hỏi gửi AI. */
-interface Question<Schema extends z.ZodType> {
+interface Question<Reply> {
   /** Loại việc để chọn model. */
-  job: string;
+  job: RoutedJsonRequest<Reply>["job"];
   /** Trần token trả về. */
   tokens: number;
   /** Khuôn câu trả lời. */
-  schema: Schema;
+  schema: z.ZodType<Reply>;
   /** Lời nhắc đã điền. */
   prompt: string;
 }
 
 /** Gọi AI với lời nhắc vai chung. */
-async function ask<Schema extends z.ZodType>(ai: RoutedTextProvider, question: Question<Schema>): Promise<z.infer<Schema>> {
+async function ask<Reply>(ai: RoutedTextProvider, question: Question<Reply>): Promise<Reply> {
   const system = promptText(TrueLifePromptKey.System);
 
   return ai.generateJson({

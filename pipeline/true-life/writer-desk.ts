@@ -1,6 +1,6 @@
 import { and, asc, count, eq, like, lt, notInArray, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { appSettings, chapters, series, videos } from "@/db/schema";
+import { appSettings, chapters, series, videos, type VideoMeta } from "@/db/schema";
 import { withReservedTransaction } from "@/db/transaction";
 import { ChapterStatus } from "@/lib/story/enums/ChapterStatus.enum";
 import { ChapterVideoStatus } from "@/lib/story/enums/ChapterVideoStatus.enum";
@@ -100,6 +100,16 @@ export async function saveDraft(storyKey: string, draft: StoryRecord, connection
     .onConflictDoUpdate({ target: appSettings.key, set: row });
 }
 
+/**
+ * Meta lúc mới cất chỉ có dấu chuyện thật; khâu dựng điền tiêu đề, mô tả sau.
+ * Màn hình chịu được meta dở (`normalizeMeta` ở `src/lib/flow/progress.ts`).
+ */
+function markedMeta(story: TrueStory): VideoMeta {
+  const trueLife = { key: story.key, sources: [...story.sources] };
+
+  return { trueLife } as VideoMeta;
+}
+
 /** Cất chương đã duyệt cùng video radio mang dấu chuyện có thật; trả mã video. */
 export async function storeEpisode({ story, title, content }: StoreRequest): Promise<number> {
   return withReservedTransaction(async (connection) => {
@@ -114,7 +124,7 @@ export async function storeEpisode({ story, title, content }: StoreRequest): Pro
     const [{ last }] = await connection.select({ last: sql<number>`coalesce(max(${chapters.number}), 0)::int` }).from(chapters).where(eq(chapters.seriesId, seriesId));
     const row = { seriesId, number: last + 1, title, outline: story.summary, content, status: ChapterStatus.Approved };
     const [chapter] = await connection.insert(chapters).values(row).returning({ id: chapters.id });
-    const meta = { trueLife: { key: story.key, sources: [...story.sources] } };
+    const meta = markedMeta(story);
     const [video] = await connection.insert(videos).values({ chapterId: chapter.id, visualFormat: VisualFormat.RADIO, meta }).returning({ id: videos.id });
 
     await saveDraft(story.key, { sections: [], failures: 0, chapterId: chapter.id }, connection);

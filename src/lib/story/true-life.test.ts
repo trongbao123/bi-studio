@@ -1,3 +1,4 @@
+import type { VideoMeta } from "@/db/schema";
 import { describe, expect, it } from "vitest";
 import { AI_NOTE } from "@/lib/seo-optimize";
 import { FICTION_NOTICE } from "./constants/life-publication.constant";
@@ -6,7 +7,7 @@ import { isTrueLifeWriterOn, trueLifeDescription, withTrueLifeMeta } from "./tru
 
 const sources = ["https://bao-mot.vn/a", "https://bao-hai.com.vn/c"];
 const fiction = `Người mẹ bán vé số nuôi con.\n\n${AI_NOTE}\n\n${FICTION_NOTICE}\nĐây là tác phẩm hư cấu.\nPhỏng theo một chuyện cũ.`;
-const meta = (description: string) => ({ title: "Tựa", description, shortDescription: description, tags: [] as string[] });
+const meta = (description: string): VideoMeta => ({ title: "Tựa", description, shortTitle: "Tựa", shortDescription: description, tags: [] as string[] });
 
 describe("mô tả video chuyện có thật", () => {
   it("AC-5: có danh sách nguồn báo, ghi chú giọng và ảnh AI, không câu nhận hư cấu", () => {

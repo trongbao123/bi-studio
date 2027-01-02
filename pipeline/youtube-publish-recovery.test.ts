@@ -192,7 +192,7 @@ describe("chuyện có thật chỉ chủ kênh đăng", () => {
   });
 
   it("AC-6: đường upload không phải chủ kênh bấm thì không tải lên YouTube", async () => {
-    await publishToYoutube(1, { long: file, longAssetId: 17, ownerPublication: false });
+    await publishToYoutube(1, { long: file, longAssetId: 17 });
 
     expect(mocks.uploads).not.toHaveBeenCalled();
     expect(mocks.patches.map((patch) => patch.uploadError)).toContain(TRUE_LIFE_OWNER_ONLY_MESSAGE);
