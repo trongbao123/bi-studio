@@ -1,0 +1,34 @@
+import { describe, expect, it } from "vitest";
+import { pickStory, shelfProblems, TRUE_STORIES, type TrueStory } from "./story-shelf";
+
+const story = (key: string, sources: string[]): TrueStory => ({ key, title: `Chuyện ${key}`, summary: "Tóm tắt", sources });
+const GOOD = ["https://bao-mot.vn/a", "https://bao-mot.vn/b", "https://bao-hai.com.vn/c"];
+
+describe("danh sách chuyện thật", () => {
+  it("AC-2: nhận chuyện đủ 3 bài từ 2 trang, danh sách đang giao hợp lệ", () => {
+    expect(shelfProblems([story("a", GOOD)])).toEqual([]);
+    expect(shelfProblems(TRUE_STORIES)).toEqual([]);
+  });
+
+  it("AC-2: trả lại chuyện thiếu bài, thiếu trang, không https hoặc trùng key", () => {
+    expect(shelfProblems([story("a", GOOD.slice(0, 2))])).not.toEqual([]);
+    expect(shelfProblems([story("a", ["https://bao-mot.vn/a", "https://www.bao-mot.vn/b", "https://m.bao-mot.vn/c"])])).not.toEqual([]);
+    expect(shelfProblems([story("a", [...GOOD, "http://bao-ba.vn/d"])])).not.toEqual([]);
+    expect(shelfProblems([story("a", GOOD), story("a", GOOD)])).not.toEqual([]);
+  });
+
+  it("AC-1: chọn chuyện đầu tiên chưa kể", () => {
+    const stories = [story("a", GOOD), story("b", GOOD)];
+
+    expect(pickStory(stories, { a: { chapterId: 9 } })?.key).toBe("b");
+    expect(pickStory(stories, {})?.key).toBe("a");
+    expect(pickStory([], {})).toBeNull();
+  });
+
+  it("AC-7: bỏ chuyện hỏng nội dung 3 lần, còn dưới 3 lần thì viết tiếp", () => {
+    const stories = [story("a", GOOD), story("b", GOOD)];
+
+    expect(pickStory(stories, { a: { failures: 2 } })?.key).toBe("a");
+    expect(pickStory(stories, { a: { failures: 3 } })?.key).toBe("b");
+  });
+});
