@@ -127,6 +127,17 @@ describe("videoMeta chuyện đời — chữ thumbnail chỉ dùng vai vế c�
     expect(generateDraft).toHaveBeenCalledTimes(3);
   });
 
+  it("sinh lại vẫn chỉ thiếu thẻ thì không giữ video, dùng các thẻ đã có", async () => {
+    const draft = metaWith({ b: "VỢ CŨ TRỞ VỀ", a: "CHỒNG GIẤU TIN NHẮN LẠ", c: "VỢ ĐỌC TIN NHẮN LẠ" });
+    generateDraft.mockResolvedValue({ ...draft, tags: ["vợ cũ trở về", "chồng bỏ vợ"] });
+    const { videoMeta } = await import("./prompts");
+    const meta = await videoMeta({ series, chapter });
+
+    expect(generateDraft).toHaveBeenCalledTimes(3);
+    expect(meta.metadataIssues).toBeUndefined();
+    expect(meta.tags).toEqual(expect.arrayContaining(["vợ cũ trở về", "chồng bỏ vợ"]));
+  });
+
   it("làm lại riêng metadata giữ tiêu đề đang đi cùng thumbnail", async () => {
     const { refreshLifeMetadata } = await import("./prompts");
     const existing = { ...metaWith({ b: "VỢ CŨ TRỞ VỀ", a: "CHỒNG GIẤU TIN NHẮN LẠ", c: "VỢ ĐỌC TIN NHẮN LẠ" }), title: "20 năm sống chung, vợ đọc tin nhắn trong điện thoại chồng" };
