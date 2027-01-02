@@ -19,6 +19,12 @@ vi.mock("@/lib/story/service", async (load) => ({
   ...await load<typeof import("@/lib/story/service")>(), writeChapterStep: mocks.write,
 }));
 vi.mock("./switch", () => ({ isWriterSwitchedOn: mocks.switchedOn }));
+vi.mock("@/lib/ai/chapter-write-quota", () => ({
+  chapterWritesRemainFor: async () => true,
+  pickChapterWithinQuota: async <T,>(list: T[]) => list[0],
+  withChapterWriteSlot: async <T,>(_slot: unknown, write: () => Promise<T>) => write(),
+}));
+vi.mock("@/lib/story/web-writer", () => ({ webWritesSeries: async () => false }));
 afterEach(() => vi.clearAllMocks());
 
 const owner = { id: 2, targetWords: 1000, genre: LIFE_GENRE, channel: "chuyen-doi", autoApprove: false, title: "Truyện" };
@@ -28,7 +34,7 @@ function useDatabase(): void {
   mocks.database.mockReturnValue({
     select: () => ({ from: (table: unknown) => {
       if (table === series) return { where: async () => [owner] };
-      if (table === chapters) return { where: () => ({ orderBy: async () => [draft] }) };
+      if (table === chapters) return { where: () => ({ orderBy: () => Object.assign(Promise.resolve([draft, { ...draft, id: 2, number: 2 }]), { limit: async () => [] }) }) };
       throw new Error("Unexpected select");
     } }),
     execute: vi.fn().mockResolvedValue([]),
@@ -47,5 +53,6 @@ it.each([
 
   await writeFreshLifeStories(1);
 
-  expect(mocks.write).toHaveBeenCalledTimes(calls);
+  const started = mocks.write.mock.calls.filter(([, mode]) => mode !== "finish");
+  expect(started).toHaveLength(calls);
 });

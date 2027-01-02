@@ -9,6 +9,7 @@ import { writeFreshLifeStories } from "./daily";
 const mocks = vi.hoisted(() => ({ database: vi.fn() }));
 vi.mock("@/db", () => ({ db: mocks.database }));
 vi.mock("@/lib/secrets", () => ({ loadSecrets: vi.fn() }));
+vi.mock("./true-life/switch", () => ({ isWriterSwitchedOn: async () => false }));
 vi.mock("@/lib/prompts/store", async (load) => ({
   ...await load<typeof import("@/lib/prompts/store")>(), loadPromptPack: vi.fn(),
 }));
