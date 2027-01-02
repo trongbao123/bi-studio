@@ -6,7 +6,7 @@ const marks = [1, 2, 3, 4, 5].map((section) => ({ section, start: (section - 1) 
 const cast = { nguoi_dan: { ta: "Người dẫn", ve: {} }, an: { ta: "An", ve: {} }, binh: { ta: "Bình", ve: {} } } as unknown as Parameters<typeof copyProblems>[1]["cast"];
 const copyWith = (patch: Partial<EpisodeCopy> = {}): EpisodeCopy => ({
   loai: "tieu_thuyet", nguon: "Tên Truyện của Nhà Văn (1907)",
-  tieuDe: "Căn phòng khóa trái, hung thủ ra bằng đường nào?", gioiThieu: "a".repeat(200), cauHoi: "Bạn nghi ai?",
+  tieuDe: "Tên Truyện: căn phòng khóa trái, hung thủ ra bằng đường nào?", gioiThieu: "a".repeat(200), cauHoi: "Bạn nghi ai?",
   moc: marks.map(({ section }) => ({ doan: section, chu: `Đoạn ${section}` })), the: ["a", "b", "c", "d", "e"],
   bia: { chu: "HUNG THỦ BỐC HƠI", chuVang: "BỐC HƠI", nhan: "SHERLOCK HOLMES", nen: "phong_ngu", nguoi: { ai: "an", cam: "so" }, deDoa: { kieu: "bong", ma: "binh" } },
   ...patch,
@@ -15,6 +15,43 @@ const withCover = (patch: Partial<EpisodeCover>) => copyWith({ bia: { ...copyWit
 const withHeadline = (chu: string) => withCover({ chu, chuVang: chu.split(" ").slice(-1).join("") });
 
 describe("bộ chữ trinh thám", () => {
+  it.each([
+    ["tên truyện", "Con Chó Săn Của Dòng Họ Baskerville: dấu chân bên xác chết", "TRUYỆN KINH ĐIỂN"],
+    ["tên nhân vật nổi tiếng", "Sherlock Holmes: dấu chân chó khổng lồ bên xác chết", "SHERLOCK HOLMES"],
+  ])("tiêu đề tiểu thuyết có %s thì đạt", (_, tieuDe, nhan) => {
+    const copy = { ...withCover({ nhan }), nguon: "Con Chó Săn Của Dòng Họ Baskerville của Arthur Conan Doyle", tieuDe };
+
+    expect(copyProblems(copy, { marks, cast })).toEqual([]);
+  });
+
+  it.each([
+    ["không có tên nào", "Một xác chết tự lên giường, căn phòng khóa kín", "ARSÈNE LUPIN"],
+    ["chỉ có tên tác giả", "Maurice Leblanc: xác chết tự lên giường trong đêm", "MAURICE LEBLANC"],
+    ["chỉ có nhãn chung", "Truyện kinh điển: xác chết tự lên giường trong đêm", "TRUYỆN KINH ĐIỂN"],
+    ["chỉ lặp nhãn tả vụ án", "Một xác chết tự lên giường, căn phòng khóa kín", "PHÒNG KHÓA KÍN"],
+  ])("tiêu đề tiểu thuyết %s thì bị trả lại", (_, tieuDe, nhan) => {
+    const copy = { ...withCover({ nhan }), nguon: "Arsène Lupin Đối Đầu Herlock Sholmes của Maurice Leblanc", tieuDe };
+
+    expect(copyProblems(copy, { marks, cast })).toEqual([expect.stringContaining("Arsène Lupin Đối Đầu Herlock Sholmes")]);
+  });
+
+  it.each([
+    "Dấu Bộ Tứ (The Sign of the Four) của Arthur Conan Doyle",
+    "Dấu Bộ Tứ (1890) của Arthur Conan Doyle",
+    "“Dấu Bộ Tứ” của Arthur Conan Doyle",
+    "Dấu Bộ Tứ, Arthur Conan Doyle",
+  ])("nhận ra tên truyện trong nguồn ghi kiểu: %s", (nguon) => {
+    const copy = { ...withCover({ nhan: "TRUYỆN KINH ĐIỂN" }), nguon, tieuDe: "Dấu Bộ Tứ: bốn chữ ký bên xác chết trong phòng khóa" };
+
+    expect(copyProblems(copy, { marks, cast })).toEqual([]);
+  });
+
+  it("án có thật không cần tên truyện trong tiêu đề", () => {
+    const copy = copyWith({ loai: "an_co_that", nguon: "", tieuDe: "Căn phòng khóa trái, hung thủ ra bằng đường nào?" });
+
+    expect(copyProblems(copy, { marks, cast })).toEqual([]);
+  });
+
   it("chữ bìa dài hơn mức gợi ý một chút vẫn đạt", () => {
     expect(copyProblems(withHeadline("AI ĐÃ KHÓA CỬA PHÒNG?"), { marks, cast })).toEqual([]);
   });

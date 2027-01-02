@@ -6,7 +6,7 @@ vi.mock("@/lib/prompts/store", () => ({ promptText: (key: string, vars: object =
 const marks = [1, 2, 3, 4, 5].map((section) => ({ section, start: (section - 1) * 60 }));
 const cast = { an: { ta: "Cô An", ve: {} }, binh: { ta: "Ông Bình", ve: {} } } as unknown as CopyRequest["cast"];
 const copyWith = (chu: string): EpisodeCopy => ({
-  loai: "tieu_thuyet", nguon: "Tên Truyện của Nhà Văn", tieuDe: "Căn phòng khóa trái, hung thủ ra bằng đường nào?",
+  loai: "tieu_thuyet", nguon: "Tên Truyện của Nhà Văn", tieuDe: "Tên Truyện: căn phòng khóa trái, hung thủ ra bằng đường nào?",
   gioiThieu: "a".repeat(200), cauHoi: "Bạn nghi ai?",
   moc: marks.map(({ section }) => ({ doan: section, chu: `Đoạn ${section}` })), the: ["a", "b", "c", "d", "e"],
   bia: { chu, chuVang: chu.trim().split(" ").slice(-1).join(""), nhan: "PHÒNG KHÓA KÍN", nen: "phong_ngu", nguoi: { ai: "an", cam: "so" }, deDoa: { kieu: "bong", ma: "binh" } },
