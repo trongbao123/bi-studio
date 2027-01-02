@@ -35,6 +35,7 @@ describe("chuyện có thật chỉ một giọng kể", () => {
   it("khâu dựng đưa dấu chuyện có thật vào quyết định chia vai", async () => {
     const source = await readPipelineSource("render.ts");
 
-    expect(source).toContain("needsVoiceCast({ isLife: life, hasRecording: recording !== null, isTrueLife: Boolean(v.meta?.trueLife) })");
+    expect(source).toContain("const isTrueLife = Boolean(v.meta?.trueLife);");
+    expect(source).toContain("needsVoiceCast({ isLife: life, hasRecording, isTrueLife })");
   });
 });

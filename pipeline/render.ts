@@ -134,7 +134,7 @@ import { VoiceUnavailableError, narrateUsingEngines } from "./voice-engines-poli
 import { loadRecordedNarration, restoreRecordedNarration, type RecordedNarration } from "./recorded-narration";
 import { exitWhenUsageSettled, recordLocalDuration, recordLocalJob } from "@/lib/ai/job-usage";
 import { manualRequeueValues, planVoiceFailure, resetVoiceFailStreak, voiceFailureError } from "./voice-fail-streak";
-import { cachedVoiceScript, castVoices, directScript, ivoiSegments, stripTags, type Script, type VoiceTable } from "./voice-cast";
+import { cachedVoiceScript, castVoices, directScript, ivoiSegments, needsVoiceCast, stripTags, type Script, type VoiceTable } from "./voice-cast";
 import { PipelinePromptKey } from "@/lib/prompts/enums/PipelinePromptKey.enum";
 import { promptText } from "@/lib/prompts/store";
 
@@ -2295,10 +2295,6 @@ async function lifeRecording({ video, story, content }: { video: typeof videos.$
   return recording;
 }
 
-function needsVoiceCast({ life, recording }: { life: boolean; recording: RecordedNarration | null }): boolean {
-  return life && recording === null;
-}
-
 function lifeRenderSource({ chapter, elderNarrator, voice, tempo, recording }: LifeSourceInput): string {
   const recordedAsset = recording ? [recording.audioAssetId] : [];
 
@@ -2474,7 +2470,9 @@ async function renderLifeVideo({ videoId, v, c, s, renderStartedAt }: LifeRender
     // Mọi kênh đọc bằng VieNeu local (không rơi giọng cloud): người kể theo giới tính, nhân vật có thoại theo giới/tuổi.
     const longText = chapterNarration(c.content);
     // TTS_HOST=kaggle: đẩy giọng lên Kaggle ngay, đọc song song với các bước LLM bên dưới; join() ngay trước bước "Giọng đọc".
-    const castsVoices = needsVoiceCast({ life, recording });
+    const hasRecording = recording !== null;
+    const isTrueLife = Boolean(v.meta?.trueLife);
+    const castsVoices = needsVoiceCast({ isLife: life, hasRecording, isTrueLife });
     const castScript = castsVoices ? await lifeVoiceScript(longText, dir, tag) : null;
     const sourceScript = castScript ? { ...castScript, narrator: LIFE_NARRATOR } : castScript;
     const renderRadio = usesRadioFormat({ visualFormat: v.visualFormat, series: s });

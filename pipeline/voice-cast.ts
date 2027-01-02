@@ -51,6 +51,19 @@ export function castVoices(s: Pick<Script, "narrator" | "characters" | "turns">,
   return cast;
 }
 
+interface VoiceCastSource {
+  isLife: boolean;
+  hasRecording: boolean;
+  isTrueLife: boolean;
+}
+
+/** Chỉ truyện chuyện đời hư cấu, chưa có bản thu, mới chia vai; chuyện có thật một người kể (chủ kênh 2/1/2027). */
+export function needsVoiceCast({ isLife, hasRecording, isTrueLife }: VoiceCastSource): boolean {
+  const hasSingleVoice = hasRecording || isTrueLife;
+
+  return isLife && !hasSingleVoice;
+}
+
 export const stripTags = (t: string) => t.replace(/<[^>]{1,30}>/g, " ").replace(/\s+/g, " ").trim();
 /** So khớp chữ: bỏ thẻ, dấu câu, khoảng trắng, hoa/thường. */
 const letters = (t: string) => stripTags(t).normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
