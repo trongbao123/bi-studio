@@ -7,7 +7,7 @@ import { ChapterVideoStatus } from "@/lib/story/enums/ChapterVideoStatus.enum";
 import { VisualFormat } from "@/lib/story/enums/VisualFormat.enum";
 import { LIFE_GENRE } from "@/lib/story/life";
 import type { ArticleSources } from "./article-fetch";
-import { BLOCK_NOTICE_KEY, DRAFT_KEY_PREFIX, LIFE_CHANNEL_KEY, MAX_WAITING_EPISODES, STORE_LOCK, STRANDED_MINUTES } from "./constants/true-life.constant";
+import { DRAFT_KEY_PREFIX, LIFE_CHANNEL_KEY,MAX_WAITING_EPISODES, STORE_LOCK, STRANDED_MINUTES } from "./constants/true-life.constant";
 import type { ShelfRecord, TrueStory } from "./story-shelf";
 import type { Draft } from "./write-script";
 
@@ -29,6 +29,8 @@ export type StuckEpisode = {
   id: number;
   /** Trạng thái video. */
   status: string;
+  /** Lần video đổi gần nhất, để tập dựng lại rồi kẹt tiếp được nhắn lại. */
+  updatedAt: Date;
 };
 
 /** Tập đã viết xong chờ cất. */
@@ -86,31 +88,31 @@ export async function stuckEpisodes(): Promise<StuckEpisode[]> {
   const { id: seriesId } = await lifeSeries();
   const isBroken = inArray(videos.status, [ChapterVideoStatus.Failed, ChapterVideoStatus.Held]);
   const isStuck = and(eq(chapters.seriesId, seriesId), isBroken, isTrueLifeVideo);
-  const rows = await db().select({ id: videos.id, status: videos.status }).from(videos).innerJoin(chapters, eq(videos.chapterId, chapters.id)).where(isStuck).orderBy(asc(videos.id));
+  const rows = await db().select({ id: videos.id, status: videos.status, updatedAt: videos.updatedAt }).from(videos).innerJoin(chapters, eq(videos.chapterId, chapters.id)).where(isStuck).orderBy(asc(videos.id));
 
   return rows;
 }
 
-/** Danh sách tập kẹt đã báo lần trước; null khi chưa báo. */
-export async function loadBlockNotice(): Promise<string | null> {
-  const [row] = await db().select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, BLOCK_NOTICE_KEY));
-  const summary = typeof row?.value === "string" ? row.value : null;
+/** Dấu của tin đã nhắn chủ kênh lần trước; null khi chưa nhắn. */
+export async function loadNotice(key: string): Promise<string | null> {
+  const [row] = await db().select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, key));
+  const mark = typeof row?.value === "string" ? row.value : null;
 
-  return summary;
+  return mark;
 }
 
-/** Ghi danh sách tập kẹt vừa báo. */
-export async function saveBlockNotice(summary: string): Promise<void> {
-  const row = { value: summary, updatedAt: new Date() };
+/** Ghi dấu của tin vừa nhắn. */
+export async function saveNotice(key: string, mark: string): Promise<void> {
+  const row = { value: mark, updatedAt: new Date() };
   await db()
     .insert(appSettings)
-    .values({ key: BLOCK_NOTICE_KEY, ...row })
+    .values({ key, ...row })
     .onConflictDoUpdate({ target: appSettings.key, set: row });
 }
 
-/** Xoá danh sách đã báo để lần kẹt sau lại nhắn. */
-export async function dropBlockNotice(): Promise<void> {
-  await db().delete(appSettings).where(eq(appSettings.key, BLOCK_NOTICE_KEY));
+/** Xoá dấu để lần sau gặp lại thì nhắn lại. */
+export async function dropNotice(key: string): Promise<void> {
+  await db().delete(appSettings).where(eq(appSettings.key, key));
 }
 
 /** Video chuyện thật đã xếp hàng quá lâu mà chưa được dựng. */

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SourceShortageError } from "./article-fetch";
+import { BLOCK_NOTICE_KEY, SHELF_NOTICE_KEY } from "./constants/true-life.constant";
 import { runWriter } from "./run";
 
 const mocks = vi.hoisted(() => ({
@@ -35,11 +36,12 @@ vi.mock("./story-shelf", async (load) => ({
 vi.mock("./writer-desk", () => ({
   isChannelOn: mocks.isOn, writerBlock: mocks.block, strandedVideos: mocks.stranded,
   loadDrafts: mocks.loadDrafts, saveDraft: mocks.saveDraft, storeEpisode: mocks.store,
-  stuckEpisodes: mocks.stuck, loadBlockNotice: mocks.loadNotice,
-  saveBlockNotice: mocks.saveNotice, dropBlockNotice: mocks.dropNotice,
+  stuckEpisodes: mocks.stuck, loadNotice: mocks.loadNotice,
+  saveNotice: mocks.saveNotice, dropNotice: mocks.dropNotice,
 }));
 const { pickStory: realPick, TRUE_STORIES } = await vi.importActual<typeof import("./story-shelf")>("./story-shelf");
 const [firstStory, secondStory] = TRUE_STORIES;
+const updatedAt = new Date("2027-01-01T00:00:00.000Z");
 const reading = { source: ["Đoạn"], urls: ["https://a.vn/1"] };
 const plan = { tieuDe: "Tập" };
 const savedDrafts = () => mocks.saveDraft.mock.calls.map(([, draft]) => draft);
@@ -105,17 +107,83 @@ describe("một lượt của lịch chuyện có thật", () => {
     expect(mocks.gh).not.toHaveBeenCalled();
   });
 
-  it("AC-2: không chuyện nào đọc được thì coi là mất mạng, thử tối đa 3 chuyện, không đếm, không nhắn", async () => {
+  it("AC-2: không chuyện nào đọc được thì thử hết kệ, không đếm, nhắn đúng một lần", async () => {
     mocks.pick.mockImplementation(realPick);
     mocks.readSources.mockRejectedValue(shortage());
 
     await runWriter();
 
     const tried = mocks.readSources.mock.calls.map(([request]) => request.urls);
-    expect(tried).toEqual(TRUE_STORIES.slice(0, 3).map(({ sources }) => sources));
+    expect(tried).toEqual(TRUE_STORIES.map(({ sources }) => sources));
     expect(mocks.writeEpisode).not.toHaveBeenCalled();
     expect(mocks.saveDraft).not.toHaveBeenCalled();
-    expect(mocks.notify).not.toHaveBeenCalled();
+    expect(mocks.notify).toHaveBeenCalledTimes(1);
+
+    mocks.loadNotice.mockResolvedValue(mocks.saveNotice.mock.lastCall?.[1]);
+    await runWriter();
+
+    expect(mocks.notify).toHaveBeenCalledTimes(1);
+  });
+
+  it("AC-2: mọi chuyện đứng trước chuyện đọc được đều bị tính thiếu bài, kể cả quá ba chuyện", async () => {
+    mocks.pick.mockImplementation(realPick);
+    for (let index = 0; index < 4; index += 1) {
+      mocks.readSources.mockRejectedValueOnce(shortage());
+    }
+
+    await runWriter();
+
+    expect(mocks.writeEpisode).toHaveBeenCalledWith(expect.objectContaining({ story: TRUE_STORIES[4] }));
+    for (const { key } of TRUE_STORIES.slice(0, 4)) {
+      expect(mocks.saveDraft).toHaveBeenCalledWith(key, expect.objectContaining({ stalls: 1 }));
+    }
+    expect(mocks.dropNotice).toHaveBeenCalledWith(SHELF_NOTICE_KEY);
+  });
+
+  it("AC-2: kệ hết chuyện chỉ nhắn một lần", async () => {
+    mocks.pick.mockReturnValue(null);
+
+    await runWriter();
+    mocks.loadNotice.mockResolvedValue(mocks.saveNotice.mock.lastCall?.[1]);
+    await runWriter();
+
+    expect(mocks.notify).toHaveBeenCalledTimes(1);
+    expect(mocks.notify.mock.calls[0][0]).toContain("hết chuyện");
+    expect(mocks.saveNotice).toHaveBeenCalledWith(SHELF_NOTICE_KEY, expect.any(String));
+  });
+
+  it("AC-2: nháp chỉ có nguồn nạp sẵn thì dùng đúng nguồn đó, không tải báo", async () => {
+    const preloaded = { source: ["Đã lọc"], urls: ["https://a.vn/9"] };
+    mocks.loadDrafts.mockResolvedValue({ a: { reading: preloaded } });
+
+    await runWriter();
+
+    expect(mocks.readSources).not.toHaveBeenCalled();
+    expect(mocks.writeEpisode).toHaveBeenCalledWith(expect.objectContaining({ source: ["Đã lọc"] }));
+    expect(mocks.store).toHaveBeenCalledWith(expect.objectContaining({ story: { ...story, sources: preloaded.urls } }));
+  });
+
+  it("AC-7: bài nguồn trên kệ đổi thì bỏ nguồn cũ trong nháp và đếm lại từ đầu", async () => {
+    mocks.loadDrafts.mockResolvedValue({ a: { sections: ["cũ"], plan, reading, stalls: 99, shelfSources: ["https://a.vn/0"] } });
+
+    await runWriter();
+
+    expect(mocks.readSources).toHaveBeenCalledTimes(1);
+    const fresh = { failures: 0, stalls: 0, sections: [], shelfSources: story.sources };
+    const readAgain = { source: ["Đoạn"], urls: ["https://a.vn/1"] };
+    expect(mocks.saveDraft).toHaveBeenNthCalledWith(1, "a", { ...fresh, reading: readAgain });
+  });
+
+  it("AC-7: lời nhắc thiếu thì nhật ký nêu đúng bước và tên khoá, không đếm cho chuyện", async () => {
+    mocks.absent.mockReturnValue(["trueLife.plan"]);
+    const printed = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    await expect(runWriter()).rejects.toThrow("trueLife.plan");
+
+    const log = printed.mock.calls.flat().join("\n");
+    printed.mockRestore();
+    expect(log).toContain("trueLife.plan");
+    expect(mocks.saveDraft).not.toHaveBeenCalled();
   });
 
   it("AC-2: chuyện thiếu bài bị đếm một lần và máy viết ngay chuyện kế", async () => {
@@ -202,20 +270,20 @@ describe("một lượt của lịch chuyện có thật", () => {
 
   it("AC-1: nghỉ vì đủ tập mà có tập hỏng hoặc bị giữ thì nhắn mã video, trạng thái và cách gỡ", async () => {
     mocks.block.mockResolvedValue("Đang có 2 tập chưa đăng.");
-    mocks.stuck.mockResolvedValue([{ id: 5, status: "failed" }, { id: 6, status: "held" }]);
+    mocks.stuck.mockResolvedValue([{ id: 5, status: "failed", updatedAt }, { id: 6, status: "held", updatedAt }]);
 
     await runWriter();
 
     expect(mocks.notify).toHaveBeenCalledTimes(1);
     expect(mocks.notify.mock.calls[0][0]).toContain("5 (failed), 6 (held)");
     expect(mocks.notify.mock.calls[0][0]).toMatch(/duyệt.*dựng lại/);
-    expect(mocks.saveNotice).toHaveBeenCalledWith("5 (failed), 6 (held)");
+    expect(mocks.saveNotice).toHaveBeenCalledWith(BLOCK_NOTICE_KEY, "5:failed:2027-01-01T00:00:00.000Z, 6:held:2027-01-01T00:00:00.000Z");
   });
 
   it("AC-1: danh sách tập kẹt không đổi thì không nhắn lại", async () => {
     mocks.block.mockResolvedValue("Đang có 2 tập chưa đăng.");
-    mocks.stuck.mockResolvedValue([{ id: 5, status: "failed" }]);
-    mocks.loadNotice.mockResolvedValue("5 (failed)");
+    mocks.stuck.mockResolvedValue([{ id: 5, status: "failed", updatedAt }]);
+    mocks.loadNotice.mockResolvedValue("5:failed:2027-01-01T00:00:00.000Z");
 
     await runWriter();
 
@@ -224,12 +292,22 @@ describe("một lượt của lịch chuyện có thật", () => {
 
   it.each([null, "Đang có 2 tập chưa đăng."])("AC-1: hết chặn hoặc hết tập kẹt (%s) thì xoá dấu đã nhắn", async (block) => {
     mocks.block.mockResolvedValue(block);
-    mocks.stuck.mockResolvedValue(block ? [] : [{ id: 5, status: "failed" }]);
+    mocks.stuck.mockResolvedValue(block ? [] : [{ id: 5, status: "failed", updatedAt }]);
 
     await runWriter();
 
-    expect(mocks.dropNotice).toHaveBeenCalledTimes(1);
+    expect(mocks.dropNotice).toHaveBeenCalledWith(BLOCK_NOTICE_KEY);
     expect(mocks.notify).not.toHaveBeenCalled();
+  });
+
+  it("AC-1: tập dựng lại rồi hỏng tiếp thì nhắn lại", async () => {
+    mocks.block.mockResolvedValue("Đang có 2 tập chưa đăng.");
+    mocks.stuck.mockResolvedValue([{ id: 5, status: "failed", updatedAt: new Date("2027-01-02T00:00:00.000Z") }]);
+    mocks.loadNotice.mockResolvedValue("5:failed:2027-01-01T00:00:00.000Z");
+
+    await runWriter();
+
+    expect(mocks.notify).toHaveBeenCalledTimes(1);
   });
 
   it("AC-7: nhật ký lượt hỏng nêu lớp lỗi và bước, không in nội dung lỗi", async () => {

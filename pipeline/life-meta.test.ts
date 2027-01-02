@@ -138,6 +138,16 @@ describe("videoMeta chuyện đời — chữ thumbnail chỉ dùng vai vế c�
     expect(repaired.title).toBe(existing.title);
   });
 
+  it("LIFE-TRUE AC-5 làm lại metadata của chuyện có thật vẫn ghép nguồn báo và giữ dấu", async () => {
+    const { refreshLifeMetadata } = await import("./prompts");
+    const trueLife = { key: "a", sources: ["https://bao-mot.vn/a"] };
+    const draft = metaWith({ b: "VỢ CŨ TRỞ VỀ", a: "CHỒNG GIẤU TIN NHẮN LẠ", c: "VỢ ĐỌC TIN NHẮN LẠ" });
+    generateDraft.mockResolvedValue(draft);
+    const result = await refreshLifeMetadata({ series, chapter, existing: { ...draft, trueLife } });
+    expect(result.trueLife).toEqual(trueLife);
+    expect(result.description).toContain(trueLife.sources[0]);
+  });
+
   it("AC5 chữ đã đúng thì một lượt viết và một lượt audit", async () => {
     generateDraft.mockResolvedValue(metaWith({ b: "VỢ CŨ TRỞ VỀ", a: "CHỒNG GIẤU TIN NHẮN LẠ", c: "VỢ ĐỌC TIN NHẮN LẠ" }));
     const { videoMeta } = await import("./prompts");

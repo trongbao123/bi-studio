@@ -19,6 +19,15 @@ describe("mô tả video chuyện có thật", () => {
     expect(description).toContain("Người mẹ bán vé số nuôi con.");
   });
 
+  it("AC-5: chỉ bỏ câu nhận hư cấu, giữ các câu khác cùng đoạn và không cắt địa chỉ", () => {
+    const paragraph = "Bà bán vé số suốt 20 năm. Đây là tác phẩm hư cấu! Con bà đã đỗ đại học. Xem thêm https://bao-ba.vn/tin.hay?x=1.html nhé.";
+
+    const description = trueLifeDescription({ description: paragraph, sources });
+
+    expect(description).toContain("Bà bán vé số suốt 20 năm. Con bà đã đỗ đại học. Xem thêm https://bao-ba.vn/tin.hay?x=1.html nhé.");
+    expect(description).not.toContain("hư cấu");
+  });
+
   it("AC-5: thêm ghi chú AI khi thiếu, giữ trong giới hạn byte và không cắt mất nguồn", () => {
     const description = trueLifeDescription({ description: "Đoạn dài ".repeat(900), sources });
 

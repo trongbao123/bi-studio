@@ -15,6 +15,7 @@ export type TrueLifeDescriptionRequest = {
 
 const PARAGRAPH_BREAK = "\n\n";
 const TEXT_ENCODING = "utf8";
+const SENTENCE_BREAK = /(?<=[.!?…])\s+/;
 
 /**
  * Đọc công tắc máy tự viết chuyện có thật.
@@ -42,6 +43,13 @@ function capBytes(text: string, limit: number): string {
   return capped.trimEnd();
 }
 
+function dropFictionClaims(line: string): string {
+  const isFactual = (sentence: string) => !FICTION_CLAIM.test(sentence);
+  const factual = line.split(SENTENCE_BREAK).filter(isFactual).join(" ");
+
+  return factual;
+}
+
 /**
  * Bỏ câu nhận hư cấu, ghép ghi chú AI và danh sách nguồn, giữ trong giới hạn của YouTube. Áp nhiều lần vẫn ra một kết quả.
  * @param request - mô tả và nguồn
@@ -49,8 +57,9 @@ function capBytes(text: string, limit: number): string {
  */
 export function trueLifeDescription({ description, sources }: TrueLifeDescriptionRequest): string {
   const ownLines = new Set([AI_NOTE, SOURCE_HEADING, ...sources]);
-  const isKept = (line: string) => !FICTION_CLAIM.test(line) && !ownLines.has(line.trim());
-  const kept = description.normalize("NFC").split("\n").filter(isKept).join("\n");
+  const lines = description.normalize("NFC").split("\n");
+  const foreignLines = lines.filter((line) => !ownLines.has(line.trim()));
+  const kept = foreignLines.map(dropFictionClaims).join("\n");
   const body = kept.replace(/\n{3,}/g, PARAGRAPH_BREAK).trim();
   const tail = [AI_NOTE, "", SOURCE_HEADING, ...sources].join("\n");
   const tailSize = Buffer.byteLength(`${PARAGRAPH_BREAK}${tail}`, TEXT_ENCODING);

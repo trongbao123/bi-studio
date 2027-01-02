@@ -9,18 +9,19 @@ import { absentPromptKeys, loadPromptPack, rejectedPromptKeys } from "@/lib/prom
 import { loadSecrets } from "@/lib/secrets";
 import { WatchedProvider } from "../detective/writer/watched-provider";
 import { readSources, SourceShortageError, type ArticleSources } from "./article-fetch";
-import { BUILD_WORKFLOW, DEFAULT_BRANCH, MAX_STORIES_PER_RUN } from "./constants/true-life.constant";
+import { BLOCK_NOTICE_KEY, BUILD_WORKFLOW, DEFAULT_BRANCH, SHELF_NOTICE_KEY } from "./constants/true-life.constant";
+import { ShelfNotice } from "./enums/ShelfNotice.enum";
 import { WriterStep } from "./enums/WriterStep.enum";
-import { isAbandoned, pickStory, TRUE_STORIES, type TrueStory } from "./story-shelf";
+import { isAbandoned, isShelfChanged, pickStory, TRUE_STORIES, type TrueStory } from "./story-shelf";
 import { isWriterSwitchedOn } from "./switch";
 import { writeEpisode, type Draft } from "./write-script";
 import {
-  dropBlockNotice,
+  dropNotice,
   isChannelOn,
-  loadBlockNotice,
   loadDrafts,
-  saveBlockNotice,
+  loadNotice,
   saveDraft,
+  saveNotice,
   storeEpisode,
   strandedVideos,
   stuckEpisodes,
@@ -69,7 +70,9 @@ async function requirePrompts(): Promise<void> {
   const keys = Object.values(TrueLifePromptKey);
   const faulty = [...absentPromptKeys(keys), ...rejectedPromptKeys(keys)];
   if (faulty.length > 0) {
-    throw new Error(`Lời nhắc chưa dùng được: ${faulty.join(", ")}.`);
+    const message = `Lời nhắc chưa dùng được: ${faulty.join(", ")}.`;
+    console.error(message);
+    throw new Error(message);
   }
 }
 
@@ -94,16 +97,21 @@ async function readArticles({ key, sources }: TrueStory): Promise<ArticleSources
   }
 }
 
+/** Sổ nháp của chuyện; đổi bài nguồn trên kệ thì bỏ nháp cũ và đếm lại từ đầu. */
+function draftFor(story: TrueStory, drafts: Record<string, StoryRecord>): StoryRecord {
+  const saved = drafts[story.key] ?? { sections: [] };
+  const kept = isShelfChanged(story, saved) ? { sections: [] } : saved;
+
+  return { ...kept, shelfSources: story.sources };
+}
+
 async function findReadable(drafts: Record<string, StoryRecord>): Promise<Selection> {
   const shortages: TrueStory[] = [];
-  while (shortages.length < MAX_STORIES_PER_RUN) {
-    const untried = TRUE_STORIES.filter((candidate) => !shortages.includes(candidate));
-    const story = pickStory(untried, drafts);
-    if (!story) {
-      break;
-    }
-
-    const record = drafts[story.key] ?? { sections: [] };
+  let untried: readonly TrueStory[] = TRUE_STORIES;
+  for (let story = pickStory(untried, drafts); story; story = pickStory(untried, drafts)) {
+    const { key } = story;
+    untried = untried.filter((candidate) => candidate.key !== key);
+    const record = draftFor(story, drafts);
 
     current.step = WriterStep.Read;
     const reading = record.reading ?? (await readArticles(story));
@@ -119,7 +127,7 @@ async function findReadable(drafts: Record<string, StoryRecord>): Promise<Select
   return { chosen: null, shortages };
 }
 
-async function chargeShortage(story: TrueStory, record: StoryRecord = { sections: [] }): Promise<void> {
+async function chargeShortage(story: TrueStory, record: StoryRecord): Promise<void> {
   const { stalls = 0 } = record;
   const charged = { ...record, stalls: stalls + 1 };
   await saveDraft(story.key, charged);
@@ -146,7 +154,7 @@ async function write({ story, record, reading }: WriteRequest) {
     latest = written;
     const hasProgress = progressOf(written) > progressOf(draft);
     const counters = hasProgress ? { failures: 0, stalls: 0 } : { failures, stalls };
-    await saveDraft(story.key, { ...counters, ...written, reading });
+    await saveDraft(story.key, { ...counters, ...written, reading, shelfSources: story.sources });
   };
 
   if (!record.reading) {
@@ -161,7 +169,7 @@ async function write({ story, record, reading }: WriteRequest) {
     const hasProgress = progressOf(latest) > progressOf(draft);
     const blamed = ai.hasAnswered ? { failures: failures + 1, stalls } : { failures, stalls: stalls + 1 };
     const counters = hasProgress ? { failures: 0, stalls: 0 } : blamed;
-    await saveDraft(story.key, { ...latest, ...counters, reading, lastError });
+    await saveDraft(story.key, { ...latest, ...counters, reading, lastError, shelfSources: story.sources });
     if (isAbandoned(counters)) {
       await notify(`Chuyện thật "${story.key}" hỏng quá số lần, máy đã bỏ qua.`);
     }
@@ -170,23 +178,49 @@ async function write({ story, record, reading }: WriteRequest) {
   }
 }
 
+/** Tin nhắn chủ kênh một lần cho mỗi tình trạng. */
+type NoticeRequest = {
+  /** Khoá lưu dấu. */
+  key: string;
+  /** Dấu nhận ra tình trạng đã nhắn. */
+  mark: string;
+  /** Lời nhắn. */
+  message: string;
+};
+
+async function notifyOnce({ key, mark, message }: NoticeRequest): Promise<void> {
+  const reported = await loadNotice(key);
+  if (mark === reported) {
+    return;
+  }
+
+  await notify(message);
+  await saveNotice(key, mark);
+}
+
+/** Không chuyện nào viết được: báo chủ kênh vì hết chuyện hay vì không đọc được bài. */
+async function reportEmptyShelf(shortages: readonly TrueStory[]): Promise<void> {
+  const isShelfExhausted = shortages.length === 0;
+  const notice = isShelfExhausted ? ShelfNotice.Exhausted : ShelfNotice.Unreadable;
+  await notifyOnce({ key: SHELF_NOTICE_KEY, mark: notice, message: notice });
+}
+
 async function produceEpisode(): Promise<void> {
   current.step = WriterStep.Pick;
   const drafts = await loadDrafts();
   const { chosen, shortages } = await findReadable(drafts);
   if (!chosen) {
-    const isShelfExhausted = shortages.length === 0;
-    if (isShelfExhausted) {
-      await notify("Kệ chuyện có thật đã hết chuyện để viết.");
-    }
+    await reportEmptyShelf(shortages);
 
     return;
   }
 
+  await dropNotice(SHELF_NOTICE_KEY);
   for (const story of shortages) {
-    await chargeShortage(story, drafts[story.key]);
+    await chargeShortage(story, draftFor(story, drafts));
   }
 
+  current.step = WriterStep.Prompts;
   await requirePrompts();
   const episode = await write(chosen);
   const lateBlock = await writerBlock();
@@ -207,20 +241,15 @@ async function produceEpisode(): Promise<void> {
 async function reportStuck(isBlocked: boolean): Promise<void> {
   const stuck = isBlocked ? await stuckEpisodes() : [];
   if (stuck.length === 0) {
-    await dropBlockNotice();
+    await dropNotice(BLOCK_NOTICE_KEY);
 
     return;
   }
 
   const summary = stuck.map(({ id, status }) => `${id} (${status})`).join(", ");
-  const reported = await loadBlockNotice();
-
-  if (summary === reported) {
-    return;
-  }
-
-  await notify(`Máy viết chuyện có thật đang nghỉ vì đủ tập chờ, trong đó có tập kẹt: ${summary}. Để gỡ, hãy duyệt/đăng hoặc dựng lại các video này.`);
-  await saveBlockNotice(summary);
+  const mark = stuck.map(({ id, status, updatedAt }) => `${id}:${status}:${updatedAt.toISOString()}`).join(", ");
+  const message = `Máy viết chuyện có thật đang nghỉ vì đủ tập chờ, trong đó có tập kẹt: ${summary}. Để gỡ, hãy duyệt/đăng hoặc dựng lại các video này.`;
+  await notifyOnce({ key: BLOCK_NOTICE_KEY, mark, message });
 }
 
 async function isResting(): Promise<boolean> {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pickStory, shelfProblems, TRUE_STORIES, type TrueStory } from "./story-shelf";
+import { isShelfChanged, pickStory, shelfProblems, TRUE_STORIES, type TrueStory } from "./story-shelf";
 
 const story = (key: string, sources: string[]): TrueStory => ({ key, title: `Chuyện ${key}`, summary: "Tóm tắt", cautions: "Nói chung chung chỗ báo ghi lệch.", sources });
 const GOOD = ["https://bao-mot.vn/a", "https://bao-mot.vn/b", "https://bao-hai.com.vn/c"];
@@ -33,5 +33,22 @@ describe("danh sách chuyện thật", () => {
 
     expect(pickStory(stories, { a: { failures: 2 } })?.key).toBe("a");
     expect(pickStory(stories, { a: { failures: 3 } })?.key).toBe("b");
+  });
+});
+
+describe("đổi bài nguồn trên kệ", () => {
+  const story: TrueStory = { key: "a", title: "A", summary: "A", sources: ["https://a.vn/2"], cautions: "Không bịa" };
+
+  it("AC-7: chuyện bị bỏ được mở lại khi bài nguồn khác lúc bị bỏ", () => {
+    const record = { stalls: 99, shelfSources: ["https://a.vn/1"] };
+
+    expect(isShelfChanged(story, record)).toBe(true);
+    expect(pickStory([story], { a: record })).toBe(story);
+  });
+
+  it("AC-7: bài nguồn y nguyên hoặc chưa ghi thì vẫn bỏ; chuyện đã cất thì không mở lại", () => {
+    expect(pickStory([story], { a: { stalls: 99, shelfSources: story.sources } })).toBeNull();
+    expect(pickStory([story], { a: { stalls: 99 } })).toBeNull();
+    expect(pickStory([story], { a: { chapterId: 1, shelfSources: ["https://a.vn/1"] } })).toBeNull();
   });
 });

@@ -106,8 +106,8 @@ export const BUILD_WORKFLOW = "render.yml";
 /** Nhánh dùng khi chạy ngoài GitHub Actions. */
 export const DEFAULT_BRANCH = "main";
 
-/** Số chuyện tối đa thử đọc bài trong một lượt. */
-export const MAX_STORIES_PER_RUN = 3;
-
 /** Khoá lưu danh sách tập kẹt đã báo cho chủ kênh. */
 export const BLOCK_NOTICE_KEY = "trueLifeBlockNotice";
+
+/** Khoá lưu tình trạng kệ chuyện đã báo cho chủ kênh. */
+export const SHELF_NOTICE_KEY = "trueLifeShelfNotice";
