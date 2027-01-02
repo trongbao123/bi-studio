@@ -78,7 +78,7 @@ describe("Studio duyệt đăng và trả lại", () => {
   it("AC-12 [YC-3] từ chối khi bìa đã bị đổi sau lúc chủ kênh xem", async () => {
     mocks.selectRows.mockResolvedValue([{ assets: { "long.mp4": 21, "thumbnail.jpg": 200 }, meta: { title: "Mới", description: "Mới" } }]);
 
-    expect((await approveVideo(1, 21, 100)).error).toContain("Hãy mở lại");
+    expect((await approveVideo(1, 21, 100)).error).toBe("Bìa vừa đổi, tải lại trang rồi duyệt");
     expect(mocks.set).not.toHaveBeenCalled();
     expect(mocks.dispatchPublish).not.toHaveBeenCalled();
   });

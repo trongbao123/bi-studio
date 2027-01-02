@@ -112,6 +112,26 @@ it("AC-6 server từ chối khi asset hoặc loại thao tác khác điều đan
   expect(publishReviewedVideoAction).not.toHaveBeenCalled();
 });
 
+const coverDesk = { ...heldDesk, assets: { "long.mp4": 5, "thumbnail.jpg": 200 } };
+
+it("AC-12 [YC-3] bìa đã đổi sau lúc chủ kênh xem trang chi tiết thì không duyệt", async () => {
+  vi.mocked(readEditorDesk).mockResolvedValue(coverDesk as never);
+
+  const outcome = await reviewRadioExport({ videoId: 9, assetId: 5, thumbnailAssetId: 100, kind: EditorPublishKind.Approve });
+
+  expect(outcome).toEqual({ error: "Bìa vừa đổi, tải lại trang rồi duyệt" });
+  expect(approveVideo).not.toHaveBeenCalled();
+  expect(publishReviewedVideoAction).not.toHaveBeenCalled();
+});
+
+it("AC-12 [YC-3] bìa đang xem còn đúng thì duyệt và gửi kèm id bìa", async () => {
+  vi.mocked(readEditorDesk).mockResolvedValue(coverDesk as never);
+
+  await reviewRadioExport({ videoId: 9, assetId: 5, thumbnailAssetId: 200, kind: EditorPublishKind.Approve });
+
+  expect(approveVideo).toHaveBeenCalledWith(9, 5, 200);
+});
+
 it("AC-2 id, asset hoặc kind rác bị chặn ở biên", async () => {
   await expect(reviewRadioExport({ videoId: -1, assetId: 5, kind: EditorPublishKind.Publish })).rejects.toThrow();
   await expect(reviewRadioExport({ videoId: 1, assetId: Number.NaN, kind: EditorPublishKind.Publish })).rejects.toThrow();
